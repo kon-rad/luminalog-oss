@@ -191,7 +191,8 @@ final class EntryProcessorTests: XCTestCase {
 
         final class PermanentFailureBox { var draftIds: [String] = [] }
 
-        init(transport: UploadTransport = FakeTransport([200])) {
+        init(transport: UploadTransport = FakeTransport([200]),
+             speech: SpeechTranscriber? = nil, auth: AuthService? = nil) {
             journals = RecordingJournalRepository()
             profiles = SpyProfileRepository()
             ai = SpyAIService()
@@ -226,7 +227,8 @@ final class EntryProcessorTests: XCTestCase {
             )
             processor = BackgroundEntryProcessor(
                 dependencies: BackgroundEntryProcessor.Dependencies(
-                    journals: journals, profiles: profiles, ai: ai, media: media, ocr: ocr,
+                    journals: journals, profiles: profiles, ai: ai,
+                    speech: speech, auth: auth, media: media, ocr: ocr,
                     transcoder: VideoTranscoder(), journal: journal,
                     uploadManager: uploadManager, finalizer: finalizer,
                     drafts: DraftStore(directory: dir.appendingPathComponent("drafts"))
@@ -243,6 +245,25 @@ final class EntryProcessorTests: XCTestCase {
     }
 
     // MARK: - Job builders
+
+    @MainActor
+    func testLocalVoiceEntryUsesDeviceSpeechWithoutServerTranscription() async throws {
+        DevFlags.aiModel1 = true
+        UserDefaults.standard.set(true, forKey: "argospeech.localFilePilot")
+        defer { UserDefaults.standard.removeObject(forKey: "argospeech.localFilePilot") }
+
+        let speech = MockSpeechTranscriber()
+        speech.fileTranscript = "This is my local voice entry."
+        let auth = MockAuthService(signedIn: true)
+        let harness = Harness(transport: FakeTransport([200]), speech: speech, auth: auth)
+        await harness.run(voiceJob(durationSec: 4, userId: auth.currentUserId!))
+
+        let entry = try harness.savedEntry()
+        XCTAssertEqual(entry.content, speech.fileTranscript)
+        XCTAssertEqual(entry.transcriptStatus, .ready)
+        XCTAssertEqual(speech.transcribedFileURLs.count, 1)
+        XCTAssertEqual(harness.ai.transcribeClipCalls, 0)
+    }
 
     @MainActor
     private func textJob(text: String, promptText: String? = nil) -> EntryProcessingJob {
@@ -263,14 +284,14 @@ final class EntryProcessorTests: XCTestCase {
     }
 
     @MainActor
-    private func voiceJob(durationSec: Double) -> EntryProcessingJob {
+    private func voiceJob(durationSec: Double, userId: String = "user-1") -> EntryProcessingJob {
         var set = AttachmentSet()
         set.addAudio(AudioAttachment(
             url: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"),
             durationSec: durationSec
         ))
         return EntryProcessingJob(
-            draftId: UUID().uuidString, userId: "user-1", promptText: nil,
+            draftId: UUID().uuidString, userId: userId, promptText: nil,
             attachments: set, text: "", createdAt: Date()
         )
     }

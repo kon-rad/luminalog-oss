@@ -445,6 +445,7 @@ final class AppServices: ObservableObject {
         // vectors, on `/v1/rag/index`); the Soul UI reads it via `GET /v1/soul`. No
         // on-device rebuild/sync remains.
 
+        let localSpeech = ArgoSpeechFeatureTranscriber(auth: auth)
         return AppServices(
             auth: auth,
             keys: keys,
@@ -459,7 +460,7 @@ final class AppServices: ObservableObject {
             media: media,
             subscriptions: subscriptions,
             credits: credits,
-            speech: ArgoSpeechFeatureTranscriber(auth: auth),
+            speech: localSpeech,
             ocr: ocr,
             voice: LocalVoiceCallService(api: api, ai: ai),
             leaderboard: ProxyLeaderboardService(api: api),
@@ -468,7 +469,8 @@ final class AppServices: ObservableObject {
             consentService: consentService,
             entryProcessor: BackgroundEntryProcessor(
                 dependencies: BackgroundEntryProcessor.Dependencies(
-                    journals: journals, profiles: profiles, ai: ai, media: media, ocr: ocr,
+                    journals: journals, profiles: profiles, ai: ai,
+                    speech: localSpeech, auth: auth, media: media, ocr: ocr,
                     transcoder: VideoTranscoder(), journal: uploadJournal,
                     uploadManager: uploadManager, finalizer: finalizer, drafts: drafts
                 )
