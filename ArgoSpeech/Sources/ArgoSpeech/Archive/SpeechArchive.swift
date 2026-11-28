@@ -83,7 +83,6 @@ public enum SpeechArchive {
         guard manifest.format == "argo-speech-archive" else { throw SpeechArchiveError.invalidArchive }
         guard manifest.version == 1 else { throw SpeechArchiveError.unsupportedVersion }
         try manifest.profile.validate()
-        guard try await history.records().isEmpty else { throw SpeechArchiveError.destinationNotEmpty }
         guard Set(manifest.history.map(\.id)).count == manifest.history.count else { throw SpeechArchiveError.invalidArchive }
         let references = manifest.history.compactMap(\.audio)
         guard Set(references.map(\.id)).count == references.count else { throw SpeechArchiveError.invalidArchive }
@@ -102,17 +101,11 @@ public enum SpeechArchive {
         }
         // A transcript-only archive intentionally omits audio. Drop references so
         // restored records remain usable and cannot point at missing local blobs.
-        do {
-            for reference in references where manifest.contents == .profileHistoryAndAudio {
-                try await history.restoreAudio(manifest.audio[reference.id]!, reference: reference)
-            }
-            for record in manifest.history {
-                try await history.save(record.withAudio(manifest.contents == .profileHistoryAndAudio ? record.audio : nil))
-            }
-        } catch {
-            try? await history.deleteAll()
-            throw error
+        let records = manifest.history.map {
+            $0.withAudio(manifest.contents == .profileHistoryAndAudio ? $0.audio : nil)
         }
+        do { try await history.restoreArchive(records: records, audio: manifest.audio) }
+        catch SpeechHistoryError.destinationNotEmpty { throw SpeechArchiveError.destinationNotEmpty }
         return manifest.profile
     }
 }

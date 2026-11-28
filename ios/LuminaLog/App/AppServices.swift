@@ -459,7 +459,7 @@ final class AppServices: ObservableObject {
             media: media,
             subscriptions: subscriptions,
             credits: credits,
-            speech: ArgoSpeechFeatureTranscriber(),
+            speech: ArgoSpeechFeatureTranscriber(auth: auth),
             ocr: ocr,
             voice: LocalVoiceCallService(api: api, ai: ai),
             leaderboard: ProxyLeaderboardService(api: api),

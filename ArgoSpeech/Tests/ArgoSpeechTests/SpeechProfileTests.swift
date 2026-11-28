@@ -59,3 +59,17 @@ import Testing
     #expect(result.correctedText == "our go")
     #expect(result.corrections.isEmpty)
 }
+
+@Test func sharedCorrectionCasesMatchSwift() throws {
+    struct Fixture: Decodable {
+        let profile: SpeechContextProfile
+        let cases: [Case]
+        struct Case: Decodable { let name: String; let input: String; let locale: String; let expected: String }
+    }
+    let url = try #require(Bundle.module.url(forResource: "correction-cases-v1", withExtension: "json", subdirectory: "Fixtures"))
+    let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    for item in fixture.cases {
+        #expect(SpeechCorrector.correct(item.input, using: fixture.profile, locale: item.locale).correctedText == item.expected,
+                "Case: \(item.name)")
+    }
+}

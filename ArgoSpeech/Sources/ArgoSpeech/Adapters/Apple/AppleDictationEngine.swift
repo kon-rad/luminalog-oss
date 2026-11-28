@@ -168,7 +168,7 @@ private actor AppleDictationStream: SpeechStream {
             channel.update(from: base, count: samples.count)
         }
         let target: AVAudioPCMBuffer
-        if inputFormat.sampleRate == format.sampleRate { target = buffer }
+        if inputFormat.isEqual(format) { target = buffer }
         else {
             guard let converter = AVAudioConverter(from: inputFormat, to: format),
                   let converted = AVAudioPCMBuffer(
@@ -178,13 +178,14 @@ private actor AppleDictationStream: SpeechStream {
                   ) else { throw AppleDictationError.unsupportedAudioFormat }
             var conversionError: NSError?
             var supplied = false
-            converter.convert(to: converted, error: &conversionError) { _, status in
+            let conversionStatus = converter.convert(to: converted, error: &conversionError) { _, status in
                 if supplied { status.pointee = .noDataNow; return nil }
                 supplied = true
                 status.pointee = .haveData
                 return buffer
             }
             if let conversionError { throw conversionError }
+            guard conversionStatus != .error else { throw AppleDictationError.unsupportedAudioFormat }
             target = converted
         }
         inputContinuation.yield(AnalyzerInput(buffer: target))

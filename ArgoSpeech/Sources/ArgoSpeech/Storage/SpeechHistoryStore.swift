@@ -63,6 +63,8 @@ public struct SpeechHistoryRecord: Codable, Sendable, Equatable, Identifiable {
 
 public enum SpeechHistoryError: Error, Equatable {
     case invalidRecord
+    case staleRevision(String)
+    case destinationNotEmpty
     case database(String)
     case missingAudio(String)
     case audioHashMismatch(String)
@@ -85,7 +87,8 @@ public actor SpeechHistoryStore {
         try Self.execute(db, "CREATE INDEX IF NOT EXISTS history_created_at ON history(created_at DESC)")
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directory.path)
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: databaseURL.path)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
+                                              ofItemAtPath: directory.appendingPathComponent("history.sqlite").path)
         #endif
     }
 
@@ -95,8 +98,28 @@ public actor SpeechHistoryStore {
         let payload = try JSONEncoder.speechArchive.encode(record)
         let db = try Self.open(databaseURL)
         defer { sqlite3_close(db) }
+        var existing: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT revision, payload FROM history WHERE id = ?", -1, &existing, nil) == SQLITE_OK else {
+            throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db)))
+        }
+        sqlite3_bind_text(existing, 1, record.id, -1, Self.transient)
+        if sqlite3_step(existing) == SQLITE_ROW {
+            let oldRevision = sqlite3_column_int64(existing, 0)
+            let count = Int(sqlite3_column_bytes(existing, 1))
+            let oldPayload = sqlite3_column_blob(existing, 1).map { Data(bytes: $0, count: count) }
+            sqlite3_finalize(existing)
+            if Int64(record.revision) < oldRevision || (Int64(record.revision) == oldRevision && oldPayload != payload) {
+                throw SpeechHistoryError.staleRevision(record.id)
+            }
+            if Int64(record.revision) == oldRevision { return }
+        } else {
+            sqlite3_finalize(existing)
+        }
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO history(id, revision, created_at, payload) VALUES (?, ?, ?, ?)", -1, &statement, nil) == SQLITE_OK else {
+        let sql = "INSERT INTO history(id, revision, created_at, payload) VALUES (?, ?, ?, ?) " +
+                  "ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, created_at=excluded.created_at, " +
+                  "payload=excluded.payload WHERE history.revision < excluded.revision"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
             throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db)))
         }
         defer { sqlite3_finalize(statement) }
@@ -109,6 +132,7 @@ public actor SpeechHistoryStore {
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db)))
         }
+        guard sqlite3_changes(db) == 1 else { throw SpeechHistoryError.staleRevision(record.id) }
     }
 
     public func records() throws -> [SpeechHistoryRecord] {
@@ -142,7 +166,10 @@ public actor SpeechHistoryStore {
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, id, -1, Self.transient)
         guard sqlite3_step(statement) == SQLITE_DONE else { throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db))) }
-        if let audioID { try? FileManager.default.removeItem(at: audioURL(id: audioID)) }
+        if let audioID {
+            let file = audioURL(id: audioID)
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        }
     }
 
     public func deleteAll() throws {
@@ -186,6 +213,68 @@ public actor SpeechHistoryStore {
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
         #endif
+    }
+
+    /// Commits a verified archive as one actor operation. A concurrent `save`
+    /// cannot interleave with the empty-store check or its failure cleanup.
+    public func restoreArchive(records: [SpeechHistoryRecord], audio: [String: Data]) throws {
+        let db = try Self.open(databaseURL)
+        defer { sqlite3_close(db) }
+        try Self.execute(db, "BEGIN IMMEDIATE TRANSACTION")
+        var countStatement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM history", -1, &countStatement, nil) == SQLITE_OK else {
+            try? Self.execute(db, "ROLLBACK")
+            throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db)))
+        }
+        let countResult = sqlite3_step(countStatement)
+        let count = countResult == SQLITE_ROW ? sqlite3_column_int64(countStatement, 0) : -1
+        sqlite3_finalize(countStatement)
+        let audioFiles: [String]
+        do { audioFiles = try FileManager.default.contentsOfDirectory(atPath: audioDirectory.path) }
+        catch {
+            try? Self.execute(db, "ROLLBACK")
+            throw error
+        }
+        guard count == 0, audioFiles.isEmpty else {
+            try? Self.execute(db, "ROLLBACK")
+            throw SpeechHistoryError.destinationNotEmpty
+        }
+        var created: [URL] = []
+        do {
+            for (id, bytes) in audio {
+                guard UUID(uuidString: id) != nil else { throw SpeechHistoryError.invalidRecord }
+                let destination = audioURL(id: id)
+                try bytes.write(to: destination, options: .atomic)
+                created.append(destination)
+                #if os(iOS)
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+                #endif
+            }
+            for record in records {
+                guard !record.id.isEmpty, record.revision > 0, !record.deviceID.isEmpty else {
+                    throw SpeechHistoryError.invalidRecord
+                }
+                let payload = try JSONEncoder.speechArchive.encode(record)
+                var statement: OpaquePointer?
+                guard sqlite3_prepare_v2(db, "INSERT INTO history(id, revision, created_at, payload) VALUES (?, ?, ?, ?)", -1, &statement, nil) == SQLITE_OK else {
+                    throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db)))
+                }
+                sqlite3_bind_text(statement, 1, record.id, -1, Self.transient)
+                sqlite3_bind_int64(statement, 2, Int64(record.revision))
+                sqlite3_bind_double(statement, 3, record.createdAt.timeIntervalSince1970)
+                _ = payload.withUnsafeBytes { bytes in
+                    sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(bytes.count), Self.transient)
+                }
+                let step = sqlite3_step(statement)
+                sqlite3_finalize(statement)
+                guard step == SQLITE_DONE else { throw SpeechHistoryError.database(String(cString: sqlite3_errmsg(db))) }
+            }
+            try Self.execute(db, "COMMIT")
+        } catch {
+            try? Self.execute(db, "ROLLBACK")
+            for file in created { try? FileManager.default.removeItem(at: file) }
+            throw error
+        }
     }
 
     private func audioURL(id: String) -> URL {

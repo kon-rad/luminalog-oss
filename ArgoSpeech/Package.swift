@@ -10,12 +10,19 @@ let engineDependencies: [Target.Dependency] = transcribePackagePath == nil
 let package = Package(
     name: "ArgoSpeech",
     platforms: [.iOS(.v17), .macOS(.v15)],
-    products: [.library(name: "ArgoSpeech", targets: ["ArgoSpeech"])],
+    products: [
+        .library(name: "ArgoSpeech", targets: ["ArgoSpeech"]),
+        .executable(name: "argo-speech", targets: ["ArgoSpeechHarness"]),
+    ],
     dependencies: transcribeDependencies,
     targets: [
         .target(name: "ArgoSpeech", dependencies: engineDependencies,
                 swiftSettings: transcribePackagePath == nil ? [] : [.define("ARGOSPEECH_HAS_TRANSCRIBE_CPP")],
                 linkerSettings: [.linkedLibrary("sqlite3")]),
-        .testTarget(name: "ArgoSpeechTests", dependencies: ["ArgoSpeech"], resources: [.copy("Fixtures")]),
+        .executableTarget(name: "ArgoSpeechHarness", dependencies: ["ArgoSpeech"],
+                          swiftSettings: transcribePackagePath == nil ? [] : [.define("ARGOSPEECH_HAS_TRANSCRIBE_CPP")]),
+        .testTarget(name: "ArgoSpeechTests", dependencies: ["ArgoSpeech"],
+                    resources: [.copy("Fixtures")],
+                    swiftSettings: transcribePackagePath == nil ? [] : [.define("ARGOSPEECH_HAS_TRANSCRIBE_CPP")]),
     ]
 )

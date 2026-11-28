@@ -12,6 +12,8 @@ public actor ArgoSpeechService {
     private let deviceID: String
     private var selectedEngine: (any SpeechRecognitionEngine)?
     public private(set) var profile: SpeechContextProfile?
+    /// A failed optional history write never discards an otherwise valid transcript.
+    public private(set) var lastHistoryError: String?
 
     public init(engines: [any SpeechRecognitionEngine], history: SpeechHistoryStore? = nil,
                 deviceID: String = UUID().uuidString, profile: SpeechContextProfile? = nil) throws {
@@ -31,15 +33,20 @@ public actor ArgoSpeechService {
     public func transcribe(file: URL, context: SpeechContextProfile? = nil) async throws -> SpeechResult {
         guard let selectedEngine else { throw ArgoSpeechServiceError.notPrepared }
         let result = try await selectedEngine.transcribe(file: file, context: context ?? profile)
+        lastHistoryError = nil
         if let history {
-            try await history.save(SpeechHistoryRecord(
+            do {
+                try await history.save(SpeechHistoryRecord(
                 deviceID: deviceID, rawText: result.rawText, correctedText: result.correctedText,
                 engine: result.engineID, modelRevision: result.modelRevision,
                 corrections: result.corrections.map {
                     SpeechStoredCorrection(raw: $0.rawSpan, replacement: $0.replacement,
                                            ruleID: $0.ruleID, reason: $0.reason)
                 }
-            ))
+                ))
+            } catch {
+                lastHistoryError = String(describing: error)
+            }
         }
         return result
     }

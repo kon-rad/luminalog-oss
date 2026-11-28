@@ -87,3 +87,37 @@ import Testing
         try await store.readAudio(audio)
     }
 }
+
+@Test func staleRevisionCannotOverwriteHistory() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try SpeechHistoryStore(directory: directory)
+    let id = UUID().uuidString
+    let newer = SpeechHistoryRecord(id: id, revision: 2, deviceID: "device", rawText: "new", correctedText: "new", engine: "apple", modelRevision: "2")
+    try await store.save(newer)
+    let stale = SpeechHistoryRecord(id: id, revision: 1, deviceID: "device", rawText: "old", correctedText: "old", engine: "apple", modelRevision: "1")
+    await #expect(throws: SpeechHistoryError.staleRevision(id)) { try await store.save(stale) }
+    let conflicting = SpeechHistoryRecord(id: id, revision: 2, deviceID: "device", rawText: "conflict", correctedText: "conflict", engine: "apple", modelRevision: "2")
+    await #expect(throws: SpeechHistoryError.staleRevision(id)) { try await store.save(conflicting) }
+    #expect(try await store.records().first?.rawText == "new")
+}
+
+@Test func archiveImportRejectsOccupiedStoreWithoutDeletingData() async throws {
+    let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer {
+        try? FileManager.default.removeItem(at: source)
+        try? FileManager.default.removeItem(at: target)
+    }
+    let origin = try SpeechHistoryStore(directory: source)
+    let destination = try SpeechHistoryStore(directory: target)
+    let existing = SpeechHistoryRecord(deviceID: "device", rawText: "keep me", correctedText: "keep me", engine: "apple", modelRevision: "1")
+    try await destination.save(existing)
+    let archive = source.appendingPathComponent("archive.argospeech")
+    let key = Data(repeating: 1, count: 32)
+    try await SpeechArchive.export(profile: SpeechContextProfile(locales: ["en-US"]), history: origin, contents: .profileAndHistory, to: archive, key: key)
+    await #expect(throws: SpeechArchiveError.destinationNotEmpty) {
+        try await SpeechArchive.import(from: archive, into: destination, key: key)
+    }
+    #expect(try await destination.records().first?.rawText == "keep me")
+}

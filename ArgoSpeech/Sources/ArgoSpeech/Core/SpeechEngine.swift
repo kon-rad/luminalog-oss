@@ -26,22 +26,37 @@ public struct SpeechSegment: Codable, Sendable, Equatable {
     }
 }
 
+public struct SpeechWord: Codable, Sendable, Equatable {
+    public var text: String
+    public var startSeconds: Double
+    public var endSeconds: Double
+
+    public init(text: String, startSeconds: Double, endSeconds: Double) {
+        self.text = text
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+    }
+}
+
 public struct SpeechResult: Codable, Sendable, Equatable {
     public var rawText: String
     public var correctedText: String
     public var language: String?
     public var segments: [SpeechSegment]
+    public var words: [SpeechWord]
     public var engineID: String
     public var modelRevision: String
     public var corrections: [SpeechCorrection]
 
     public init(rawText: String, correctedText: String, language: String? = nil,
-                segments: [SpeechSegment] = [], engineID: String, modelRevision: String,
+                segments: [SpeechSegment] = [], words: [SpeechWord] = [],
+                engineID: String, modelRevision: String,
                 corrections: [SpeechCorrection] = []) {
         self.rawText = rawText
         self.correctedText = correctedText
         self.language = language
         self.segments = segments
+        self.words = words
         self.engineID = engineID
         self.modelRevision = modelRevision
         self.corrections = corrections

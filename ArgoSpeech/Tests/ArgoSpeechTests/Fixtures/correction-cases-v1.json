@@ -1,0 +1,23 @@
+{
+  "profile": {
+    "format": "argo-speech-context",
+    "version": 1,
+    "locales": ["en-US"],
+    "terms": [
+      {"id": "argo", "canonical": "Argo", "aliases": ["our go"], "locale": "en-US", "match": "wholePhrase", "boost": 1.0, "confirmed": true, "enabled": true},
+      {"id": "home", "canonical": "Argo Home", "aliases": ["our go home"], "locale": "en-US", "match": "wholePhrase", "boost": 1.0, "confirmed": true, "enabled": true},
+      {"id": "cascade", "canonical": "Wrong", "aliases": ["Argo"], "locale": "en-US", "match": "wholePhrase", "boost": 1.0, "confirmed": true, "enabled": true},
+      {"id": "ambiguous-a", "canonical": "Arc One", "aliases": ["arc"], "locale": "en-US", "match": "wholePhrase", "boost": 1.0, "confirmed": true, "enabled": true},
+      {"id": "ambiguous-b", "canonical": "Arc Two", "aliases": ["arc"], "locale": "en-US", "match": "wholePhrase", "boost": 1.0, "confirmed": true, "enabled": true}
+    ],
+    "preferences": {"correctionMode": "verbatim"}
+  },
+  "cases": [
+    {"name": "simple", "input": "our go", "locale": "en-US", "expected": "Argo"},
+    {"name": "longest first", "input": "our go home", "locale": "en-US", "expected": "Argo Home"},
+    {"name": "ambiguous", "input": "arc", "locale": "en-US", "expected": "arc"},
+    {"name": "whole phrase", "input": "our going", "locale": "en-US", "expected": "our going"},
+    {"name": "wrong locale", "input": "our go", "locale": "en-GB", "expected": "our go"},
+    {"name": "spacing", "input": "  our   go  ", "locale": "en-US", "expected": "Argo"}
+  ]
+}
