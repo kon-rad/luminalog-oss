@@ -187,6 +187,8 @@ targets:
       - path: LuminaLogTests
     dependencies:
       - target: LuminaLog
+      - package: ArgoSpeech
+        product: ArgoSpeech
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.tests

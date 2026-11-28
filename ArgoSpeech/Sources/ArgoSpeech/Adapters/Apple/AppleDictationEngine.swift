@@ -25,10 +25,14 @@ public actor AppleDictationEngine: SpeechRecognitionEngine {
         let status = await AssetInventory.status(forModules: [module])
         guard status != .unsupported else { throw AppleDictationError.unsupportedLocale }
         if status != .installed {
-            guard let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) else {
+            if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
+                try await request.downloadAndInstall()
+            }
+            // The asset can become installed between status and request. Apple
+            // returns nil in that case; check its final state before proceeding.
+            guard await AssetInventory.status(forModules: [module]) == .installed else {
                 throw AppleDictationError.modelUnavailable
             }
-            try await request.downloadAndInstall()
         }
         prepared = true
     }
