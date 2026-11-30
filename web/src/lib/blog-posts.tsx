@@ -19470,7 +19470,172 @@ function ClaudeCodeAutoModeContent() {
   )
 }
 
+/* ── Post: How Qwen-Audio-3.1-Live talks while a background model works ── */
+function QwenAudio31LiveContent() {
+  return (
+    <>
+      <P>
+        Late last month we wrote about <A href="https://myargoquest.com/blog/how-ai-agents-talk-while-they-work">how AI agents can talk while they work</A> and about <A href="https://myargoquest.com/blog/personaplex-full-duplex-voice-ai">NVIDIA&apos;s PersonaPlex</A>, a model that listens and speaks at once. On 2026-11-30 Alibaba&apos;s Qwen team announced a service built around the same idea and added a second half: while the voice keeps talking, a separate model or your own software does the actual work.
+      </P>
+      <P>
+        It is called Qwen-Audio-3.1-Live. Qwen describes it as &quot;a full-duplex real-time speech model for live conversations and task collaboration.&quot; Full-duplex means both sides of a call can speak at the same time, the way people do on a phone, instead of taking strict turns like a walkie-talkie.
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-1.jpg"
+        alt="Qwen announcement graphic titled Qwen-Audio-3.1-Live, a full-duplex real-time speech model for live conversations and task collaboration"
+        width={1920}
+        height={1080}
+        priority
+        caption="Qwen's announcement graphic, posted on 2026-11-30. Image: Alibaba Qwen."
+      />
+      <P>
+        This post explains what Qwen says the service does, how the two-model design works, and what the documentation says it costs. Qwen-Audio-3.1-Live is a different product from Qwen-Audio-3.1-TTS-Plus, which is a text-to-speech model.
+      </P>
+      <H2>What is Qwen-Audio-3.1-Live?</H2>
+      <P>
+        It is a voice service you call over an API, not a model you download. QwenCloud&apos;s model page calls it &quot;a next-generation, real-time, full-duplex voice service for live interactions.&quot; It takes text and audio in and returns text and audio. Neither the announcement nor the documentation mentions open weights, so we make no claim about them.
+      </P>
+      <P>
+        The service has a date trail worth knowing. The QwenCloud changelog lists <code>qwen-audio-3.1-live</code> on 2026-11-23, with the note that the voice model &quot;can keep talking with the user and speak the result when it is ready.&quot; The announcement post followed a week later, on 2026-11-30. Qwen&apos;s use cases are customer service, mobile productivity, education, in-vehicle assistants and digital humans (animated virtual characters that talk).
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-2.jpg"
+        alt="QwenCloud model changelog entry dated November 23, 2026 for qwen-audio-3.1-live, highlighted"
+        width={1920}
+        height={648}
+        caption="The QwenCloud changelog lists qwen-audio-3.1-live on 2026-11-23, a week before the announcement post. Screenshot: QwenCloud docs."
+      />
+      <H2>How does the foreground and background split work?</H2>
+      <P>
+        Most voice assistants do one thing at a time. You ask for an order status, the assistant goes quiet while it looks the order up, and then it answers. Qwen&apos;s design splits that job in two.
+      </P>
+      <P>
+        The QwenCloud model page says the service &quot;combines a foreground voice model with a configurable background reasoning model.&quot; The foreground model &quot;interprets user intent, responds naturally, and manages turn-taking.&quot; The background model &quot;handles complex reasoning, task planning, and tool invocation.&quot; While the background work runs, the assistant &quot;can continue the conversation and smoothly incorporate progress updates and results.&quot;
+      </P>
+      <P>
+        An everyday comparison is a restaurant host and a kitchen. The host keeps talking to you, takes a new request and says the table will be a few more minutes, while the kitchen cooks. The comparison stops at one point: here the host and the kitchen are separate models, and you choose what the kitchen is.
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-3.jpg"
+        alt="QwenCloud model page for qwen-audio-3.1-live with the foreground voice model and background reasoning model sentence highlighted"
+        width={1575}
+        height={980}
+        caption="QwenCloud's model page describes a foreground voice model paired with a configurable background reasoning model. Screenshot: QwenCloud."
+      />
+      <Figure
+        src="/blog/qwen-audio-3-1-live-4.jpg"
+        alt="Diagram: a caller talks to a foreground voice model, which hands tasks to your own app in Client mode or to a configured background model in Responses mode"
+        width={1920}
+        height={1080}
+        caption="How the vendor describes the split between the voice model and the task. Argo diagram from QwenCloud documentation."
+      />
+      <H2>What are Client mode and Responses mode?</H2>
+      <P>
+        QwenCloud offers two ways to run the background task, and the choice decides who owns the work.
+      </P>
+      <UL items={[
+        <><strong>Client mode:</strong> &quot;the client application manages conversation context, invokes its own agents or business workflows, and returns their results to the foreground model.&quot; Your software receives the task, does it, and hands back the answer.</>,
+        <><strong>Responses mode:</strong> &quot;the service invokes the background reasoning model based on the specified configuration, provides relevant conversation context, and integrates the results into the ongoing voice interaction.&quot; QwenCloud calls the backend model you name. Its documentation example uses <code>qwen4-max</code>.</>,
+      ]} />
+      <P>
+        Both modes support function calling, which lets the model call a named function you define, such as a stock lookup or an order system. The developer guide adds one detail that matters in Responses mode: &quot;QwenCloud supplies no built-in backend instructions.&quot; You write the backend rules yourself, in <code>session.delegation.responses.instructions</code>.
+      </P>
+      <P>
+        The guide&apos;s worked example is small and concrete. The voice model asks for a missing unit price or quantity, hands the arithmetic to the backend model, and reads the total aloud in one sentence.
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-5.jpg"
+        alt="QwenCloud Qwen-Audio-Live developer guide with the line about building voice assistants that talk and use tools at the same time highlighted"
+        width={1920}
+        height={678}
+        caption="The developer guide frames the service as voice assistants that talk and use tools at the same time. Screenshot: QwenCloud docs."
+      />
+      <H2>What is the dual-stream design?</H2>
+      <P>
+        Qwen&apos;s announcement lists four upgrades. The first is an &quot;interleaved dual-stream architecture&quot;: &quot;User audio and assistant states align on a shared timeline. The model jointly learns what to say and when to say it.&quot;
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-6.jpg"
+        alt="Diagram: stream A of user audio and stream S of speaking states advancing along one shared timeline as A1, S1, A2, S2"
+        width={1920}
+        height={1080}
+        caption="The dual-stream design as Qwen and press coverage describe it. Argo diagram."
+      />
+      <P>
+        Press coverage of the announcement gives more detail. User audio is encoded as Stream A. The model&apos;s speaking, continuation and silence states are Stream S. The two advance along one timeline in the order A1, S1, A2, S2, and each new audio segment is read together with the earlier history to produce the next speaking state. Qwen&apos;s framing is that the model learns what to say and when to say it together, rather than as two separate problems.
+      </P>
+      <P>
+        The other three upgrades are about behavior during a live call:
+      </P>
+      <UL items={[
+        <><strong>Smarter turn-taking.</strong> &quot;The model corrects barge-ins and false stops as new audio arrives.&quot; A barge-in is the caller interrupting. A false stop is a pause that was not the end of a turn.</>,
+        <><strong>Continuous generation and streaming execution.</strong> &quot;Interpretation, shadowing, and voice adjustments run alongside incoming speech, while reasoning and tool calls continue without pauses.&quot; Qwen does not define shadowing; in interpreting it means repeating or following a speaker closely.</>,
+        <><strong>A real-time task harness.</strong> It &quot;integrates speech, a backend model or custom agent, tools, context, and task management to enable parallel conversation and task execution.&quot;</>,
+      ]} />
+      <P>
+        These are Qwen&apos;s descriptions. The announcement and the QwenCloud documentation publish no benchmark scores, no latency figures and no interruption-accuracy numbers, and Argo has not run the service. Some press coverage quotes scores, but we found no primary page that states them, so we leave them out.
+      </P>
+      <H2>How do you connect to it?</H2>
+      <P>
+        The developer guide starts every integration with a WebSocket connection, a long-lived two-way channel between your app and the service. You can send audio over that same connection, or keep it as a control channel and carry the audio over WebRTC (the browser&apos;s real-time media standard) or the AOQ client SDK. The quickstart sends 16 kHz, 16-bit, mono audio and receives 24 kHz audio back. Its example sets turn detection to <code>duplex</code> and delegation to <code>client</code>.
+      </P>
+      <P>
+        The same quickstart names its speaking model as <code>qwen-audio-4.0-realtime-preview</code>, while the connection URL selects <code>qwen-audio-3.1-live</code>. In other words, the service ID and the foreground model are set separately. The guide also notes that an older WebSocket path, <code>/api-ws/v1/realtime</code>, still works but is no longer maintained, and that new work should use <code>/api-ws/v1/live</code>.
+      </P>
+      <H2>What does it cost?</H2>
+      <P>
+        QwenCloud&apos;s price page says Qwen-Audio-Live &quot;is billed per second of session duration.&quot; The Singapore price for <code>qwen-audio-3.1-live</code> is USD 0.000710 per second, and the China North 2 (Beijing) price is USD 0.000471 per second. A free quota of 36,000 seconds (10 hours), valid for 90 days, applies in Singapore only. At the Singapore rate, one hour of connected time comes to about USD 2.56, our arithmetic from the published price.
+      </P>
+      <P>
+        What the meter counts is the part to plan around: <strong>silence and idle time are billed</strong>. Each session is billed for at least 3 seconds, and billing &quot;continues during text message transmission, silence, or idle periods within a session.&quot; The developer guide adds that a session has no maximum duration. When QwenCloud calls a backend model in Responses mode, that model&apos;s token usage is billed separately.
+      </P>
+      <Figure
+        src="/blog/qwen-audio-3-1-live-7.jpg"
+        alt="QwenCloud model prices page with the Qwen-Audio-Live per-second billing paragraph highlighted"
+        width={1920}
+        height={1082}
+        caption="QwenCloud bills Qwen-Audio-Live per second of session time, including silence and idle periods. Screenshot: QwenCloud docs."
+      />
+      <Figure
+        src="/blog/qwen-audio-3-1-live-8.jpg"
+        alt="Diagram: one voice session billed per second across speaking, replying, silence and idle time, with backend model usage billed separately"
+        width={1920}
+        height={1080}
+        caption="What the per-second meter counts, from QwenCloud pricing documentation. Argo diagram."
+      />
+      <P>
+        An independent write-up from i10X News Desk reads the same pricing page and draws a practical conclusion: an app that never sends the close event keeps billing, so it recommends closing sessions on the server after an idle period. The service reports <code>usage.seconds</code> every 5 seconds, which gives you a number to alert on.
+      </P>
+      <H2>What should you check before building on it?</H2>
+      <P>
+        Treat the design as documented and the quality as untested. A few concrete steps follow from the sources:
+      </P>
+      <UL items={[
+        <>Decide which mode you need. Pick Client mode if your own agent or business API must run the task, and Responses mode if you want QwenCloud to call a backend model for you.</>,
+        <>Write the backend instructions yourself in Responses mode, since none are supplied.</>,
+        <>Close sessions on your server and track usage seconds, because silence is billed.</>,
+        <>Run your own call tests for interruptions, pauses and task hand-offs. No published latency or accuracy figure covers your accent, noise level or tools.</>,
+        <>The Live documentation lists no supported languages or voices. Verify the ones you need with QwenCloud.</>,
+      ]} />
+      <P>
+        Qwen-Audio-3.1-Live is a clear statement of where voice assistants are heading: a voice that stays in the conversation while the work happens elsewhere. You can read the <A href="https://x.com/Alibaba_Qwen/status/2127335657353969688">announcement</A>, the <A href="https://www.qwencloud.com/models/qwen-audio-3.1-live?region=ap-southeast-1">QwenCloud model page</A> and the <A href="https://docs.qwencloud.com/developer-guides/speech/qwen-audio-live">developer guide</A> yourself, and follow along at https://x.com/myargoquest.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "qwen-audio-3-1-live",
+    title: "How Qwen-Audio-3.1-Live talks while a background model works",
+    description: "Qwen-Audio-3.1-Live pairs a full-duplex voice model with a background model or your own agent. Here is how it works and what its docs say it costs.",
+    category: "ai-news",
+    date: "December 1, 2026",
+    isoDate: "2026-12-01T03:04",
+    readingTime: "8 min read",
+    image: "/blog/qwen-audio-3-1-live-1.jpg",
+    Content: QwenAudio31LiveContent,
+  },
   {
     slug: "claude-code-auto-mode",
     title: "Claude Code auto mode: how a classifier replaces permission prompts",
