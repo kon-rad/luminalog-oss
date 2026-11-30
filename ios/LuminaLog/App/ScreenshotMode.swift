@@ -1,0 +1,204 @@
+#if DEBUG
+import SwiftUI
+
+/// DEBUG-only screenshot mode for the UI-review pipeline (the `ios-screenshots`
+/// vault skill). Compiled out of release builds.
+///
+/// Launch with `-argo-shots -shot-route <id>` and the app skips Firebase,
+/// the key / consent / paywall gates and the network: it wires `AppServices.mocks()`
+/// (seeded `MockData`) and renders exactly one screen, named by the route id.
+/// Optional: `-shot-dark` forces dark mode.
+///
+/// Route ids are the `ID` column of `Areas/argo/argo-apps/argo/ui-review/screens.md`;
+/// keep both in step when a screen is added.
+enum ScreenshotMode {
+
+    static var isEnabled: Bool {
+        CommandLine.arguments.contains("-argo-shots")
+    }
+
+    /// Value following `-shot-route`, e.g. `home` or `entry-detail-main`.
+    static var route: String {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "-shot-route"), i + 1 < args.count else { return "home" }
+        return args[i + 1]
+    }
+
+    static var forceDark: Bool { CommandLine.arguments.contains("-shot-dark") }
+}
+
+/// Renders one screen for the current `-shot-route`.
+struct ScreenshotHost: View {
+
+    @EnvironmentObject private var services: AppServices
+    @StateObject private var chrome = AppChrome()
+    @StateObject private var reminders = ReminderCoordinator()
+    @State private var tab: AppTab = .home
+    private let onboardingStore = OnboardingStore()
+
+    var body: some View {
+        ZStack {
+            Color.appBackground.ignoresSafeArea()
+            content(for: ScreenshotMode.route)
+        }
+        .environmentObject(chrome)
+        .environmentObject(reminders)
+        .preferredColorScheme(ScreenshotMode.forceDark ? .dark : nil)
+    }
+
+    private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
+
+    @ViewBuilder
+    private func content(for route: String) -> some View {
+        switch route {
+
+        // MARK: Onboarding and auth
+        case "onboarding":
+            OnboardingView(store: onboardingStore, speech: services.speech, onComplete: {})
+        case "sign-in":
+            SignInView()
+        case "ai-consent":
+            AIConsentView(onAgree: {})
+
+        // MARK: Tabs
+        case "home": tabShell(.home)
+        case "journal-list": tabShell(.journal)
+        case "chat-list": tabShell(.chats)
+        case "settings": tabShell(.settings)
+
+        // MARK: Journal entries
+        case "entry-detail-main": entry("demo-entry-01", tab: .main)
+        case "entry-detail-insights": entry("demo-entry-01", tab: .insights)
+        case "entry-detail-prompts": entry("demo-entry-01", tab: .prompts)
+        case "entry-detail-voice": entry("demo-entry-02", tab: .main)
+        case "entry-detail-image": entry("demo-entry-04", tab: .main)
+        case "entry-detail-video": entry("demo-entry-06", tab: .main)
+        case "create-entry":
+            CreateEntryView(request: CreateEntryRequest(promptText: MockData.cannedDailyPrompt), services: services)
+        case "search":
+            NavigationStack {
+                SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
+                           media: services.media, onPrompt: noPrompt)
+            }
+
+        // MARK: Chats and calls
+        case "chat-text":
+            NavigationStack {
+                ChatView(chatId: "demo-chat-01", kind: .text, title: "Chat",
+                         chats: services.chats, ai: services.ai, speech: services.speech)
+            }
+        case "voice-call":
+            VoiceCallView(voice: services.voice, chats: services.chats, credits: services.credits,
+                          onViewTranscript: { _ in })
+        case "voice-call-detail":
+            NavigationStack {
+                VoiceCallDetailView(chatId: "demo-chat-02", repository: services.chats,
+                                    media: services.media, importer: nil)
+            }
+        case "call-voice-picker":
+            NavigationStack { CallVoiceSelectionView(inCall: false) }
+
+        // MARK: Insights and story
+        case "insights":
+            NavigationStack { InsightsView(journals: services.journals) }
+        case "constellation":
+            NavigationStack {
+                JournalConstellationView(journals: services.journals, profiles: services.profiles,
+                                         ai: services.ai, media: services.media, onPrompt: noPrompt)
+            }
+        case "mirror-detail":
+            NavigationStack { MirrorDetailView(id: "demo-mirror", repository: services.encouragements) }
+        case "life-story":
+            NavigationStack { LifeStoryView(services: services) }
+        case "daily-report":
+            NavigationStack {
+                DailyInsightsReportView(ai: services.ai, reports: services.dailyReports, date: nil,
+                                        failedReports: services.failedReports)
+            }
+
+        // MARK: Settings and account
+        case "profile-edit":
+            NavigationStack {
+                ProfileEditView(viewModel: ProfileEditViewModel(
+                    profiles: services.profiles, media: services.media, speech: services.speech))
+            }
+        case "config-settings":
+            NavigationStack { ConfigSettingsView(profile: MockData.profile, profiles: services.profiles) }
+        case "credits":
+            NavigationStack { CreditsView(credits: services.credits) }
+        case "user-facts":
+            NavigationStack {
+                UserFactsView(viewModel: UserFactsViewModel(services: services))
+            }
+        case "story":
+            NavigationStack { StoryView(onPrompt: noPrompt) }
+        case "inbox":
+            NavigationStack { InboxListView(viewModel: InboxViewModel(inboxService: services.inboxService)) }
+        case "daily-messages":
+            NavigationStack { DailyMessagesHistoryView(repository: services.encouragements) }
+        case "profile":
+            NavigationStack {
+                ProfileDetailView(viewModel: ProfileViewModel(
+                    auth: services.auth, profiles: services.profiles, subscriptions: services.subscriptions,
+                    credits: services.credits, media: services.media, speech: services.speech))
+            }
+        case "leaderboard":
+            NavigationStack {
+                LeaderboardView(service: services.leaderboard, currentUserId: MockData.userId)
+            }
+
+        default:
+            VStack(spacing: 12) {
+                Text("Unknown screenshot route").font(.headline)
+                Text(route).font(.system(.body, design: .monospaced))
+            }
+        }
+    }
+
+    private func entry(_ id: String, tab: JournalDetailTab) -> some View {
+        NavigationStack {
+            JournalDetailView(
+                entryId: id, journals: services.journals, profiles: services.profiles,
+                ai: services.ai, media: services.media, onPrompt: noPrompt, initialTab: tab)
+        }
+    }
+
+    /// A tab's root view above the real bottom bar, mirroring `RootView`.
+    @ViewBuilder
+    private func tabShell(_ selected: AppTab) -> some View {
+        Group {
+            switch selected {
+            case .home:
+                HomeView(
+                    journals: services.journals, profiles: services.profiles, ai: services.ai,
+                    soul: services.soul, media: services.media, dailyReports: services.dailyReports,
+                    failedReports: services.failedReports, activity: services.activity,
+                    drafts: services.drafts, onStartJournaling: { _ in }, onShowMore: {},
+                    onPrompt: noPrompt, onResumeDraft: { _ in }, onRetryProcessing: { _ in },
+                    onStartJournalChat: { _, _, _ in })
+            case .journal:
+                JournalListView(
+                    journals: services.journals, profiles: services.profiles, ai: services.ai,
+                    media: services.media, onPrompt: noPrompt, onRetryProcessing: { _ in },
+                    onStartJournalChat: { _, _, _ in })
+            case .chats:
+                ChatListView(
+                    chats: services.chats, ai: services.ai, speech: services.speech,
+                    voice: services.voice, credits: services.credits, api: services.api,
+                    journals: services.journals, profiles: services.profiles, media: services.media,
+                    voiceRecordingImporter: services.voiceRecordingImporter)
+            case .settings:
+                SettingsView(
+                    auth: services.auth, profiles: services.profiles,
+                    subscriptions: services.subscriptions, credits: services.credits,
+                    media: services.media, speech: services.speech, reminders: reminders,
+                    leaderboard: services.leaderboard, ai: services.ai, soul: services.soul,
+                    encouragements: nil, onResumeDraft: { _ in }, onPrompt: noPrompt)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AppTabBar(selectedTab: .constant(selected), onCreateTapped: {})
+        }
+    }
+}
+#endif
