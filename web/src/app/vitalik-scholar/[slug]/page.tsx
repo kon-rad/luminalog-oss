@@ -7,8 +7,8 @@ export function generateStaticParams() {
   return scholarPosts.map((p) => ({ slug: p.slug }))
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const post = getScholarPost(params.slug)
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const post = getScholarPost((await params).slug)
   if (!post) return { title: 'Not found, Argo' }
   return {
     title: `${post.title}, Vitalik Scholar`,
@@ -17,8 +17,8 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
   }
 }
 
-export default function ScholarPostPage({ params }: { params: { slug: string } }) {
-  const post = getScholarPost(params.slug)
+export default async function ScholarPostPage({ params }: { params: Promise<{ slug: string }> }) {
+  const post = getScholarPost((await params).slug)
   if (!post) notFound()
   return <ScholarPostView post={post} />
 }

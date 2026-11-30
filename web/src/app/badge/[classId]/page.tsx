@@ -1,12 +1,12 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, use } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { useCourseBadge, basescanBadgeUrl, type CourseBadge } from '@/lib/useCourseBadge'
 
-// Next.js 14: a client page receives `params` as a plain prop object.
-export default function BadgeClaimPage({ params }: { params: { classId: string } }) {
-  const { classId } = params
+// Next 16: a client page receives `params` as a Promise; unwrap it with use().
+export default function BadgeClaimPage({ params }: { params: Promise<{ classId: string }> }) {
+  const { classId } = use(params)
   const { user, signInWithGoogle, signInWithApple } = useAuth()
   const { data, loading, error, reload, submit, mint } = useCourseBadge(classId)
 

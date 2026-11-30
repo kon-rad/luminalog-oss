@@ -24,8 +24,8 @@ async function fetchSoul(tokenId: string): Promise<PublicSoul | null> {
   }
 }
 
-export async function generateMetadata({ params }: { params: { tokenId: string } }): Promise<Metadata> {
-  const soul = await fetchSoul(params.tokenId)
+export async function generateMetadata({ params }: { params: Promise<{ tokenId: string }> }): Promise<Metadata> {
+  const soul = await fetchSoul((await params).tokenId)
   const title = soul ? `Argo Soul #${soul.tokenId}` : 'Argo Soul'
   const description = soul
     ? `A constellation of ${soul.stars} ${soul.stars === 1 ? 'star' : 'stars'}, grown from journaling.`
@@ -42,8 +42,8 @@ export async function generateMetadata({ params }: { params: { tokenId: string }
 const PAGE_BG =
   'radial-gradient(130% 120% at 50% 0%, #211d4a 0%, #16123a 26%, #0d0a24 52%, #06050f 82%, #030308 100%)'
 
-export default async function SoulPage({ params }: { params: { tokenId: string } }) {
-  const soul = await fetchSoul(params.tokenId)
+export default async function SoulPage({ params }: { params: Promise<{ tokenId: string }> }) {
+  const soul = await fetchSoul((await params).tokenId)
 
   return (
     <div
