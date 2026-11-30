@@ -10,20 +10,17 @@ const mocks = vi.hoisted(() => ({
   s3Send: vi.fn(async () => ({
     Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) },
   })),
-  transcribeWithDeepgram: vi.fn(async () => 'deepgram transcript'),
   transcribeAudio: vi.fn(async () => 'whisper transcript'),
 }))
-const { s3Send, transcribeWithDeepgram, transcribeAudio } = mocks
+const { s3Send, transcribeAudio } = mocks
 
 vi.mock('../services/s3', () => ({ s3: { send: mocks.s3Send } }))
 vi.mock('../services/aiClient', () => ({
-  transcribeWithDeepgram: mocks.transcribeWithDeepgram,
   transcribeAudio: mocks.transcribeAudio,
 }))
 
 vi.mock('../config', () => ({
   config: { AWS_S3_BUCKET: 'test-bucket' },
-  deepgramEnabled: () => true,
 }))
 
 /* Minimal in-memory Firestore stand-in: documents keyed by path, with the
@@ -91,7 +88,6 @@ beforeEach(() => {
   docs.clear()
   state.existsOverride = null
   vi.clearAllMocks()
-  transcribeWithDeepgram.mockResolvedValue('deepgram transcript')
   transcribeAudio.mockResolvedValue('whisper transcript')
   s3Send.mockResolvedValue({ Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) } })
 })
@@ -205,14 +201,14 @@ describe('createAnswerHandler', () => {
     mimeType: 'audio/webm',
   }
 
-  it('persists the answer with the Deepgram transcript', async () => {
+  it('persists the answer with the Whisper transcript', async () => {
     seedRoom('ABC234')
     const req: any = { uid: 'u1', token: TOKEN, params: { code: 'ABC234' }, body }
     const res = mockRes()
     await createAnswerHandler(req, res)
     expect(res.statusCode).toBe(200)
     const saved = docs.get(`cardGameRooms/ABC234/answers/${answerId}`)
-    expect(saved.transcript).toBe('deepgram transcript')
+    expect(saved.transcript).toBe('whisper transcript')
     expect(saved.transcriptStatus).toBe('ready')
     expect(saved.prompt).toBe('What did you believe at 25?')
   })
@@ -249,33 +245,10 @@ describe('createAnswerHandler', () => {
     expect(res.statusCode).toBe(403)
   })
 
-  // Deepgram has been observed returning HTTP 200 with an empty transcript on a
-  // real recording. That silent failure must not reach the archive as an empty
-  // answer, so it falls through to Whisper exactly as transcribeClip does.
-  it('falls back to Whisper when Deepgram returns an empty transcript', async () => {
-    seedRoom('ABC234')
-    transcribeWithDeepgram.mockResolvedValue('   ')
-    const req: any = { uid: 'u1', token: TOKEN, params: { code: 'ABC234' }, body }
-    const res = mockRes()
-    await createAnswerHandler(req, res)
-    expect(transcribeAudio).toHaveBeenCalled()
-    expect(docs.get(`cardGameRooms/ABC234/answers/${answerId}`).transcript).toBe('whisper transcript')
-  })
-
-  it('falls back to Whisper when Deepgram throws', async () => {
-    seedRoom('ABC234')
-    transcribeWithDeepgram.mockRejectedValue(new Error('deepgram down'))
-    const req: any = { uid: 'u1', token: TOKEN, params: { code: 'ABC234' }, body }
-    const res = mockRes()
-    await createAnswerHandler(req, res)
-    expect(docs.get(`cardGameRooms/ABC234/answers/${answerId}`).transcript).toBe('whisper transcript')
-  })
-
   // The audio is the artifact that matters. A transcription outage must never
   // cost the table the recording it just made.
-  it('still persists the answer when every transcriber fails', async () => {
+  it('still persists the answer when transcription fails', async () => {
     seedRoom('ABC234')
-    transcribeWithDeepgram.mockRejectedValue(new Error('deepgram down'))
     transcribeAudio.mockRejectedValue(new Error('whisper down'))
     const req: any = { uid: 'u1', token: TOKEN, params: { code: 'ABC234' }, body }
     const res = mockRes()

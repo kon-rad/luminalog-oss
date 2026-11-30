@@ -161,12 +161,6 @@ export const schema = z.object({
   // rejecting. OPTIONAL: with no key the guard degrades to Firestore-only
   // rather than to an outage.
   REVENUECAT_REST_API_KEY: z.string().optional(),
-  // Deepgram powers voice/video JOURNAL-ENTRY transcription (higher accuracy than
-  // Whisper on real recordings with pauses). OPTIONAL: when the key is absent the
-  // clip endpoint falls back to Together Whisper, so adding this never breaks a
-  // deploy. Text-field dictation stays on-device (Apple Speech) — unaffected.
-  DEEPGRAM_API_KEY: z.string().optional(),
-  DEEPGRAM_MODEL: z.string().default('nova-3'),
   // PostHog product analytics. BOTH optional, and that is load-bearing: a newly
   // required env var missing from the droplet `.env` crash-loops the process
   // into a 502 even when the build succeeds (see CLAUDE.md). With either unset,
@@ -223,10 +217,6 @@ export function enforceAiConsentEnabled(): boolean {
 }
 
 /**
- * True when a Deepgram API key is configured. When false, journal-entry clip
- * transcription falls back to Together Whisper (previous behavior).
- */
-/**
  * True when Pro enforcement is enabled (ENFORCE_PRO set to a truthy string:
  * `1`/`true`/`yes`/`on`). When false, the production default, `requirePro` is a
  * no-op pass-through and the AI routes behave exactly as they do today.
@@ -243,10 +233,6 @@ export function enforceProEnabled(): boolean {
  */
 export function posthogEnabled(): boolean {
   return Boolean(config.POSTHOG_API_HOST && config.POSTHOG_PROJECT_API_KEY)
-}
-
-export function deepgramEnabled(): boolean {
-  return Boolean(config.DEEPGRAM_API_KEY)
 }
 
 export function chainEnabled(): boolean {

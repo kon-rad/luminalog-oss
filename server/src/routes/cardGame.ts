@@ -4,9 +4,9 @@ import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
-import { config, deepgramEnabled } from '../config'
+import { config } from '../config'
 import { s3 } from '../services/s3'
-import { transcribeWithDeepgram, transcribeAudio } from '../services/aiClient'
+import { transcribeAudio } from '../services/aiClient'
 
 /**
  * Card game: public, attributed, spoken answers to a shared deck of prompts.
@@ -179,25 +179,9 @@ async function fetchObject(s3Key: string): Promise<Buffer> {
   return Buffer.from(bytes)
 }
 
-/** Deepgram first, Whisper as the fallback. Deepgram has been observed
- *  returning HTTP 200 with an empty transcript on a real recording, so an empty
- *  result is treated as a failure exactly as transcribeClip.ts treats it. */
-async function transcribe(buffer: Buffer, contentType: string): Promise<string> {
-  let text = ''
-  if (deepgramEnabled()) {
-    try {
-      text = await transcribeWithDeepgram(buffer, contentType)
-    } catch (err) {
-      console.error('[cardgame] Deepgram failed, falling back to Whisper:', err)
-    }
-    if (!text.trim()) {
-      console.warn('[cardgame] Deepgram returned empty, trying Whisper')
-      text = await transcribeAudio(buffer, 'answer.webm')
-    }
-  } else {
-    text = await transcribeAudio(buffer, 'answer.webm')
-  }
-  return text
+/** Transcribe a recorded answer with Whisper (Deepgram is no longer used). */
+async function transcribe(buffer: Buffer, _contentType: string): Promise<string> {
+  return transcribeAudio(buffer, 'answer.webm')
 }
 
 export async function createAnswerHandler(req: Request, res: Response): Promise<void> {
