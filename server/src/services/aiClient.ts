@@ -141,7 +141,7 @@ const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504])
 const RETRY_ATTEMPTS = 3
 const RETRY_BASE_BACKOFF_MS = 250
 const REQUEST_TIMEOUT_MS = 30_000
-// Transcription runs Whisper/Deepgram over a whole recording, which legitimately
+// Transcription runs Whisper over a whole recording, which legitimately
 // takes far longer than a chat turn — a multi-minute voice memo can exceed 30 s.
 // Use a generous per-attempt bound so a slow-but-working transcription isn't
 // aborted and turned into a spurious failure.
@@ -325,43 +325,6 @@ export async function transcribeAudio(
     return transcribeAudioVenice(buffer, filename, opts)
   }
   return transcribeAudioTogether(buffer, filename, opts)
-}
-
-type DeepgramResponse = {
-  results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> }
-}
-
-/**
- * Transcribe a recorded clip with Deepgram's pre-recorded API (used for voice/
- * video journal entries — higher accuracy than Whisper on real recordings).
- * Sends the raw audio bytes with their Content-Type; `smart_format` adds
- * punctuation/casing. Throws on a non-2xx so the caller can fall back to Whisper.
- */
-export async function transcribeWithDeepgram(
-  buffer: Buffer,
-  contentType = 'audio/m4a',
-  opts: RetryOpts = {},
-): Promise<string> {
-  if (!config.DEEPGRAM_API_KEY) throw new Error('Deepgram not configured')
-  // Normalize the m4a container to the MIME Deepgram expects; pass others through.
-  const mime = contentType === 'audio/m4a' ? 'audio/mp4' : contentType
-  const params = new URLSearchParams({ model: config.DEEPGRAM_MODEL, smart_format: 'true', punctuate: 'true' })
-
-  // Retry transient 429/5xx + network/timeout blips before throwing (which lets the
-  // caller fall back to Whisper only on a genuine, non-transient Deepgram failure).
-  const res = await fetchWithRetry(`https://api.deepgram.com/v1/listen?${params.toString()}`, () => ({
-    method: 'POST',
-    headers: { Authorization: `Token ${config.DEEPGRAM_API_KEY}`, 'Content-Type': mime },
-    body: buffer,
-  }), { timeoutMs: TRANSCRIBE_TIMEOUT_MS, ...opts })
-  if (!res.ok) {
-    throw new Error(`Deepgram transcribe error ${res.status}: ${await res.text()}`)
-  }
-  const data = (await res.json()) as DeepgramResponse
-  const transcript = (data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '').trim()
-  const words = transcript ? transcript.split(/\s+/).length : 0
-  console.log(`[transcribeDeepgram] model=${config.DEEPGRAM_MODEL} words=${words}`)
-  return transcript
 }
 
 /**
