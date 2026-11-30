@@ -19200,7 +19200,146 @@ function TidalAiMusicBanDecember2026Content() {
   )
 }
 
+/* ── Post: How Plato's Key lets one LLM use another model's factual-recall key ── */
+function PlatosKeyHowLlmsShareFactualRecallContent() {
+  return (
+    <>
+      <P>
+        Ask a language model for the capital of Germany and it answers Berlin. Replace its internal signal for “Germany” with a translated signal from another model that read “France”. The recipient still has its own weights. Yet its answer can change to Paris.
+      </P>
+      <P>
+        <A href="https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key">Plato&apos;s Key</A> tests this scenario. Vivien Cheng, Jerry Liu, Morris Yau and Chris Ré at Hazy Research published it on November 25, 2026. They fit a small mathematical map between independently trained language models, then test whether a recipient can actually use the donor&apos;s internal signal. It is a more demanding question than whether two models&apos; representations merely look alike.
+      </P>
+      <P>
+        Earlier, <A href="https://myargoquest.com/blog/platonic-representation-jepa">we explained a theorem about the Platonic Representation Hypothesis and JEPAs</A>. That work studied when separately trained models can learn aligned representations. Plato&apos;s Key asks a different, operational question about autoregressive language models: if a representation is mapped into another model&apos;s coordinates, does it change what that second model recalls?
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-1.jpg"
+        alt="Hazy Research report introduction highlighting the rotation and global scale used to map representations"
+        width={1800}
+        height={1125}
+        priority
+        caption="The original report introduces the rotation and scale. Screenshot: Hazy Research."
+      />
+      <H2>What is the key?</H2>
+      <P>
+        A language model does not look up “France” in a literal database table. As it reads a prompt, it turns each token into a changing list of numbers called a hidden state. The authors focus on the state at the last token of a subject. In their factual-recall setup, that state acts like a <strong>key</strong>: later layers use it to retrieve an answer from the recipient model&apos;s own weights.
+      </P>
+      <P>
+        This key-and-lock analogy works well, but it has a limit. The model does not store a single neat card marked “Paris”. Information is distributed through layers and tokens. Swapping one state therefore need not force every answer to change. The authors use a within-model self-swap as a reference, and even that succeeds only 55% of the time at the median across their model pairs.
+      </P>
+      <P>
+        In the cross-model test, model A supplies the state it built at “France”. A map converts that state into model B&apos;s coordinate system. The researchers place the converted state where B&apos;s “Germany” state would have been, then let B&apos;s later layers finish the answer. When B says Paris, the donor&apos;s representation has done functional work inside the recipient.
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-2.jpg"
+        alt="Diagram showing a donor France state rotated and scaled before the recipient retrieves Paris"
+        width={1600}
+        height={900}
+        caption="A mapped donor key is swapped into a recipient with frozen weights. Diagram: Argo."
+      />
+      <H2>How do they translate between models?</H2>
+      <P>
+        The map has two parts: a rotation and one global scale. Picture two maps of the same city drawn with different orientations and sizes. If the street patterns match, turning and resizing one map can align it with the other. Here the “streets” are hidden-state vectors, lists of numbers from the two models.
+      </P>
+      <P>
+        To fit that transformation, the authors collect fewer than 5,000 training facts that both models already recall. They center the corresponding key vectors, calculate an orthogonal Procrustes map using singular-value decomposition, and choose one scale that matches the recipient&apos;s overall spread. The fit is closed-form: it solves the alignment directly rather than training another neural network with gradient descent. “Rotation” here can also include a reflection or a map between different hidden widths.
+      </P>
+      <P>
+        Neither base model&apos;s weights change. The map still needs shared calibration facts, and the experiment needs access to internal hidden states and a chosen swap layer. This is not something an ordinary chat prompt can do to two hosted models through their text APIs.
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-3.jpg"
+        alt="Hazy Research method section showing the closed-form map and shared training facts"
+        width={1800}
+        height={1125}
+        caption="The map uses a rotation, one scale and fewer than 5,000 shared training facts. Screenshot: Hazy Research."
+      />
+      <H2>Did the recipient actually use the donor&apos;s key?</H2>
+      <P>
+        The authors tested 20 model pairs drawn from 12 base LLMs in eight families, from 1.5 billion to 27 billion parameters. Their factual set contained 8,800 facts across 16 relations, such as capitals and authors. Subjects were separated into training, validation and test sets. For the transfer result, they counted held-out facts that both models could recall on their own before the swap.
+      </P>
+      <P>
+        With the mapped donor key, median transfer accuracy was <strong>41%</strong> across the 20 pairs, ranging from 34% to 46%. The recipient self-swap reference reached a 55% median. That reference matters: even swapping a model&apos;s own key for France into its own Germany prompt does not always make the final answer flip, because other tokens and layers still carry information about Germany. The 41% measures success in this specific intervention on facts both models already knew, not a general improvement in question-answering accuracy.
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-4.jpg"
+        alt="Hazy Research results section highlighting the 41 percent mapped transfer result"
+        width={1800}
+        height={1125}
+        caption="The authors report a 41% median cross-model transfer result. Screenshot: Hazy Research."
+      />
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-5.jpg"
+        alt="Bar chart comparing the 41 percent cross-model result and 55 percent self-swap reference"
+        width={1600}
+        height={900}
+        caption="Median accuracy across 20 model pairs on eligible held-out facts. Diagram: Argo."
+      />
+      <P>
+        One revealing control is about where to swap. The researchers compared choosing layers by geometric similarity with choosing them by functional transfer on a validation set. Geometric nearest-neighbor similarity selected layers that reached only 4.5% median transfer accuracy. The lesson is concrete: two spaces can look similar under a geometry metric without providing the right place for one model&apos;s signal to work inside another.
+      </P>
+      <H2>Can the maps chain across models?</H2>
+      <P>
+        If A&apos;s keys can be mapped into B, and B&apos;s into C, perhaps A can communicate with C by composing those two maps. In the authors&apos; test of 47 such chains, the chained map retained a median 99% of the accuracy of a direct A-to-C map on held-out facts all three models recalled. The middle model did not need to run during that composed transfer. This result supports the possibility of shared structure across models without proving that every LLM has one universal latent language.
+      </P>
+      <P>
+        They also compressed the mapping problem. Using the top 256 principal components per model retained a median 74% of full-map transfer accuracy; using just 16 retained 4%. Principal components are directions that capture variation in the vectors. The result says useful transfer survives substantial dimensional reduction in this test. It does not yet measure a deployed inference-speed or cost saving.
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-6.jpg"
+        alt="Diagram showing the A to B to C map composition and its measured relative transfer accuracy"
+        width={1600}
+        height={900}
+        caption="Chained maps retained a median 99% of direct-map transfer accuracy. Diagram: Argo."
+      />
+      <H2>Can a borrowed key rescue a missed fact?</H2>
+      <P>
+        The authors also examined cases where a donor knew a fact and the recipient missed it. They call a miss a “dark memory” only if the recipient can reach the correct answer by another check: with a few examples, a paraphrased prompt, or by ranking the correct answer first among alternatives. Of 2,600 misses tested, 1,463, or 56%, met that definition.
+      </P>
+      <P>
+        Swapping in a mapped donor key recovered 267 of those 1,463 dark memories, or <strong>18%</strong>. The controls recovered no more than 1.1%. In the report&apos;s example, a recipient initially names the wrong director of *Interstellar*, then retrieves Christopher Nolan after receiving a mapped donor key. The experiment suggests some recall failures come from how a stored fact is accessed, not simply from the absence of the fact in the weights.
+      </P>
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-7.jpg"
+        alt="Hazy Research report section defining dark memories and reporting 18 percent recovery"
+        width={1800}
+        height={1125}
+        caption="The report defines the tested subset and its 18% recovery result. Screenshot: Hazy Research."
+      />
+      <Figure
+        src="/blog/platos-key-how-llms-share-factual-recall-8.jpg"
+        alt="Flow diagram showing 2600 misses, 1463 defined dark memories and 267 recovered answers"
+        width={1600}
+        height={900}
+        caption="The 18% result applies to the defined dark-memory subset. Diagram: Argo."
+      />
+      <H2>How can builders test functional transfer?</H2>
+      <P>
+        The immediate reusable idea is a test, not a plug-in: if two models&apos; internals appear aligned, test whether a mapped state <strong>works</strong> inside the recipient on held-out tasks. Keep calibration facts separate from validation and test subjects, compare against a self-swap and random or shuffled maps, and choose intervention layers by the actual transfer outcome. Similar vectors alone are not enough.
+      </P>
+      <P>
+        The authors name transferring knowledge without retraining and direct communication through latent representations as directions to explore. Their current result is narrower and sharper: frozen language models can sometimes use each other&apos;s mapped factual-recall keys. That turns a philosophical-sounding hypothesis about shared representations into a measurable intervention.
+      </P>
+      <P>
+        Read the <A href="https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key">original Hazy Research report</A> for the figures and methods, and follow <A href="https://myargoquest.com/blog">Argo</A> for the next explainer.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "platos-key-how-llms-share-factual-recall",
+    title: "How Plato's Key lets one LLM use another model's factual-recall key",
+    description: "Hazy Research mapped a hidden state between frozen language models and tested when the recipient could use it to recall a fact.",
+    category: "ai-news",
+    date: "November 28, 2026",
+    isoDate: "2026-11-28T00:18",
+    readingTime: "7 min read",
+    image: "/blog/platos-key-how-llms-share-factual-recall-1.jpg",
+    Content: PlatosKeyHowLlmsShareFactualRecallContent,
+  },
   {
     slug: "tidal-ai-music-ban-december-2026",
     title: "Why Tidal is removing wholly AI-generated music",
