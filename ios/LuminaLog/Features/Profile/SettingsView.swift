@@ -45,6 +45,7 @@ struct SettingsView: View {
     @State private var showConfig = false
     @State private var showUsernameEditor = false
     @State private var showRecordings = false
+    @State private var showSpeechSettings = false
     @State private var showMessageHistory = false
     @State private var showSignOutDialog = false
     @State private var showDeleteExplainerAlert = false
@@ -254,6 +255,9 @@ struct SettingsView: View {
                         onResumeDraft(draftId)
                     }
                 )
+            }
+            .navigationDestination(isPresented: $showSpeechSettings) {
+                ArgoSpeechSettingsView(auth: services.auth)
             }
             .navigationDestination(isPresented: $showMessageHistory) {
                 DailyMessagesHistoryView(repository: services.encouragements)
@@ -983,6 +987,8 @@ struct SettingsView: View {
                 rowDivider
                 recordingsRow
                 rowDivider
+                speechSettingsRow
+                rowDivider
                 subscriptionRow
                 rowDivider
                 aiConfigRow
@@ -1491,6 +1497,30 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Recordings, audio and video not yet in the cloud")
+    }
+
+    private var speechSettingsRow: some View {
+        Button { showSpeechSettings = true } label: {
+            HStack(spacing: Spacing.m) {
+                settingsIcon("text.bubble", tint: .accentWarm)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Speech personalization")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                    Text("Terms, local history and backups")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.6))
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Speech personalization, terms, local history and backups")
     }
 
     private var subscriptionRow: some View {

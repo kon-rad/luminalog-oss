@@ -55,6 +55,9 @@ final class BackgroundEntryProcessor: EntryProcessor {
         let journals: JournalRepository
         let profiles: ProfileRepository
         let ai: AIService
+        /// Optional local speech path; nil in legacy and scripted test setups.
+        var speech: SpeechTranscriber? = nil
+        var auth: AuthService? = nil
         let media: MediaUploader
         let ocr: OCRService
         let transcoder: VideoTranscoder
@@ -562,21 +565,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
             return (joined, anyFailed ? .failed : .ready)
 
         case .voice, .video:
-            // Model 1 (zero-knowledge): the server never persists the audio, but good
-            // transcription needs a real model — so send the still-local recording to the
-            // STATELESS /transcribe-clip endpoint (Deepgram when configured, else
-            // whichever Whisper the server's active provider routes to, transcribed
-            // in memory and discarded) and store the returned text as content. This shares
-            // the clip's plaintext audio with the AI provider for that one request, the same
-            // "you choose what your AI sees" trade-off as chat/summary — see the privacy
-            // audit. Non-ZK builds let server-side Whisper transcribe from S3 after save.
+            // With local speech enabled, transcribe the staged files on device and
+            // never send their plaintext audio to /transcribe-clip. Existing users
+            // retain the stateless server route when the opt-in flag is off.
             if DevFlags.aiModel1 {
                 // Every recording is transcribed in order and the pieces joined, so
                 // an entry made of several recordings reads as one transcript.
-                let clips = job.attachments.audios.compactMap { audio -> (AudioAttachment, Data)? in
-                    guard let data = try? Data(contentsOf: audio.url) else { return nil }
-                    return (audio, data)
-                }
+                let clips = job.attachments.audios
                 guard !clips.isEmpty else {
                     // Video-only or unreadable audio: don't leave the entry stuck "transcribing".
                     return (typed, typed.isEmpty ? .failed : .ready)
@@ -584,10 +579,23 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 do {
                     var spokenPieces: [String] = []
                     var plausible = true
-                    for (audio, audioData) in clips {
-                        let contentType = AudioContentType.mime(forPathExtension: audio.url.pathExtension)
-                        let spoken = try await deps.ai.transcribeClip(audio: audioData, contentType: contentType)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let localEnabled = UserDefaults.standard.bool(forKey: "argospeech.localFilePilot")
+                    for audio in clips {
+                        let recognized: String
+                        if localEnabled, let speech = deps.speech {
+                            // A resumed draft must never use a different account's terms.
+                            guard deps.auth?.currentUserId == job.userId else {
+                                throw SpeechTranscriberError.notAuthorized
+                            }
+                            recognized = try await speech.transcribeFile(url: audio.url)
+                        } else if localEnabled {
+                            throw SpeechTranscriberError.unavailable
+                        } else {
+                            guard let audioData = try? Data(contentsOf: audio.url) else { continue }
+                            let contentType = AudioContentType.mime(forPathExtension: audio.url.pathExtension)
+                            recognized = try await deps.ai.transcribeClip(audio: audioData, contentType: contentType)
+                        }
+                        let spoken = recognized.trimmingCharacters(in: .whitespacesAndNewlines)
                         // A transcript too short to be plausible for this much audio (a
                         // word or two for a multi-minute clip) is a provider failure, not
                         // a result. Keep the text we got, but mark `.failed` so the

@@ -47,6 +47,9 @@ struct TranscriptRecoverer {
     @discardableResult
     func recover(_ entry: JournalEntry) async -> JournalEntry? {
         guard entry.type == .voice || entry.type == .video else { return nil }
+        // The local speech choice must never silently fall through to the
+        // server's plaintext audio transcription endpoint on retry.
+        guard !UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else { return nil }
         // Prefer the audio attachments (a voice entry can hold several, transcribed
         // in order and joined); fall back to a video file's audio track.
         var clips = entry.media.filter { $0.kind == .audio }
@@ -61,6 +64,7 @@ struct TranscriptRecoverer {
                 let fileURL = try await media.localFileURL(for: clip.s3Key)
                 let data = try Data(contentsOf: fileURL)
                 let contentType = AudioContentType.mime(forPathExtension: (clip.s3Key as NSString).pathExtension)
+                guard !UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else { return nil }
                 let piece = try await ai.transcribeClip(audio: data, contentType: contentType)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 // Reject a result too short to be a plausible transcript of this clip
