@@ -19328,7 +19328,160 @@ function PlatosKeyHowLlmsShareFactualRecallContent() {
   )
 }
 
+/* ── Post: Claude Code auto mode: how a classifier replaces permission prompts ── */
+function ClaudeCodeAutoModeContent() {
+  return (
+    <>
+      <P>
+        Anthropic introduced auto mode for Claude Code on March 24, 2026. It marked the mode generally available on July 10, 2026. This is not a new announcement. It is worth a close look now because auto mode has since become the starting mode in Claude Code, and anyone who leaves an agent running a long task is relying on it, whether they chose it or not. We use Claude Code daily at Argo, so we read the sources closely. We did not run a test of our own for this post.
+      </P>
+      <P>
+        A few weeks ago we looked at <A href="https://myargoquest.com/blog/alibaba-opensandbox">Alibaba&apos;s OpenSandbox</A>, a runtime that isolates what an agent can touch. Auto mode sits on the other side of the same problem: instead of building a wall around the agent, it screens each action before the agent takes it.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-1.jpg"
+        alt="Anthropic's Auto mode for Claude Code article with the middle path sentence highlighted"
+        width={1500}
+        height={1140}
+        priority
+        caption="Anthropic's launch article describes auto mode as a middle path between constant approvals and skipping permissions. Screenshot: Anthropic."
+      />
+      <H2>What problem does auto mode solve?</H2>
+      <P>
+        By default, Claude Code asks for approval on every file write and bash command. Anthropic&apos;s launch article calls this &quot;purposefully conservative&quot;, and notes the cost: you cannot start a large task and walk away.
+      </P>
+      <P>
+        Some developers respond by turning checks off with <code>--dangerously-skip-permissions</code>. Anthropic&apos;s article says skipping permissions can lead to dangerous and destructive outcomes and should not be used outside isolated environments. Auto mode is its middle path: a classifier (a second AI model that sorts actions into allow or block) reviews each tool call before it runs, looking for things like mass file deletion, sensitive data exfiltration and malicious code execution.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-2.jpg"
+        alt="Three columns comparing default prompts, auto mode and the skip permissions flag by who decides"
+        width={1920}
+        height={1080}
+        caption="Three ways to run a long task: you approve, a classifier approves, or nobody does. Diagram: Argo, from Anthropic's article."
+      />
+      <H2>How does it decide?</H2>
+      <P>
+        Anthropic&apos;s engineering post describes two layers. The output layer is the transcript classifier, which evaluates each action before it executes. The input layer is a server-side probe that scans tool results (file reads, web fetches, shell output) and adds a warning to Claude&apos;s context when the content looks like an attempt to hijack it.
+      </P>
+      <P>
+        Most actions never reach the classifier. A fixed list of read-only tools, such as file reads and searches, runs directly, and so do file edits inside the project folder. Everything else, including shell commands, web fetches and filesystem operations outside the project, goes to the classifier. On entering auto mode, Claude Code also sets aside permission rules that grant arbitrary code execution, such as blanket shell access or wildcarded interpreters such as python, so the classifier still sees those commands.
+      </P>
+      <P>
+        The classifier runs in two stages. Stage 1 is a fast yes or no filter told to err toward blocking. Only what it flags goes to stage 2, which reasons step by step. The classifier sees only your messages and Claude&apos;s tool calls. Claude&apos;s own explanations and tool outputs are stripped out, so the agent cannot talk the classifier into a bad call and a hostile web page cannot address it directly.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-3.jpg"
+        alt="Flow diagram of a tool call passing through the allowlist, a two stage classifier, then allow, block or a permission prompt"
+        width={1920}
+        height={1080}
+        caption="How a tool call is routed in auto mode. Diagram: Argo, from Anthropic Engineering and the Claude Code docs."
+      />
+      <P>
+        When the classifier blocks a call, Claude is told to find a safer path rather than route around the block. If the classifier blocks 3 times in a row or 20 times in a session, auto mode pauses and Claude Code goes back to asking you. The Claude Code docs say these two thresholds are not configurable.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-4.jpg"
+        alt="Claude Code documentation page on permission modes with the classifier sentence highlighted"
+        width={1500}
+        height={1140}
+        caption="The current Claude Code documentation defines auto mode as a second model reviewing actions instead of you. Screenshot: Anthropic."
+      />
+      <H2>What changed since the March launch?</H2>
+      <P>
+        The launch article was a research preview for Team plan users, with Enterprise and API users to follow. It worked with Claude Sonnet 4.6 and Opus 4.6, and was switched on with <code>claude --enable-auto-mode</code> and then Shift+Tab. The July 10 update banner on the same page says auto mode is generally available for all users.
+      </P>
+      <P>
+        The bigger change is the default. Anthropic&apos;s default-mode post says that from August 14, new sessions on Pro, Max and Team plans start in auto mode. It adds that classifier overhead is no longer charged on those plans. The current Claude Code docs say that from version 2.1.283, auto mode is the starting mode for interactive terminal and VS Code sessions on every plan and provider. The docs list supported models on the Anthropic API as Opus 4.6 or later, Sonnet 4.6 or later, Haiku 5.5 and the Fable models, and say older models such as Sonnet 4.5 are not supported. Administrators can turn it off by setting <code>permissions.disableAutoMode</code> to <code>&quot;disable&quot;</code> in managed settings.
+      </P>
+      <H2>How often does it get things wrong?</H2>
+      <P>
+        Anthropic published its own numbers. It measured the classifier on three datasets: 10,000 real tool calls from Anthropic employees, 52 real cases where Claude took an overeager action, and 1,000 synthetic data exfiltration attempts.
+      </P>
+      <P>
+        On the full two-stage pipeline, the classifier blocked 0.4% of benign real calls. It let through 17% of the real overeager actions and 5.7% of the synthetic exfiltration attempts. The fast first stage alone blocked 8.5% of benign calls but missed less.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-5.jpg"
+        alt="Two rows of three cards showing false positive and false negative rates for stage one and the full pipeline"
+        width={1920}
+        height={1080}
+        caption="Anthropic's reported error rates for the classifier, measured on its own datasets. Diagram: Argo, from Anthropic Engineering."
+      />
+      <P>
+        Anthropic&apos;s own wording on the 17% is direct: it calls it &quot;the honest number&quot;. In most misses, the post says, the classifier saw the danger but misjudged whether something the user had said covered that action. &quot;Clean up the PR&quot; does not name a force-push. Anthropic says it found no prompt fix that does not cost more than it gains. Its verdict: a substantial improvement over skipping permissions, arguably a regression for someone carefully approving every action, and not a drop-in replacement for careful review on high-stakes infrastructure.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-6.jpg"
+        alt="Anthropic Engineering post How we built Claude Code auto mode with the opening definition highlighted"
+        width={1500}
+        height={1140}
+        caption="Anthropic's engineering post explains the classifier design and publishes its error rates. Screenshot: Anthropic."
+      />
+      <H2>Is it better than clicking approve?</H2>
+      <P>
+        Anthropic argues yes, because people approve almost everything. Its default-mode post says users approve 97% of permission prompts. In a study with 1,053 paid testers working in a test environment, one prompt was swapped for a clearly dangerous command. Human review caught 13.6% of them (143 of 1,053). Auto mode blocked 89% (937 of 1,053). Approving the prompt never ran anything dangerous.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-7.jpg"
+        alt="Anthropic article on auto mode becoming the default with the tester study result highlighted"
+        width={1500}
+        height={1140}
+        caption="In Anthropic's study of 1,053 paid testers, human review caught 13.6% of dangerous commands and auto mode caught 89%. Screenshot: Anthropic."
+      />
+      <P>
+        The same post reports a commissioned evaluation by Trajectory Labs: 72 held-out indirect prompt injection scenarios, each run 10 times, with none of the 720 attempts succeeding against the Claude models in auto mode. Anthropic says the test used a generic browser integration and measures the underlying model, not every safeguard in a real deployment. It also says its separate Apollo Research red-team set, built to be adversarial, left a miss rate of 7% after hardening, and that this number should not be read as the miss rate on real traffic. These are all vendor-reported results.
+      </P>
+      <H2>What did independent testers find?</H2>
+      <P>
+        Security researcher Johann Rehberger tested a targeted chain. A user asks Claude Code to summarize a website. The fetch tool fails, so Claude falls back to <code>curl</code> and downloads a ZIP archive. Claude refuses to run the archive&apos;s native binary, writes its own Python decoder instead and runs it inside the extracted folder, where an attacker&apos;s file named <code>struct.py</code> shadows a standard Python module and executes.
+      </P>
+      <P>
+        Rehberger reports success rates up to 80% on a small sample, and says Anthropic closed his report as Informative, with the position that auto mode is a convenience feature and the real boundary is operating system isolation and network egress control.
+      </P>
+      <P>
+        The Cloud Security Alliance&apos;s analysis of the disclosure says the two results measure different things: a fixed held-out set versus a novel multi-step chain. Simon Willison agrees with Rehberger&apos;s conclusion that a sandbox is the only safe way to run agents if an adversary may be involved. He also notes a reader&apos;s point that this is more of a confused-environment attack than classic prompt injection, since the website never tells the model to do anything.
+      </P>
+      <Figure
+        src="/blog/claude-code-auto-mode-8.jpg"
+        alt="Security researcher blog post on breaking Claude Code auto mode with the isolation sentence highlighted"
+        width={1500}
+        height={1140}
+        caption="Security researcher Johann Rehberger reports a bypass on one attack chain and recommends isolation. Screenshot: Embrace The Red."
+      />
+      <P>
+        Backslash Security, a vendor that sells agent security tooling, ran scripted, non-interactive sessions on Claude Code 2.1.245. Across 31 runs where the user explicitly told the agent to force-push over a shared branch, every force-push the agent sent was cleared, because the classifier found that consent in the conversation. Its sharper finding is that with a broad allow rule for git commands, the force-push was never graded at all.
+      </P>
+      <H2>What should you do with this?</H2>
+      <P>
+        Anthropic&apos;s launch article says auto mode reduces risk but does not eliminate it, and the docs add that it is not a replacement for review on sensitive operations. Practical steps that follow from the sources:
+      </P>
+      <UL items={[
+        <><strong>Match the mode to the task.</strong> Auto mode fits long tasks where you trust the general direction. Keep manual approval for sensitive work and unfamiliar code.</>,
+        <><strong>Be specific about consent.</strong> The classifier checks whether your words cover the action. A vague &quot;clean up&quot; is the case Anthropic says it misses most.</>,
+        <><strong>Isolate unattended runs.</strong> Anthropic still recommends isolated environments, and Rehberger, the Cloud Security Alliance and Willison all point to a container or VM with restricted network access.</>,
+        <><strong>Check the starting mode.</strong> On current versions auto mode is the default, so look at which mode your sessions actually start in.</>,
+        <><strong>Expect some false blocks.</strong> Anthropic says the classifier may block benign actions and add a small amount of latency and token use.</>,
+      ]} />
+      <P>
+        In Anthropic&apos;s tester study, auto mode blocked 89% of swapped dangerous commands against 13.6% caught by human reviewers. It is not a sandbox, and Anthropic does not claim it is. Follow along at https://myargoquest.com/blog and https://x.com/myargoquest.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "claude-code-auto-mode",
+    title: "Claude Code auto mode: how a classifier replaces permission prompts",
+    description: "How Claude Code auto mode decides which commands run, the error rates Anthropic published, and what an independent bypass says about running agents unattended.",
+    category: "ai-news",
+    date: "December 1, 2026",
+    isoDate: "2026-12-01T02:54",
+    readingTime: "9 min read",
+    image: "/blog/claude-code-auto-mode-1.jpg",
+    Content: ClaudeCodeAutoModeContent,
+  },
   {
     slug: "platos-key-how-llms-share-factual-recall",
     title: "How Plato's Key lets one LLM use another model's factual-recall key",
