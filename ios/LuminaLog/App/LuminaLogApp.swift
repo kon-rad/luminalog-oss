@@ -53,17 +53,26 @@ struct LuminaLogApp: App {
         // before any view reads it; runs at most once.
         ThemeMode.migrateLegacyIfNeeded()
 
-        FirebaseApp.configure()
-        logger.info("Firebase configured.")
+        // DEBUG-only UI-review screenshot mode: no Firebase, no analytics, mock services.
+        #if DEBUG
+        let screenshotMode = ScreenshotMode.isEnabled
+        #else
+        let screenshotMode = false
+        #endif
 
-        // Product analytics. Inert unless POSTHOG_API_KEY is configured, and it
-        // sends only the closed AnalyticsEvent list, always through our own API.
-        Analytics.start()
+        if !screenshotMode {
+            FirebaseApp.configure()
+            logger.info("Firebase configured.")
+
+            // Product analytics. Inert unless POSTHOG_API_KEY is configured, and it
+            // sends only the closed AnalyticsEvent list, always through our own API.
+            Analytics.start()
+        }
 
         // Built after Firebase is configured; SessionStore shares the same
         // service instances so auth state, profile, and subscription identity
         // stay consistent across the app.
-        let services = AppServices.live()
+        let services = screenshotMode ? AppServices.mocks() : AppServices.live()
         let onboarding = onboardingStore
         _services = StateObject(wrappedValue: services)
         _session = StateObject(wrappedValue: SessionStore(
@@ -79,6 +88,23 @@ struct LuminaLogApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ScreenshotMode.isEnabled {
+                ScreenshotHost()
+                    .environmentObject(services)
+                    .environmentObject(session)
+                    .tint(.accentWarm)
+            } else {
+                liveContent
+            }
+            #else
+            liveContent
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var liveContent: some View {
             Group {
                 switch session.state {
                 case .loading:
@@ -243,7 +269,6 @@ struct LuminaLogApp: App {
                     break
                 }
             }
-        }
     }
 
     // MARK: - ZK migration (phase 1d, temporary — deleted after cutover)
