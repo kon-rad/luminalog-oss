@@ -38,8 +38,8 @@ struct MessageBubble: View {
                     tint: isUser ? .white : .accentWarm
                 )
             }
-                .padding(.horizontal, compact ? Spacing.s + Spacing.xs : Spacing.m)
-                .padding(.vertical, compact ? Spacing.s : Spacing.s + Spacing.xs)
+                .padding(.horizontal, Spacing.s + Spacing.xs)
+                .padding(.vertical, Spacing.s)
                 .background(bubbleShape.fill(fillColor))
                 .overlay {
                     if isFailed {

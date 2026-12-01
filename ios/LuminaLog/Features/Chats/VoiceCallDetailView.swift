@@ -183,17 +183,27 @@ struct VoiceCallDetailView: View {
     }
 
     private var metadataGrid: some View {
-        let duration = viewModel.chat?.recordingDurationSeconds ?? (audio.duration > 0 ? audio.duration : nil)
         let date = viewModel.chat?.createdAt
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Spacing.m) {
             MetadataTile(label: "Words", value: "\(viewModel.wordCount)")
-            MetadataTile(label: "Duration", value: formatDuration(duration))
+            MetadataTile(label: "Duration", value: formatDuration(resolvedDuration))
             MetadataTile(
                 label: "Date",
                 value: date.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "-"
             )
             MetadataTile(label: "Messages", value: "\(viewModel.messages.count)")
         }
+    }
+
+    private var resolvedDuration: Double? {
+        if let s = viewModel.chat?.recordingDurationSeconds, s > 0 { return s }
+        if audio.duration > 0 { return audio.duration }
+        if let first = viewModel.messages.first?.createdAt,
+           let last = viewModel.messages.last?.createdAt {
+            let span = last.timeIntervalSince(first)
+            if span > 0 { return span }
+        }
+        return nil
     }
 
     // MARK: - Transcript tab
@@ -282,25 +292,21 @@ private struct TranscriptMessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(message.role == .user ? "You" : "Argo")
-                .font(.captionText.weight(.semibold))
-                .foregroundStyle(message.role == .user ? Color.accentWarm : Color.textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                Text(message.role == .user ? "You" : "Argo")
+                    .font(.captionText.weight(.semibold))
+                    .foregroundStyle(message.role == .user ? Color.accentWarm : Color.textSecondary)
+                Text(message.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            }
             Text(message.text)
                 .font(.uiBody)
                 .foregroundStyle(Color.textPrimary)
                 .textSelection(.enabled)
-            HStack {
-                Text(message.createdAt, style: .time)
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                Spacer()
-                CopyButton(text: message.text, accessibilityText: "Copy transcript message", iconOnly: true, compact: true)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.s + Spacing.xs)
-        .background(Color.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
+        .padding(.vertical, Spacing.xs)
     }
 }
 

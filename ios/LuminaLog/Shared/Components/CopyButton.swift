@@ -37,14 +37,13 @@ struct CopyButton: View {
         } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .imageScale(.small)
                 if !iconOnly {
                     Text(didCopy ? "Copied" : label)
                 }
             }
             .font(.captionText.weight(.semibold))
             .foregroundStyle(tint)
-            .frame(minWidth: iconOnly ? (compact ? 36 : 44) : nil,
-                   minHeight: compact && iconOnly ? 36 : 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
