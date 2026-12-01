@@ -10,8 +10,8 @@ export function generateStaticParams() {
   return CATEGORIES.map((category) => ({ category }))
 }
 
-export function generateMetadata({ params }: { params: { category: string } }): Metadata {
-  const { category } = params
+export async function generateMetadata({ params }: { params: Promise<{ category: string }> }): Promise<Metadata> {
+  const { category } = await params
   if (!isCategory(category)) return {}
   const { label, subline } = CATEGORY_META[category]
   return {
@@ -21,8 +21,8 @@ export function generateMetadata({ params }: { params: { category: string } }): 
   }
 }
 
-export default function ArticleCategoryPage({ params }: { params: { category: string } }) {
-  const { category } = params
+export default async function ArticleCategoryPage({ params }: { params: Promise<{ category: string }> }) {
+  const { category } = await params
   if (!isCategory(category)) notFound()
   const { label, subline } = CATEGORY_META[category]
   const list = sortedPosts(posts.filter((p) => categoryOf(p) === category))

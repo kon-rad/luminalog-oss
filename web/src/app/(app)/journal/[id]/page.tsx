@@ -11,7 +11,7 @@
 // resolves the key before any authenticated route renders, so this page never
 // mounts without one. That is why there is no key-arrival race to handle.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, use } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { doc, onSnapshot } from 'firebase/firestore'
@@ -63,8 +63,8 @@ function isSummaryStale(entry: Pick<JournalEntry, 'contentEditedAt' | 'summary'>
   return entry.contentEditedAt.getTime() > generatedAt.getTime()
 }
 
-export default function JournalDetailPage({ params }: { params: { id: string } }) {
-  const { id } = params
+export default function JournalDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params)
   const [entry, setEntry] = useState<JournalEntry | null>(null)
   const [status, setStatus] = useState<DetailStatus>('loading')
   const [tab, setTab] = useState<DetailTab>('main')

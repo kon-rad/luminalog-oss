@@ -34,18 +34,12 @@ struct LuminaLogApp: App {
         // Phase-3 cutover — see ADR-0073). So the Model-1 (ZK) path is the default for
         // EVERY build; the non-ZK path no longer exists on the server.
         UserDefaults.standard.register(defaults: [DevFlags.aiModel1Key: true])
-        // Period summaries are parked (ADR-0168): off by default, along with the Story
-        // screen, the Home recap card and the Story Map that read them. Turn them on
-        // for one device from Settings > Developer (debug builds).
-        UserDefaults.standard.register(defaults: [DevFlags.periodSummariesKey: false])
-        UserDefaults.standard.register(defaults: [DevFlags.storyMapKey: false])
         UserDefaults.standard.register(defaults: [DevFlags.userFactsKey: true])
 
         #if DEBUG
-        // Dev mode ON in DEBUG so the SettingsView developer tools (onboarding replay,
-        // daily-report generation, constellation rebuild) are available for testing.
-        // Release builds never reach this branch, so production is unaffected.
-        UserDefaults.standard.register(defaults: [DevFlags.devModeKey: true])
+        // Use the real paywall and credit gates by default on test devices.
+        // Developer bypass tools require an explicit local opt-in in Debug.
+        UserDefaults.standard.register(defaults: [DevFlags.devModeKey: false])
         // Life Story Interview: visible in debug builds until it is device-tested.
         UserDefaults.standard.register(defaults: [DevFlags.lifeInterviewKey: true])
         #endif
@@ -54,17 +48,26 @@ struct LuminaLogApp: App {
         // before any view reads it; runs at most once.
         ThemeMode.migrateLegacyIfNeeded()
 
-        FirebaseApp.configure()
-        logger.info("Firebase configured.")
+        // DEBUG-only UI-review screenshot mode: no Firebase, no analytics, mock services.
+        #if DEBUG
+        let screenshotMode = ScreenshotMode.isEnabled
+        #else
+        let screenshotMode = false
+        #endif
 
-        // Product analytics. Inert unless POSTHOG_API_KEY is configured, and it
-        // sends only the closed AnalyticsEvent list, always through our own API.
-        Analytics.start()
+        if !screenshotMode {
+            FirebaseApp.configure()
+            logger.info("Firebase configured.")
+
+            // Product analytics. Inert unless POSTHOG_API_KEY is configured, and it
+            // sends only the closed AnalyticsEvent list, always through our own API.
+            Analytics.start()
+        }
 
         // Built after Firebase is configured; SessionStore shares the same
         // service instances so auth state, profile, and subscription identity
         // stay consistent across the app.
-        let services = AppServices.live()
+        let services = screenshotMode ? AppServices.mocks() : AppServices.live()
         let onboarding = onboardingStore
         _services = StateObject(wrappedValue: services)
         _session = StateObject(wrappedValue: SessionStore(
@@ -80,6 +83,23 @@ struct LuminaLogApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ScreenshotMode.isEnabled {
+                ScreenshotHost()
+                    .environmentObject(services)
+                    .environmentObject(session)
+                    .tint(.accentWarm)
+            } else {
+                liveContent
+            }
+            #else
+            liveContent
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var liveContent: some View {
             Group {
                 switch session.state {
                 case .loading:
@@ -142,6 +162,12 @@ struct LuminaLogApp: App {
                                 ) {
                                     RootView()
                                         .id(uid)
+                                        // One-time server-RAG migration: ship the local corpus
+                                        // to the server index after key unlock and AI consent
+                                        // have both passed. Resumable and a no-op once latched.
+                                        .task(id: uid) {
+                                            await services.migrateServerIndexIfNeeded()
+                                        }
                                 }
                             }
                         }
@@ -190,13 +216,6 @@ struct LuminaLogApp: App {
                         .task(id: uid) {
                             await checkZKMigration(uid: uid)
                         }
-                        // One-time server-RAG migration: ship the pre-existing local
-                        // corpus to the server index (a no-op once done / for fresh
-                        // installs). Best-effort, off the render path. New entries index
-                        // themselves on save. Once per signed-in user.
-                        .task(id: uid) {
-                            await services.migrateServerIndexIfNeeded()
-                        }
                         .fullScreenCover(item: $migrationPresentation) { presentation in
                             if let migrator = services.keyMigrator {
                                 ZKMigrationView(
@@ -244,7 +263,6 @@ struct LuminaLogApp: App {
                     break
                 }
             }
-        }
     }
 
     // MARK: - ZK migration (phase 1d, temporary — deleted after cutover)

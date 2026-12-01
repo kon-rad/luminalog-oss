@@ -12,6 +12,11 @@ struct CopyButton: View {
     var label: String = "Copy"
     /// VoiceOver label describing what gets copied, e.g. "Copy entry".
     var accessibilityText: String = "Copy"
+    /// Keep the full tap target when a message needs only the copy icon.
+    var iconOnly: Bool = false
+    /// Tighter control for message cards in the voice call detail view.
+    var compact: Bool = false
+    var tint: Color = .accentWarm
 
     @State private var didCopy = false
 
@@ -33,10 +38,12 @@ struct CopyButton: View {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
                     .imageScale(.small)
-                Text(didCopy ? "Copied" : label)
+                if !iconOnly {
+                    Text(didCopy ? "Copied" : label)
+                }
             }
             .font(.captionText.weight(.semibold))
-            .foregroundStyle(Color.accentWarm)
+            .foregroundStyle(tint)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

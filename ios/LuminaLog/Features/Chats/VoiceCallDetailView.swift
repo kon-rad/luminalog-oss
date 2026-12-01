@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct VoiceCallDetailView: View {
     @StateObject private var viewModel: VoiceCallDetailViewModel
@@ -52,6 +53,13 @@ struct VoiceCallDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button {
+                        UIPasteboard.general.string = transcriptText
+                    } label: {
+                        Label("Copy transcript", systemImage: "doc.on.doc")
+                    }
+                    .disabled(viewModel.messages.isEmpty)
+
                     Button(role: .destructive) {
                         isConfirmingDelete = true
                     } label: {
@@ -210,12 +218,12 @@ struct VoiceCallDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     ForEach(viewModel.messages) { message in
                         TranscriptMessageRow(message: message)
                     }
                 }
-                .padding(Spacing.m)
+                .padding(Spacing.s)
             }
         }
     }
@@ -226,17 +234,23 @@ struct VoiceCallDetailView: View {
         ScrollView {
             VStack(spacing: Spacing.s) {
                 ForEach(viewModel.messages) { message in
-                    MessageBubble(text: message.text, role: message.role)
+                    MessageBubble(text: message.text, role: message.role, compact: true)
                     if let sources = message.sources, !sources.isEmpty {
                         SourcesDisclosure(sources: sources)
                     }
                 }
             }
-            .padding(Spacing.m)
+            .padding(Spacing.s)
         }
     }
 
     // MARK: - Helpers
+
+    private var transcriptText: String {
+        viewModel.messages.map { message in
+            "\(message.role == .user ? "You" : "Argo"): \(message.text)"
+        }.joined(separator: "\n\n")
+    }
 
     private func formatTime(_ seconds: Double) -> String {
         let s = max(0, Int(seconds))
@@ -289,6 +303,7 @@ private struct TranscriptMessageRow: View {
             Text(message.text)
                 .font(.uiBody)
                 .foregroundStyle(Color.textPrimary)
+                .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Spacing.xs)

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import OSLog
 import UIKit
@@ -55,6 +56,10 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var elapsedSeconds = 0
     @Published var displayMode: DisplayMode = .animation
     @Published private(set) var isMuted = false
+    /// True when audio is routed to the loudspeaker; false when routed to the earpiece.
+    @Published private(set) var isSpeakerOn = true
+    /// True when the proximity sensor detects the phone is held to the user's ear.
+    @Published private(set) var isNearEar = false
     /// The `.voice` chat backing this call (created on start).
     @Published private(set) var chat: Chat?
     /// True when fewer than ~1 minute of credit remains — drives the warning pill.
@@ -78,6 +83,7 @@ final class VoiceCallViewModel: ObservableObject {
     private var eventsTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     private var balanceTask: Task<Void, Never>?
+    private var proximityObserver: NSObjectProtocol?
     private var hasStarted = false
     /// Set to true when `.connected` fires; prevents charging for failed connection attempts.
     private var callWasConnected = false
@@ -124,13 +130,12 @@ final class VoiceCallViewModel: ObservableObject {
 
     /// Creates the voice chat, subscribes to call events (before starting,
     /// so `connecting` is observed), then starts the call. Idempotent.
-    /// Transitions to `.insufficientCredits` when balance is zero so the view
-    /// can dismiss and present the credit store.
+    /// The retained credit gate is dormant while VoiceCreditPolicy is off.
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
 
-        if !DevFlags.devMode {
+        if VoiceCreditPolicy.isEnabled && !DevFlags.devMode {
             let balance = await credits.currentBalance()
             guard balance >= 1 else {
                 phase = .insufficientCredits
@@ -176,6 +181,11 @@ final class VoiceCallViewModel: ObservableObject {
         voice.setMuted(isMuted)
     }
 
+    func toggleSpeaker() {
+        isSpeakerOn.toggle()
+        applyAudioRoute(speaker: isSpeakerOn)
+    }
+
     func toggleDisplayMode() {
         displayMode = displayMode == .animation ? .transcript : .animation
     }
@@ -195,7 +205,8 @@ final class VoiceCallViewModel: ObservableObject {
             speakingState = .listening
             callWasConnected = true
             setScreenAwake(true)
-            if !DevFlags.devMode { startBudgetTracking() }
+            setProximityMonitoring(true)
+            if VoiceCreditPolicy.isEnabled && !DevFlags.devMode { startBudgetTracking() }
             startTimer()
 
         case .listening:
@@ -236,12 +247,14 @@ final class VoiceCallViewModel: ObservableObject {
         case .ended(let reason):
             stopTimer()
             setScreenAwake(false)
+            setProximityMonitoring(false)
             deductCreditsForCall()
             phase = .ended(reason: outOfCredits ? "You're out of credits." : reason)
 
         case .failed(let message):
             stopTimer()
             setScreenAwake(false)
+            setProximityMonitoring(false)
             deductCreditsForCall()
             phase = .failed(message: message)
         }
@@ -270,6 +283,7 @@ final class VoiceCallViewModel: ObservableObject {
     /// Called each timer tick: raises the low-credit warning near the end and
     /// auto-ends the call once the budget is exhausted.
     private func checkBudget() {
+        guard VoiceCreditPolicy.isEnabled else { return }
         guard budgetSeconds > 0 else { return }
         let remaining = budgetSeconds - elapsedSeconds
         lowCreditWarning = remaining > 0 && remaining <= 60
@@ -287,15 +301,59 @@ final class VoiceCallViewModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = on
     }
 
-    /// Safety net for the view's `onDisappear` — always re-enable auto-lock.
+    /// Safety net for the view's `onDisappear` — always re-enable auto-lock and
+    /// disable proximity monitoring.
     func releaseScreenWake() {
         setScreenAwake(false)
+        setProximityMonitoring(false)
+    }
+
+    // MARK: - Proximity & audio route
+
+    private func setProximityMonitoring(_ on: Bool) {
+        UIDevice.current.isProximityMonitoringEnabled = on
+        if on {
+            guard proximityObserver == nil else { return }
+            proximityObserver = NotificationCenter.default.addObserver(
+                forName: UIDevice.proximityStateDidChangeNotification,
+                object: UIDevice.current,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleProximityChange()
+                }
+            }
+        } else {
+            if let observer = proximityObserver {
+                NotificationCenter.default.removeObserver(observer)
+                proximityObserver = nil
+            }
+            isNearEar = false
+        }
+    }
+
+    private func handleProximityChange() {
+        let near = UIDevice.current.proximityState
+        isNearEar = near
+        if near && isSpeakerOn {
+            // Bringing the phone to the ear switches from speakerphone to earpiece.
+            isSpeakerOn = false
+            applyAudioRoute(speaker: false)
+        }
+    }
+
+    private func applyAudioRoute(speaker: Bool) {
+        do {
+            try AVAudioSession.sharedInstance().overrideOutputAudioPort(speaker ? .speaker : .none)
+        } catch {
+            Self.logger.error("audio route override failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // MARK: - Credit deduction
 
     private func deductCreditsForCall() {
-        guard !DevFlags.devMode, callWasConnected, elapsedSeconds > 0 else { return }
+        guard VoiceCreditPolicy.isEnabled, !DevFlags.devMode, callWasConnected, elapsedSeconds > 0 else { return }
         callWasConnected = false
         // 1 credit = 6 minutes (docs/PRICING.md); round partial blocks up, min 1.
         let secondsPerCredit = Double(CreditPack.minutesPerCredit * 60)

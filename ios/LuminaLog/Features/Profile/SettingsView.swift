@@ -1,6 +1,22 @@
 import SwiftUI
 import UserNotifications
 
+/// Value-based routes pushed from the Menu (Settings) stack.
+/// Kept value-based rather than boolean `navigationDestination(isPresented:)`
+/// so child screens that push their own value routes (such as `UserFactsView`
+/// pushing `UserFactsRoute`) sit on the same navigation path instead of having
+/// the boolean destination stacked back on top of the detail screen.
+enum SettingsRoute: Hashable {
+    case profile
+    case leaderboard
+    case inbox
+    case userFacts
+    case lifeStory
+    case recordings
+    case speechSettings
+    case messageHistory
+}
+
 /// Settings screen (bottom-nav tab): compact profile card at the top navigates
 /// to the full ProfileDetailView; below that, all settings sections live here.
 struct SettingsView: View {
@@ -21,30 +37,16 @@ struct SettingsView: View {
     private let ai: AIService
     /// Reopens a draft in the Create flow from the recordings recovery screen.
     private let onResumeDraft: (String) -> Void
-    /// Opens the Create flow from the Story screen (empty state, entry prompt cards).
+    /// Opens the Create flow from child screens (such as source entries in What Argo knows).
     private let onPrompt: (CreateEntryRequest) -> Void
 
-    @State private var showProfileDetail = false
-    @State private var showLeaderboard = false
-    @State private var showUserFacts = false
-    @State private var showLifeStory = false
-    @State private var showInbox = false
-    @State private var showStory = false
-    /// Mirrors `DevFlags.periodSummaries` so the DEBUG developer toggle redraws the Story rows.
-    /// Read-only mirror: the rows below gate on `DevFlags.periodSummaries`, which is hard
-    /// `false` outside DEBUG, so a release build has no path to the Story screen even if this
-    /// key were somehow set on the device.
-    @AppStorage(DevFlags.periodSummariesKey) private var periodSummariesOn = false
-    /// What the Story destination opens. The Story Map plan's "Story map" row sets
-    /// `StoryRoute(mode: .map)` before flipping `showStory`.
-    @State private var storyRoute = StoryRoute()
+    @State private var navigationPath: NavigationPath
     @State private var showPaywall = false
     @State private var showNotManageableAlert = false
     @State private var showCredits = false
+    @State private var showCallVoice = false
     @State private var showConfig = false
     @State private var showUsernameEditor = false
-    @State private var showRecordings = false
-    @State private var showMessageHistory = false
     @State private var showSignOutDialog = false
     @State private var showDeleteExplainerAlert = false
     @State private var showDeleteFinalAlert = false
@@ -114,7 +116,8 @@ struct SettingsView: View {
         soul: SoulService,
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
-        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in }
+        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
+        initialRoute: SettingsRoute? = nil
     ) {
         self.init(
             viewModel: ProfileViewModel(
@@ -135,7 +138,8 @@ struct SettingsView: View {
             currentUserId: auth.currentUserId,
             encouragements: encouragements,
             onResumeDraft: onResumeDraft,
-            onPrompt: onPrompt
+            onPrompt: onPrompt,
+            initialRoute: initialRoute
         )
     }
 
@@ -151,10 +155,16 @@ struct SettingsView: View {
         currentUserId: String? = nil,
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
-        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in }
+        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
+        initialRoute: SettingsRoute? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _soulViewModel = StateObject(wrappedValue: SoulViewModel(service: soul))
+        var path = NavigationPath()
+        if let initialRoute {
+            path.append(initialRoute)
+        }
+        _navigationPath = State(initialValue: path)
         self.subscriptions = subscriptions
         self.credits = credits
         self.reminders = reminders
@@ -168,47 +178,41 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             ScrollView {
                 VStack(spacing: Spacing.l) {
-                    profileCard
-                    leaderboardRow
-                    if DevFlags.periodSummaries {
-                        storyRow
-                        if DevFlags.storyMap {
-                            storyMapRow
-                        }
-                    }
+                    AnyView(profileCard)
+                    AnyView(leaderboardRow)
                     if DevFlags.userFacts {
-                        userFactsRow
+                        AnyView(userFactsRow)
                     }
                     if DevFlags.lifeInterview {
-                        lifeStoryRow
+                        AnyView(lifeStoryRow)
                     }
-                    inboxRow
+                    AnyView(inboxRow)
                     if let message = viewModel.errorMessage {
-                        errorBanner(message)
+                        AnyView(errorBanner(message))
                     }
-                    userInfoCard
-                    walletCard
+                    AnyView(userInfoCard)
+                    AnyView(walletCard)
                     if AppConfig.reownProjectId != nil {
-                        walletLinkCard
+                        AnyView(walletLinkCard)
                         // Only once a wallet is actually linked: enrolling a
                         // key-wrap with no wallet to sign it makes no sense.
                         if linkedWalletAddress != nil {
-                            eoaKeyWrapCard
+                            AnyView(eoaKeyWrapCard)
                         }
                     }
-                    appearanceCard
-                    reminderCard
-                    settingsCard
-                    legalCard
+                    AnyView(appearanceCard)
+                    AnyView(reminderCard)
+                    AnyView(settingsCard)
+                    AnyView(legalCard)
                     #if DEBUG
                     if DevFlags.devMode {
-                        developerCard
+                        AnyView(developerCard)
                     }
                     #endif
-                    versionFooter
+                    AnyView(versionFooter)
                 }
                 .padding(.horizontal, Spacing.m)
                 .padding(.top, Spacing.s)
@@ -217,45 +221,8 @@ struct SettingsView: View {
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
             .scrollDismissesKeyboard(.interactively)
-            .navigationDestination(isPresented: $showProfileDetail) {
-                ProfileDetailView(viewModel: viewModel)
-            }
-            .navigationDestination(isPresented: $showLeaderboard) {
-                LeaderboardView(service: leaderboard, currentUserId: currentUserId)
-            }
-            .navigationDestination(isPresented: $showStory) {
-                StoryView(mode: storyRoute.mode, focus: storyRoute.focus, onPrompt: onPrompt)
-            }
-            .navigationDestination(isPresented: $showInbox) {
-                InboxListView(
-                    viewModel: InboxViewModel(
-                        inboxService: services.inboxService,
-                        drafter: services.infoAnswerDrafter
-                    )
-                )
-            }
-            .navigationDestination(isPresented: $showUserFacts) {
-                UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
-            }
-            .navigationDestination(isPresented: $showLifeStory) {
-                LifeStoryView(services: services)
-            }
-            .navigationDestination(isPresented: $showRecordings) {
-                RecordingsRecoveryView(
-                    viewModel: RecordingsRecoveryViewModel(
-                        inventory: RecordingInventory(drafts: services.drafts,
-                                                      uploads: services.uploads),
-                        drafts: services.drafts,
-                        processor: services.entryProcessor
-                    ),
-                    onResumeDraft: { draftId in
-                        showRecordings = false
-                        onResumeDraft(draftId)
-                    }
-                )
-            }
-            .navigationDestination(isPresented: $showMessageHistory) {
-                DailyMessagesHistoryView(repository: services.encouragements)
+            .navigationDestination(for: SettingsRoute.self) { route in
+                settingsDestination(for: route)
             }
         }
         .task { viewModel.start() }
@@ -282,7 +249,7 @@ struct SettingsView: View {
             SubscriptionPaywall()
         }
         .sheet(isPresented: $showCredits) {
-            CreditsView(credits: credits)
+            if VoiceCreditPolicy.isEnabled { CreditsView(credits: credits) }
         }
         .sheet(isPresented: $showConfig) {
             if let profile = viewModel.profile {
@@ -329,10 +296,52 @@ struct SettingsView: View {
         #endif
     }
 
+    // MARK: - Destinations
+
+    @ViewBuilder
+    private func settingsDestination(for route: SettingsRoute) -> some View {
+        switch route {
+        case .profile:
+            ProfileDetailView(viewModel: viewModel)
+        case .leaderboard:
+            LeaderboardView(service: leaderboard, currentUserId: currentUserId)
+        case .inbox:
+            InboxListView(
+                viewModel: InboxViewModel(
+                    inboxService: services.inboxService,
+                    drafter: services.infoAnswerDrafter
+                )
+            )
+        case .userFacts:
+            UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
+        case .lifeStory:
+            LifeStoryView(services: services)
+        case .recordings:
+            RecordingsRecoveryView(
+                viewModel: RecordingsRecoveryViewModel(
+                    inventory: RecordingInventory(drafts: services.drafts,
+                                                  uploads: services.uploads),
+                    drafts: services.drafts,
+                    processor: services.entryProcessor
+                ),
+                onResumeDraft: { draftId in
+                    if !navigationPath.isEmpty {
+                        navigationPath.removeLast()
+                    }
+                    onResumeDraft(draftId)
+                }
+            )
+        case .speechSettings:
+            ArgoSpeechSettingsView(auth: services.auth)
+        case .messageHistory:
+            DailyMessagesHistoryView(repository: services.encouragements)
+        }
+    }
+
     // MARK: - Profile card
 
     private var profileCard: some View {
-        Button { showProfileDetail = true } label: {
+        Button { navigationPath.append(SettingsRoute.profile) } label: {
             HStack(spacing: Spacing.m) {
                 profileAvatar
                     .frame(width: 60, height: 60)
@@ -372,7 +381,7 @@ struct SettingsView: View {
     // MARK: - Leaderboard row
 
     private var leaderboardRow: some View {
-        Button { showLeaderboard = true } label: {
+        Button { navigationPath.append(SettingsRoute.leaderboard) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "trophy.fill")
                     .font(.system(size: 15, weight: .medium))
@@ -407,90 +416,10 @@ struct SettingsView: View {
         .accessibilityHint("Opens the streaks and words leaderboard")
     }
 
-    // MARK: - Story row
-
-    private var storyRow: some View {
-        Button {
-            storyRoute = StoryRoute()
-            showStory = true
-        } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "book.pages")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                            .fill(Color.accentWarm.opacity(0.12))
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your story")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Every day, week and month, summarized")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Your story")
-        .accessibilityHint("Opens your journal summarized by day, week, month and year")
-    }
-
-    private var storyMapRow: some View {
-        Button {
-            storyRoute = StoryRoute(mode: .map)
-            showStory = true
-        } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "circle.hexagongrid")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                            .fill(Color.accentWarm.opacity(0.12))
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Story map")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Your story as a map you can zoom")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Story map")
-        .accessibilityHint("Opens your journal as a map you can zoom from all time down to one entry")
-    }
-
     // MARK: - Life Story Interview row
 
     private var lifeStoryRow: some View {
-        Button { showLifeStory = true } label: {
+        Button { navigationPath.append(SettingsRoute.lifeStory) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "book.pages")
                     .font(.system(size: 15, weight: .medium))
@@ -528,7 +457,7 @@ struct SettingsView: View {
     // MARK: - What Argo knows row
 
     private var userFactsRow: some View {
-        Button { showUserFacts = true } label: {
+        Button { navigationPath.append(SettingsRoute.userFacts) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "person.text.rectangle")
                     .font(.system(size: 15, weight: .medium))
@@ -564,7 +493,7 @@ struct SettingsView: View {
     }
 
     private var inboxRow: some View {
-        Button { showInbox = true } label: {
+        Button { navigationPath.append(SettingsRoute.inbox) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "tray")
                     .font(.system(size: 15, weight: .medium))
@@ -952,7 +881,7 @@ struct SettingsView: View {
     /// to this device. Stays visible regardless of the toggle above: turning
     /// the feature off stops new messages, it doesn't erase past ones.
     private var messageHistoryRow: some View {
-        Button { showMessageHistory = true } label: {
+        Button { navigationPath.append(SettingsRoute.messageHistory) } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("clock", tint: .accentWarm)
                 Text("Mirror history")
@@ -982,12 +911,20 @@ struct SettingsView: View {
                 rowDivider
                 recordingsRow
                 rowDivider
+                speechSettingsRow
+                rowDivider
                 subscriptionRow
                 rowDivider
                 aiConfigRow
                 rowDivider
-                voiceCreditsRow
+                callVoiceRow
                 rowDivider
+                // Voice Credits are paused. Keep the row and purchase sheet
+                // below for a deliberate future re-enable.
+                if VoiceCreditPolicy.isEnabled {
+                    voiceCreditsRow
+                    rowDivider
+                }
                 signOutRow
                 rowDivider
                 deleteAccountRow
@@ -1069,40 +1006,12 @@ struct SettingsView: View {
                 sendMirrorNotificationRow
                 rowDivider
                 hermesBridgeRow
-                rowDivider
-                periodSummariesToggleRow
             }
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
             )
         }
-    }
-
-    /// Turns the parked period summaries (ADR-0168) on or off on this device, together
-    /// with the Story Map that reads them.
-    private var periodSummariesToggleRow: some View {
-        HStack(spacing: Spacing.m) {
-            settingsIcon("books.vertical", tint: .accentWarm)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Period summaries")
-                    .font(.uiBody)
-                    .foregroundStyle(Color.textPrimary)
-                Text("Parked: Your Story, the Map and the voice ladder")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-            }
-            Spacer()
-            Toggle("Period summaries", isOn: Binding(
-                get: { periodSummariesOn },
-                set: { on in
-                    periodSummariesOn = on
-                    DevFlags.storyMap = on
-                }
-            ))
-            .labelsHidden()
-        }
-        .padding(Spacing.m)
     }
 
     /// Opens the Hermes Bridge developer panel: pair with and talk to the
@@ -1466,7 +1375,7 @@ struct SettingsView: View {
     /// present and deliberately quiet: no badge, no count, no banner.
     private var recordingsRow: some View {
         Button {
-            showRecordings = true
+            navigationPath.append(SettingsRoute.recordings)
         } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("waveform", tint: .accentWarm)
@@ -1488,6 +1397,30 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Recordings, audio and video not yet in the cloud")
+    }
+
+    private var speechSettingsRow: some View {
+        Button { navigationPath.append(SettingsRoute.speechSettings) } label: {
+            HStack(spacing: Spacing.m) {
+                settingsIcon("text.bubble", tint: .accentWarm)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Speech personalization")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                    Text("Terms, local history and backups")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.6))
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Speech personalization, terms, local history and backups")
     }
 
     private var subscriptionRow: some View {
@@ -1622,6 +1555,33 @@ struct SettingsView: View {
         .accessibilityLabel("Voice Credits, \(viewModel.creditBalance) credits, buy minutes for voice conversations")
     }
 
+    private var callVoiceRow: some View {
+        Button { showCallVoice = true } label: {
+            HStack(spacing: Spacing.m) {
+                settingsIcon("waveform", tint: .tintVoice)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Call voice")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                    Text("Choose how Argo speaks")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.5))
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Call voice, choose how Argo speaks")
+        .sheet(isPresented: $showCallVoice) {
+            CallVoiceSelectionView(inCall: false)
+        }
+    }
+
     private var signOutRow: some View {
         Button {
             showSignOutDialog = true
@@ -1708,7 +1668,7 @@ struct SettingsView: View {
 
     private var versionFooter: some View {
         VStack(spacing: 2) {
-            Text("Argo v\(viewModel.appVersion)")
+            Text("Argo v\(viewModel.appVersion) (\(viewModel.appBuild))")
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary.opacity(0.8))
             Text(viewModel.gitCommit)

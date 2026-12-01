@@ -10,29 +10,23 @@ import { extractAudio } from '../services/audioExtractor'
 import { PROMPTS, MIRROR_TRIGGER } from '../services/prompts'
 import { generateSummaryText, generateEntryAI } from '../services/summaryGenerator'
 import { startMapJob, getMapJob } from '../services/cognitiveMap/jobs'
-import { startPeriodNarrativeJob, getPeriodNarrativeJob } from '../services/periodNarrative/jobs'
-import { getPeriodPositions } from '../services/periodCentroid/rollup'
 import { config } from '../config'
 import type { ProfileFields } from '../services/profileContext'
 import { decryptMedia } from '../crypto/mediaCipher'
 import { nextStats, dayIndex, type GoalStats } from '../services/dailyGoalStreak'
 import { updateConstellationForDay } from '../services/constellation/constellationService'
 import { ensureSoulMinted, refreshSoulImage } from '../services/chain/soulService'
-import { isStoryType, storyPrompt } from '../services/storyPrompts'
+import { isStoryType, storyPrompt, storyPromptSet } from '../services/storyPrompts'
 import { DAILY_PROMPT_AREAS, parseDailyPrompts, fallbackDailyPrompts } from '../services/dailyPrompts'
 import {
   parseEncouragements, fallbackEncouragements,
   ENCOURAGEMENT_COUNT, ENCOURAGEMENT_TITLE_MAX, ENCOURAGEMENT_BODY_MAX,
 } from '../services/dailyEncouragements'
-import { parseMirrorEchoes, fallbackMirrorEchoes, fallbackSlotsOf } from '../services/dailyMirror'
-import { parsePeriodSummaryRequest, buildChildrenBlock, parsePeriodSummary } from '../services/periodSummary'
+import { parseMirrorEchoes, emptyMirrorEchoes } from '../services/dailyMirror'
 import { dailyReportHandler } from './dailyReport'
 import { userFactsHandler } from './userFacts'
 
 export const aiRouter = Router()
-
-const PERIOD_TYPES = ['day', 'week', 'month', 'quarter', 'year', 'lifetime'] as const
-type RoutePeriodType = typeof PERIOD_TYPES[number]
 
 /** Canonical word count: matches the iOS `WordCount.of` (whitespace split). */
 function countWords(content: string): number {
@@ -161,7 +155,7 @@ export async function entryMapHandler(req: Request, res: Response): Promise<void
 // user's job is a 404, so a leaked id is indistinguishable from a wrong one.
 export async function entryMapJobHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
-  const job = getMapJob(uid, req.params.jobId)
+  const job = getMapJob(uid, String(req.params.jobId))
 
   if (!job) {
     res.status(404).json({ error: 'Unknown job' }); return
@@ -177,101 +171,6 @@ export async function entryMapJobHandler(req: Request, res: Response): Promise<v
 
 aiRouter.post('/entry-map', firebaseAuth, requirePro, requireAiConsent, entryMapHandler)
 aiRouter.get('/entry-map/:jobId', firebaseAuth, requirePro, requireAiConsent, entryMapJobHandler)
-
-// Zero-knowledge zoom-pyramid narrative (Track 2 of the cognitive-map zoom-pyramid
-// design spec). The client decrypts the beats for every entry in a period and POSTs
-// them as PLAINTEXT, grouped by day; the server chunks and synthesizes a single
-// paragraph and forgets everything the moment it returns. STATELESS AT REST, same
-// posture as /entry-map: no DEK, no Firestore read/write. A JOB, not a synchronous
-// response: a multi-chunk map-reduce (a busy quarter, most years, lifetime) can take
-// longer than a client can hold a request open for, exactly like /entry-map.
-export async function periodNarrativeHandler(req: Request, res: Response): Promise<void> {
-  const uid = (req as any).uid as string
-  const { periodType, periodIndex, days } = req.body as {
-    periodType?: string
-    periodIndex?: number
-    days?: Array<{ dayIndex?: number; beats?: Array<{ text?: string; kind?: string; domain?: string; isSpine?: boolean }> }>
-  }
-
-  if (typeof periodType !== 'string' || !PERIOD_TYPES.includes(periodType as RoutePeriodType)) {
-    res.status(400).json({ error: 'Invalid periodType' }); return
-  }
-  if (typeof periodIndex !== 'number') {
-    res.status(400).json({ error: 'Missing periodIndex' }); return
-  }
-  if (!Array.isArray(days)) {
-    res.status(400).json({ error: 'Missing days' }); return
-  }
-
-  const parsedDays = days
-    .filter((d): d is { dayIndex: number; beats: any[] } =>
-      typeof d?.dayIndex === 'number' && Array.isArray(d?.beats))
-    .map(d => ({
-      dayIndex: d.dayIndex,
-      beats: d.beats
-        .filter((b: any) => typeof b?.text === 'string' && b.text.trim().length > 0)
-        .map((b: any) => ({
-          text: b.text as string,
-          kind: typeof b.kind === 'string' ? b.kind : 'event',
-          domain: typeof b.domain === 'string' ? b.domain : 'other',
-          isSpine: b.isSpine === true,
-        })),
-    }))
-
-  const totalBeats = parsedDays.reduce((sum, d) => sum + d.beats.length, 0)
-  if (totalBeats === 0) {
-    res.status(400).json({ error: 'No beats to synthesize' }); return
-  }
-
-  const jobId = startPeriodNarrativeJob(uid, periodType as RoutePeriodType, periodIndex, parsedDays)
-  res.status(202).json({ jobId, status: 'pending' })
-}
-
-aiRouter.post('/period-narrative', firebaseAuth, requirePro, requireAiConsent, periodNarrativeHandler)
-
-// Poll a period-narrative job. Same "failed job is a 200, not a 502" contract, and
-// same 404-for-anything-not-yours behavior, as /entry-map/:jobId.
-export async function periodNarrativeJobHandler(req: Request, res: Response): Promise<void> {
-  const uid = (req as any).uid as string
-  const job = getPeriodNarrativeJob(uid, req.params.jobId)
-
-  if (!job) {
-    res.status(404).json({ error: 'Unknown job' }); return
-  }
-  if (job.status === 'pending') {
-    res.json({ status: 'pending' }); return
-  }
-  if (job.status === 'failed') {
-    res.json({ status: 'failed', error: job.error ?? 'Period narrative generation failed' }); return
-  }
-  res.json({ status: 'done', ...job.result })
-}
-
-aiRouter.get('/period-narrative/:jobId', firebaseAuth, requirePro, requireAiConsent, periodNarrativeJobHandler)
-
-// Zero-knowledge zoom-pyramid position track (Track 1 of the cognitive-map
-// zoom-pyramid design spec). Plain Firestore read of already-computed PCA
-// projections, never raw vectors, never entry text: no job/poll needed, this
-// answers synchronously unlike /entry-map and /period-narrative. No AI consent
-// gate: no LLM ever sees journal text on this path.
-export async function periodPositionsHandler(req: Request, res: Response): Promise<void> {
-  const uid = (req as any).uid as string
-  const periodType = req.params.periodType
-
-  if (!PERIOD_TYPES.includes(periodType as RoutePeriodType)) {
-    res.status(400).json({ error: 'Invalid periodType' }); return
-  }
-
-  try {
-    const points = await getPeriodPositions(uid, periodType as RoutePeriodType)
-    res.json({ points })
-  } catch (err) {
-    console.error('[period-positions] failed to read positions', err)
-    res.status(500).json({ error: 'internal' })
-  }
-}
-
-aiRouter.get('/period-positions/:periodType', firebaseAuth, requirePro, periodPositionsHandler)
 
 // Per-entry insights and follow-up prompts are no longer generated on demand:
 // they are produced together with the summary in ONE LLM call at index time
@@ -298,6 +197,7 @@ export async function dailyPromptHandler(req: Request, res: Response): Promise<v
       profile?: ProfileFields
       name?: string
       storyType?: unknown
+      storySet?: unknown
     }
 
     // ── Model 1 (zero-knowledge) branch ──────────────────────────────────────
@@ -324,6 +224,19 @@ export async function dailyPromptHandler(req: Request, res: Response): Promise<v
 
     if (body.storyType !== undefined && !isStoryType(body.storyType)) {
       res.status(400).json({ error: 'Invalid storyType' }); return
+    }
+    if (body.storySet !== undefined && body.storySet !== true) {
+      res.status(400).json({ error: 'Invalid storySet' }); return
+    }
+    if (body.storySet === true) {
+      const systemPrompt = PROMPTS.dailyStoryPrompts({ name, profile, journalContext: context })
+      let raw = await generate(systemPrompt, 'Generate the eight Story questions now.')
+      if (!raw.includes('"stories"')) {
+        raw = await generate(systemPrompt, 'Generate the eight Story questions now.')
+      }
+      const stories = storyPromptSet(raw)
+      res.json({ stories, sourceEntryIds })
+      return
     }
     const type = isStoryType(body.storyType) ? body.storyType : undefined
     const systemPrompt = PROMPTS.dailyPrompts({
@@ -359,6 +272,7 @@ interface JournalContextEntry {
   type?: string
   title?: string
   content?: string
+  createdAt?: string
 }
 
 /** `[type · title]\nsnippet` blocks joined by a divider, one per entry. */
@@ -367,7 +281,8 @@ function buildJournalContext(entries: JournalContextEntry[]): string {
     .map(e => {
       const title = (e.title ?? '') || 'Untitled'
       const content = e.content ?? ''
-      return `[${e.type ?? 'text'} · ${title}]\n${content.slice(0, 800)}`
+      const date = typeof e.createdAt === 'string' ? e.createdAt.slice(0, 10) : ''
+      return `[${e.type ?? 'text'} · ${title}${date ? ` · ${date}` : ''}]\n${content.slice(0, 800)}`
     })
     .join('\n\n---\n\n')
 }
@@ -444,9 +359,11 @@ aiRouter.post('/daily-encouragements', firebaseAuth, requirePro, requireAiConsen
 export async function dailyMirrorHandler(req: Request, res: Response): Promise<void> {
   try {
     const body = (req.body ?? {}) as {
-      entries?: Array<{ id?: string; type?: string; title?: string; content?: string }>
+      entries?: JournalContextEntry[]
       profile?: ProfileFields
       name?: string
+      previousMirrors?: string[]
+      localDate?: string
     }
 
     if (!Array.isArray(body.entries)) {
@@ -463,14 +380,19 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
     }
 
     const journalContext = buildJournalContext(entries)
-    const systemPrompt = PROMPTS.mirrorEchoes({ journalContext })
+    const previousMirrors = Array.isArray(body.previousMirrors)
+      ? body.previousMirrors.filter((value): value is string => typeof value === 'string').slice(0, 12).map(value => value.slice(0, 160))
+      : []
+    const localDate = typeof body.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.localDate)
+      ? body.localDate : undefined
+    const systemPrompt = PROMPTS.mirrorEchoes({ journalContext, previousMirrors, localDate })
     let attempts = 1
-    let echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER))
+    let echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER), previousMirrors)
     if (!echoes) {
       attempts = 2
-      echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER))
+      echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER), previousMirrors)
     }
-    if (!echoes) echoes = fallbackMirrorEchoes()
+    if (!echoes) echoes = emptyMirrorEchoes()
 
     // The exact strings sent to the model, so the client can show what it saw.
     // Built from plaintext the client sent; nothing is persisted here.
@@ -482,7 +404,7 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
         user: MIRROR_TRIGGER,
         model: activeChatModel(),
         attempts,
-        fallbackSlots: fallbackSlotsOf(echoes),
+        fallbackSlots: [],
       },
     })
   } catch (err: any) {
@@ -492,45 +414,3 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
 }
 
 aiRouter.post('/daily-mirror', firebaseAuth, requirePro, requireAiConsent, dailyMirrorHandler)
-
-/**
- * One period summary (day, week, month, quarter, year, or all-time): a short title,
- * a sentence, a ~100-word paragraph, and grounding details (salience, anchors, key
- * scenes, threads). Anchors and key scenes are checked against the request by
- * `parsePeriodSummary`; ungrounded ones are dropped before the reply leaves.
- * Spec: docs/superpowers/specs/2026-09-26-period-summaries-design.md.
- *
- * Zero-knowledge: the client sends the period's children (entry summaries for a
- * day, child-period summaries above that) as PLAINTEXT and owns encryption and
- * storage. No DEK, no Firestore read or write. Synchronous, not a job: input is
- * bounded (at most 40 children, each at most 1,000 chars of text, 600 of excerpt,
- * and 3 short quotes), so it is one model call on the active provider (Venice in
- * production).
- * No fallback text on failure: a canned summary stored as memory is worse than none.
- */
-export async function periodSummaryHandler(req: Request, res: Response): Promise<void> {
-  const parsed = parsePeriodSummaryRequest(req.body)
-  if ('error' in parsed) {
-    res.status(400).json({ error: parsed.error }); return
-  }
-  try {
-    const systemPrompt = PROMPTS.periodSummary({
-      periodType: parsed.periodType,
-      periodLabel: parsed.periodLabel,
-      isOpen: parsed.isOpen,
-      childrenBlock: buildChildrenBlock(parsed.children),
-    })
-    const trigger = 'Write the period summary now as strict JSON.'
-    let result = parsePeriodSummary(await generate(systemPrompt, trigger), parsed)
-    if (!result) result = parsePeriodSummary(await generate(systemPrompt, trigger), parsed)
-    if (!result) {
-      res.status(502).json({ error: 'Period summary generation failed' }); return
-    }
-    res.json({ ...result, model: activeChatModel() })
-  } catch (err: any) {
-    console.error('[ai/period-summary]', err)
-    res.status(502).json({ error: 'Period summary generation failed' })
-  }
-}
-
-aiRouter.post('/period-summary', firebaseAuth, requirePro, requireAiConsent, periodSummaryHandler)

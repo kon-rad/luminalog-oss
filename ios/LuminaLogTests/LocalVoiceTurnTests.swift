@@ -18,13 +18,13 @@ final class LocalVoiceTurnTests: XCTestCase {
 
     func testSpeechThenSilenceEndsTheTurnAfterThreeSilentFrames() {
         let events = run([0.9, 0.9, 0.9, 0.1, 0.1, 0.1])
-        XCTAssertEqual(events, [.started, .sustained, .ended(voicedFrames: 3, trailingSilenceFrames: 3)])
+        XCTAssertEqual(events, [.started, .confirmed, .ended(voicedFrames: 3, trailingSilenceFrames: 3)])
     }
 
     func testAShortPauseDoesNotEndTheTurn() {
         // Two silent frames (about 510 ms) mid-thought, then the user carries on.
         let events = run([0.9, 0.9, 0.1, 0.1, 0.9, 0.1, 0.1, 0.1])
-        XCTAssertEqual(events, [.started, .sustained, .ended(voicedFrames: 3, trailingSilenceFrames: 3)])
+        XCTAssertEqual(events, [.started, .confirmed, .ended(voicedFrames: 3, trailingSilenceFrames: 3)])
     }
 
     func testSoftSpeechKeepsTheSegmentOpenButIsNotCountedAsVoiced() {
@@ -36,8 +36,26 @@ final class LocalVoiceTurnTests: XCTestCase {
     func testABlipNeverReachesSustained() {
         // One voiced frame: a cough or "mm". It must not interrupt the assistant.
         let events = run([0.9, 0.1, 0.1, 0.1])
+        XCTAssertFalse(events.contains(.confirmed))
         XCTAssertFalse(events.contains(.sustained))
         XCTAssertEqual(events.last, .ended(voicedFrames: 1, trailingSilenceFrames: 3))
+    }
+
+    func testThreeSpeechFramesDoNotInterruptButFourDo() {
+        // Each frame is 256 ms. Barge-in waits about one second of voiced audio.
+        let three = run([0.9, 0.9, 0.9, 0.1, 0.1, 0.1])
+        XCTAssertFalse(three.contains(.sustained))
+
+        let four = run([0.9, 0.9, 0.9, 0.9])
+        XCTAssertEqual(four, [.started, .confirmed, .sustained])
+    }
+
+    func testSeparatedSpeechHitsDoNotAccumulateIntoBargeIn() {
+        // Soft frames keep the utterance open but reset the uninterrupted run.
+        let events = run([0.9, 0.4, 0.9, 0.4, 0.9, 0.4, 0.9, 0.0, 0.0, 0.0])
+        XCTAssertFalse(events.contains(.confirmed))
+        XCTAssertFalse(events.contains(.sustained))
+        XCTAssertEqual(events.last, .ended(voicedFrames: 4, trailingSilenceFrames: 3))
     }
 
     func testTheLengthCapEndsAnEndlessUtteranceWithNoTrailingSilence() {
@@ -67,7 +85,7 @@ final class LocalVoiceTurnTests: XCTestCase {
         [Float](repeating: value, count: VoiceCapturePipeline.frameSize)
     }
 
-    func testThePipelineEmitsAnUtteranceWithLeadInAndOneTrailingFrame() async {
+    func testShortIntentionalTurnEmitsAnUtteranceWithLeadInAndOneTrailingFrame() async {
         // Frames: silence, speech, speech, silence x3.
         let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.0, 0.9, 0.9, 0.0, 0.0, 0.0]))
         var events: [VoiceCaptureEvent] = []
@@ -77,7 +95,8 @@ final class LocalVoiceTurnTests: XCTestCase {
         guard case .utterance(let samples, let voicedFrames)? = events.last else {
             return XCTFail("expected an utterance, got \(events)")
         }
-        XCTAssertEqual(Array(events.prefix(2)), [.speechStarted, .sustainedSpeech])
+        XCTAssertEqual(events.first, .speechStarted)
+        XCTAssertFalse(events.contains(.sustainedSpeech), "A short reply should not barge in over the assistant")
         XCTAssertEqual(voicedFrames, 2)
         // Lead-in frame + 2 speech frames + 1 of the 3 trailing silent frames.
         XCTAssertEqual(samples.count, 4 * VoiceCapturePipeline.frameSize)
@@ -85,13 +104,31 @@ final class LocalVoiceTurnTests: XCTestCase {
         XCTAssertEqual(samples.last, 0.4)
     }
 
+    func testOneFrameSoundNeverBecomesAnUtteranceForTranscription() async {
+        let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.9, 0.0, 0.0, 0.0]))
+        var events: [VoiceCaptureEvent] = []
+        for value: Float in [0.3, 0.0, 0.0, 0.0] {
+            events += await pipeline.ingest(frame(value))
+        }
+        XCTAssertEqual(events, [], "An isolated sound must neither show the user-speaking UI nor reach STT")
+    }
+
+    func testSeparatedSpeechHitsDoNotConfirmAUserTurn() async {
+        let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.9, 0.4, 0.9, 0.0, 0.0, 0.0]))
+        var events: [VoiceCaptureEvent] = []
+        for _ in 0..<6 { events += await pipeline.ingest(frame(0.2)) }
+        XCTAssertEqual(events, [], "Two isolated hits must not create a user-speaking state or an STT request")
+    }
+
     func testThePipelineBuffersPartialFrames() async {
-        let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.9]))
+        let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.9, 0.9]))
         let half = [Float](repeating: 0, count: VoiceCapturePipeline.frameSize / 2)
         let first = await pipeline.ingest(half)
         let second = await pipeline.ingest(half)
         XCTAssertEqual(first, [])
-        XCTAssertEqual(second, [.speechStarted])
+        XCTAssertEqual(second, [])
+        let third = await pipeline.ingest(frame(0.5))
+        XCTAssertEqual(third, [.speechStarted])
     }
 
     func testAMutedPipelineIgnoresAudio() async {

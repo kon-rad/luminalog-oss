@@ -1,0 +1,18 @@
+{
+  "format": "argo-speech-context",
+  "version": 1,
+  "locales": ["en-US"],
+  "terms": [
+    {
+      "id": "term-argo",
+      "canonical": "Argo",
+      "aliases": ["our go", "argot"],
+      "locale": "en-US",
+      "match": "wholePhrase",
+      "boost": 1.0,
+      "confirmed": true,
+      "enabled": true
+    }
+  ],
+  "preferences": { "correctionMode": "verbatim" }
+}

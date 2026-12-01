@@ -8,8 +8,9 @@ export function generateStaticParams() {
   return posts.map((p) => ({ slug: p.slug }))
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const post = getPost(params.slug)
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params
+  const post = getPost(slug)
   if (!post) return { title: 'Not found, Argo' }
   return {
     title: `${post.title}, Argo`,
@@ -25,8 +26,10 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
   }
 }
 
-export default function BlogPostPage({ params }: { params: { slug: string } }) {
-  const post = getPost(params.slug)
+export default async function BlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
+  // Next 16: params is a Promise. Reading params.slug directly gave undefined and every post 404ed.
+  const { slug } = await params
+  const post = getPost(slug)
   if (!post) notFound()
 
   const { Content } = post

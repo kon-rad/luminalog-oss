@@ -38,12 +38,9 @@ final class ProxyAIService: AIService {
     /// `AppServices.live()`; used on the Model-1 path (`DevFlags.aiModel1` ON) to
     /// rank RAG context via `/v1/rag/search`, with a keyword fallback. Nil in mocks.
     private let coordinator: SemanticIndexCoordinating?
-    /// Builds the voice memory ladder (`PeriodSummaryReconciler.voiceMemoryContext`)
-    /// in the given timezone. Set by `AppServices` after construction whenever a
-    /// period-summary generator exists (the reconciler is built from this service);
-    /// the feature flag and consent are checked inside `voiceMemoryContext`. Nil in
-    /// mock wiring.
-    var memoryContextProvider: (@MainActor @Sendable (TimeZone) async -> String?)?
+    /// Builds the voice memory context (current user facts) in the given timezone.
+    /// Set by `AppServices` after construction; nil in mock wiring.
+    var memoryContextProvider: (@MainActor @Sendable () async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
     var mirrorFocalProvider: (@MainActor @Sendable (String) async -> String?)?
@@ -151,6 +148,7 @@ final class ProxyAIService: AIService {
 
     private struct DailyPromptResponse: Decodable {
         let story: DailyPromptItem?
+        let stories: [DailyPromptItem]?
         /// The five area-anchored prompts (new server). Optional so an older
         /// server that returns only `text` still decodes.
         let prompts: [DailyPromptItem]?
@@ -292,67 +290,6 @@ final class ProxyAIService: AIService {
         )
     }
 
-    // MARK: - Zoom pyramid
-
-    /// Position response envelope from `GET /v1/ai/period-positions/:periodType`.
-    private struct PeriodPositionsResponse: Decodable {
-        let points: [PeriodPositionPoint]
-    }
-
-    /// The server's `POST /v1/ai/period-narrative` job ticket response.
-    private struct PeriodNarrativeJobTicket: Decodable {
-        let jobId: String
-    }
-
-    private enum PeriodNarrativeJobStatus: String, Decodable {
-        case pending, done, failed
-    }
-
-    /// The server's `GET /v1/ai/period-narrative/{jobId}` response shape.
-    private struct PeriodNarrativeJobResponse: Decodable {
-        let status: PeriodNarrativeJobStatus
-        let error: String?
-        let narrative: String?
-    }
-
-    func periodPositions(periodType: String) async throws -> [PeriodPositionPoint] {
-        guard DevFlags.aiModel1 else { throw AIServiceError.unavailable }
-        let response: PeriodPositionsResponse =
-            try await api.get(path: "/v1/ai/period-positions/\(periodType)")
-        return response.points
-    }
-
-    func generatePeriodNarrative(
-        periodType: String, periodIndex: Int, days: [PeriodNarrativeDayInput]
-    ) async throws -> String {
-        guard DevFlags.aiModel1 else { throw AIServiceError.unavailable }
-        let ticket: PeriodNarrativeJobTicket = try await api.post(
-            path: "/v1/ai/period-narrative",
-            body: Model1Requests.PeriodNarrativeBody(periodType: periodType, periodIndex: periodIndex, days: days)
-        )
-        return try await pollPeriodNarrative(jobId: ticket.jobId)
-    }
-
-    /// Polls a period-narrative job to completion. Mirrors `pollEntryMap` exactly
-    /// (same deadline-via-`Date()` reasoning, same cancellation-is-torn-down-not-failed
-    /// classification); see that function's doc comment.
-    private func pollPeriodNarrative(jobId: String) async throws -> String {
-        let deadline = Date().addingTimeInterval(mapPollCeiling)
-        while Date() < deadline {
-            let response: PeriodNarrativeJobResponse = try await api.get(path: "/v1/ai/period-narrative/\(jobId)")
-            switch response.status {
-            case .done:
-                guard let narrative = response.narrative else { throw AIServiceError.unavailable }
-                return narrative
-            case .failed:
-                throw AIServiceError.jobFailed(response.error ?? "Period narrative generation failed")
-            case .pending:
-                try await Task.sleep(nanoseconds: UInt64(mapPollInterval * 1_000_000_000))
-            }
-        }
-        throw AIServiceError.jobTimedOut
-    }
-
     func dailyPrompt() async throws -> [DailyPromptItem] {
         // ── Model 1 (zero-knowledge) branch ──────────────────────────────────
         // Send the user's most-recent entries as PLAINTEXT plus the decrypted
@@ -361,18 +298,16 @@ final class ProxyAIService: AIService {
         if DevFlags.aiModel1, let journals {
             let entries = await firstEmission(journals.recentEntries(limit: 5)) ?? []
             let profile = await loadProfile()
-            var calendar = Calendar.current
-            calendar.timeZone = TimeZone(identifier: profile?.timezone ?? "") ?? .current
-            let type = profile.flatMap { StoryPromptRotation(userID: $0.id, calendar: calendar).selection(on: now()) }
             body = Model1Requests.DailyPromptBody(
                 name: profile?.displayName ?? "",
                 profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
                 entries: Model1Requests.promptEntries(from: entries),
-                storyType: type?.rawValue
+                storySet: true
             )
         }
         let response: DailyPromptResponse =
             try await api.post(path: "/v1/ai/daily-prompt", body: body)
+        if let stories = response.stories, !stories.isEmpty { return stories }
         if let prompts = response.prompts, !prompts.isEmpty {
             return (response.story.map { [$0] } ?? []) + prompts
         }
@@ -389,7 +324,7 @@ final class ProxyAIService: AIService {
     /// persists none of it. Returns an all-nil batch when the week holds no
     /// entries, which the coordinator treats as "nothing to schedule" rather
     /// than an error.
-    func generateMirrorEchoes() async throws -> GeneratedMirrorEchoes {
+    func generateMirrorEchoes(previousMirrors: [String]) async throws -> GeneratedMirrorEchoes {
         let empty = GeneratedMirrorEchoes(morning: nil, afternoon: nil, evening: nil)
         guard let journals else { return empty }
         guard let since = Calendar(identifier: .gregorian)
@@ -400,10 +335,15 @@ final class ProxyAIService: AIService {
         guard !sources.isEmpty else { return empty }
 
         let profile = await loadProfile()
-        let body = Model1Requests.DailyEncouragementsBody(
-            name: profile?.displayName ?? "",
-            profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
-            entries: Model1Requests.encouragementEntries(from: recent, since: since)
+        let dateFormatter = DateFormatter()
+        dateFormatter.calendar = Calendar(identifier: .gregorian)
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.timeZone = TimeZone(identifier: profile?.timezone ?? "") ?? .current
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let body = Model1Requests.DailyMirrorBody(
+            entries: Model1Requests.encouragementEntries(from: recent, since: since),
+            previousMirrors: Array(previousMirrors.prefix(12)),
+            localDate: dateFormatter.string(from: now())
         )
         let response: DailyMirrorResponse =
             try await api.post(path: "/v1/ai/daily-mirror", body: body)
@@ -746,6 +686,7 @@ final class ProxyAIService: AIService {
             )
         }
         var report: DailyInsightsReport = try await api.post(path: "/v1/ai/daily-report", body: body)
+        try Task.checkCancellation()
         // `id` is the Firestore document id and is intentionally NOT part of the
         // wire body, so it decodes as "". A day can hold several reports, so mint a
         // unique `{date}_{millis}` id (mirrors the server's doc-id format) before
@@ -761,6 +702,7 @@ final class ProxyAIService: AIService {
         // dead here (the server route requires `todayText`), but the flag guard
         // keeps this a no-op if it were ever reintroduced.
         if DevFlags.aiModel1, let dailyReports {
+            try Task.checkCancellation()
             do { try await dailyReports.save(report) }
             catch { Self.logger.error("daily report persist failed: \(error.localizedDescription, privacy: .public)") }
         }
@@ -845,17 +787,14 @@ final class ProxyAIService: AIService {
             mirrorFocal = await mirrorFocalProvider?(mirrorId)
         }
 
-        // Period-summary memory ladder: cached docs only, bounded like RAG so a slow
+        // Voice memory context (user facts): cached docs only, bounded like RAG so a slow
         // Firestore read can never delay the call.
-        // Timezone from the profile already in hand (same rule as
-        // `AppServices.profileTimeZone`), so the ladder never opens a second listener.
         let memoryProvider = memoryContextProvider
-        let memoryTimeZone = profile.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
         async let memory: String? = Self.withBudget(
             seconds: Self.voiceRagBudgetSeconds, fallback: nil,
-            onTimeout: { Self.logger.error("voice memory ladder missed its budget, call starts without it") }
+            onTimeout: { Self.logger.error("voice memory context missed its budget, call starts without it") }
         ) {
-            await memoryProvider?(memoryTimeZone)
+            await memoryProvider?()
         }
 
         // TODAY's entries come straight from the local DB — NOT RAG. They must always be
@@ -950,28 +889,75 @@ final class ProxyAIService: AIService {
     /// UserDefaults latch: the one-time server-RAG migration backfill has completed.
     /// Bump the suffix if the server index is ever wiped and the whole corpus must
     /// be re-shipped.
-    private static let serverBackfillDoneKey = "ll-server-rag-backfilled-v1"
+    static let serverBackfillDoneKey = "ll-server-rag-backfilled-v2"
+
+    /// UserDefaults progress set: entry ids already shipped during the current
+    /// backfill version, so an interrupted or partial run resumes instead of
+    /// restarting from entry 1.
+    static let serverBackfillProgressKey = "ll-server-rag-backfilled-v2-done-ids"
 
     /// One-time migration: ship the entire local corpus to the server index (with
-    /// each entry's real day), for the single pre-existing user whose entries were
-    /// only ever indexed on-device. New entries index themselves via
-    /// `IndexingJournalRepository` on save/edit, so this runs exactly once — and is
-    /// a no-op for fresh installs (empty corpus) and after it has succeeded once.
-    /// Best-effort: on failure the latch stays unset so the next launch retries;
-    /// retrieval falls back to keyword search meanwhile, so it is never worse.
+    /// each entry's real day). New entries index themselves via
+    /// `IndexingJournalRepository` on save/edit, so this runs once per latch
+    /// version, and is a no-op for confirmed empty corpora and after it succeeds.
+    /// Resumable and best-effort: per-entry failures are logged and skipped while
+    /// completed ids persist so the next launch retries only remaining entries.
     func warmSemanticIndex() async {
+        await warmSemanticIndex(defaults: .standard)
+    }
+
+    func warmSemanticIndex(defaults: UserDefaults) async {
         guard DevFlags.aiModel1, let coordinator, let journals else { return }
-        guard !UserDefaults.standard.bool(forKey: Self.serverBackfillDoneKey) else { return }
-        let entries = (try? await journals.fetchAllEntries()) ?? []
-        guard !entries.isEmpty else {
-            UserDefaults.standard.set(true, forKey: Self.serverBackfillDoneKey)
+        guard !defaults.bool(forKey: Self.serverBackfillDoneKey) else { return }
+
+        let entries: [JournalEntry]
+        let isFromServer: Bool
+        do {
+            (entries, isFromServer) = try await journals.fetchAllEntriesWithSource()
+        } catch {
+            Self.logger.error("server-RAG backfill fetch failed (will retry next launch): \(error.localizedDescription, privacy: .public)")
             return
         }
-        do {
-            try await coordinator.backfill(entries.map { (id: $0.id, text: $0.content, createdAt: $0.createdAt) })
-            UserDefaults.standard.set(true, forKey: Self.serverBackfillDoneKey)
-        } catch {
-            Self.logger.error("server-RAG backfill failed (will retry next launch): \(error.localizedDescription, privacy: .public)")
+
+        guard isFromServer else {
+            Self.logger.notice("server-RAG backfill deferred: entry list is not yet server-confirmed")
+            return
+        }
+
+        guard !entries.isEmpty else {
+            defaults.set(true, forKey: Self.serverBackfillDoneKey)
+            defaults.removeObject(forKey: Self.serverBackfillProgressKey)
+            return
+        }
+
+        var completedIds = Set(defaults.stringArray(forKey: Self.serverBackfillProgressKey) ?? [])
+        let pending = entries.filter { !completedIds.contains($0.id) }
+        Self.logger.notice("server-RAG backfill v2 starting: \(pending.count, privacy: .public) pending of \(entries.count, privacy: .public) entries")
+
+        var indexed = 0
+        var failed = 0
+        for entry in pending {
+            if Task.isCancelled {
+                Self.logger.notice("server-RAG backfill v2 cancelled after \(indexed, privacy: .public) entries; will resume next launch")
+                return
+            }
+            do {
+                try await coordinator.indexEntry(id: entry.id, text: entry.content, createdAt: entry.createdAt)
+                completedIds.insert(entry.id)
+                indexed += 1
+                defaults.set(Array(completedIds), forKey: Self.serverBackfillProgressKey)
+            } catch {
+                failed += 1
+                Self.logger.error("server-RAG backfill v2 entry failed (\(entry.id, privacy: .private)): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        if failed == 0 {
+            defaults.set(true, forKey: Self.serverBackfillDoneKey)
+            defaults.removeObject(forKey: Self.serverBackfillProgressKey)
+            Self.logger.notice("server-RAG backfill v2 complete: indexed \(indexed, privacy: .public) entries (\(entries.count, privacy: .public) total)")
+        } else {
+            Self.logger.error("server-RAG backfill v2 finished with \(failed, privacy: .public) failures (\(indexed, privacy: .public) indexed); remaining entries will retry next launch")
         }
     }
 
@@ -997,16 +983,6 @@ final class ProxyAIService: AIService {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return formatter.date(from: "\(dateArg)T12:00:00")
-    }
-}
-
-// MARK: - Period summaries
-
-extension ProxyAIService: PeriodSummaryGenerating {
-    /// Zero-knowledge: `request` is PLAINTEXT built on device by `PeriodSummaryPlanner`;
-    /// the server generates and forgets. The caller encrypts and stores the result.
-    func generatePeriodSummary(_ request: PeriodSummaryRequest) async throws -> GeneratedPeriodSummary {
-        try await api.post(path: "/v1/ai/period-summary", body: request)
     }
 }
 

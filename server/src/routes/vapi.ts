@@ -13,7 +13,7 @@ import { chatCompletion, resolveVoiceProvider } from '../services/aiClient'
 
 export const vapiRouter = Router()
 
-/** Longest period-summary memory ladder accepted from the client; longer is truncated. */
+/** Longest client memory context accepted from the client; longer is truncated. */
 const MEMORY_CONTEXT_MAX_CHARS = 8000
 
 // ── call-config ──────────────────────────────────────────────────────────────
@@ -58,9 +58,8 @@ export async function callConfigHandler(req: Request, res: Response) {
   // Today's entries, fetched client-side straight from the local DB (not RAG) so they are
   // always complete and current.
   const todayContext = (req.body?.todayContext as string | undefined) ?? ''
-  // Period-summary memory ladder (this week, last week, this month, ... all time),
-  // built on device from cached summaries. Optional: v1.0 clients never send it.
-  // Capped so an oversized ladder cannot crowd the rest of the system prompt; the
+  // Client-built memory context (for example, user facts), assembled on device.
+  // Capped so an oversized block cannot crowd the rest of the system prompt; the
   // cap covers both the DEK session and the legacy baked prompt.
   const rawMemory = req.body?.memoryContext
   const memoryContext = (typeof rawMemory === 'string' ? rawMemory.slice(0, MEMORY_CONTEXT_MAX_CHARS) : '') || undefined
@@ -379,7 +378,7 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
   // filler timer if something throws unexpectedly after that point.
   let cancelFiller: (() => void) | undefined
   try {
-    const session = getSession(req.params.token)
+    const session = getSession(String(req.params.token))
     if (!session) {
       res.status(401).json({ error: 'invalid or expired call token' })
       return

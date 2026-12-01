@@ -16,7 +16,7 @@
 // optimistic bubble around would duplicate it. A single in-flight send
 // (`responding`/`failedSend` guards) is what makes this safe.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, use } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -55,8 +55,8 @@ function deriveChatTitle(text: string): string {
   return firstLine
 }
 
-export default function ChatConversationPage({ params }: { params: { chatId: string } }) {
-  const { chatId } = params
+export default function ChatConversationPage({ params }: { params: Promise<{ chatId: string }> }) {
+  const { chatId } = use(params)
   const router = useRouter()
 
   const [chat, setChat] = useState<Chat | null>(null)

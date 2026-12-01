@@ -13,6 +13,8 @@ struct MessageBubble: View {
     var isStreaming: Bool = false
     /// Failed sends render dimmed with a warning tint.
     var isFailed: Bool = false
+    /// Tighter spacing for the voice call Messages tab.
+    var compact: Bool = false
 
     private var isUser: Bool { role == .user }
 
@@ -25,7 +27,17 @@ struct MessageBubble: View {
         HStack {
             if isUser { Spacer(minLength: 48) }
 
-            bubbleContent
+            HStack(alignment: .bottom, spacing: Spacing.xs) {
+                bubbleContent
+                    .textSelection(.enabled)
+                CopyButton(
+                    text: text,
+                    accessibilityText: "Copy \(isUser ? "your" : "Argo's") message",
+                    iconOnly: true,
+                    compact: compact,
+                    tint: isUser ? .white : .accentWarm
+                )
+            }
                 .padding(.horizontal, Spacing.s + Spacing.xs)
                 .padding(.vertical, Spacing.s)
                 .background(bubbleShape.fill(fillColor))
@@ -38,8 +50,6 @@ struct MessageBubble: View {
 
             if !isUser { Spacer(minLength: 48) }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(isUser ? "You" : "Companion"): \(text)")
     }
 
     @ViewBuilder

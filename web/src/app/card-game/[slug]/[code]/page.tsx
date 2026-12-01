@@ -5,9 +5,9 @@ import { getDeck } from '@/lib/card-game/deck'
 import { normalizeRoomCode } from '@/lib/card-game/room'
 import RoomTable from './RoomTable'
 
-export function generateMetadata({ params }: { params: { slug: string; code: string } }): Metadata {
-  const deck = getDeck(params.slug)
-  const code = normalizeRoomCode(params.code)
+export async function generateMetadata({ params }: { params: Promise<{ slug: string; code: string }> }): Promise<Metadata> {
+  const deck = getDeck((await params).slug)
+  const code = normalizeRoomCode((await params).code)
   if (!deck) return { title: 'Card Game, Argo' }
   return {
     title: `${code} · ${deck.title}, Argo`,
@@ -15,12 +15,12 @@ export function generateMetadata({ params }: { params: { slug: string; code: str
   }
 }
 
-export default function RoomPage({ params }: { params: { slug: string; code: string } }) {
-  const deck = getDeck(params.slug)
+export default async function RoomPage({ params }: { params: Promise<{ slug: string; code: string }> }) {
+  const deck = getDeck((await params).slug)
   if (!deck) notFound()
 
   // Normalized so a code shared in lowercase still opens the right document.
-  const code = normalizeRoomCode(params.code)
+  const code = normalizeRoomCode((await params).code)
 
   return (
     <PageChrome>
