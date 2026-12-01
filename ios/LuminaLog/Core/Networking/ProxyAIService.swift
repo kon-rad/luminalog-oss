@@ -38,12 +38,9 @@ final class ProxyAIService: AIService {
     /// `AppServices.live()`; used on the Model-1 path (`DevFlags.aiModel1` ON) to
     /// rank RAG context via `/v1/rag/search`, with a keyword fallback. Nil in mocks.
     private let coordinator: SemanticIndexCoordinating?
-    /// Builds the voice memory ladder (`PeriodSummaryReconciler.voiceMemoryContext`)
-    /// in the given timezone. Set by `AppServices` after construction whenever a
-    /// period-summary generator exists (the reconciler is built from this service);
-    /// the feature flag and consent are checked inside `voiceMemoryContext`. Nil in
-    /// mock wiring.
-    var memoryContextProvider: (@MainActor @Sendable (TimeZone) async -> String?)?
+    /// Builds the voice memory context (current user facts) in the given timezone.
+    /// Set by `AppServices` after construction; nil in mock wiring.
+    var memoryContextProvider: (@MainActor @Sendable () async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
     var mirrorFocalProvider: (@MainActor @Sendable (String) async -> String?)?
@@ -291,67 +288,6 @@ final class ProxyAIService: AIService {
             model: response.model ?? "",
             version: CognitiveMapGeneration.currentVersion
         )
-    }
-
-    // MARK: - Zoom pyramid
-
-    /// Position response envelope from `GET /v1/ai/period-positions/:periodType`.
-    private struct PeriodPositionsResponse: Decodable {
-        let points: [PeriodPositionPoint]
-    }
-
-    /// The server's `POST /v1/ai/period-narrative` job ticket response.
-    private struct PeriodNarrativeJobTicket: Decodable {
-        let jobId: String
-    }
-
-    private enum PeriodNarrativeJobStatus: String, Decodable {
-        case pending, done, failed
-    }
-
-    /// The server's `GET /v1/ai/period-narrative/{jobId}` response shape.
-    private struct PeriodNarrativeJobResponse: Decodable {
-        let status: PeriodNarrativeJobStatus
-        let error: String?
-        let narrative: String?
-    }
-
-    func periodPositions(periodType: String) async throws -> [PeriodPositionPoint] {
-        guard DevFlags.aiModel1 else { throw AIServiceError.unavailable }
-        let response: PeriodPositionsResponse =
-            try await api.get(path: "/v1/ai/period-positions/\(periodType)")
-        return response.points
-    }
-
-    func generatePeriodNarrative(
-        periodType: String, periodIndex: Int, days: [PeriodNarrativeDayInput]
-    ) async throws -> String {
-        guard DevFlags.aiModel1 else { throw AIServiceError.unavailable }
-        let ticket: PeriodNarrativeJobTicket = try await api.post(
-            path: "/v1/ai/period-narrative",
-            body: Model1Requests.PeriodNarrativeBody(periodType: periodType, periodIndex: periodIndex, days: days)
-        )
-        return try await pollPeriodNarrative(jobId: ticket.jobId)
-    }
-
-    /// Polls a period-narrative job to completion. Mirrors `pollEntryMap` exactly
-    /// (same deadline-via-`Date()` reasoning, same cancellation-is-torn-down-not-failed
-    /// classification); see that function's doc comment.
-    private func pollPeriodNarrative(jobId: String) async throws -> String {
-        let deadline = Date().addingTimeInterval(mapPollCeiling)
-        while Date() < deadline {
-            let response: PeriodNarrativeJobResponse = try await api.get(path: "/v1/ai/period-narrative/\(jobId)")
-            switch response.status {
-            case .done:
-                guard let narrative = response.narrative else { throw AIServiceError.unavailable }
-                return narrative
-            case .failed:
-                throw AIServiceError.jobFailed(response.error ?? "Period narrative generation failed")
-            case .pending:
-                try await Task.sleep(nanoseconds: UInt64(mapPollInterval * 1_000_000_000))
-            }
-        }
-        throw AIServiceError.jobTimedOut
     }
 
     func dailyPrompt() async throws -> [DailyPromptItem] {
@@ -851,17 +787,14 @@ final class ProxyAIService: AIService {
             mirrorFocal = await mirrorFocalProvider?(mirrorId)
         }
 
-        // Period-summary memory ladder: cached docs only, bounded like RAG so a slow
+        // Voice memory context (user facts): cached docs only, bounded like RAG so a slow
         // Firestore read can never delay the call.
-        // Timezone from the profile already in hand (same rule as
-        // `AppServices.profileTimeZone`), so the ladder never opens a second listener.
         let memoryProvider = memoryContextProvider
-        let memoryTimeZone = profile.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
         async let memory: String? = Self.withBudget(
             seconds: Self.voiceRagBudgetSeconds, fallback: nil,
-            onTimeout: { Self.logger.error("voice memory ladder missed its budget, call starts without it") }
+            onTimeout: { Self.logger.error("voice memory context missed its budget, call starts without it") }
         ) {
-            await memoryProvider?(memoryTimeZone)
+            await memoryProvider?()
         }
 
         // TODAY's entries come straight from the local DB — NOT RAG. They must always be
@@ -1050,16 +983,6 @@ final class ProxyAIService: AIService {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         return formatter.date(from: "\(dateArg)T12:00:00")
-    }
-}
-
-// MARK: - Period summaries
-
-extension ProxyAIService: PeriodSummaryGenerating {
-    /// Zero-knowledge: `request` is PLAINTEXT built on device by `PeriodSummaryPlanner`;
-    /// the server generates and forgets. The caller encrypts and stores the result.
-    func generatePeriodSummary(_ request: PeriodSummaryRequest) async throws -> GeneratedPeriodSummary {
-        try await api.post(path: "/v1/ai/period-summary", body: request)
     }
 }
 

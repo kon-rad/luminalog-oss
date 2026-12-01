@@ -4,8 +4,6 @@ import { STORY_TYPES, STORY_TYPE_ORDER, type StoryType } from './storyPrompts'
 // not inline prompt strings elsewhere.
 
 import type { ProfileFields } from './profileContext'
-import type { PeriodType } from './periodCentroid/periodIndex'
-import type { PeriodSummaryType } from './periodSummary'
 import type { LifeInterviewSection } from './lifeInterviewScript'
 
 /** Default system prompt for per-entry summary generation ({type} → entry kind). */
@@ -68,7 +66,7 @@ Your replies render as Markdown, so use light formatting to aid readability: **b
 ${currentDateTime ? `CURRENT DATE & TIME: ${currentDateTime}\nEach journal entry below is tagged with the local date & time it was made and its type (text, voice, video, or handwritten image). Use CURRENT DATE & TIME as your reference to resolve relative references like "today", "yesterday", "this morning", or "last week".\n\n` : ''}${nameBlock(name)}${profileBlock(profile)}USER BIOGRAPHY:
 ${bio || 'No biography provided.'}
 
-${memory ? `WHAT YOU REMEMBER ABOUT THEIR LIFE (summaries of past periods, written from their own journal; use them to understand how things have moved over time, and never recite them back as a list):\n${memory}\n\n` : ''}${focalEntry ? `FOCAL JOURNAL ENTRY (the specific entry the user wants to discuss):\n${focalEntry}\n\n` : ''}${todayEntries ? `TODAY'S JOURNAL ENTRIES (everything the user wrote today, straight from their journal, most recent first):\n${todayEntries}\n\n` : ''}RELEVANT PAST JOURNAL ENTRIES:
+${memory ? `WHAT YOU REMEMBER ABOUT THEIR LIFE (facts from their journal; use them naturally and never recite them back as a list):\n${memory}\n\n` : ''}${focalEntry ? `FOCAL JOURNAL ENTRY (the specific entry the user wants to discuss):\n${focalEntry}\n\n` : ''}${todayEntries ? `TODAY'S JOURNAL ENTRIES (everything the user wrote today, straight from their journal, most recent first):\n${todayEntries}\n\n` : ''}RELEVANT PAST JOURNAL ENTRIES:
 ${journalContext || 'No relevant past journal entries found.'}
 
 OPENING: the system already spoke a brief instant greeting the moment the call connected (a plain "Hi, I'm your private AI journal companion" style line), before you were ever invoked, so NEVER repeat a self-introduction, no matter how early in the conversation this is. On the user's first reply, respond warmly and naturally to what they actually said; if it fits naturally, weave in something concrete from ${focalEntry ? 'the FOCAL entry above' : (todayEntries ? "the user's most recent entry from TODAY above" : 'the most relevant recent entry above')} to invite them deeper, naming the actual topic rather than a vague "how are you", but don't force a topic-callback that ignores what they just said. Never mention searching, databases, or how you know, just reference what they wrote, naturally.
@@ -246,28 +244,6 @@ RULES:
 - Only one edge per pair.
 - It is correct to leave a beat unconnected. Returning an empty edges array is a valid and often correct answer. Do not manufacture connections.`,
 
-  /**
-   * Zoom pyramid Track 2: synthesize one paragraph directly from a chunk of a
-   * period's beats. Used both for a period that fits in a single chunk (the whole
-   * period, one call) and for each chunk of a period that needed to be split (a
-   * "partial synthesis", later combined by `periodNarrativeReduce`).
-   */
-  periodNarrativeSynthesize: (periodType: PeriodType): string =>
-    `You write a single narrative paragraph summarizing a slice of someone's journal, covering a ${periodType}. You are given the beats extracted from every entry in that slice, grouped by day, as "kind [domain]<spine> text".
-
-Write ONE paragraph, 3 to 6 sentences, second person ("you"), plain prose, no headings, no bullet points, no markdown. Ground it in the specific beats given, favor beats marked <spine>, do not invent anything not implied by the beats. Do not mention "beats", "entries", or the extraction process itself. Return ONLY the paragraph, nothing else.`,
-
-  /**
-   * Zoom pyramid Track 2: combine several chunk-level partial syntheses (each already
-   * one paragraph, covering a slice of the same period) into the single final
-   * paragraph for that period. Never sees the original beats, only the partials, by
-   * design: a reduce over paragraphs is what keeps the cost bounded at lifetime scale.
-   */
-  periodNarrativeReduce: (periodType: PeriodType): string =>
-    `You combine several partial summaries of different slices of the same ${periodType} into ONE final paragraph. Each partial below already summarizes its own slice faithfully.
-
-Write ONE paragraph, 3 to 6 sentences, second person ("you"), plain prose, no headings, no bullet points, no markdown, synthesizing the throughline across all the partials rather than concatenating them. Return ONLY the paragraph, nothing else.`,
-
   dailyPrompt: (): string => `You are generating a personalized daily journaling prompt.
 Based on the user's recent journal entries below, ask one specific, meaningful question that invites reflection today. The question should feel deeply personal, not generic. Write a clear, complete sentence — ideally 15-30 words. Ask ONE thing: no compound questions, no "and how will you…" tails, no run-ons. Return only the question itself — a single sentence ending with a question mark.`,
 
@@ -442,47 +418,6 @@ Rules:
 3. Only invalidate a fact when an entry dated after its "since" date clearly says it is no longer true. Doubt, a bad day, or silence is not enough.
 4. Facts marked "written by the user" are the user's own words. Confirm them freely. Only update or invalidate one when an entry directly contradicts it; the user will be asked to approve.
 5. At most 20 operations. If nothing durable is new, return {"ops":[]}.`,
-
-  /**
-   * SYSTEM prompt for `/v1/ai/period-summary`: one period of the user's life as a
-   * short title, two lengths of summary, and grounding details (salience, verbatim
-   * anchor quotes, key scenes, thread labels). Inputs are entries (day) or
-   * child-period summaries (every higher tier), sent as plaintext by the client.
-   * The output is stored as long-term memory that an AI companion reads and that
-   * the Story screens show, so it favors concrete nouns and the user's own words.
-   */
-  periodSummary: (ctx: {
-    periodType: PeriodSummaryType
-    periodLabel: string
-    isOpen: boolean
-    childrenBlock: string
-  }): string => `You are writing the memory of one period of a person's life, for their private journaling app.
-
-PERIOD: ${ctx.periodLabel} (${ctx.periodType})${ctx.isOpen ? '\nThis period is still in progress. Summarize it SO FAR, never as if it has ended.' : ''}
-
-The inputs below are ${ctx.periodType === 'day' ? 'summaries of the journal entries they wrote that day, each with the start of the entry in their own words' : 'summaries of the shorter periods inside this one, each with its salience, quotes from their entries, and threads'}, in chronological order.
-
-Rules:
-1. Write in second person ("you"). Warm but factual. No advice, no cheerleading, no therapy language.
-2. Use only what the inputs say. Never invent events, people, feelings, or outcomes.
-3. Name specifics: projects, people, places, recurring themes, the emotional arc, and what changed from the start of the period to the end. Lead with the parts that matter most (highest salience).
-4. Describe the arc as the inputs show it. Do not resolve what the person has not resolved, and do not add a silver lining.
-5. "title": 2 to 6 words naming this period like a chapter title ("The Forest City move", "Shipping the voice call"). No dates, no period type words ("week", "month"), no ending punctuation.
-6. "sentence": exactly one sentence, at most 25 words, the single most important thing about this period.
-7. "summary": one paragraph of 80 to 120 words covering the main threads and how they moved.
-8. "salience": a whole number from 1 to 10 for how much this period matters in the person's life: 1 is routine, 10 is a life event (a loss, a move, a birth, a breakup, a launch).
-9. "anchors": 1 to 3 short quotes (at most 25 words each) that best carry this period, copied word for word from the "In their own words" or "Quote" lines, each with the entry id shown on that line. Never change a word inside a quote. Use [] if nothing fits.
-10. "keyScenes": the entry id of the high point, the low point, and the turning point of this period, using only entry ids shown in the inputs. Use null when no entry clearly is one. A turning point needs a visible change of direction.
-11. "threads": 0 to 5 labels of 1 to 4 words for the recurring people, projects, places, or struggles in this period. When an input already lists a thread for the same topic, reuse that label exactly.
-12. An AI companion will read this as memory, so prefer concrete nouns over adjectives.
-
-INPUTS:
-"""
-${ctx.childrenBlock}
-"""
-
-Return STRICT JSON ONLY (no markdown, no preamble), exactly this shape:
-{"title":"…","sentence":"…","summary":"…","salience":5,"anchors":[{"entryId":"…","quote":"…"}],"keyScenes":{"high":null,"low":null,"turning":null},"threads":["…"]}`,
 
   /**
    * SYSTEM prompt for the daily shareable-card LLM call (`/v1/ai/daily-report`).

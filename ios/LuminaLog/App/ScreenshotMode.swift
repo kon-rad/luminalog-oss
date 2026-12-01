@@ -130,8 +130,6 @@ struct ScreenshotHost: View {
             NavigationStack {
                 UserFactsView(viewModel: UserFactsViewModel(services: services))
             }
-        case "story":
-            NavigationStack { StoryView(onPrompt: noPrompt) }
         case "inbox":
             NavigationStack { InboxListView(viewModel: InboxViewModel(inboxService: services.inboxService)) }
         case "daily-messages":

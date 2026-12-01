@@ -4,13 +4,11 @@ import UserNotifications
 /// Value-based routes pushed from the Menu (Settings) stack.
 /// Kept value-based rather than boolean `navigationDestination(isPresented:)`
 /// so child screens that push their own value routes (such as `UserFactsView`
-/// pushing `UserFactsRoute` or `StoryView` pushing `StoryEntryRoute`) sit on
-/// the same navigation path instead of having the boolean destination stacked
-/// back on top of the detail screen.
+/// pushing `UserFactsRoute`) sit on the same navigation path instead of having
+/// the boolean destination stacked back on top of the detail screen.
 enum SettingsRoute: Hashable {
     case profile
     case leaderboard
-    case story(StoryRoute)
     case inbox
     case userFacts
     case lifeStory
@@ -39,15 +37,10 @@ struct SettingsView: View {
     private let ai: AIService
     /// Reopens a draft in the Create flow from the recordings recovery screen.
     private let onResumeDraft: (String) -> Void
-    /// Opens the Create flow from the Story screen (empty state, entry prompt cards).
+    /// Opens the Create flow from child screens (such as source entries in What Argo knows).
     private let onPrompt: (CreateEntryRequest) -> Void
 
     @State private var navigationPath: NavigationPath
-    /// Mirrors `DevFlags.periodSummaries` so the DEBUG developer toggle redraws the Story rows.
-    /// Read-only mirror: the rows below gate on `DevFlags.periodSummaries`, which is hard
-    /// `false` outside DEBUG, so a release build has no path to the Story screen even if this
-    /// key were somehow set on the device.
-    @AppStorage(DevFlags.periodSummariesKey) private var periodSummariesOn = false
     @State private var showPaywall = false
     @State private var showNotManageableAlert = false
     @State private var showCredits = false
@@ -190,12 +183,6 @@ struct SettingsView: View {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
                     AnyView(leaderboardRow)
-                    if DevFlags.periodSummaries {
-                        AnyView(storyRow)
-                        if DevFlags.storyMap {
-                            AnyView(storyMapRow)
-                        }
-                    }
                     if DevFlags.userFacts {
                         AnyView(userFactsRow)
                     }
@@ -318,8 +305,6 @@ struct SettingsView: View {
             ProfileDetailView(viewModel: viewModel)
         case .leaderboard:
             LeaderboardView(service: leaderboard, currentUserId: currentUserId)
-        case .story(let storyRoute):
-            StoryView(mode: storyRoute.mode, focus: storyRoute.focus, onPrompt: onPrompt)
         case .inbox:
             InboxListView(
                 viewModel: InboxViewModel(
@@ -429,84 +414,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the streaks and words leaderboard")
-    }
-
-    // MARK: - Story row
-
-    private var storyRow: some View {
-        Button {
-            navigationPath.append(SettingsRoute.story(StoryRoute()))
-        } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "book.pages")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                            .fill(Color.accentWarm.opacity(0.12))
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your story")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Every day, week and month, summarized")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Your story")
-        .accessibilityHint("Opens your journal summarized by day, week, month and year")
-    }
-
-    private var storyMapRow: some View {
-        Button {
-            navigationPath.append(SettingsRoute.story(StoryRoute(mode: .map)))
-        } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "circle.hexagongrid")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                            .fill(Color.accentWarm.opacity(0.12))
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Story map")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Your story as a map you can zoom")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Story map")
-        .accessibilityHint("Opens your journal as a map you can zoom from all time down to one entry")
     }
 
     // MARK: - Life Story Interview row
@@ -1099,40 +1006,12 @@ struct SettingsView: View {
                 sendMirrorNotificationRow
                 rowDivider
                 hermesBridgeRow
-                rowDivider
-                periodSummariesToggleRow
             }
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
             )
         }
-    }
-
-    /// Turns the parked period summaries (ADR-0168) on or off on this device, together
-    /// with the Story Map that reads them.
-    private var periodSummariesToggleRow: some View {
-        HStack(spacing: Spacing.m) {
-            settingsIcon("books.vertical", tint: .accentWarm)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Period summaries")
-                    .font(.uiBody)
-                    .foregroundStyle(Color.textPrimary)
-                Text("Parked: Your Story, the Map and the voice ladder")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-            }
-            Spacer()
-            Toggle("Period summaries", isOn: Binding(
-                get: { periodSummariesOn },
-                set: { on in
-                    periodSummariesOn = on
-                    DevFlags.storyMap = on
-                }
-            ))
-            .labelsHidden()
-        }
-        .padding(Spacing.m)
     }
 
     /// Opens the Hermes Bridge developer panel: pair with and talk to the

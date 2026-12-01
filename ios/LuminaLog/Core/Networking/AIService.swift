@@ -35,7 +35,7 @@ struct VoiceCallContext: Sendable {
     let todayContext: String
     let ragContext: String
     let focalEntry: String?
-    /// Period-summary memory ladder (this week out to all time), from cached summaries.
+    /// Client memory context (for example, current user facts from "What Argo knows").
     /// Defaulted so existing memberwise call sites keep compiling.
     var memoryContext: String? = nil
 }
@@ -99,21 +99,6 @@ protocol AIService: AnyObject {
     /// device and bounded by a short budget; returns "" when there is nothing (or no
     /// time) to add, so a slow search never delays the spoken reply.
     func voiceTurnContext(query: String) async -> String
-
-    /// Zero-knowledge zoom-pyramid position track: one tier's positioned dots. Plain
-    /// read, not a job (see the route's own doc comment: no LLM call on this path).
-    /// Off the ZK path this is unused and the default implementation throws `.unavailable`.
-    func periodPositions(periodType: String) async throws -> [PeriodPositionPoint]
-
-    /// Zero-knowledge zoom-pyramid narrative track: one period's synthesized paragraph,
-    /// built directly from the beats of every entry in that period. The caller already
-    /// decrypted those beats locally (`entry.cognitiveMap.map.beats`); this sends them
-    /// as PLAINTEXT to the stateless, chunked map-reduce endpoint and returns the single
-    /// resulting paragraph. Off the ZK path this is unused and the default
-    /// implementation throws `.unavailable`.
-    func generatePeriodNarrative(
-        periodType: String, periodIndex: Int, days: [PeriodNarrativeDayInput]
-    ) async throws -> String
 
     /// Today's five personalized prompts — one per life area — generated in a
     /// single server-side LLM call. The client caches them for the day.
@@ -205,18 +190,6 @@ extension AIService {
 
     /// Default: no per-turn retrieval (mocks and non-ZK paths).
     func voiceTurnContext(query: String) async -> String { "" }
-
-    /// Default: only the zero-knowledge `ProxyAIService` reads period positions.
-    func periodPositions(periodType: String) async throws -> [PeriodPositionPoint] {
-        throw AIServiceError.unavailable
-    }
-
-    /// Default: only the zero-knowledge `ProxyAIService` synthesizes period narratives.
-    func generatePeriodNarrative(
-        periodType: String, periodIndex: Int, days: [PeriodNarrativeDayInput]
-    ) async throws -> String {
-        throw AIServiceError.unavailable
-    }
 
     /// Default: no on-device index to warm (non-ZK paths and mocks). Only the
     /// zero-knowledge `ProxyAIService` overrides this.

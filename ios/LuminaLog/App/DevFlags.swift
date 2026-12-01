@@ -12,9 +12,7 @@ enum DevFlags {
     static let forceOnboardingKey = "ll-force-onboarding"
     static let aiModel1Key = "ll-ai-model1"
     static let zkMigrationKey = "ll-zk-migration"
-    static let periodSummariesKey = "ll-period-summaries"
     static let userFactsKey = "ll-user-facts"
-    static let storyMapKey = "ll-story-map"
     static let lifeInterviewKey = "ll-life-interview"
 
     /// Selects the zero-knowledge AI path. When ON the client decrypts context
@@ -59,28 +57,6 @@ enum DevFlags {
         set { UserDefaults.standard.set(newValue, forKey: forceOnboardingKey) }
     }
 
-    /// Gates period summaries: the catch-up reconciler, the voice memory ladder, the
-    /// Home "Your story" card and the Settings Story rows. Parked on 2026-10-12
-    /// (ADR-0168): registered OFF for every build (see LuminaLogApp.init). Turn it on
-    /// for one device from Settings > Developer (debug builds).
-    ///
-    /// Disabled at the source (2026-10-26, progressive-summarization parking): the
-    /// getter is HARD `false` in every non-DEBUG build, so no persisted UserDefaults
-    /// value, deep link or notification can turn the ladder on for a user. The setter
-    /// still writes the key so the DEBUG developer toggle works per device. The
-    /// implementation stays for a later release; see
-    /// `docs/features/period-summaries.md` section 4 for how to resume.
-    static var periodSummaries: Bool {
-        get {
-            #if DEBUG
-            return UserDefaults.standard.bool(forKey: periodSummariesKey)
-            #else
-            return false
-            #endif
-        }
-        set { UserDefaults.standard.set(newValue, forKey: periodSummariesKey) }
-    }
-
     /// Shows the Life Story Interview (the Menu row and its screens). Registered ON
     /// in DEBUG builds only (see LuminaLogApp.init) until it has been run on a
     /// device; release builds never show it unless the key is set.
@@ -95,25 +71,6 @@ enum DevFlags {
     static var userFacts: Bool {
         get { UserDefaults.standard.bool(forKey: userFactsKey) }
         set { UserDefaults.standard.set(newValue, forKey: userFactsKey) }
-    }
-
-    /// Shows the Story Map: the `Story | Map` segment on the Story screen, the Home
-    /// card's Map button and the Settings "Story map" row. Its captions come from period
-    /// summaries, so it is parked with them (ADR-0168): registered OFF for every build
-    /// (see LuminaLogApp.init), and it only shows when `periodSummaries` is also on.
-    /// Spec: docs/superpowers/specs/2026-09-28-story-map-design.md.
-    ///
-    /// Disabled at the source with `periodSummaries` (2026-10-26): HARD `false` in every
-    /// non-DEBUG build, so the Map cannot be reached in a release build.
-    static var storyMap: Bool {
-        get {
-            #if DEBUG
-            return UserDefaults.standard.bool(forKey: storyMapKey)
-            #else
-            return false
-            #endif
-        }
-        set { UserDefaults.standard.set(newValue, forKey: storyMapKey) }
     }
 }
 

@@ -16,7 +16,7 @@ import {
  * One turn of a LOCAL voice call (on-device speech-to-text and text-to-speech).
  *
  * The phone hears the user, transcribes the utterance on device, builds every
- * piece of context on device (profile, today's entries, memory ladder, focal
+ * piece of context on device (profile, today's entries, user memory, focal
  * entry, per-turn RAG over past entries) and posts it here as plaintext. This
  * route builds the voice prompt, streams the reply from the voice provider and
  * persists nothing. It never receives audio and never receives the user's key:
