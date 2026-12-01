@@ -28,7 +28,7 @@ marketing landing page.
 
 | Path        | What it is |
 |-------------|------------|
-| `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth/Firestore, RevenueCat, Vapi). |
+| `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth/Firestore, RevenueCat, on-device voice via FluidAudio). |
 | `server/`   | Node + TypeScript proxy API (AI, RAG/Chroma, S3 media, transcription, per-user key service). |
 | `landing/`  | Marketing landing page (static `index.html`). |
 | `design/`   | Brand strategy, design specs, and HTML/JSX UI mockups. |
@@ -48,6 +48,43 @@ Clients hold the per-user data key and encrypt content before it is written to F
 The server can decrypt to run AI features (the trust model is **"server can decrypt to run AI"**,
 **not** zero-knowledge). See
 `ios/docs/superpowers/specs/2026-06-15-per-user-data-encryption-design.md` for the design.
+
+## Voice calls: speech runs on the phone, no speech provider
+
+Live voice calls do not use a hosted speech-to-text or text-to-speech provider. Since commit
+`b65e951` (2026-11-15) the whole speech loop runs on the iPhone through
+[FluidAudio](https://github.com/FluidInference/FluidAudio) (pinned in `ios/project.yml`):
+
+| Stage | What runs | Where |
+|-------|-----------|-------|
+| Voice activity detection | Silero VAD segments the microphone into utterances | On device |
+| Speech to text | Parakeet TDT 0.6B v3 (Core ML, Neural Engine) | On device |
+| Text to speech | Kokoro, with the system voice (`AVSpeechSynthesizer`) as the fallback if Kokoro fails mid-call | On device |
+| Reply text | The server's voice provider (`VOICE_AI_PROVIDER`, resolved by `resolveVoiceProvider()` in `server/src/services/aiClient.ts`; chosen separately from `AI_PROVIDER`) | Server |
+
+What this means:
+
+- **No audio leaves the phone.** The server receives only the text of each turn plus context
+  built on the device (profile, today's entries, memory, retrieval over past entries), through
+  the stateless route `POST /v1/ai/voice-turn` (`server/src/routes/voiceTurn.ts`). It streams the
+  reply back as SSE text and persists nothing. The journal key is not sent for calls.
+- **TTS is not a provider setting.** There is no TTS API key, voice id or provider variable on the
+  server. Kokoro and the system voice are bundled with or downloaded by the app
+  (`ios/LuminaLog/Core/Voice/Local/`).
+- **Vapi is gone from the client.** The Vapi SDK and `VapiVoiceCallService` were removed.
+  `/v1/vapi/*` stays on the server only so older shipped app versions keep working; new work
+  should not depend on it.
+- **Deepgram is gone** from the transcription routes. Clip transcription uses Whisper through the
+  configured provider, and calls transcribe on device.
+- **Failure mode:** if the voice provider is unreachable or rejects the request, the call fails
+  closed and the app speaks a short "unreachable" line instead of continuing silently.
+  Check the server log line `[voice-turn] upstream FAILED provider=... status=...` first.
+- **Latency:** a turn waits on the reply provider only (the speech stages are local), so
+  first-token time of the voice model is the number to watch (`[voice-turn] ok ... firstTokenMs=`).
+
+Code map: `LocalVoiceCallService.swift` (call loop, barge-in), `LocalSpeechEngines.swift` (VAD,
+STT, TTS engines), `VoiceAudioIO.swift` (audio engine with echo cancellation, 16 kHz capture,
+24 kHz playback), `VoiceCapturePipeline.swift` and `VoiceTurnDetector.swift` (turn-taking rules).
 
 ## Getting started
 

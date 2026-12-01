@@ -137,29 +137,44 @@ struct VoiceCallView: View {
 
     private var activeContent: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Text(viewModel.durationText)
-                    .font(.statValue.monospacedDigit())
+            HStack {
+                voiceButton
+                Spacer()
+            }
+            .padding(.top, Spacing.s)
+
+            // Phone-call style header: caller identity, duration, and audio route.
+            VStack(spacing: Spacing.xs) {
+                Text(viewModel.journalTitle ?? "Argo Journal")
+                    .font(.journalTitle)
                     .foregroundStyle(Color.textPrimary)
-                    .accessibilityLabel("Call duration \(viewModel.durationText)")
-                HStack {
-                    voiceButton
-                    Spacer()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                HStack(spacing: Spacing.s) {
+                    Text(viewModel.durationText)
+                        .font(.uiBody.monospacedDigit())
+                        .foregroundStyle(Color.textSecondary)
+                        .accessibilityLabel("Call duration \(viewModel.durationText)")
+
+                    Text("·")
+                        .foregroundStyle(Color.textSecondary.opacity(0.6))
+
+                    Label(
+                        viewModel.isSpeakerOn ? "Speaker" : "Earpiece",
+                        systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "ear.fill"
+                    )
+                    .font(.captionText)
+                    .foregroundStyle(viewModel.isSpeakerOn ? Color.textSecondary : Color.accentWarm)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: viewModel.isSpeakerOn)
                 }
             }
-            .padding(.top, Spacing.m)
-
-            journalContextLabel
-                .padding(.top, Spacing.xs)
+            .padding(.top, Spacing.s)
 
             if let interview = viewModel.interview {
                 interviewHeader(interview)
-                    .padding(.top, Spacing.xs)
-            } else {
-                Text("Voice chat with your journal")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                    .padding(.top, Spacing.xs)
+                    .padding(.top, Spacing.m)
             }
 
             if VoiceCreditPolicy.isEnabled && viewModel.lowCreditWarning {
@@ -236,7 +251,7 @@ struct VoiceCallView: View {
 
     private var animationMode: some View {
         VStack(spacing: Spacing.xl) {
-            BreathingOrb(state: viewModel.speakingState)
+            VoiceWavelengthView(state: viewModel.speakingState)
 
             VStack(spacing: Spacing.s) {
                 Text(viewModel.speakingState.caption)
@@ -284,18 +299,38 @@ struct VoiceCallView: View {
         }
     }
 
-    /// Bottom controls: mute, animation/transcript toggle, prominent end.
+    /// Phone-call style bottom controls: mute, speaker, transcript toggle, and prominent end call.
     private var controls: some View {
-        HStack(spacing: Spacing.xl) {
-            controlButton(
-                systemImage: viewModel.isMuted ? "mic.slash.fill" : "mic.slash",
-                label: viewModel.isMuted ? "Unmute" : "Mute",
-                isActive: viewModel.isMuted
-            ) {
-                viewModel.toggleMute()
+        VStack(spacing: Spacing.l) {
+            HStack(spacing: Spacing.xl) {
+                controlButton(
+                    systemImage: viewModel.isMuted ? "mic.slash.fill" : "mic.fill",
+                    label: viewModel.isMuted ? "Unmute" : "Mute",
+                    isActive: viewModel.isMuted
+                ) {
+                    viewModel.toggleMute()
+                }
+
+                controlButton(
+                    systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "speaker.fill",
+                    label: viewModel.isSpeakerOn ? "Switch to earpiece" : "Switch to speaker",
+                    isActive: viewModel.isSpeakerOn
+                ) {
+                    viewModel.toggleSpeaker()
+                }
+
+                controlButton(
+                    systemImage: viewModel.displayMode == .animation ? "text.bubble" : "waveform",
+                    label: viewModel.displayMode == .animation ? "Show transcript" : "Show wavelength",
+                    isActive: viewModel.displayMode == .transcript
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.toggleDisplayMode()
+                    }
+                }
             }
 
-            // End call — prominent, red, larger.
+            // End call — prominent, red, centered below like iOS Phone.
             Button {
                 Task { await viewModel.endCall() }
             } label: {
@@ -307,16 +342,6 @@ struct VoiceCallView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("End call")
-
-            controlButton(
-                systemImage: viewModel.displayMode == .animation ? "text.bubble" : "waveform",
-                label: viewModel.displayMode == .animation ? "Show transcript" : "Show animation",
-                isActive: viewModel.displayMode == .transcript
-            ) {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    viewModel.toggleDisplayMode()
-                }
-            }
         }
     }
 
@@ -483,6 +508,106 @@ struct VoiceCallView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")
         .accessibilityHint("Choose the voice for the next reply")
+    }
+}
+
+// MARK: - Voice wavelength
+
+/// Smooth, layered harmonic wavelength visualization for active voice calls.
+/// Uses `Canvas` inside `TimelineView` for cheap 60/120fps rendering and
+/// respects `accessibilityReduceMotion` by settling to a calm static wave.
+struct VoiceWavelengthView: View {
+
+    let state: VoiceCallViewModel.SpeakingState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct WaveLayer {
+        let frequency: Double
+        let speed: Double
+        let amplitudeScale: Double
+        let lineWidth: CGFloat
+        let opacity: Double
+        let phaseOffset: Double
+    }
+
+    private static let layers: [WaveLayer] = [
+        WaveLayer(frequency: 1.8, speed: 1.9, amplitudeScale: 1.00, lineWidth: 3.0, opacity: 0.95, phaseOffset: 0.0),
+        WaveLayer(frequency: 2.7, speed: -2.4, amplitudeScale: 0.72, lineWidth: 2.0, opacity: 0.55, phaseOffset: 1.3),
+        WaveLayer(frequency: 3.6, speed: 3.1, amplitudeScale: 0.48, lineWidth: 1.5, opacity: 0.35, phaseOffset: 2.6),
+        WaveLayer(frequency: 1.2, speed: -1.2, amplitudeScale: 0.60, lineWidth: 5.0, opacity: 0.18, phaseOffset: 0.7)
+    ]
+
+    var body: some View {
+        let params = Self.params(for: state)
+
+        ZStack {
+            // Soft ambient aura behind the wavelength.
+            Ellipse()
+                .fill(
+                    RadialGradient(
+                        colors: [params.tint.opacity(0.28), params.tint.opacity(0.0)],
+                        center: .center,
+                        startRadius: 10,
+                        endRadius: 140
+                    )
+                )
+                .frame(width: 280, height: 160)
+                .blur(radius: 18)
+
+            TimelineView(.animation(paused: reduceMotion)) { timeline in
+                let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+
+                Canvas { context, size in
+                    let midY = size.height / 2
+                    let width = size.width
+                    let step: CGFloat = 3
+
+                    for layer in Self.layers {
+                        var path = Path()
+                        var x: CGFloat = 0
+                        while x <= width {
+                            let progress = Double(x / width)
+                            // Smooth cosine-squared envelope so waves taper to zero at both edges.
+                            let envelope = pow(sin(progress * .pi), 1.8)
+                            let angle = progress * .pi * 2 * layer.frequency + time * layer.speed * params.speed + layer.phaseOffset
+                            let y = midY + CGFloat(sin(angle) * envelope * params.amplitude * layer.amplitudeScale)
+                            if x == 0 {
+                                path.move(to: CGPoint(x: x, y: y))
+                            } else {
+                                path.addLine(to: CGPoint(x: x, y: y))
+                            }
+                            x += step
+                        }
+
+                        context.stroke(
+                            path,
+                            with: .color(params.tint.opacity(layer.opacity)),
+                            style: StrokeStyle(lineWidth: layer.lineWidth, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+                }
+            }
+            .frame(height: 180)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 220)
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: state)
+        .accessibilityHidden(true)
+    }
+
+    private static func params(
+        for state: VoiceCallViewModel.SpeakingState
+    ) -> (speed: Double, amplitude: Double, tint: Color) {
+        switch state {
+        case .listening:
+            return (0.75, 14, .accentWarm)
+        case .thinking:
+            return (1.6, 10, .accentWarm)
+        case .assistantSpeaking:
+            return (1.35, 54, .accentWarm)
+        case .userSpeaking:
+            return (1.45, 46, .tintVoice)
+        }
     }
 }
 
