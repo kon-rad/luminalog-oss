@@ -19624,7 +19624,139 @@ function QwenAudio31LiveContent() {
   )
 }
 
+/* ── Post: OpenAI says superintelligence should stay under human control ── */
+function PeopleMustRemainInControlOfTheFutureContent() {
+  return (
+    <>
+      <P>
+        On November 30, 2026, OpenAI published an essay under the names of Sam Altman, Greg Brockman and the company. Its core claim is that AI should maximize human empowerment and keep people in control of the future. The authors call that belief both the reason to keep building AI and the reason to limit how capable superintelligence becomes relative to people.
+      </P>
+      <P>
+        The essay goes on to propose two principles for shared standards, describes a pause in the company&apos;s own work on its most capable models, and asks every frontier lab to make the same commitment. This post explains each part. The essay is written in the company&apos;s own voice, under the byline of Sam Altman, Greg Brockman and OpenAI. It is OpenAI&apos;s own position, and it does not show that any other lab has adopted the standards it describes.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-1.jpg"
+        alt="A control room with a long operator desk, two empty chairs and wall panels of gauges and monitors"
+        width={1920}
+        height={1280}
+        priority
+        caption="Photo: Miha Meglic / Unsplash"
+      />
+      <H2>How the essay frames the decision</H2>
+      <P>
+        The essay looks at AI development through three overlapping lenses: commercial, national and human.
+      </P>
+      <P>
+        Commercially, the authors say that competition &quot;drives progress, gives people choice, and helps prevent a concentration of power.&quot; Nationally, they say that countries &quot;have a growing stake in developing the most capable systems as vital to their security and competitiveness.&quot; On the human side, they say that as the field approaches superintelligence, &quot;we have a shared interest in ensuring its responsible development.&quot;
+      </P>
+      <P>
+        The authors prefer &quot;a competitive AI ecosystem in which many companies can succeed, rather than a race in which one company should emerge as the sole winner.&quot; In their view, many companies competing is both a source of progress and a check on any one company gaining outsized control.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-2.jpg"
+        alt="Diagram with three boxes for the commercial, national and human lenses on AI development"
+        width={1920}
+        height={1080}
+        caption="Argo diagram of the three lenses in OpenAI's essay, 30 November 2026"
+      />
+      <H2>Two principles for shared standards</H2>
+      <P>
+        The essay offers these two principles as a starting point for shared standards, not as standards already in force. The first is &quot;evolving limits on how smart superintelligence becomes relative to people.&quot; The essay gives its reason directly: &quot;Even if we succeed in building perfectly aligned AI, something vastly beyond our understanding may also be beyond our control.&quot; It adds that these limits &quot;can evolve as confidence in safety, security, and alignment techniques increases and as human capabilities grow.&quot; In other words, the limit is not fixed. The essay says these limits can evolve as confidence in safety, security and alignment techniques increases and as human capabilities grow.
+      </P>
+      <P>
+        The second principle is that &quot;progress beyond successive capability thresholds should require demonstrating that sufficient safeguards are in place.&quot; A capability threshold, in this sense, is a level of ability past which a developer would have to show its safeguards are enough before going further. The essay wants these standards to &quot;accommodate different technical approaches, minimize opportunities for misuse by third parties, and promote consistent application.&quot; It also recognizes that interpreting them &quot;will inevitably require some degree of judgment.&quot;
+      </P>
+      <P>
+        The essay&apos;s reason for a shared standard is that it is &quot;essential to ensuring that progress can continue without putting those who exercise greater caution at a competitive disadvantage.&quot; It says shared safety standards are &quot;essential to ensuring that progress can continue without putting those who exercise greater caution at a competitive disadvantage.&quot; A developer that slows down to check its safeguards would otherwise lose ground to one that does not.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-3.jpg"
+        alt="Diagram listing the two principles and the monitorability criterion past the first threshold"
+        width={1920}
+        height={1080}
+        caption="Argo diagram of the two principles in OpenAI's essay, 30 November 2026"
+      />
+      <H2>How the thresholds would be measured</H2>
+      <P>
+        The essay says that &quot;we currently believe&quot; perplexity, &quot;used alongside other evaluations,&quot; offers the most promising basis for threshold standards. It calls perplexity &quot;our closest approximation of model IQ.&quot; The essay itself contains no figures for perplexity, and this post uses none. The essay links to a separate OpenAI page on the term. This post does not rely on that page.
+      </P>
+      <P>
+        The essay says perplexity is used alongside other evaluations, but it does not name them, so readers cannot yet compare one set of threshold tests with another.
+      </P>
+      <P>
+        The second measure is monitorability. The essay says that &quot;because models have become increasingly difficult to monitor as they have grown more capable, we believe the criteria for proceeding beyond the first threshold should focus on monitorability.&quot; In plain terms, monitorability is how well people can watch what a model is doing and check it. The essay does not define the term formally, so this plain reading is ours.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-4.jpg"
+        alt="A person in a clean-room suit and blue gloves touches a monitor"
+        width={1880}
+        height={1253}
+        caption="Photo: Tima Miroshnichenko / Pexels"
+      />
+      <H2>The September pause</H2>
+      <P>
+        The essay says that &quot;in September, we paused training and evaluation of our most capable models to undertake safety and security work, at a real competitive cost to OpenAI.&quot; It presents the pause as a reason shared standards matter. The authors write that &quot;increasingly, we find ourselves making consequential safety decisions without knowing whether other labs are operating according to comparable standards.&quot;
+      </P>
+      <P>
+        The company also says it decided to publish its perplexity progress over time, &quot;despite its competitive sensitivity,&quot; as a step toward a shared measure of AI progress. The essay is the only source this post cites for the pause. No outside party is cited for its timing or for its cost.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-5.jpg"
+        alt="A control room with rows of panels, dials and switches along both walls"
+        width={1920}
+        height={1440}
+        caption="Photo: Dmitrijs Safrans / Unsplash"
+      />
+      <H2>The commitment</H2>
+      <P>
+        The essay&apos;s closing statement is this: &quot;We would rather never build superintelligence than build it in a way that surrenders humanity&apos;s control over its own future.&quot; It then adds: &quot;This is a commitment every frontier lab should be willing to make.&quot;
+      </P>
+      <P>
+        The essay asks other labs to make the same commitment. It does not say whether any lab has done so, and it does not describe how other labs have responded.
+      </P>
+      <P>
+        The essay also does not describe how the commitment would be checked. It names no outside body, sets no penalty and describes no inspection. As written, it is a statement of position that readers can compare with the company&apos;s later actions.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-6.jpg"
+        alt="Diagram with three boxes: the September pause, the commitment to keep control, and the call on other labs"
+        width={1920}
+        height={1080}
+        caption="Argo diagram of the September pause and the commitment in OpenAI's essay, 30 November 2026"
+      />
+      <H2>What to check over time</H2>
+      <P>
+        The essay makes claims that can be tested later. Three are worth watching. Other labs may or may not publish comparable standards. OpenAI may or may not publish its perplexity progress, as the essay says it will. And the monitorability criterion may or may not turn into a published test. Each can be checked against later public records.
+      </P>
+      <Figure
+        src="/blog/people-must-remain-in-control-of-the-future-7.jpg"
+        alt="A control panel with round analogue gauges and a red indicator light"
+        width={1920}
+        height={1080}
+        caption="Photo: iSawRed / Unsplash"
+      />
+      <P>
+        Earlier, the essay says society must answer how far superintelligence should exceed human intelligence: &quot;how far superintelligence should exceed human intelligence is one of the most consequential questions of our time.&quot; Read the essay yourself at https://openai.com/index/people-must-remain-in-control-of-the-future/
+      </P>
+      <P>
+        Follow the blog at https://myargoquest.com/blog and on X at https://x.com/myargoquest
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "people-must-remain-in-control-of-the-future",
+    title: "OpenAI says superintelligence should stay under human control",
+    description: "OpenAI's November 30 essay proposes two principles for shared superintelligence standards and says it would rather never build it without human control.",
+    category: "ai-news",
+    date: "December 1, 2026",
+    isoDate: "2026-12-01T19:00",
+    readingTime: "6 min read",
+    image: "/blog/people-must-remain-in-control-of-the-future-1.jpg",
+    Content: PeopleMustRemainInControlOfTheFutureContent,
+  },
   {
     slug: "qwen-audio-3-1-live",
     title: "How Qwen-Audio-3.1-Live talks while a background model works",
