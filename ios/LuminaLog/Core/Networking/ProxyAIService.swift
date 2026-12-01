@@ -956,28 +956,75 @@ final class ProxyAIService: AIService {
     /// UserDefaults latch: the one-time server-RAG migration backfill has completed.
     /// Bump the suffix if the server index is ever wiped and the whole corpus must
     /// be re-shipped.
-    private static let serverBackfillDoneKey = "ll-server-rag-backfilled-v1"
+    static let serverBackfillDoneKey = "ll-server-rag-backfilled-v2"
+
+    /// UserDefaults progress set: entry ids already shipped during the current
+    /// backfill version, so an interrupted or partial run resumes instead of
+    /// restarting from entry 1.
+    static let serverBackfillProgressKey = "ll-server-rag-backfilled-v2-done-ids"
 
     /// One-time migration: ship the entire local corpus to the server index (with
-    /// each entry's real day), for the single pre-existing user whose entries were
-    /// only ever indexed on-device. New entries index themselves via
-    /// `IndexingJournalRepository` on save/edit, so this runs exactly once — and is
-    /// a no-op for fresh installs (empty corpus) and after it has succeeded once.
-    /// Best-effort: on failure the latch stays unset so the next launch retries;
-    /// retrieval falls back to keyword search meanwhile, so it is never worse.
+    /// each entry's real day). New entries index themselves via
+    /// `IndexingJournalRepository` on save/edit, so this runs once per latch
+    /// version, and is a no-op for confirmed empty corpora and after it succeeds.
+    /// Resumable and best-effort: per-entry failures are logged and skipped while
+    /// completed ids persist so the next launch retries only remaining entries.
     func warmSemanticIndex() async {
+        await warmSemanticIndex(defaults: .standard)
+    }
+
+    func warmSemanticIndex(defaults: UserDefaults) async {
         guard DevFlags.aiModel1, let coordinator, let journals else { return }
-        guard !UserDefaults.standard.bool(forKey: Self.serverBackfillDoneKey) else { return }
-        let entries = (try? await journals.fetchAllEntries()) ?? []
-        guard !entries.isEmpty else {
-            UserDefaults.standard.set(true, forKey: Self.serverBackfillDoneKey)
+        guard !defaults.bool(forKey: Self.serverBackfillDoneKey) else { return }
+
+        let entries: [JournalEntry]
+        let isFromServer: Bool
+        do {
+            (entries, isFromServer) = try await journals.fetchAllEntriesWithSource()
+        } catch {
+            Self.logger.error("server-RAG backfill fetch failed (will retry next launch): \(error.localizedDescription, privacy: .public)")
             return
         }
-        do {
-            try await coordinator.backfill(entries.map { (id: $0.id, text: $0.content, createdAt: $0.createdAt) })
-            UserDefaults.standard.set(true, forKey: Self.serverBackfillDoneKey)
-        } catch {
-            Self.logger.error("server-RAG backfill failed (will retry next launch): \(error.localizedDescription, privacy: .public)")
+
+        guard isFromServer else {
+            Self.logger.notice("server-RAG backfill deferred: entry list is not yet server-confirmed")
+            return
+        }
+
+        guard !entries.isEmpty else {
+            defaults.set(true, forKey: Self.serverBackfillDoneKey)
+            defaults.removeObject(forKey: Self.serverBackfillProgressKey)
+            return
+        }
+
+        var completedIds = Set(defaults.stringArray(forKey: Self.serverBackfillProgressKey) ?? [])
+        let pending = entries.filter { !completedIds.contains($0.id) }
+        Self.logger.notice("server-RAG backfill v2 starting: \(pending.count, privacy: .public) pending of \(entries.count, privacy: .public) entries")
+
+        var indexed = 0
+        var failed = 0
+        for entry in pending {
+            if Task.isCancelled {
+                Self.logger.notice("server-RAG backfill v2 cancelled after \(indexed, privacy: .public) entries; will resume next launch")
+                return
+            }
+            do {
+                try await coordinator.indexEntry(id: entry.id, text: entry.content, createdAt: entry.createdAt)
+                completedIds.insert(entry.id)
+                indexed += 1
+                defaults.set(Array(completedIds), forKey: Self.serverBackfillProgressKey)
+            } catch {
+                failed += 1
+                Self.logger.error("server-RAG backfill v2 entry failed (\(entry.id, privacy: .private)): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        if failed == 0 {
+            defaults.set(true, forKey: Self.serverBackfillDoneKey)
+            defaults.removeObject(forKey: Self.serverBackfillProgressKey)
+            Self.logger.notice("server-RAG backfill v2 complete: indexed \(indexed, privacy: .public) entries (\(entries.count, privacy: .public) total)")
+        } else {
+            Self.logger.error("server-RAG backfill v2 finished with \(failed, privacy: .public) failures (\(indexed, privacy: .public) indexed); remaining entries will retry next launch")
         }
     }
 
