@@ -167,6 +167,12 @@ struct LuminaLogApp: App {
                                 ) {
                                     RootView()
                                         .id(uid)
+                                        // One-time server-RAG migration: ship the local corpus
+                                        // to the server index after key unlock and AI consent
+                                        // have both passed. Resumable and a no-op once latched.
+                                        .task(id: uid) {
+                                            await services.migrateServerIndexIfNeeded()
+                                        }
                                 }
                             }
                         }
@@ -214,13 +220,6 @@ struct LuminaLogApp: App {
                         // `DevFlags.zkMigration` is ON; see `checkZKMigration`.
                         .task(id: uid) {
                             await checkZKMigration(uid: uid)
-                        }
-                        // One-time server-RAG migration: ship the pre-existing local
-                        // corpus to the server index (a no-op once done / for fresh
-                        // installs). Best-effort, off the render path. New entries index
-                        // themselves on save. Once per signed-in user.
-                        .task(id: uid) {
-                            await services.migrateServerIndexIfNeeded()
                         }
                         .fullScreenCover(item: $migrationPresentation) { presentation in
                             if let migrator = services.keyMigrator {
