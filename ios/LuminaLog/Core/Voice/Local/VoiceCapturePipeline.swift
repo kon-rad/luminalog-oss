@@ -31,6 +31,7 @@ actor VoiceCapturePipeline {
     /// The frame before speech began, so the first syllable is not clipped.
     private var preRoll: [Float] = []
     private var utterance: [Float] = []
+    private var confirmedTurn = false
     private var muted = false
 
     init(classifier: VoiceFrameClassifying, config: VoiceTurnDetector.Config = .default) {
@@ -47,6 +48,7 @@ actor VoiceCapturePipeline {
         pending.removeAll(keepingCapacity: true)
         preRoll.removeAll(keepingCapacity: true)
         utterance.removeAll(keepingCapacity: true)
+        confirmedTurn = false
         detector.reset()
         await classifier.reset()
     }
@@ -75,6 +77,9 @@ actor VoiceCapturePipeline {
             for event in detected {
                 switch event {
                 case .started:
+                    break
+                case .confirmed:
+                    confirmedTurn = true
                     events.append(.speechStarted)
                 case .sustained:
                     events.append(.sustainedSpeech)
@@ -82,7 +87,12 @@ actor VoiceCapturePipeline {
                     // Keep one frame of trailing silence; the rest only slows STT down.
                     let trailing = max(0, trailingSilenceFrames - 1) * Self.frameSize
                     let kept = utterance.count > trailing ? Array(utterance.dropLast(trailing)) : utterance
-                    events.append(.utterance(samples: kept, voicedFrames: voicedFrames))
+                    // Reject isolated VAD hits before transcription. A one-frame
+                    // noise clip is especially prone to invented one-word text.
+                    if confirmedTurn {
+                        events.append(.utterance(samples: kept, voicedFrames: voicedFrames))
+                    }
+                    confirmedTurn = false
                     utterance.removeAll(keepingCapacity: true)
                 }
             }
