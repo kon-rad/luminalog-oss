@@ -50,8 +50,8 @@ protocol JournalRepository: AnyObject {
     func fetchAllEntries() async throws -> [JournalEntry]
 
     /// `fetchAllEntries` plus whether the list is server-confirmed and complete (not
-    /// served from the offline cache, no undecodable docs dropped). Period-summary
-    /// orphan deletion trusts only a confirmed list. Defaults to unconfirmed.
+    /// served from the offline cache, no undecodable docs dropped). Whole-corpus sweeps
+    /// trust only a confirmed list. Defaults to unconfirmed.
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool)
 
     /// Live-updating stream of a single entry; emits nil if it does not exist

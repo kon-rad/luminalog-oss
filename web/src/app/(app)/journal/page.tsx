@@ -4,10 +4,6 @@
 // a date-sectioned ("Today" / "This Week" / "Month Year") live stream of
 // `EntryRow`s, and a toolbar wiring Search, Constellation (M8-T2), and
 // Insights (M8-T1) to their respective modals.
-//
-// The zoom-pyramid toolbar entry (Maximize2 icon -> ZoomPyramidModal) is
-// deliberately unwired here: the feature is paused pending more design work
-// (see DEV-LOG). ZoomPyramidModal.tsx and its dependencies are untouched.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'

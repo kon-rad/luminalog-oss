@@ -112,7 +112,7 @@ final class LocalVoiceCallService: VoiceCallService {
         let callGeneration = generation
 
         // Context and models load side by side. The context is plaintext built on
-        // device (profile, today's entries, memory ladder, focal entry, retrieval).
+        // device (profile, today's entries, user memory, focal entry, retrieval).
         async let builtContext = try? await ai.voiceCallContext(chatId: chatId, journalId: journalId)
         let engines: LocalVoiceEngineSet
         do {

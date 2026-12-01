@@ -17,7 +17,7 @@ export interface VoiceCallSession {
   bio: string
   profile: ProfileFields
   todayContext: string
-  /** Period-summary memory ladder built on device at call start. */
+  /** Client memory context built on device at call start. */
   memoryContext?: string
   focalEntry?: string
   now?: string
@@ -56,7 +56,7 @@ export interface CreateSessionData {
   bio: string
   profile: ProfileFields
   todayContext: string
-  /** Period-summary memory ladder built on device at call start. */
+  /** Client memory context built on device at call start. */
   memoryContext?: string
   focalEntry?: string
   now?: string

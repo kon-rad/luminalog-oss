@@ -146,7 +146,7 @@ final class FirestoreJournalRepository: JournalRepository {
             JournalEntry(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
         // Confirmed only when the server answered and every doc decoded: a dropped
-        // doc would otherwise look deleted to the period-summary orphan check.
+        // doc would otherwise look missing to whole-corpus sweeps.
         let confirmed = !snapshot.metadata.isFromCache && entries.count == snapshot.documents.count
         return (entries, confirmed)
     }
