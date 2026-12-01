@@ -1,6 +1,24 @@
 import SwiftUI
 import UserNotifications
 
+/// Value-based routes pushed from the Menu (Settings) stack.
+/// Kept value-based rather than boolean `navigationDestination(isPresented:)`
+/// so child screens that push their own value routes (such as `UserFactsView`
+/// pushing `UserFactsRoute` or `StoryView` pushing `StoryEntryRoute`) sit on
+/// the same navigation path instead of having the boolean destination stacked
+/// back on top of the detail screen.
+enum SettingsRoute: Hashable {
+    case profile
+    case leaderboard
+    case story(StoryRoute)
+    case inbox
+    case userFacts
+    case lifeStory
+    case recordings
+    case speechSettings
+    case messageHistory
+}
+
 /// Settings screen (bottom-nav tab): compact profile card at the top navigates
 /// to the full ProfileDetailView; below that, all settings sections live here.
 struct SettingsView: View {
@@ -24,29 +42,18 @@ struct SettingsView: View {
     /// Opens the Create flow from the Story screen (empty state, entry prompt cards).
     private let onPrompt: (CreateEntryRequest) -> Void
 
-    @State private var showProfileDetail = false
-    @State private var showLeaderboard = false
-    @State private var showUserFacts = false
-    @State private var showLifeStory = false
-    @State private var showInbox = false
-    @State private var showStory = false
+    @State private var navigationPath: NavigationPath
     /// Mirrors `DevFlags.periodSummaries` so the DEBUG developer toggle redraws the Story rows.
     /// Read-only mirror: the rows below gate on `DevFlags.periodSummaries`, which is hard
     /// `false` outside DEBUG, so a release build has no path to the Story screen even if this
     /// key were somehow set on the device.
     @AppStorage(DevFlags.periodSummariesKey) private var periodSummariesOn = false
-    /// What the Story destination opens. The Story Map plan's "Story map" row sets
-    /// `StoryRoute(mode: .map)` before flipping `showStory`.
-    @State private var storyRoute = StoryRoute()
     @State private var showPaywall = false
     @State private var showNotManageableAlert = false
     @State private var showCredits = false
     @State private var showCallVoice = false
     @State private var showConfig = false
     @State private var showUsernameEditor = false
-    @State private var showRecordings = false
-    @State private var showSpeechSettings = false
-    @State private var showMessageHistory = false
     @State private var showSignOutDialog = false
     @State private var showDeleteExplainerAlert = false
     @State private var showDeleteFinalAlert = false
@@ -116,7 +123,8 @@ struct SettingsView: View {
         soul: SoulService,
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
-        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in }
+        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
+        initialRoute: SettingsRoute? = nil
     ) {
         self.init(
             viewModel: ProfileViewModel(
@@ -137,7 +145,8 @@ struct SettingsView: View {
             currentUserId: auth.currentUserId,
             encouragements: encouragements,
             onResumeDraft: onResumeDraft,
-            onPrompt: onPrompt
+            onPrompt: onPrompt,
+            initialRoute: initialRoute
         )
     }
 
@@ -153,10 +162,16 @@ struct SettingsView: View {
         currentUserId: String? = nil,
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
-        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in }
+        onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
+        initialRoute: SettingsRoute? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _soulViewModel = StateObject(wrappedValue: SoulViewModel(service: soul))
+        var path = NavigationPath()
+        if let initialRoute {
+            path.append(initialRoute)
+        }
+        _navigationPath = State(initialValue: path)
         self.subscriptions = subscriptions
         self.credits = credits
         self.reminders = reminders
@@ -170,7 +185,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             ScrollView {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
@@ -219,48 +234,8 @@ struct SettingsView: View {
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
             .scrollDismissesKeyboard(.interactively)
-            .navigationDestination(isPresented: $showProfileDetail) {
-                ProfileDetailView(viewModel: viewModel)
-            }
-            .navigationDestination(isPresented: $showLeaderboard) {
-                LeaderboardView(service: leaderboard, currentUserId: currentUserId)
-            }
-            .navigationDestination(isPresented: $showStory) {
-                StoryView(mode: storyRoute.mode, focus: storyRoute.focus, onPrompt: onPrompt)
-            }
-            .navigationDestination(isPresented: $showInbox) {
-                InboxListView(
-                    viewModel: InboxViewModel(
-                        inboxService: services.inboxService,
-                        drafter: services.infoAnswerDrafter
-                    )
-                )
-            }
-            .navigationDestination(isPresented: $showUserFacts) {
-                UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
-            }
-            .navigationDestination(isPresented: $showLifeStory) {
-                LifeStoryView(services: services)
-            }
-            .navigationDestination(isPresented: $showRecordings) {
-                RecordingsRecoveryView(
-                    viewModel: RecordingsRecoveryViewModel(
-                        inventory: RecordingInventory(drafts: services.drafts,
-                                                      uploads: services.uploads),
-                        drafts: services.drafts,
-                        processor: services.entryProcessor
-                    ),
-                    onResumeDraft: { draftId in
-                        showRecordings = false
-                        onResumeDraft(draftId)
-                    }
-                )
-            }
-            .navigationDestination(isPresented: $showSpeechSettings) {
-                ArgoSpeechSettingsView(auth: services.auth)
-            }
-            .navigationDestination(isPresented: $showMessageHistory) {
-                DailyMessagesHistoryView(repository: services.encouragements)
+            .navigationDestination(for: SettingsRoute.self) { route in
+                settingsDestination(for: route)
             }
         }
         .task { viewModel.start() }
@@ -334,10 +309,54 @@ struct SettingsView: View {
         #endif
     }
 
+    // MARK: - Destinations
+
+    @ViewBuilder
+    private func settingsDestination(for route: SettingsRoute) -> some View {
+        switch route {
+        case .profile:
+            ProfileDetailView(viewModel: viewModel)
+        case .leaderboard:
+            LeaderboardView(service: leaderboard, currentUserId: currentUserId)
+        case .story(let storyRoute):
+            StoryView(mode: storyRoute.mode, focus: storyRoute.focus, onPrompt: onPrompt)
+        case .inbox:
+            InboxListView(
+                viewModel: InboxViewModel(
+                    inboxService: services.inboxService,
+                    drafter: services.infoAnswerDrafter
+                )
+            )
+        case .userFacts:
+            UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
+        case .lifeStory:
+            LifeStoryView(services: services)
+        case .recordings:
+            RecordingsRecoveryView(
+                viewModel: RecordingsRecoveryViewModel(
+                    inventory: RecordingInventory(drafts: services.drafts,
+                                                  uploads: services.uploads),
+                    drafts: services.drafts,
+                    processor: services.entryProcessor
+                ),
+                onResumeDraft: { draftId in
+                    if !navigationPath.isEmpty {
+                        navigationPath.removeLast()
+                    }
+                    onResumeDraft(draftId)
+                }
+            )
+        case .speechSettings:
+            ArgoSpeechSettingsView(auth: services.auth)
+        case .messageHistory:
+            DailyMessagesHistoryView(repository: services.encouragements)
+        }
+    }
+
     // MARK: - Profile card
 
     private var profileCard: some View {
-        Button { showProfileDetail = true } label: {
+        Button { navigationPath.append(SettingsRoute.profile) } label: {
             HStack(spacing: Spacing.m) {
                 profileAvatar
                     .frame(width: 60, height: 60)
@@ -377,7 +396,7 @@ struct SettingsView: View {
     // MARK: - Leaderboard row
 
     private var leaderboardRow: some View {
-        Button { showLeaderboard = true } label: {
+        Button { navigationPath.append(SettingsRoute.leaderboard) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "trophy.fill")
                     .font(.system(size: 15, weight: .medium))
@@ -416,8 +435,7 @@ struct SettingsView: View {
 
     private var storyRow: some View {
         Button {
-            storyRoute = StoryRoute()
-            showStory = true
+            navigationPath.append(SettingsRoute.story(StoryRoute()))
         } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "book.pages")
@@ -455,8 +473,7 @@ struct SettingsView: View {
 
     private var storyMapRow: some View {
         Button {
-            storyRoute = StoryRoute(mode: .map)
-            showStory = true
+            navigationPath.append(SettingsRoute.story(StoryRoute(mode: .map)))
         } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "circle.hexagongrid")
@@ -495,7 +512,7 @@ struct SettingsView: View {
     // MARK: - Life Story Interview row
 
     private var lifeStoryRow: some View {
-        Button { showLifeStory = true } label: {
+        Button { navigationPath.append(SettingsRoute.lifeStory) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "book.pages")
                     .font(.system(size: 15, weight: .medium))
@@ -533,7 +550,7 @@ struct SettingsView: View {
     // MARK: - What Argo knows row
 
     private var userFactsRow: some View {
-        Button { showUserFacts = true } label: {
+        Button { navigationPath.append(SettingsRoute.userFacts) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "person.text.rectangle")
                     .font(.system(size: 15, weight: .medium))
@@ -569,7 +586,7 @@ struct SettingsView: View {
     }
 
     private var inboxRow: some View {
-        Button { showInbox = true } label: {
+        Button { navigationPath.append(SettingsRoute.inbox) } label: {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "tray")
                     .font(.system(size: 15, weight: .medium))
@@ -957,7 +974,7 @@ struct SettingsView: View {
     /// to this device. Stays visible regardless of the toggle above: turning
     /// the feature off stops new messages, it doesn't erase past ones.
     private var messageHistoryRow: some View {
-        Button { showMessageHistory = true } label: {
+        Button { navigationPath.append(SettingsRoute.messageHistory) } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("clock", tint: .accentWarm)
                 Text("Mirror history")
@@ -1479,7 +1496,7 @@ struct SettingsView: View {
     /// present and deliberately quiet: no badge, no count, no banner.
     private var recordingsRow: some View {
         Button {
-            showRecordings = true
+            navigationPath.append(SettingsRoute.recordings)
         } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("waveform", tint: .accentWarm)
@@ -1504,7 +1521,7 @@ struct SettingsView: View {
     }
 
     private var speechSettingsRow: some View {
-        Button { showSpeechSettings = true } label: {
+        Button { navigationPath.append(SettingsRoute.speechSettings) } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("text.bubble", tint: .accentWarm)
                 VStack(alignment: .leading, spacing: 2) {
