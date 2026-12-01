@@ -15,10 +15,12 @@ struct VoiceTurnDetector {
         /// 770 ms: reflective journaling speech has long mid-thought pauses, and a
         /// premature end costs a wasted reply.
         var endSilenceFrames = 3
-        /// Voiced frames that count as deliberate speech (about 510 ms). Used to
-        /// interrupt the assistant: shorter sounds ("mm-hm", a cough, echo residue)
-        /// must not cut the reply off.
-        var sustainedFrames = 2
+        /// Four voiced frames (about 1 second) are required to interrupt the
+        /// assistant. Brief background sounds should not cut off a reply.
+        var sustainedFrames = 4
+        /// A single 256 ms detection is too little audio for a reliable turn
+        /// and can produce invented words in speech-to-text.
+        var minimumTurnFrames = 2
         /// Hard cap on one utterance (about 60 s) so a noisy room cannot hold the
         /// turn open forever.
         var maxUtteranceFrames = 234
@@ -29,6 +31,8 @@ struct VoiceTurnDetector {
     enum Event: Equatable {
         /// Speech began on this frame.
         case started
+        /// Enough consecutive speech was heard to treat the sound as a turn.
+        case confirmed
         /// The segment reached `sustainedFrames` voiced frames.
         case sustained
         /// The turn ended. `voicedFrames` lets the caller drop blips;
@@ -39,6 +43,9 @@ struct VoiceTurnDetector {
 
     private(set) var isInSpeech = false
     private var voicedFrames = 0
+    private var consecutiveVoicedFrames = 0
+    private var didConfirm = false
+    private var didSustain = false
     private var silenceRun = 0
     private var totalFrames = 0
     let config: Config
@@ -50,6 +57,9 @@ struct VoiceTurnDetector {
     mutating func reset() {
         isInSpeech = false
         voicedFrames = 0
+        consecutiveVoicedFrames = 0
+        didConfirm = false
+        didSustain = false
         silenceRun = 0
         totalFrames = 0
     }
@@ -61,10 +71,18 @@ struct VoiceTurnDetector {
             guard probability >= config.startThreshold else { return events }
             isInSpeech = true
             voicedFrames = 1
+            consecutiveVoicedFrames = 1
             silenceRun = 0
             totalFrames = 1
             events.append(.started)
-            if config.sustainedFrames <= 1 { events.append(.sustained) }
+            if config.minimumTurnFrames <= 1 {
+                didConfirm = true
+                events.append(.confirmed)
+            }
+            if config.sustainedFrames <= 1 {
+                didSustain = true
+                events.append(.sustained)
+            }
             return events
         }
 
@@ -73,10 +91,21 @@ struct VoiceTurnDetector {
             silenceRun = 0
             if probability >= config.startThreshold {
                 voicedFrames += 1
-                if voicedFrames == config.sustainedFrames { events.append(.sustained) }
+                consecutiveVoicedFrames += 1
+                if !didConfirm && consecutiveVoicedFrames >= config.minimumTurnFrames {
+                    didConfirm = true
+                    events.append(.confirmed)
+                }
+                if !didSustain && consecutiveVoicedFrames >= config.sustainedFrames {
+                    didSustain = true
+                    events.append(.sustained)
+                }
+            } else {
+                consecutiveVoicedFrames = 0
             }
         } else {
             silenceRun += 1
+            consecutiveVoicedFrames = 0
         }
 
         if silenceRun >= config.endSilenceFrames || totalFrames >= config.maxUtteranceFrames {
