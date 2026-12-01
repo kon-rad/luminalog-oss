@@ -49,9 +49,10 @@ final class VoiceAudioIO: @unchecked Sendable {
     func start() throws {
         let session = AVAudioSession.sharedInstance()
         // `.voiceChat` selects the voice-processing route and allows Bluetooth
-        // headsets; `.defaultToSpeaker` keeps a hands-free call on the loudspeaker.
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker])
+        // headsets; default to speaker until proximity/earpiece routing overrides it.
+        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .allowBluetoothA2DP])
         try session.setActive(true)
+        try session.overrideOutputAudioPort(.speaker)
 
         // Must be set before the engine starts and before formats are read.
         try engine.inputNode.setVoiceProcessingEnabled(true)
