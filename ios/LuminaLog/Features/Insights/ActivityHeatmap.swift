@@ -34,15 +34,47 @@ struct ActivityHeatmap: View {
     private var totalEntries: Int { days.reduce(0) { $0 + $1.entryCount } }
     private var activeDays: Int { days.filter { $0.entryCount > 0 }.count }
 
+    private var yearLabel: String {
+        guard let first = days.first?.date, let last = days.last?.date else { return "" }
+        let y1 = calendar.component(.year, from: first)
+        let y2 = calendar.component(.year, from: last)
+        return y1 == y2 ? "\(y1)" : "\(y1) – \(y2)"
+    }
+
+    private func monthLabel(for weekIndex: Int) -> String? {
+        guard let firstDay = weeks[weekIndex].compactMap({ $0 }).first?.date else { return nil }
+        let month = calendar.component(.month, from: firstDay)
+        if weekIndex > 0,
+           let prevDay = weeks[weekIndex - 1].compactMap({ $0 }).first?.date,
+           calendar.component(.month, from: prevDay) == month {
+            return nil
+        }
+        return firstDay.formatted(.dateTime.month(.abbreviated))
+    }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 3) {
-                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
-                    VStack(spacing: 3) {
-                        ForEach(0..<7, id: \.self) { row in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(color(week[row]))
-                                .frame(width: 12, height: 12)
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if !yearLabel.isEmpty {
+                Text(yearLabel)
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 3) {
+                    ForEach(Array(weeks.enumerated()), id: \.offset) { weekIndex, week in
+                        VStack(alignment: .leading, spacing: 4) {
+                            VStack(spacing: 3) {
+                                ForEach(0..<7, id: \.self) { row in
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(color(week[row]))
+                                        .frame(width: 12, height: 12)
+                                }
+                            }
+                            Text(monthLabel(for: weekIndex) ?? " ")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.textSecondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(width: 12, alignment: .leading)
                         }
                     }
                 }

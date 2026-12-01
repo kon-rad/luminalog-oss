@@ -32,11 +32,11 @@ struct CopyButton: View {
         } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .imageScale(.small)
                 Text(didCopy ? "Copied" : label)
             }
             .font(.captionText.weight(.semibold))
             .foregroundStyle(Color.accentWarm)
-            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

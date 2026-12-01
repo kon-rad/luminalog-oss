@@ -26,8 +26,8 @@ struct MessageBubble: View {
             if isUser { Spacer(minLength: 48) }
 
             bubbleContent
-                .padding(.horizontal, Spacing.m)
-                .padding(.vertical, Spacing.s + Spacing.xs)
+                .padding(.horizontal, Spacing.s + Spacing.xs)
+                .padding(.vertical, Spacing.s)
                 .background(bubbleShape.fill(fillColor))
                 .overlay {
                     if isFailed {
