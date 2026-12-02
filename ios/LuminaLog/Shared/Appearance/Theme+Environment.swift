@@ -17,7 +17,6 @@ private struct AppearanceRootModifier: ViewModifier {
             // nil follows the system; a theme's isDark pins light or dark.
             .preferredColorScheme(store.followSystem ? nil : (store.activeTheme.isDark ? .dark : .light))
             .appearanceTextScale()
-            .foregroundStyle(Color.textPrimary) // default text follows the theme
             .onAppear {
                 AppearanceUIKitBridge.start()
                 store.refreshSystemAppearance()
@@ -110,23 +109,11 @@ enum AppearanceUIKitBridge {
         let background = colors.background.uiColor
         let accent = colors.accent.uiColor
 
-        let nav = UINavigationBarAppearance()
-        nav.configureWithOpaqueBackground()
-        nav.backgroundColor = background
-        for item in [nav.buttonAppearance, nav.doneButtonAppearance, nav.backButtonAppearance] {
-            item.normal.titleTextAttributes = [.foregroundColor: accent]
-        }
-        nav.titleTextAttributes = [.foregroundColor: text]
-        nav.largeTitleTextAttributes = [.foregroundColor: text]
-        nav.shadowColor = line
-
         let tab = UITabBarAppearance()
         tab.configureWithOpaqueBackground()
         tab.backgroundColor = background
         tab.shadowColor = line
 
-        UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
         UINavigationBar.appearance().tintColor = accent
@@ -135,19 +122,16 @@ enum AppearanceUIKitBridge {
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
-                update(window, nav: nav, tab: tab)
+                update(window, tab: tab)
             }
         }
     }
 
-    private static func update(_ view: UIView, nav: UINavigationBarAppearance, tab: UITabBarAppearance) {
-        if let bar = view as? UINavigationBar {
-            bar.standardAppearance = nav
-            bar.scrollEdgeAppearance = nav
-        } else if let bar = view as? UITabBar {
+    private static func update(_ view: UIView, tab: UITabBarAppearance) {
+        if let bar = view as? UITabBar {
             bar.standardAppearance = tab
             bar.scrollEdgeAppearance = tab
         }
-        for sub in view.subviews { update(sub, nav: nav, tab: tab) }
+        for sub in view.subviews { update(sub, tab: tab) }
     }
 }
