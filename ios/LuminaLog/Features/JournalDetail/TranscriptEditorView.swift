@@ -120,7 +120,7 @@ struct TranscriptEditorView: View {
     private var recordControls: some View {
         if recorder.isRecording {
             HStack(spacing: Spacing.m) {
-                Circle().fill(Color.danger).frame(width: 10, height: 10)
+                Circle().fill(Color.record).frame(width: 10, height: 10)
                 Text(recorder.elapsedLabel)
                     .font(.captionText.monospacedDigit())
                     .foregroundStyle(Color.textSecondary)
@@ -131,10 +131,10 @@ struct TranscriptEditorView: View {
                     }
                 } label: {
                     Text("Stop").font(.uiBody.weight(.semibold))
-                        .foregroundStyle(Color.onAccent)
+                        .foregroundStyle(Color.onRecord)
                         .padding(.horizontal, Spacing.l)
                         .frame(minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.danger))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.record))
                 }
                 .buttonStyle(.plain)
             }
