@@ -205,6 +205,8 @@ struct RootView: View {
                         }
                     }
             }
+            .presentationCornerRadius(CornerRadius.xLarge)
+            .presentationBackground(Color.appBackground)
         }
         .onAppear(perform: presentPendingMirror)
         .onChange(of: mirrorRouter.pendingMirrorId) { _, _ in presentPendingMirror() }

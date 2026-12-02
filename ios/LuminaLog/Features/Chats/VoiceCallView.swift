@@ -88,6 +88,8 @@ struct VoiceCallView: View {
         }
         .sheet(isPresented: $showVoicePicker) {
             CallVoiceSelectionView(inCall: true)
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
     }
 
@@ -345,7 +347,7 @@ struct VoiceCallView: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white) // fixed: voice call is always dark
                     .frame(width: 72, height: 72)
                     .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22))) // fixed: voice call is always dark
             }
@@ -408,7 +410,7 @@ struct VoiceCallView: View {
                     } label: {
                         Text("Top up credits")
                             .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.onAccent)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(
                                 RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
@@ -424,7 +426,7 @@ struct VoiceCallView: View {
                     } label: {
                         Text("View transcript")
                             .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.onAccent)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(
                                 RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
@@ -692,7 +694,7 @@ struct BreathingOrb: View {
                     )
                     .frame(width: 150, height: 150)
                     .scaleEffect(1 + params.amplitude * 0.6 * sin(time * params.speed))
-                    .shadow(color: params.tint.opacity(dimmed ? 0.15 : 0.45), radius: 40)
+                    .shadow(color: params.tint.opacity(dimmed ? 0.15 : 0.45), radius: 40) // fixed: orb glow on the always-dark live canvas
             }
         }
         .frame(width: 300, height: 300)

@@ -19,39 +19,57 @@ struct CallVoiceSelectionView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(CallVoiceChoice.allCases) { choice in
-                        row(choice)
+            ThemedScroll {
+                ThemedSection(footer: neuralAvailable
+                              ? "Voices speak on this iPhone. Another voice may need a one-time download."
+                              : "This iPhone uses its device voice because it has limited memory.") {
+                    ForEach(Array(CallVoiceChoice.allCases.enumerated()), id: \.element.id) { index, choice in
+                        if index > 0 { ThemedDivider() }
+                        ThemedRow { row(choice) }
                     }
-                } footer: {
-                    Text(neuralAvailable
-                         ? "Voices speak on this iPhone. Another voice may need a one-time download."
-                         : "This iPhone uses its device voice because it has limited memory.")
                 }
 
                 if inCall {
-                    Section {
-                        Text("A change starts with the next reply. The current reply finishes in its original voice.")
+                    ThemedSection {
+                        ThemedRow {
+                            Text("A change starts with the next reply. The current reply finishes in its original voice.")
+                                .font(.uiBody)
+                                .foregroundStyle(Color.textSecondary)
+                        }
                     }
                     if let effective = preference.effective {
-                        Section("Now speaking") {
-                            Text(effective.title)
-                            if let reason = preference.fallbackReason {
-                                Text(reason).font(.footnote)
+                        ThemedSection(header: "Now speaking") {
+                            ThemedRow {
+                                VStack(alignment: .leading, spacing: Spacing.xs) {
+                                    Text(effective.title)
+                                        .font(.uiBody)
+                                        .foregroundStyle(Color.textPrimary)
+                                    if let reason = preference.fallbackReason {
+                                        Text(reason)
+                                            .font(.captionText)
+                                            .foregroundStyle(Color.textSecondary)
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 if let error = preference.errorMessage ?? previewError {
-                    Section {
-                        Text(error)
-                            .foregroundStyle(Color.danger)
-                            .accessibilityAddTraits(.updatesFrequently)
-                        if let failed = preference.failedChoice {
-                            Button("Retry \(failed.title)") {
-                                Task { await preference.select(failed) }
+                    ThemedSection {
+                        ThemedRow {
+                            VStack(alignment: .leading, spacing: Spacing.s) {
+                                Text(error)
+                                    .font(.uiBody)
+                                    .foregroundStyle(Color.danger)
+                                    .accessibilityAddTraits(.updatesFrequently)
+                                if let failed = preference.failedChoice {
+                                    Button("Retry \(failed.title)") {
+                                        Task { await preference.select(failed) }
+                                    }
+                                    .font(.uiBody.weight(.semibold))
+                                    .foregroundStyle(Color.accentText)
+                                }
                             }
                         }
                     }
@@ -62,10 +80,13 @@ struct CallVoiceSelectionView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
+                        .foregroundStyle(Color.accentText)
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
         .onDisappear {
             previewTask?.cancel()
             player.stop()
@@ -73,18 +94,20 @@ struct CallVoiceSelectionView: View {
     }
 
     private func row(_ choice: CallVoiceChoice) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Spacing.m) {
             Button {
                 Task { await preference.select(choice) }
             } label: {
                 HStack {
                     Text(choice.title)
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
                     Spacer()
                     if preference.preparing == choice {
                         ProgressView().accessibilityLabel("Preparing \(choice.title)")
                     } else if preference.selected == choice {
                         Image(systemName: "checkmark")
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(Color.accentText)
                     }
                 }
                 .contentShape(Rectangle())
@@ -113,7 +136,7 @@ struct CallVoiceSelectionView: View {
                     }
                 } label: {
                     if previewing == choice { ProgressView() }
-                    else { Image(systemName: "play.circle") }
+                    else { Image(systemName: "play.circle").foregroundStyle(Color.accentText) }
                 }
                 .disabled(previewing != nil)
                 .accessibilityLabel("Play \(choice.title) sample")
