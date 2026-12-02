@@ -116,6 +116,30 @@ final class FirestoreChatRepository: ChatRepository {
         try await chatsRef.document(chatId).updateData(data)
     }
 
+    func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
+        guard let uid = auth.currentUserId else { return ([], false) }
+        guard let cipher = keys.currentCipher else { return ([], false) }
+        let snapshot = try await chatsRef
+            .whereField("userId", isEqualTo: uid)
+            .order(by: "lastMessageAt", descending: true)
+            .getDocuments()
+        let decoded = snapshot.documents.compactMap {
+            Chat(documentId: $0.documentID, data: $0.data(), cipher: cipher)
+        }
+        let complete = !snapshot.metadata.isFromCache && decoded.count == snapshot.documents.count
+        return (decoded, complete)
+    }
+
+    func fetchMessages(chatId: String) async throws -> [ChatMessage] {
+        guard let cipher = keys.currentCipher else { return [] }
+        let snapshot = try await messagesRef(chatId: chatId)
+            .order(by: "createdAt", descending: false)
+            .getDocuments()
+        return snapshot.documents.compactMap {
+            ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher)
+        }
+    }
+
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
         let batch = db.batch()

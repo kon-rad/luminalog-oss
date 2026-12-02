@@ -14,10 +14,12 @@ struct CognitiveMapView: View {
     let onGenerate: () async -> Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var services: AppServices
     @State private var isGenerating = false
     @State private var didFail = false
     @State private var selectedBeat: Beat?
     @State private var isShowingLegend = false
+    @State private var factsViewModel: UserFactsViewModel?
 
     var body: some View {
         Group {
@@ -35,13 +37,35 @@ struct CognitiveMapView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appBackground)
-        .task(id: entry.id) { await generateIfNeeded() }
+        .task(id: entry.id) {
+            await generateIfNeeded()
+            await loadFactsForCrossLinking()
+        }
         .sheet(item: $selectedBeat) { beat in
-            BeatInspectorSheet(beat: beat, entryContent: entry.content)
+            let linked = FactBeatLinker.linkedFacts(
+                for: beat,
+                in: entry.id,
+                from: factsViewModel?.facts ?? []
+            )
+            BeatInspectorSheet(
+                beat: beat,
+                entryId: entry.id,
+                entryContent: entry.content,
+                connectedFacts: linked,
+                factsViewModel: factsViewModel
+            )
         }
         .sheet(isPresented: $isShowingLegend) {
             CognitiveMapLegendSheet()
         }
+    }
+
+    private func loadFactsForCrossLinking() async {
+        guard DevFlags.userFacts else { return }
+        if factsViewModel == nil {
+            factsViewModel = UserFactsViewModel(services: services)
+        }
+        await factsViewModel?.load()
     }
 
     private func mapBody(_ map: CognitiveMap) -> some View {

@@ -71,6 +71,9 @@ final class ChatViewModel: ObservableObject {
     /// Set once the chat has been auto-titled so a slow `messages` stream
     /// can't cause a second rename.
     private var hasUpdatedTitle = false
+    /// Set once the user sends at least one message in this session so leaving
+    /// or backgrounding triggers immediate memory extraction.
+    private var sentUserMessageInSession = false
 
     /// The in-flight dictation stream consumer; cancelled in deinit.
     private var dictationTask: Task<Void, Never>?
@@ -147,6 +150,7 @@ final class ChatViewModel: ObservableObject {
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
+        sentUserMessageInSession = true
         // Fires on send, not on response: this measures the user's action, and a
         // failed request is still an attempt to use the feature. Carries no
         // properties at all, because the only thing to say about a chat message
@@ -167,6 +171,23 @@ final class ChatViewModel: ObservableObject {
 
     func discardFailedSend() {
         failedSend = nil
+    }
+
+    /// Triggers immediate memory extraction when the user leaves or backgrounds a
+    /// text chat session in which they sent new messages.
+    func extractIfNeeded(reconciler: UserFactReconciler?) {
+        guard !isReadOnly, sentUserMessageInSession, let reconciler else { return }
+        let chat = Chat(
+            id: chatId,
+            userId: "",
+            kind: .text,
+            title: title,
+            createdAt: messages.first?.createdAt ?? Date(),
+            lastMessageAt: messages.last?.createdAt ?? Date()
+        )
+        guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
+        sentUserMessageInSession = false
+        Task { await reconciler.extractNow(episode: episode) }
     }
 
     private func deliver(_ message: ChatMessage, alreadyPersisted: Bool) async {

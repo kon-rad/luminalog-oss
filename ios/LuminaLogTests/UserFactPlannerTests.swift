@@ -48,7 +48,7 @@ final class UserFactPlannerTests: XCTestCase {
     func testBatchCapsAtEightEntries() throws {
         let entries = (10...19).map { F.entry("e\($0)", "2026-09-\($0)T10:00:00Z") }
         let batch = try XCTUnwrap(UserFactPlanner.nextBatch(entries: entries, facts: [], state: .init(), now: now, timeZone: utc))
-        XCTAssertEqual(batch.entryIds, (10...17).map { "e\($0)" })
+        XCTAssertEqual(batch.entryIds, (10...17).map { "journal:e\($0)" })
         XCTAssertEqual(Set(batch.stamps.keys), Set(batch.entryIds))
     }
 
@@ -64,9 +64,9 @@ final class UserFactPlannerTests: XCTestCase {
     func testAnEntryThatFailedTwiceGoesAlone() throws {
         let entries = [F.entry("e1", "2026-09-10T10:00:00Z"), F.entry("e2", "2026-09-11T10:00:00Z"), F.entry("e3", "2026-09-12T10:00:00Z")]
         let first = try XCTUnwrap(UserFactPlanner.nextBatch(entries: entries, facts: [], state: .init(failures: ["e1": 2]), now: now, timeZone: utc))
-        XCTAssertEqual(first.entryIds, ["e1"])
+        XCTAssertEqual(first.entryIds, ["journal:e1"])
         let second = try XCTUnwrap(UserFactPlanner.nextBatch(entries: entries, facts: [], state: .init(failures: ["e2": 2]), now: now, timeZone: utc))
-        XCTAssertEqual(second.entryIds, ["e1"], "the batch stops before an entry that must go alone")
+        XCTAssertEqual(second.entryIds, ["journal:e1"], "the batch stops before an entry that must go alone")
     }
 
     func testKnownFactsPutTheUsersFirstThenMostRecentlyConfirmed() throws {
@@ -91,7 +91,34 @@ final class UserFactPlannerTests: XCTestCase {
         let kl = TimeZone(identifier: "Asia/Kuala_Lumpur")!
         let batch = try XCTUnwrap(UserFactPlanner.nextBatch(entries: [entry], facts: [], state: .init(), now: now, timeZone: kl))
         XCTAssertEqual(batch.request.entries[0].date, "2026-09-21")
-        XCTAssertEqual(batch.entryDates["e1"], entry.createdAt)
+        XCTAssertEqual(batch.entryDates["journal:e1"], entry.createdAt)
         XCTAssertEqual(batch.request.entries[0].title, "Title e1")
+    }
+
+    func testMultiSourceEpisodesFormatSpeakersAndDetectLifeStory() throws {
+        let callDate = F.date("2026-09-25T10:00:00Z")
+        let lifeStoryChat = Chat(
+            id: "ls1", userId: "u", kind: .voice, title: "Interview",
+            createdAt: callDate, lastMessageAt: callDate,
+            endedReason: "user-ended", interviewId: "iv-1", interviewSection: "B"
+        )
+        let msgs = [
+            ChatMessage(role: .assistant, text: "Tell me about childhood.", createdAt: callDate),
+            ChatMessage(role: .user, text: "I grew up near Lake Michigan with my sister.", createdAt: callDate.addingTimeInterval(10)),
+        ]
+        let lsEpisode = try XCTUnwrap(UserFactPlanner.episode(from: lifeStoryChat, messages: msgs, now: now, requireSettled: true))
+        XCTAssertEqual(lsEpisode.ref, EvidenceRef(kind: .lifeStory, id: "ls1"))
+        XCTAssertEqual(lsEpisode.title, "Life story \u{00B7} Part B")
+        XCTAssertEqual(lsEpisode.maxChars, UserFactPlanner.lifeStoryMaxChars)
+        XCTAssertTrue(lsEpisode.text.contains("[Argo]: Tell me about childhood."))
+        XCTAssertTrue(lsEpisode.text.contains("[User]: I grew up near Lake Michigan"))
+
+        let shortTextChat = Chat(id: "tc1", userId: "u", kind: .text, title: "Quick", createdAt: callDate, lastMessageAt: callDate)
+        let oneShortTurn = [ChatMessage(role: .user, text: "Hey", createdAt: callDate)]
+        XCTAssertNil(UserFactPlanner.episode(from: shortTextChat, messages: oneShortTurn, now: now, requireSettled: true))
+
+        let substantiveTurn = [ChatMessage(role: .user, text: "I am planning to move back to Tokyo in November for a new engineering role.", createdAt: callDate)]
+        let tcEpisode = try XCTUnwrap(UserFactPlanner.episode(from: shortTextChat, messages: substantiveTurn, now: now, requireSettled: true))
+        XCTAssertEqual(tcEpisode.ref, EvidenceRef(kind: .textChat, id: "tc1"))
     }
 }

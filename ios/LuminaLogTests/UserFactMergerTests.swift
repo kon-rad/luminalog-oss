@@ -6,10 +6,15 @@ final class UserFactMergerTests: XCTestCase {
     private typealias F = UserFactFixtures
     private let now = UserFactFixtures.date("2026-09-28T12:00:00Z")
 
-    private func batch(_ entries: [String: String], refs: [String: String] = [:]) -> UserFactPlanner.Batch {
+    private func batch(
+        _ entries: [String: String],
+        refs: [String: String] = [:],
+        beatTextsByEpisode: [String: [String: String]] = [:]
+    ) -> UserFactPlanner.Batch {
         UserFactPlanner.Batch(
             request: UserFactsRequest(entries: [], facts: [], rejected: []),
-            stamps: [:], refs: refs, entryDates: entries.mapValues(F.date)
+            stamps: [:], refs: refs, entryDates: entries.mapValues(F.date),
+            beatTextsByEpisode: beatTextsByEpisode
         )
     }
 

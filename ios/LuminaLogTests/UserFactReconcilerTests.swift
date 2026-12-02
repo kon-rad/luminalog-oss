@@ -55,16 +55,16 @@ final class UserFactReconcilerTests: XCTestCase {
     }
 
     private let addForestCity = UserFactOperation(op: "add", category: "place", subject: "Forest City",
-                                                  statement: "You live in Forest City.", evidence: ["e2"])
+                                                  statement: "You live in Forest City.", evidence: ["journal:e2"])
 
     func testReadsPendingEntriesAndMarksThemProcessed() async throws {
         extractor.outcomes = [.success([addForestCity])]
         let result = await make().run(budget: 4)
         XCTAssertEqual(result.batches, 1)
         XCTAssertEqual(result.added, 1)
-        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["e1", "e2"]])
+        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["journal:e1", "journal:e2"]])
         let state = try await repo.state()
-        XCTAssertEqual(state.processed, ["e1": UserFactPlanner.stamp(entries[0]), "e2": UserFactPlanner.stamp(entries[1])])
+        XCTAssertEqual(state.processed, ["journal:e1": UserFactPlanner.stamp(entries[0]), "journal:e2": UserFactPlanner.stamp(entries[1])])
         let facts = try await repo.all()
         XCTAssertEqual(facts.map(\.statement), ["You live in Forest City."])
     }
@@ -109,9 +109,9 @@ final class UserFactReconcilerTests: XCTestCase {
         let reconciler = make()
         for _ in 0..<4 { await reconciler.run(budget: 4, force: true) }
         XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) },
-                       [["e1", "e2"], ["e1", "e2"], ["e1"], ["e1"], ["e2"], ["e2"]])
+                       [["journal:e1", "journal:e2"], ["journal:e1", "journal:e2"], ["journal:e1"], ["journal:e1"], ["journal:e2"], ["journal:e2"]])
         let state = try await repo.state()
-        XCTAssertEqual(Set(state.skipped.keys), ["e1", "e2"])
+        XCTAssertEqual(Set(state.skipped.keys), ["journal:e1", "journal:e2"])
         XCTAssertTrue(state.processed.isEmpty)
     }
 
@@ -164,7 +164,7 @@ final class UserFactReconcilerTests: XCTestCase {
         let result = await make().run(budget: 4, force: true)
         XCTAssertEqual(result.pruned, 0)
         XCTAssertEqual(result.batches, 1)
-        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["e1", "e2"]])
+        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["journal:e1", "journal:e2"]])
         let facts = try await repo.all()
         XCTAssertTrue(facts.contains { $0.id == "k" })
         let state = try await repo.state()
@@ -176,7 +176,7 @@ final class UserFactReconcilerTests: XCTestCase {
         try await repo.save(known)
         try await repo.saveState(UserFactExtractionState(processed: ["e1": UserFactPlanner.stamp(entries[0])]))
         extractor.outcomes = [.success([UserFactOperation(op: "update", ref: "f1",
-                                                          statement: "You live in central Kuching.", evidence: ["e2"])])]
+                                                          statement: "You live in central Kuching.", evidence: ["journal:e2"])])]
         extractor.duringCall = { [unowned self] in
             var edited = known
             edited.statement = "You live in Kuching, Sarawak."
@@ -257,7 +257,7 @@ final class UserFactReconcilerTests: XCTestCase {
         await make(repository: hooked).run(budget: 4, force: true)
         let state = try await repo.state()
         XCTAssertFalse(state.learning)
-        XCTAssertEqual(Set(state.processed.keys), ["e1", "e2"])
+        XCTAssertEqual(Set(state.processed.keys), ["journal:e1", "journal:e2"])
     }
 
     /// A storage error after a successful extraction is not the model's fault: it ends
@@ -273,5 +273,20 @@ final class UserFactReconcilerTests: XCTestCase {
         XCTAssertTrue(state.failures.isEmpty)
         XCTAssertTrue(state.skipped.isEmpty)
         XCTAssertTrue(state.processed.isEmpty)
+    }
+
+    func testExtractNowRunsImmediatelyForSingleEpisodeWithoutThrottle() async throws {
+        let ep = try XCTUnwrap(UserFactPlanner.episode(from: entries[1], now: clock, requireSettled: false))
+        extractor.outcomes = [.success([addForestCity])]
+        let reconciler = make()
+        let result = await reconciler.extractNow(episode: ep)
+        XCTAssertEqual(result.batches, 1)
+        XCTAssertEqual(result.added, 1)
+        let facts = try await repo.all()
+        XCTAssertEqual(facts.map(\.statement), ["You live in Forest City."])
+        // Second immediate call at the same stamp is a no-op.
+        let second = await reconciler.extractNow(episode: ep)
+        XCTAssertEqual(second.batches, 0)
+        XCTAssertEqual(extractor.requests.count, 1)
     }
 }

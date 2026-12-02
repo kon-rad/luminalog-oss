@@ -1,15 +1,60 @@
 import SwiftUI
 
-/// Routes pushed inside "What Argo knows". A type of its own, so these destinations
-/// never clash with a parent stack's routes.
+/// Routes pushed inside "What Argo knows" and cross-linked from the Concept Map.
+/// A type of its own, so these destinations never clash with a parent stack's routes.
 enum UserFactsRoute: Hashable {
     case fact(String)
-    case entry(String)
+    case entry(id: String, initialTab: JournalDetailTab)
+    case voiceCall(chatId: String)
+    case textChat(chatId: String, title: String, journalTitle: String?)
 }
 
-/// Settings > "What Argo knows": the facts Argo has noted from the journal, grouped by
-/// category, with proposals, history and every edit.
-/// Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
+/// Shared destination builder for `UserFactsRoute` used by both `UserFactsView`
+/// and `BeatInspectorSheet`.
+struct UserFactsDestinationView: View {
+    let route: UserFactsRoute
+    @ObservedObject var viewModel: UserFactsViewModel
+    let services: AppServices
+    let onPrompt: (CreateEntryRequest) -> Void
+
+    var body: some View {
+        switch route {
+        case .fact(let id):
+            UserFactDetailView(factId: id, viewModel: viewModel)
+        case .entry(let id, let initialTab):
+            JournalDetailView(
+                entryId: id,
+                journals: services.journals,
+                profiles: services.profiles,
+                ai: services.ai,
+                media: services.media,
+                onPrompt: onPrompt,
+                initialTab: initialTab
+            )
+        case .voiceCall(let chatId):
+            VoiceCallDetailView(
+                chatId: chatId,
+                repository: services.chats,
+                media: services.media,
+                importer: services.voiceRecordingImporter
+            )
+        case .textChat(let chatId, let title, let journalTitle):
+            ChatView(
+                chatId: chatId,
+                kind: .text,
+                title: title,
+                journalTitle: journalTitle,
+                chats: services.chats,
+                ai: services.ai,
+                speech: services.speech
+            )
+        }
+    }
+}
+
+/// Settings > "What Argo knows": the facts and memories Argo has noted from journals,
+/// voice calls, text chats, and Life Story sittings, grouped by category.
+/// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 struct UserFactsView: View {
 
     @EnvironmentObject private var services: AppServices
@@ -53,24 +98,35 @@ struct UserFactsView: View {
         .refreshable { await viewModel.start() }
         .task { await viewModel.appear() }
         .navigationDestination(for: UserFactsRoute.self) { route in
-            switch route {
-            case .fact(let id):
-                UserFactDetailView(factId: id, viewModel: viewModel)
-            case .entry(let id):
-                JournalDetailView(entryId: id, journals: services.journals, profiles: services.profiles,
-                                  ai: services.ai, media: services.media, onPrompt: onPrompt)
-            }
+            UserFactsDestinationView(route: route, viewModel: viewModel, services: services, onPrompt: onPrompt)
         }
         .sheet(isPresented: $showAdd) {
-            UserFactEditorView(title: "Add a fact") { draft in
-                Task { await viewModel.add(category: draft.category, subject: draft.subject,
-                                           statement: draft.statement, validFrom: draft.validFrom) }
+            UserFactEditorView(title: "Add a memory") { draft in
+                Task {
+                    await viewModel.add(
+                        category: draft.category,
+                        subject: draft.subject,
+                        statement: draft.statement,
+                        validFrom: draft.validFrom,
+                        importance: draft.importance,
+                        memoryKind: draft.memoryKind
+                    )
+                }
             }
         }
         .sheet(item: $editing) { fact in
             UserFactEditorView(title: "Edit", draft: UserFactDraft(fact: fact)) { draft in
-                Task { await viewModel.edit(fact, category: draft.category, subject: draft.subject,
-                                            statement: draft.statement, validFrom: draft.validFrom) }
+                Task {
+                    await viewModel.edit(
+                        fact,
+                        category: draft.category,
+                        subject: draft.subject,
+                        statement: draft.statement,
+                        validFrom: draft.validFrom,
+                        importance: draft.importance,
+                        memoryKind: draft.memoryKind
+                    )
+                }
             }
         }
         .sheet(item: $ending) { fact in
@@ -130,7 +186,7 @@ struct UserFactsView: View {
         if !viewModel.learning {
             return "Learning is paused. Facts you have are kept."
         }
-        return "Argo notes the people, places and goals in your entries so it can remember them. The list is encrypted on this phone; Argo's server reads new entries only to suggest changes and keeps nothing."
+        return "Argo notes the people, places, goals, and key moments in your entries, calls, chats, and Life Story so it can remember them. The list is encrypted on this phone; Argo's server reads new episodes only to suggest changes and keeps nothing."
     }
 
     // MARK: - Content
@@ -155,6 +211,17 @@ struct UserFactsView: View {
         case .loaded:
             if viewModel.isEmpty {
                 Section { emptyState }.listRowBackground(Color.clear)
+            } else {
+                Section {
+                    Picker("Filter", selection: $viewModel.filter) {
+                        ForEach(UserFactsViewModel.MemoryFilter.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets(top: Spacing.xs, leading: 0, bottom: Spacing.xs, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
             }
             if !viewModel.proposals.isEmpty {
                 Section("Argo noticed") {
@@ -192,10 +259,10 @@ struct UserFactsView: View {
     private var emptyState: some View {
         if !viewModel.hasEntries {
             EmptyStateView(systemImage: "person.text.rectangle", title: "Nothing yet",
-                           message: "Argo learns from your entries. Write a few and the people, places and goals in your life will appear here.")
+                           message: "Argo learns from your entries, calls, and chats. Write or talk a bit and the people, places, and moments in your life will appear here.")
         } else if viewModel.learning && viewModel.hasConsent {
             EmptyStateView(systemImage: "person.text.rectangle", title: "Reading your journal",
-                           message: "Argo is reading your journal. Facts appear here as it goes.")
+                           message: "Argo is reading your journal. Facts and memories appear here as it goes.")
         } else {
             EmptyStateView(systemImage: "person.text.rectangle", title: "Nothing yet",
                            message: "Tap + to add something you want Argo to remember.")
@@ -210,8 +277,16 @@ struct UserFactRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if !fact.subject.isEmpty {
-                Text(fact.subject).font(.entryTitle).foregroundStyle(Color.textPrimary)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                if !fact.subject.isEmpty {
+                    Text(fact.subject).font(.entryTitle).foregroundStyle(Color.textPrimary)
+                }
+                Spacer(minLength: 4)
+                if fact.importance >= 7 {
+                    Text("\(fact.importance)/10")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentWarm)
+                }
             }
             Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
             Text(UserFactFormat.caption(for: fact)).font(.captionText).foregroundStyle(Color.textSecondary)

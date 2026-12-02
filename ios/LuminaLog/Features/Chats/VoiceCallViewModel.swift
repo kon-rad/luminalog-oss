@@ -74,6 +74,8 @@ final class VoiceCallViewModel: ObservableObject {
     private let voice: VoiceCallService
     private let chats: ChatRepository
     private let credits: CreditService
+    /// Optional callback fired once a voice call or Life Story sitting ends with transcript messages.
+    var onCallEnded: ((Chat, [ChatMessage]) -> Void)?
     let journalTitle: String?
     private let journalId: String?
     private let mirrorId: String?
@@ -249,6 +251,11 @@ final class VoiceCallViewModel: ObservableObject {
             setScreenAwake(false)
             setProximityMonitoring(false)
             deductCreditsForCall()
+            if var endedChat = chat, !transcript.isEmpty {
+                endedChat.endedReason = reason
+                endedChat.lastMessageAt = transcript.last?.createdAt ?? Date()
+                onCallEnded?(endedChat, transcript)
+            }
             phase = .ended(reason: outOfCredits ? "You're out of credits." : reason)
 
         case .failed(let message):

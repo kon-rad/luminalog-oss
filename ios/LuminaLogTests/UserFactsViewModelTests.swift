@@ -40,7 +40,7 @@ final class UserFactsViewModelTests: XCTestCase {
             F.fact("p2", category: .person, lastConfirmed: "2026-09-10T10:00:00Z", proposal: proposal),
             F.fact("g1", category: .goal),
             F.fact("old", category: .place, status: .invalidated),
-            F.fact("tomb", category: .value, status: .rejected),
+            F.fact("tomb", category: .identity, status: .rejected),
         ] { try await repo.save(fact) }
         let vm = make()
         await vm.load()
@@ -198,7 +198,7 @@ final class UserFactsViewModelTests: XCTestCase {
         let vm = make()
         await vm.load()
         let sources = vm.sources(for: vm.facts[0])
-        XCTAssertEqual(sources.map(\.id), ["e2", "gone", "e1"])
+        XCTAssertEqual(sources.map(\.id), ["journal:e2", "journal:gone", "journal:e1"])
         XCTAssertEqual(sources[0].title, "Title e2")
         XCTAssertFalse(sources[1].exists)
     }

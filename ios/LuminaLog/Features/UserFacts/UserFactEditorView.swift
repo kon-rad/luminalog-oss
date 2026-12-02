@@ -3,6 +3,8 @@ import SwiftUI
 /// What the editor collects. `validFrom` is nil unless the user sets a start date.
 struct UserFactDraft: Equatable {
     var category: UserFactCategory = .person
+    var memoryKind: UserFactMemoryKind = .semantic
+    var importance: Int = 8
     var subject = ""
     var statement = ""
     var hasSince = false
@@ -21,6 +23,8 @@ struct UserFactDraft: Equatable {
 
     init(fact: UserFact) {
         category = fact.category
+        memoryKind = fact.memoryKind
+        importance = fact.importance
         subject = fact.subject
         statement = fact.statement
         hasSince = fact.validFrom != nil
@@ -45,11 +49,17 @@ struct UserFactEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Kind", selection: $draft.category) {
+                Picker("Category", selection: $draft.category) {
                     ForEach(UserFactCategory.allCases, id: \.self) { category in
                         Label(category.singular, systemImage: category.systemImage).tag(category)
                     }
                 }
+                Picker("Type", selection: $draft.memoryKind) {
+                    ForEach(UserFactMemoryKind.allCases, id: \.self) { kind in
+                        Text(kind.label).tag(kind)
+                    }
+                }
+                Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
                 Section {
                     TextField("Who or what (optional)", text: $draft.subject)
                     TextField("What's true", text: $draft.statement, axis: .vertical)

@@ -98,6 +98,37 @@ final class UserFactMappingTests: XCTestCase {
         XCTAssertThrowsError(try UserFact(firestore: data, id: "fact-1", cipher: cipher))
     }
 
+    func testDecodesLegacyV1CategoriesAndMissingMetaWithCleanDefaults() throws {
+        let mappings: [(String, UserFactCategory)] = [
+            ("struggle", .event),
+            ("lifeEvent", .event),
+            ("commitment", .goal),
+            ("preference", .interest),
+            ("value", .identity),
+        ]
+        for (legacyRaw, expected) in mappings {
+            var data = try fact().firestoreData(cipher: cipher)
+            data["category"] = try cipher.sealed(legacyRaw, UserFact.categoryContext)
+            data.removeValue(forKey: "meta")
+            let decoded = try UserFact(firestore: data, id: "fact-1", cipher: cipher)
+            XCTAssertEqual(decoded.category, expected, "legacy category \(legacyRaw) should map to \(expected)")
+            XCTAssertEqual(decoded.memoryKind, .semantic)
+            XCTAssertEqual(decoded.importance, 5)
+            XCTAssertEqual(decoded.beatLinks, [])
+        }
+    }
+
+    func testRoundTripsV2MetaFieldsSealed() throws {
+        var original = fact()
+        original.memoryKind = .episodic
+        original.importance = 9
+        original.beatLinks = [FactBeatLink(entryId: "e1", beatId: "b0", beatText: "Signed lease in Forest City")]
+        let data = try original.firestoreData(cipher: cipher)
+        XCTAssertNil(data["meta"] as? String, "meta must be a sealed envelope")
+        let decoded = try UserFact(firestore: data, id: "fact-1", cipher: cipher)
+        XCTAssertEqual(decoded, original)
+    }
+
     func testStateReadsFirestoreNumbers() {
         let data: [String: Any] = [
             "processed": ["e1": NSNumber(value: Int64(1_780_000_000_000))],
