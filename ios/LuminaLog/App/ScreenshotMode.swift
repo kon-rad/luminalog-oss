@@ -85,6 +85,11 @@ struct ScreenshotHost: View {
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
+        case "reflection-cards":
+            HStack(spacing: Spacing.s) {
+                ReflectionThumbnailCard(report: .init(date: "2026-06-22", findings: "", gem: "", emotionSummary: "", totalWords: 847, streakCount: 14, emotions: [.init(name: "Calm", score: 0.72)]), badge: "NEW")
+                PendingReflectionCard(date: "2026-06-21", badge: nil)
+            }
         case "appearance": NavigationStack { AppearanceSettingsView() }
 
         // MARK: Journal entries

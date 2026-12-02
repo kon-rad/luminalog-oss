@@ -18,10 +18,11 @@ struct PendingReflectionCard: View {
         ZStack(alignment: .topLeading) {
             Color.goldSurface
             Image("CrosshatchInk")
+                .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 84, height: 84)
-                .opacity(0.9)
+                .foregroundStyle(Color.onGold.opacity(0.4))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -34,7 +35,7 @@ struct PendingReflectionCard: View {
                             .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(Color.onGold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentWarm))
+                            .background(Capsule().fill(Color.onGold.opacity(0.25)))
                     }
                 }
                 Spacer(minLength: Spacing.s)

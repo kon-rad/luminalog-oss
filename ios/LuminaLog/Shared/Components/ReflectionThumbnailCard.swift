@@ -19,10 +19,11 @@ struct ReflectionThumbnailCard: View {
             Color.goldSurface
 
             Image("CrosshatchInk")
+                .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 84, height: 84)
-                .opacity(0.9)
+                .foregroundStyle(Color.onGold.opacity(0.4))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -35,7 +36,7 @@ struct ReflectionThumbnailCard: View {
                             .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(Color.onGold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentWarm))
+                            .background(Capsule().fill(Color.onGold.opacity(0.25)))
                     }
                 }
 
@@ -51,7 +52,7 @@ struct ReflectionThumbnailCard: View {
                             .fill(Color.onGold.opacity(0.15))
                             .overlay(alignment: .leading) {
                                 Capsule()
-                                    .fill(Color.accentWarm)
+                                    .fill(Color.onGold)
                                     .frame(width: geo.size.width * min(1, max(0, CGFloat(top.score))))
                             }
                     }
