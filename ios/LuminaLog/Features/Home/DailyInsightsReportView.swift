@@ -242,9 +242,9 @@ struct InsightsCardView: View {
             // Header — top-left, compact.
             VStack(alignment: .leading, spacing: 3) {
                 Text("DAILY INSIGHTS").font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentWarm).kerning(2)
+                    .foregroundStyle(label).kerning(2)
                 Text(formattedDate).font(.captionText.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9)) // fixed: exported share card is always Ink
+                    .foregroundStyle(ink.opacity(0.9))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -266,16 +266,30 @@ struct InsightsCardView: View {
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.l)
         .frame(width: 320, height: 692)
-        .foregroundStyle(.white) // fixed: exported share card is always Ink
+        .foregroundStyle(ink)
         .background {
             ZStack {
                 background
-                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.9)], // fixed: exported share card is always Ink
-                               startPoint: .top, endPoint: .bottom)
+                if hasPhoto {
+                    // Photo: Color.plate scrim keeps white text legible on any image.
+                    LinearGradient(colors: [Color.plate.opacity(0.55), Color.plate.opacity(0.9)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
+            .stroke(Color.line, lineWidth: 1))
+        // ImageRenderer sits outside the app's themed root, so pin the scheme.
+        .environment(\.colorScheme, AppearanceStore.shared.activeTheme.isDark ? .dark : .light)
     }
+
+    /// A photo behind the card needs the dark plate scrim and white text; with no
+    /// photo the card is a plain themed surface.
+    private var hasPhoto: Bool { backgroundImage != nil || report.imageUrl != nil }
+    private var label: Color { hasPhoto ? .accentWarm : .accentText }
+    private var ink: Color { hasPhoto ? .white : .textPrimary }
+    private var inkSecondary: Color { hasPhoto ? .white.opacity(0.75) : .textSecondary }
 
     @ViewBuilder private var background: some View {
         if let img = backgroundImage {
@@ -299,7 +313,7 @@ struct InsightsCardView: View {
         }
     }
     private var gradient: some View {
-        LinearGradient(colors: [Color.accentWarm.opacity(0.5), .black], // fixed: exported share card is always Ink
+        LinearGradient(colors: [Color.appBackground, Color.cardBackground],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -321,10 +335,10 @@ struct InsightsCardView: View {
     private var gemHero: some View {
         VStack(alignment: .center, spacing: Spacing.s) {
             Text("A GEM").font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.accentWarm).kerning(3)
+                .foregroundStyle(label).kerning(3)
             Text(report.gem)
                 .font(.system(.title2, design: .serif))
-                .foregroundStyle(.white) // fixed: exported share card is always Ink
+                .foregroundStyle(ink)
                 .lineSpacing(6)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -343,9 +357,9 @@ struct InsightsCardView: View {
     /// De-emphasized stat: no filled box, smaller value, faint label.
     private func stat(_ v: String, _ l: String) -> some View {
         VStack(spacing: 1) {
-            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(.white.opacity(0.9)) // fixed: exported share card is always Ink
+            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(ink.opacity(0.9))
             Text(l.uppercased()).font(.system(size: 8)).kerning(0.5)
-                .foregroundStyle(.white.opacity(0.6)) // fixed: exported share card is always Ink
+                .foregroundStyle(inkSecondary)
         }
         .frame(maxWidth: .infinity)
     }
@@ -357,9 +371,9 @@ struct InsightsCardView: View {
                     HStack(spacing: 8) {
                         Text(e.name).font(.captionText).frame(width: 90, alignment: .leading)
                         GeometryReader { geo in
-                            Capsule().fill(.white.opacity(0.18)) // fixed: exported share card is always Ink
+                            Capsule().fill(hasPhoto ? Color.white.opacity(0.18) : Color.line)
                                 .overlay(alignment: .leading) {
-                                    Capsule().fill(Color.accentWarm) // fixed: exported share card is always Ink
+                                    Capsule().fill(Color.accentWarm)
                                         .frame(width: geo.size.width * min(1, max(0, e.score)))
                                 }
                         }.frame(height: 7)
@@ -378,11 +392,11 @@ struct InsightsCardView: View {
                 .scaledToFill()
                 .frame(width: 34, height: 34)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1)) // fixed: exported share card is always Ink
+                .overlay(Circle().stroke(hasPhoto ? Color.white.opacity(0.25) : Color.line, lineWidth: 1))
             VStack(alignment: .leading, spacing: 1) {
                 Text("myargoquest.com").font(.captionText.weight(.semibold)).kerning(1)
                 Text("journaling companion").font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.85)) // fixed: exported share card is always Ink
+                    .foregroundStyle(inkSecondary)
             }
         }
     }
