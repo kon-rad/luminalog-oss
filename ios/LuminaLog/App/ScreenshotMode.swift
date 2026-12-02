@@ -1,4 +1,5 @@
 #if DEBUG
+import CryptoKit
 import SwiftUI
 
 /// DEBUG-only screenshot mode for the UI-review pipeline (the `ios-screenshots`
@@ -75,6 +76,24 @@ struct ScreenshotHost: View {
             reconcile: { 0 }
         )
         if load { Task { await vm.start() } }
+        return vm
+    }
+
+    private static func mockRecoveryViewModel(_ services: AppServices) -> RecordingsRecoveryViewModel {
+        let vm = RecordingsRecoveryViewModel(
+            inventory: RecordingInventory(drafts: services.drafts, uploads: services.uploads),
+            drafts: services.drafts, processor: services.entryProcessor)
+        let now = Date()
+        func row(_ id: String, _ kind: RecoverableRecording.Kind, _ status: RecoverableRecording.Status, _ title: String, _ ago: Double) -> RecoverableRecording {
+            RecoverableRecording(id: id, draftId: id, kind: kind, fileURL: URL(fileURLWithPath: "/tmp/\(id).m4a"),
+                                 segmentURLs: [], durationSec: 184, sizeBytes: 2_400_000,
+                                 createdAt: now.addingTimeInterval(-ago), title: title, status: status)
+        }
+        vm.seedForScreenshot([
+            row("a/1", .audio, .uploadFailed, "Morning walk thoughts", 3600),
+            row("b/2", .video, .unsaved, "Notes after the call", 86400),
+            row("c/3", .audio, .awaitingUpload, "Evening wrap-up", 7200),
+        ])
         return vm
     }
 
@@ -191,6 +210,31 @@ struct ScreenshotHost: View {
             NavigationStack {
                 LeaderboardView(service: services.leaderboard, currentUserId: MockData.userId)
             }
+
+
+        // MARK: p2-a routes
+        case "argo-speech":
+            NavigationStack { ArgoSpeechSettingsView(auth: services.auth) }
+        case "paywall":
+            SubscriptionPaywall()
+        case "recordings-recovery":
+            NavigationStack {
+                RecordingsRecoveryView(viewModel: Self.mockRecoveryViewModel(services), onResumeDraft: { _ in })
+            }
+        case "recovery-code-display":
+            RecoveryCodeDisplayView(code: "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6789", onContinue: {})
+        case "recovery-code-entry":
+            RecoveryCodeEntryView(failedAttempt: true, isSubmitting: false, onSubmit: { _ in }, onSignOut: {}, onUseWalletInstead: {})
+        case "wallet-unlock":
+            WalletUnlockView(failedAttempt: false, isSubmitting: false, onUnlock: {}, onUseRecoveryCodeInstead: {}, onSignOut: {})
+        case "soul-consent":
+            SoulConsentStep(firstName: "Konrad", onDecision: { _ in })
+        case "zk-migration":
+            ZKMigrationView(
+                userId: "demo-user", dek: SymmetricKey(size: .bits256),
+                migrator: ClientKeyEnroller(transport: ProxyKeyMigrationTransport(api: services.api),
+                                            iCloudStore: KeychainStore()),
+                onDone: {})
 
         default:
             VStack(spacing: 12) {

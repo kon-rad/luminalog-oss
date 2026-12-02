@@ -247,15 +247,23 @@ struct SettingsView: View {
         .toast(message: $walletToastMessage)
         .sheet(isPresented: $showPaywall) {
             SubscriptionPaywall()
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
         .sheet(isPresented: $showCredits) {
-            if VoiceCreditPolicy.isEnabled { CreditsView(credits: credits) }
+            if VoiceCreditPolicy.isEnabled {
+                CreditsView(credits: credits)
+                    .presentationCornerRadius(CornerRadius.xLarge)
+                    .presentationBackground(Color.appBackground)
+            }
         }
         .sheet(isPresented: $showConfig) {
             if let profile = viewModel.profile {
                 NavigationStack {
                     ConfigSettingsView(profile: profile, profiles: viewModel.profiles)
                 }
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
             }
         }
         .confirmationDialog(
@@ -1508,6 +1516,8 @@ struct SettingsView: View {
                 changedAt: viewModel.profile?.usernameChangedAt,
                 onSaved: { _ in }
             )
+            .presentationCornerRadius(CornerRadius.xLarge)
+            .presentationBackground(Color.appBackground)
         }
     }
 
@@ -1590,6 +1600,8 @@ struct SettingsView: View {
         .accessibilityLabel("Call voice, choose how Argo speaks")
         .sheet(isPresented: $showCallVoice) {
             CallVoiceSelectionView(inCall: false)
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
     }
 

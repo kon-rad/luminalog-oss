@@ -60,7 +60,7 @@ struct HostedPaywall: View {
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Spacing.l)
                 #endif
             }
         }
@@ -158,7 +158,7 @@ struct PaywallLegalFooter: View {
             link("Privacy Policy", "https://myargoquest.com/privacy")
         }
         .font(.caption2)
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
         .padding(.horizontal, Spacing.m)
         .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.cardBackground))
     }

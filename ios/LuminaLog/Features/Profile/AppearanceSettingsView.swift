@@ -46,7 +46,7 @@ struct AppearanceSettingsView: View {
                 .tint(Color.accentWarm)
 
             if store.followSystem {
-                Divider()
+                ThemedDivider().padding(.leading, 0)
                 themePicker("Light theme", selection: $store.lightThemeId, dark: false)
                 themePicker("Dark theme", selection: $store.darkThemeId, dark: true)
             }
@@ -134,20 +134,14 @@ struct AppearanceSettingsView: View {
     private var densitySection: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             header("Density")
-            Picker("Density", selection: $store.density) {
-                ForEach(AppearanceDensity.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Density", options: AppearanceDensity.allCases.map { ($0, $0.label) }, selection: $store.density)
         }
     }
 
     private var cornersSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             header("Corners")
-            Picker("Corners", selection: $store.corners) {
-                ForEach(AppearanceCorners.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Corners", options: AppearanceCorners.allCases.map { ($0, $0.label) }, selection: $store.corners)
         }
     }
 
@@ -167,7 +161,7 @@ struct AppearanceSettingsView: View {
                         .foregroundStyle(Color.tintText)
                         .padding(.horizontal, Spacing.s)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.tintText.opacity(0.15)))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.tintText.opacity(0.15)))
                 }
                 Text("Woke up before the alarm for once. Sat by the window with coffee and wrote.")
                     .font(.journalBody)
@@ -274,7 +268,7 @@ private struct ThemeSwatchCard: View {
 
     private func bar(_ color: Color, width: CGFloat) -> some View {
         GeometryReader { geo in
-            Capsule().fill(color).frame(width: geo.size.width * width)
+            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(color).frame(width: geo.size.width * width)
         }
         .frame(height: 5)
     }
