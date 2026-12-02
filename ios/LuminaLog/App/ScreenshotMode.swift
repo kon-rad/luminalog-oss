@@ -235,6 +235,32 @@ struct ScreenshotHost: View {
                 migrator: ClientKeyEnroller(transport: ProxyKeyMigrationTransport(api: services.api),
                                             iCloudStore: KeychainStore()),
                 onDone: {})
+        // MARK: p2-b routes
+        case "entry-detail-more": entry("demo-entry-01", tab: .more)
+        case "entry-detail-related": entry("demo-entry-01", tab: .related)
+        case "entry-options":
+            EntryOptionsView(
+                entry: MockData.journalEntries.first(where: { $0.id == "demo-entry-01" }) ?? MockData.journalEntries[0],
+                onEdit: {}, onDelete: {})
+        case "entry-edit":
+            EntryEditView(
+                entry: MockData.journalEntries.first(where: { $0.id == "demo-entry-04" }) ?? MockData.journalEntries[0],
+                journals: services.journals, profiles: services.profiles, ai: services.ai)
+        case "transcript-editor":
+            TranscriptEditorView(
+                entryId: "demo-entry-04", entryCreatedAt: Date(),
+                initialText: MockData.journalEntries.first(where: { $0.id == "demo-entry-04" })?.content ?? "",
+                journals: services.journals, profiles: services.profiles, ai: services.ai, media: services.media)
+        case "chat-picker":
+            ZStack { Color.appBackground.ignoresSafeArea()
+                JournalChatPickerSheet(journalTitle: "Morning Reflection") { _ in } }
+        case "entry-memories-list":
+            NavigationStack {
+                EntryMemoriesListView(title: "Memories", entryTitle: "Morning Reflection",
+                                      items: MockData.userFacts,
+                                      viewModel: Self.mockFactsViewModel(services), onPrompt: noPrompt)
+            }
+        // MARK: end p2-b routes
 
         default:
             VStack(spacing: 12) {
