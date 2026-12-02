@@ -14,14 +14,14 @@ struct LeaderboardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.m) {
+            VStack(spacing: Spacing.cardGap) {
                 Picker("Board", selection: $viewModel.selected) {
                     ForEach(LeaderboardViewModel.Board.allCases) { board in
                         Text(board.title).tag(board)
                     }
                 }
                 .pickerStyle(.segmented)
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
 
                 content
             }
@@ -40,7 +40,7 @@ struct LeaderboardView: View {
             ProgressView()
                 .padding(.top, Spacing.xl)
         case .failed(let message):
-            VStack(spacing: Spacing.m) {
+            VStack(spacing: Spacing.cardGap) {
                 Text("Couldn't load the leaderboard.")
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
@@ -68,7 +68,7 @@ struct LeaderboardView: View {
                         )
                     }
                 }
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
             }
         }
     }
@@ -102,7 +102,8 @@ private struct LeaderboardRow: View {
                 .font(.uiBody.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.accentWarm)
         }
-        .padding(Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(isCurrentUser ? Color.accentWarm.opacity(0.14) : Color.cardBackground)

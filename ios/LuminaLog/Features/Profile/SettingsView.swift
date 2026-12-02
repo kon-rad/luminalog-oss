@@ -214,7 +214,7 @@ struct SettingsView: View {
                     #endif
                     AnyView(versionFooter)
                 }
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
@@ -369,7 +369,8 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -406,7 +407,8 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -444,7 +446,8 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -482,7 +485,8 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -518,7 +522,8 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary.opacity(0.6))
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -795,7 +800,8 @@ struct SettingsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.textSecondary.opacity(0.6))
                 }
-                .padding(Spacing.m)
+                .padding(.horizontal, Spacing.cardPaddingH)
+                .padding(.vertical, Spacing.cardPaddingV)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1664,7 +1670,8 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss error")
         }
-        .padding(Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                 .fill(Color.danger.opacity(0.1))

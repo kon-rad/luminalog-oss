@@ -64,7 +64,7 @@ struct SignInView: View {
     /// whole ASAuthorization handshake (nonce included).
     private var appleButton: some View {
         SignInWithAppleButton(.signIn, onRequest: { _ in }, onCompletion: { _ in })
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black) // fixed: Apple brand button
             .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium))
             .allowsHitTesting(false)
@@ -99,7 +99,7 @@ struct SignInView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: CornerRadius.medium)
-                    .strokeBorder(Color.textSecondary.opacity(0.25), lineWidth: 1)
+                    .strokeBorder(Color.line, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -141,11 +141,11 @@ private struct GoogleIcon: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(Color(red: 0.259, green: 0.522, blue: 0.957))
+                .fill(Color(red: 0.259, green: 0.522, blue: 0.957)) // fixed: Google brand blue
                 .frame(width: 22, height: 22)
             Text("G")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.white) // fixed: on Google brand blue
         }
     }
 }

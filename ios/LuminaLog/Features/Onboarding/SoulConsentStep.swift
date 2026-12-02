@@ -46,7 +46,8 @@ struct SoulConsentStep: View {
                     sharedRow("flame.fill", "Streaks", "your current and longest streak")
                     sharedRow("text.word.spacing", "Total words", "your lifetime word count")
                 }
-                .padding(Spacing.m)
+                .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                         .fill(Color.cardBackground)
@@ -68,7 +69,7 @@ struct SoulConsentStep: View {
                     } label: {
                         Text("I understand & agree")
                             .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.onAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, Spacing.m)
                             .background(

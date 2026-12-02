@@ -22,7 +22,7 @@ struct DailyMessagesHistoryView: View {
                     card
                 }
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, Spacing.s)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }

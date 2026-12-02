@@ -86,13 +86,13 @@ struct ProfileEditView: View {
                     .clipShape(Circle())
                     .overlay {
                         if viewModel.isUploadingPhoto {
-                            Circle().fill(.black.opacity(0.35))
-                            ProgressView().tint(.white)
+                            Circle().fill(.black.opacity(0.35)) // fixed: scrim over photo
+                            ProgressView().tint(.white) // fixed: spinner over photo scrim
                         }
                     }
                 Image(systemName: "camera.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.accentWarm))
                     .overlay(Circle().strokeBorder(Color.appBackground, lineWidth: 2))
@@ -151,14 +151,16 @@ struct ProfileEditView: View {
                 .font(.uiBody)
                 .foregroundStyle(Color.textPrimary)
                 .textInputAutocapitalization(.words)
-                .padding(Spacing.m)
+                .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                         .fill(Color.secondaryBackground.opacity(0.6))
                 )
                 .accessibilityLabel("Display name")
         }
-        .padding(Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.cardBackground)
@@ -178,7 +180,8 @@ struct ProfileEditView: View {
                     fieldRow(field)
                 }
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
