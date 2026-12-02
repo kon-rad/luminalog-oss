@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The five Journal Detail tabs (design §4). Map sits second, right after Main,
-/// because it is the second thing you do with an entry.
+/// The six Journal Detail tabs. Map sits second, right after Main,
+/// and More sits last with entry metadata and links to extracted facts and memories.
 enum JournalDetailTab: String, CaseIterable, Identifiable {
     case main = "Main"
     case map = "Map"
     case insights = "Insights"
     case prompts = "Prompts"
     case related = "Related"
+    case more = "More"
 
     var id: String { rawValue }
 }

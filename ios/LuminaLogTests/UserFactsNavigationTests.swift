@@ -73,8 +73,8 @@ final class UserFactsNavigationTests: XCTestCase {
         XCTAssertEqual(nav.viewControllers[0].navigationItem.title, "Menu")
         XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "What Argo knows")
 
-        // Tap the memory row (section 2, row 0; section 0 is the privacy card, section 1 is the All/Facts/Memories filter)
-        let tappedFact = selectCollectionCell(in: window, indexPath: IndexPath(item: 0, section: 2))
+        // Tap the memory row (section 1, row 0; section 0 is the compact privacy strip, tab bar sits above the List)
+        let tappedFact = selectCollectionCell(in: window, indexPath: IndexPath(item: 0, section: 1))
         XCTAssertTrue(tappedFact, "Expected to find and tap the fact cell in UserFactsView")
 
         try await Task.sleep(for: .milliseconds(900))

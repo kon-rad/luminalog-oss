@@ -138,6 +138,8 @@ struct JournalDetailView: View {
                                 promptsTab(entry)
                             case .related:
                                 RelatedTabView(entryId: entry.id, ai: ai)
+                            case .more:
+                                EntryMoreTabView(entry: entry, onPrompt: onPrompt)
                             case .map:
                                 // Handled above, outside the ScrollView.
                                 EmptyView()
