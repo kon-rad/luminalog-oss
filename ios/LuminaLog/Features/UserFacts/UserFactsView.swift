@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Routes pushed inside "What Argo knows" and cross-linked from the Concept Map.
+/// Routes pushed inside "Memory" and cross-linked from the Concept Map.
 /// A type of its own, so these destinations never clash with a parent stack's routes.
 enum UserFactsRoute: Hashable {
     case fact(String)
@@ -52,7 +52,7 @@ struct UserFactsDestinationView: View {
     }
 }
 
-/// Horizontal underline tab strip for filtering "What Argo knows" by type or category.
+/// Horizontal underline tab strip for filtering "Memory" by type or category.
 private struct MemoriesFilterTabBar: View {
     @Binding var selection: UserFactsViewModel.MemoryFilter
     @Namespace private var underlineNamespace
@@ -67,7 +67,7 @@ private struct MemoriesFilterTabBar: View {
                                 .id(tab.id)
                         }
                     }
-                    .padding(.horizontal, Spacing.m)
+                    .padding(.horizontal, Spacing.screenMargin)
                 }
                 .onChange(of: selection) { _, newValue in
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -76,7 +76,7 @@ private struct MemoriesFilterTabBar: View {
                 }
             }
             Divider()
-                .overlay(Color.textSecondary.opacity(0.2))
+                .overlay(Color.line)
         }
         .background(Color.appBackground)
     }
@@ -112,7 +112,7 @@ private struct MemoriesFilterTabBar: View {
     }
 }
 
-/// Settings > "What Argo knows": tabular, filterable list of facts and memories
+/// Settings > "Memory": tabular, filterable list of facts and memories
 /// extracted from journals, voice calls, text chats, and Life Story sittings.
 /// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 struct UserFactsView: View {
@@ -142,25 +142,27 @@ struct UserFactsView: View {
             List {
                 Section { privacyRow }
                     .listRowBackground(Color.appBackground)
-                    .listRowInsets(EdgeInsets(top: Spacing.s, leading: Spacing.m, bottom: Spacing.s, trailing: Spacing.m))
+                    .listRowInsets(EdgeInsets(top: Spacing.s, leading: Spacing.screenMargin, bottom: Spacing.s, trailing: Spacing.screenMargin))
                 content
             }
             .listStyle(.plain)
+            .listRowSeparatorTint(Color.line)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
             .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
             .refreshable { await viewModel.start() }
         }
         .background(Color.appBackground.ignoresSafeArea())
-        .navigationTitle("What Argo knows")
+        .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { showAdd = true } label: { Image(systemName: "plus") }
+                Button { showAdd = true } label: { Image(systemName: "plus").foregroundStyle(Color.accentText) }
                     .accessibilityLabel("Add a fact")
             }
             ToolbarItem(placement: .secondaryAction) {
                 Button("Forget everything", role: .destructive) { showForget = true }
+                    .foregroundStyle(Color.danger)
             }
         }
         .task { await viewModel.appear() }
@@ -207,7 +209,7 @@ struct UserFactsView: View {
         } message: { _ in
             Text("Argo won't suggest it again.")
         }
-        .confirmationDialog("Delete everything Argo knows?", isPresented: $showForget, titleVisibility: .visible) {
+        .confirmationDialog("Delete all of Memory?", isPresented: $showForget, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { Task { await viewModel.forgetEverything() } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -268,12 +270,12 @@ struct UserFactsView: View {
                 ForEach(0..<4, id: \.self) { _ in
                     UserFactRow(fact: .placeholder)
                         .redacted(reason: .placeholder)
-                        .listRowBackground(Color.appBackground)
+                        .listRowBackground(Color.cardBackground)
                 }
             }
         case .failed:
             Section {
-                EmptyStateView(systemImage: "exclamationmark.triangle", title: "Couldn't load what Argo knows",
+                EmptyStateView(systemImage: "exclamationmark.triangle", title: "Couldn't load memory",
                                message: "Check your connection and try again.", actionTitle: "Try again") {
                     Task { await viewModel.start() }
                 }
@@ -292,7 +294,7 @@ struct UserFactsView: View {
                 Section {
                     ForEach(viewModel.proposals) { fact in
                         ProposalCard(fact: fact, viewModel: viewModel)
-                            .listRowBackground(Color.appBackground)
+                            .listRowBackground(Color.cardBackground)
                     }
                 } header: {
                     tableSectionHeader(title: "Argo noticed", systemImage: "exclamationmark.bubble")
@@ -315,8 +317,8 @@ struct UserFactsView: View {
                         NavigationLink(value: UserFactsRoute.fact(fact.id)) {
                             UserFactRow(fact: fact)
                         }
-                        .listRowBackground(Color.appBackground)
-                        .listRowInsets(EdgeInsets(top: 8, leading: Spacing.m, bottom: 8, trailing: Spacing.m))
+                        .listRowBackground(Color.cardBackground)
+                        .listRowInsets(EdgeInsets(top: Spacing.cardPaddingV, leading: Spacing.cardPaddingH, bottom: Spacing.cardPaddingV, trailing: Spacing.cardPaddingH))
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) { deleting = fact } label: { Label("Delete", systemImage: "trash") }
                             Button { ending = fact } label: { Label("Not true anymore", systemImage: "clock.arrow.circlepath") }
@@ -329,15 +331,19 @@ struct UserFactsView: View {
             }
             if !viewModel.history.isEmpty {
                 Section {
-                    DisclosureGroup("No longer true (\(viewModel.history.count))", isExpanded: $showHistory) {
+                    DisclosureGroup(isExpanded: $showHistory) {
                         ForEach(viewModel.history) { fact in
                             NavigationLink(value: UserFactsRoute.fact(fact.id)) {
                                 HistoryRow(fact: fact, viewModel: viewModel)
                             }
-                            .listRowBackground(Color.appBackground)
+                            .listRowBackground(Color.cardBackground)
                         }
+                    } label: {
+                        Text("No longer true (\(viewModel.history.count))")
+                            .foregroundStyle(Color.textPrimary)
                     }
-                    .listRowBackground(Color.appBackground)
+                    .tint(Color.textSecondary)
+                    .listRowBackground(Color.cardBackground)
                 }
             }
         }
@@ -441,6 +447,28 @@ private struct HistoryRow: View {
     }
 }
 
+/// Theme-driven button: RoundedRectangle (never Capsule), accent fill or 1 px line outline.
+private struct ProposalButtonStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.captionText.weight(.semibold))
+            .foregroundStyle(prominent ? Color.onAccent : Color.textPrimary)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.s)
+            .background(
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                    .fill(prominent ? Color.accentWarm : Color.cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                    .strokeBorder(Color.line, lineWidth: prominent ? 0 : 1)
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
 private struct ProposalCard: View {
     let fact: UserFact
     @ObservedObject var viewModel: UserFactsViewModel
@@ -448,11 +476,11 @@ private struct ProposalCard: View {
     var body: some View {
         if let proposal = fact.proposal {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Text(fact.statement).font(.footnote)
+                Text(fact.statement).font(.footnote).foregroundStyle(Color.textPrimary)
                 switch proposal.kind {
                 case .update:
                     Text("Your journal now says:").font(.caption2).foregroundStyle(Color.textSecondary)
-                    Text(proposal.statement ?? "").font(.footnote)
+                    Text(proposal.statement ?? "").font(.footnote).foregroundStyle(Color.textPrimary)
                 case .invalidate:
                     Text(invalidateLine(proposal)).font(.caption2).foregroundStyle(Color.textSecondary)
                 }
@@ -460,10 +488,9 @@ private struct ProposalCard: View {
                     Button(proposal.kind == .update ? "Update" : "Mark not true") {
                         Task { await viewModel.acceptProposal(fact) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.accentWarm)
+                    .buttonStyle(ProposalButtonStyle(prominent: true))
                     Button("Keep as is") { Task { await viewModel.dismissProposal(fact) } }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ProposalButtonStyle(prominent: false))
                 }
             }
             .padding(.vertical, Spacing.xs)

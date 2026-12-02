@@ -66,6 +66,18 @@ struct ScreenshotHost: View {
         }
     }
 
+    /// Memory view model over `MockData.userFacts`; `load` runs `start()` so the detail page has data.
+    private static func mockFactsViewModel(_ services: AppServices, load: Bool = false) -> UserFactsViewModel {
+        let vm = UserFactsViewModel(
+            repository: InMemoryUserFactRepository(MockData.userFacts),
+            loadEntries: { MockData.journalEntries },
+            hasConsent: { true },
+            reconcile: { 0 }
+        )
+        if load { Task { await vm.start() } }
+        return vm
+    }
+
     private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
 
     @ViewBuilder
@@ -154,7 +166,11 @@ struct ScreenshotHost: View {
             NavigationStack { CreditsView(credits: services.credits) }
         case "user-facts":
             NavigationStack {
-                UserFactsView(viewModel: UserFactsViewModel(services: services))
+                UserFactsView(viewModel: Self.mockFactsViewModel(services))
+            }
+        case "user-fact-detail":
+            NavigationStack {
+                UserFactDetailView(factId: "demo-fact-01", viewModel: Self.mockFactsViewModel(services, load: true))
             }
         case "inbox":
             NavigationStack { InboxListView(viewModel: InboxViewModel(inboxService: services.inboxService)) }
