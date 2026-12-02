@@ -87,8 +87,9 @@ struct MarkdownStyle {
     var blockSpacing: CGFloat
     var headingTopPadding: CGFloat
 
+    // Computed, not stored: the colours and spacing must follow the live theme.
     /// AI insights on `JournalDetailView` — reproduces the original typography.
-    static let insights = MarkdownStyle(
+    static var insights: MarkdownStyle { MarkdownStyle(
         headingFont: { $0 <= 2 ? .sectionHeader : .entryTitle },
         bodyFont: .journalBody,
         textColor: .textPrimary,
@@ -97,10 +98,10 @@ struct MarkdownStyle {
         lineSpacing: 6,
         blockSpacing: Spacing.m,
         headingTopPadding: Spacing.s
-    )
+    ) }
 
     /// Assistant chat bubbles — restrained sizing for the narrow bubble width.
-    static let chatBubble = MarkdownStyle(
+    static var chatBubble: MarkdownStyle { MarkdownStyle(
         headingFont: { _ in .sectionHeader },
         bodyFont: .uiBody,
         textColor: .textPrimary,
@@ -109,7 +110,7 @@ struct MarkdownStyle {
         lineSpacing: 3,
         blockSpacing: Spacing.s,
         headingTopPadding: Spacing.xs
-    )
+    ) }
 }
 
 // MARK: - Renderer
