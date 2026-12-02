@@ -16,21 +16,23 @@ struct CognitiveMapLegendSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     intro
                     shapesSection
-                    Divider().overlay(Color.textSecondary.opacity(0.2))
+                    Divider().overlay(Color.line)
                     colorsSection
-                    Divider().overlay(Color.textSecondary.opacity(0.2))
+                    Divider().overlay(Color.line)
                     spineAndKeeperSection
-                    Divider().overlay(Color.textSecondary.opacity(0.2))
+                    Divider().overlay(Color.line)
                     edgesSection
                 }
-                .padding(Spacing.m)
+                .padding(Spacing.screenMargin)
             }
             .background(Color.appBackground)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
             .navigationTitle("Reading the map")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .foregroundStyle(Color.accentText)
                 }
             }
         }

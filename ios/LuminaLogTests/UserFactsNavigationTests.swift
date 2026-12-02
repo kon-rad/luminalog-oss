@@ -3,13 +3,13 @@ import UIKit
 import XCTest
 @testable import LuminaLog
 
-/// Regression tests for pushing into "What Argo knows" (UserFactsView) from
+/// Regression tests for pushing into "Memory" (UserFactsView) from
 /// SettingsView and then into UserFactDetailView.
 ///
 /// Mixing boolean `.navigationDestination(isPresented:)` in SettingsView with
 /// value-based `NavigationLink(value: UserFactsRoute.fact(...))` inside
 /// UserFactsView caused SwiftUI to keep the boolean destination pinned on top
-/// of the value path, stacking a duplicate "What Argo knows" list view on top
+/// of the value path, stacking a duplicate "Memory" list view on top
 /// of the tapped memory detail page.
 @MainActor
 final class UserFactsNavigationTests: XCTestCase {
@@ -68,10 +68,10 @@ final class UserFactsNavigationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(900))
         let nav = try XCTUnwrap(findNavigationController(in: host))
 
-        // Stack starts at Menu -> What Argo knows
+        // Stack starts at Menu -> Memory
         XCTAssertEqual(nav.viewControllers.count, 2)
         XCTAssertEqual(nav.viewControllers[0].navigationItem.title, "Menu")
-        XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "What Argo knows")
+        XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "Memory")
 
         // Tap the memory row (section 1, row 0; section 0 is the compact privacy strip, tab bar sits above the List)
         let tappedFact = selectCollectionCell(in: window, indexPath: IndexPath(item: 0, section: 1))
@@ -79,10 +79,10 @@ final class UserFactsNavigationTests: XCTestCase {
 
         try await Task.sleep(for: .milliseconds(900))
 
-        // Stack MUST be Menu -> What Argo knows -> Person (detail on top, no overlapping list)
+        // Stack MUST be Menu -> Memory -> Person (detail on top, no overlapping list)
         XCTAssertEqual(nav.viewControllers.count, 3)
         XCTAssertEqual(nav.viewControllers[0].navigationItem.title, "Menu")
-        XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "What Argo knows")
+        XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "Memory")
         XCTAssertEqual(nav.viewControllers[2].navigationItem.title, "Person")
         XCTAssertEqual(nav.topViewController?.navigationItem.title, "Person")
 
@@ -92,7 +92,7 @@ final class UserFactsNavigationTests: XCTestCase {
             XCTAssertTrue(tappedSource, "Expected to find and tap the source journal entry row")
             try await Task.sleep(for: .milliseconds(900))
             XCTAssertEqual(nav.viewControllers.count, 4)
-            XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "What Argo knows")
+            XCTAssertEqual(nav.viewControllers[1].navigationItem.title, "Memory")
             XCTAssertEqual(nav.viewControllers[2].navigationItem.title, "Person")
         }
     }

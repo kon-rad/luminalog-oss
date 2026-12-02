@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Keeps "What Argo knows" caught up with journals, voice calls, text chats, and Life Story
+/// Keeps "Memory" caught up with journals, voice calls, text chats, and Life Story
 /// sittings. Client-driven because the server is zero-knowledge (ADR-0073).
 /// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 @MainActor

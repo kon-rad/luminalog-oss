@@ -24,15 +24,17 @@ struct UserFactDetailView: View {
                             Spacer(minLength: 4)
                             Text(fact.memoryKind.label)
                                 .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, Spacing.s)
                                 .padding(.vertical, 3)
-                                .background(Color.accentWarm.opacity(0.14), in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+                                .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                                 .foregroundStyle(Color.accentText)
                         }
                     }
                     .padding(.vertical, Spacing.xs)
                 }
-                Section("Details") {
+                .listRowBackground(Color.cardBackground)
+                .listRowSeparatorTint(Color.line)
+                Section {
                     LabeledContent("Importance", value: "\(fact.importance) / 10")
                     LabeledContent("True since", value: fact.validFrom.map { UserFactFormat.day($0) } ?? "Not known")
                     if let end = fact.validTo { LabeledContent("Ended", value: UserFactFormat.day(end)) }
@@ -40,24 +42,40 @@ struct UserFactDetailView: View {
                         LabeledContent("First mentioned", value: UserFactFormat.day(fact.firstObservedAt))
                         LabeledContent("Last mentioned", value: UserFactFormat.day(fact.lastConfirmedAt))
                     }
+                } header: {
+                    sectionHeader("Details")
                 }
+                .listRowBackground(Color.cardBackground)
+                .listRowSeparatorTint(Color.line)
+                .foregroundStyle(Color.textPrimary)
                 if !fact.evidence.isEmpty {
-                    Section("Where it was mentioned") {
+                    Section {
                         ForEach(viewModel.sources(for: fact)) { source in
                             sourceRows(source)
                         }
+                    } header: {
+                        sectionHeader("Where it was mentioned")
                     }
+                    .listRowBackground(Color.cardBackground)
+                    .listRowSeparatorTint(Color.line)
                 }
                 Section {
                     Button("Edit") { editing = fact }
+                        .foregroundStyle(Color.accentText)
                     if fact.status == .active {
                         Button("Not true anymore") { ending = fact }
+                            .foregroundStyle(Color.accentText)
                     } else {
                         Button("Still true") { Task { await viewModel.restore(fact) } }
+                            .foregroundStyle(Color.accentText)
                     }
                     Button("Delete", role: .destructive) { confirmDelete = true }
+                        .foregroundStyle(Color.danger)
                 }
+                .listRowBackground(Color.cardBackground)
+                .listRowSeparatorTint(Color.line)
             }
+            .tint(Color.accentWarm)
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground.ignoresSafeArea())
@@ -98,6 +116,12 @@ struct UserFactDetailView: View {
         }
     }
 
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Color.textSecondary)
+    }
+
     @ViewBuilder
     private func sourceRows(_ source: UserFactsViewModel.Source) -> some View {
         if let date = source.date {
@@ -124,7 +148,7 @@ struct UserFactDetailView: View {
                             .foregroundStyle(Color.accentWarm)
                         Text("Concept map")
                             .font(.captionText.weight(.medium))
-                            .foregroundStyle(Color.accentWarm)
+                            .foregroundStyle(Color.accentText)
                         if let beatText = source.linkedBeatText {
                             Text("\u{00B7} \(beatText)")
                                 .font(.captionText)

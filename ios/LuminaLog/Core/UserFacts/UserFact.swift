@@ -19,7 +19,7 @@ enum UserFactCategory: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Section title in "What Argo knows".
+    /// Section title in "Memory".
     var label: String {
         switch self {
         case .person: return "People"

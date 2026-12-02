@@ -49,6 +49,7 @@ struct UserFactEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 Picker("Category", selection: $draft.category) {
                     ForEach(UserFactCategory.allCases, id: \.self) { category in
                         Label(category.singular, systemImage: category.systemImage).tag(category)
@@ -60,31 +61,39 @@ struct UserFactEditorView: View {
                     }
                 }
                 Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
+                }
+                .listRowBackground(Color.cardBackground)
                 Section {
                     TextField("Who or what (optional)", text: $draft.subject)
                     TextField("What's true", text: $draft.statement, axis: .vertical)
                         .lineLimit(2...5)
                 } footer: {
                     Text("Written the way you'd say it, for example \"Maya is my younger sister.\"")
+                        .foregroundStyle(Color.textSecondary)
                 }
+                .listRowBackground(Color.cardBackground)
                 Section {
                     Toggle("I know when it started", isOn: $draft.hasSince)
                     if draft.hasSince {
                         DatePicker("True since", selection: $draft.since, in: ...Date(), displayedComponents: .date)
                     }
                 }
+                .listRowBackground(Color.cardBackground)
             }
+            .formThemed()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .foregroundStyle(Color.accentText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(draft)
                         dismiss()
                     }
+                    .foregroundStyle(Color.accentText)
                     .disabled(!draft.isValid)
                 }
             }
@@ -125,25 +134,44 @@ struct NotTrueAnymoreSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(fact.statement).font(.journalBody)
+                    Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
                 } footer: {
                     Text("Argo keeps it in your history, with when it was true.")
+                        .foregroundStyle(Color.textSecondary)
                 }
+                .listRowBackground(Color.cardBackground)
                 DatePicker("Stopped being true on", selection: $endedOn,
                            in: Self.range(validFrom: fact.validFrom, now: now), displayedComponents: .date)
             }
+            .formThemed()
             .navigationTitle("Not true anymore")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.foregroundStyle(Color.accentText) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(endedOn)
                         dismiss()
                     }
+                    .foregroundStyle(Color.accentText)
                 }
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+private extension View {
+    /// Theme-driven Form: hidden system grouping, app background, line separators.
+    func formThemed() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Color.appBackground.ignoresSafeArea())
+            .listRowSeparatorTint(Color.line)
+            .tint(Color.accentWarm)
+            .foregroundStyle(Color.textPrimary)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .presentationBackground(Color.appBackground)
+            .presentationCornerRadius(CornerRadius.xLarge)
     }
 }

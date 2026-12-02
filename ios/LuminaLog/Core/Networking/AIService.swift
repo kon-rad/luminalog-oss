@@ -35,7 +35,7 @@ struct VoiceCallContext: Sendable {
     let todayContext: String
     let ragContext: String
     let focalEntry: String?
-    /// Client memory context (for example, current user facts from "What Argo knows").
+    /// Client memory context (for example, current user facts from "Memory").
     /// Defaulted so existing memberwise call sites keep compiling.
     var memoryContext: String? = nil
 }
