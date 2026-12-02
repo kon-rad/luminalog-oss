@@ -15,6 +15,7 @@ enum SettingsRoute: Hashable {
     case recordings
     case speechSettings
     case messageHistory
+    case appearance
 }
 
 /// Settings screen (bottom-nav tab): compact profile card at the top navigates
@@ -90,16 +91,6 @@ struct SettingsView: View {
     /// explanation sits next to the button that produced it.
     @State private var eoaWrapError: String?
 
-    /// Legacy three-way picker; writes through to the appearance store until the
-    /// Appearance screen replaces it.
-    private var themeMode: Binding<String> {
-        Binding(
-            get: { AppearanceStore.shared.legacyMode.rawValue },
-            set: { raw in
-                if let mode = ThemeMode(rawValue: raw) { AppearanceStore.shared.applyLegacyMode(mode) }
-            }
-        )
-    }
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
 
     @Environment(\.openURL) private var openURL
@@ -344,6 +335,8 @@ struct SettingsView: View {
             ArgoSpeechSettingsView(auth: services.auth)
         case .messageHistory:
             DailyMessagesHistoryView(repository: services.encouragements)
+        case .appearance:
+            AppearanceSettingsView()
         }
     }
 
@@ -786,28 +779,31 @@ struct SettingsView: View {
                 .font(.sectionHeader)
                 .foregroundStyle(Color.textPrimary)
 
-            VStack(alignment: .leading, spacing: Spacing.s) {
+            Button { navigationPath.append(SettingsRoute.appearance) } label: {
                 HStack(spacing: Spacing.m) {
                     settingsIcon("circle.lefthalf.filled", tint: .accentWarm)
-                    Text("Theme")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Spacer()
-                }
-
-                Picker("Theme", selection: themeMode) {
-                    ForEach(ThemeMode.allCases) { mode in
-                        Text(mode.label).tag(mode.rawValue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Appearance")
+                            .font(.uiBody)
+                            .foregroundStyle(Color.textPrimary)
+                        Text("Theme, text size, density and corners")
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
                     }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary.opacity(0.6))
                 }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("App theme")
+                .padding(Spacing.m)
+                .contentShape(Rectangle())
             }
-            .padding(Spacing.m)
+            .buttonStyle(.plain)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
             )
+            .accessibilityLabel("Appearance, theme, text size, density and corners")
         }
     }
 
