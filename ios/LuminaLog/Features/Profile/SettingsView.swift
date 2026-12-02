@@ -90,7 +90,16 @@ struct SettingsView: View {
     /// explanation sits next to the button that produced it.
     @State private var eoaWrapError: String?
 
-    @AppStorage(ThemeMode.storageKey) private var themeMode: String = ThemeMode.system.rawValue
+    /// Legacy three-way picker; writes through to the appearance store until the
+    /// Appearance screen replaces it.
+    private var themeMode: Binding<String> {
+        Binding(
+            get: { AppearanceStore.shared.legacyMode.rawValue },
+            set: { raw in
+                if let mode = ThemeMode(rawValue: raw) { AppearanceStore.shared.applyLegacyMode(mode) }
+            }
+        )
+    }
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
 
     @Environment(\.openURL) private var openURL
@@ -786,7 +795,7 @@ struct SettingsView: View {
                     Spacer()
                 }
 
-                Picker("Theme", selection: $themeMode) {
+                Picker("Theme", selection: themeMode) {
                     ForEach(ThemeMode.allCases) { mode in
                         Text(mode.label).tag(mode.rawValue)
                     }

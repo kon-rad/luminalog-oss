@@ -44,6 +44,10 @@ struct ScreenshotHost: View {
         .environmentObject(chrome)
         .environmentObject(reminders)
         .preferredColorScheme(ScreenshotMode.forceDark ? .dark : nil)
+        .onAppear {
+            // Colours come from the store, so tell it the forced scheme.
+            if ScreenshotMode.forceDark { AppearanceStore.shared.systemIsDark = true }
+        }
     }
 
     private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
