@@ -19,7 +19,7 @@ struct VoiceCallView: View {
     @EnvironmentObject private var services: AppServices
 
     /// Deep near-black canvas used regardless of system appearance.
-    private static let canvas = Color(red: 0.05, green: 0.045, blue: 0.04)
+    private static let canvas = Color(red: 0.05, green: 0.045, blue: 0.04) // fixed: voice call is always dark
 
     init(
         voice: VoiceCallService,
@@ -188,7 +188,7 @@ struct VoiceCallView: View {
                     .foregroundStyle(Color.tintVoice)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.xs)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .background(Capsule().fill(Color.white.opacity(0.08))) // fixed: voice call is always dark
                     .padding(.top, Spacing.s)
                     .transition(.opacity)
             }
@@ -245,7 +245,7 @@ struct VoiceCallView: View {
                 .frame(maxWidth: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                        .fill(Color.white.opacity(0.06))
+                        .fill(Color.white.opacity(0.06)) // fixed: voice call is always dark
                 )
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Current question: \(item.question)")
@@ -366,7 +366,7 @@ struct VoiceCallView: View {
                 .foregroundStyle(isActive ? Self.canvas : Color.textPrimary)
                 .frame(width: 56, height: 56)
                 .background(
-                    Circle().fill(isActive ? Color.textPrimary : Color.white.opacity(0.1))
+                    Circle().fill(isActive ? Color.textPrimary : Color.white.opacity(0.1)) // fixed: voice call is always dark
                 )
         }
         .buttonStyle(.plain)
@@ -443,7 +443,7 @@ struct VoiceCallView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                .fill(Color.white.opacity(0.1))
+                                .fill(Color.white.opacity(0.1)) // fixed: voice call is always dark
                         )
                 }
                 .buttonStyle(.plain)
@@ -480,7 +480,7 @@ struct VoiceCallView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                            .fill(Color.white.opacity(0.1))
+                            .fill(Color.white.opacity(0.1)) // fixed: voice call is always dark
                     )
             }
             .buttonStyle(.plain)
@@ -498,7 +498,7 @@ struct VoiceCallView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.textSecondary)
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.white.opacity(0.08)))
+                .background(Circle().fill(Color.white.opacity(0.08))) // fixed: voice call is always dark
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cancel call")
@@ -512,7 +512,7 @@ struct VoiceCallView: View {
                 .font(.captionText.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
                 .frame(minWidth: 76, minHeight: 44)
-                .background(Capsule().fill(Color.white.opacity(0.1)))
+                .background(Capsule().fill(Color.white.opacity(0.1))) // fixed: voice call is always dark
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")
