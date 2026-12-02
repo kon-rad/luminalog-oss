@@ -27,7 +27,8 @@ struct RequestDetailView: View {
                     questionsSection
                     sendSection
                 }
-                .padding(16)
+                .padding(.horizontal, Spacing.cardPaddingH)
+                .padding(.vertical, Spacing.cardPaddingV)
                 .padding(.bottom, 32)
             }
         }
@@ -89,9 +90,10 @@ struct RequestDetailView: View {
                 .font(.body)
                 .foregroundStyle(Color.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(.horizontal, Spacing.cardPaddingH)
+                .padding(.vertical, Spacing.cardPaddingV)
                 .background(Color.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         }
     }
 
@@ -156,7 +158,7 @@ struct RequestDetailView: View {
                 .foregroundStyle(Color.textPrimary)
                 .padding(8)
                 .background(Color.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                 .lineLimit(3...6)
             }
 
@@ -171,11 +173,12 @@ struct RequestDetailView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(declined.contains(index) ? Color.accentWarm : Color.red)
+            .foregroundStyle(declined.contains(index) ? Color.accentWarm : Color.danger)
         }
-        .padding(16)
+        .padding(.horizontal, Spacing.cardPaddingH)
+        .padding(.vertical, Spacing.cardPaddingV)
         .background(Color.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
     }
 
     // MARK: - Send
@@ -185,7 +188,7 @@ struct RequestDetailView: View {
             if let error = viewModel.error, !error.isEmpty {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -196,7 +199,7 @@ struct RequestDetailView: View {
                     if isSending {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(Color.onAccent)
                     } else {
                         Text("Send Answers")
                     }
@@ -205,14 +208,14 @@ struct RequestDetailView: View {
                 .padding(.vertical, 8)
             }
             .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onAccent)
             .background(Color.accentWarm)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
             .disabled(isSending || isDrafting)
 
             Button("Ignore Request") { showIgnoreConfirm = true }
                 .font(.body)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Color.danger)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .disabled(isSending)

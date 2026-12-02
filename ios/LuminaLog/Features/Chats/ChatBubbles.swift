@@ -35,12 +35,13 @@ struct MessageBubble: View {
                     accessibilityText: "Copy \(isUser ? "your" : "Argo's") message",
                     iconOnly: true,
                     compact: compact,
-                    tint: isUser ? .white : .accentWarm
+                    tint: .accentText
                 )
             }
                 .padding(.horizontal, Spacing.s + Spacing.xs)
                 .padding(.vertical, Spacing.s)
                 .background(bubbleShape.fill(fillColor))
+                .overlay(bubbleShape.strokeBorder(Color.line, lineWidth: 1))
                 .overlay {
                     if isFailed {
                         bubbleShape.stroke(Color.tintVoice.opacity(0.6), lineWidth: 1)
@@ -59,20 +60,20 @@ struct MessageBubble: View {
         } else {
             Text(text + (isStreaming ? " …" : ""))
                 .font(.uiBody)
-                .foregroundStyle(isUser ? Color.white : Color.textPrimary)
+                .foregroundStyle(Color.textPrimary)
         }
     }
 
     private var fillColor: Color {
-        isUser ? Color.accentWarm : Color.cardBackground
+        isUser ? Color.accentTint : Color.cardBackground
     }
 
     private var bubbleShape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: CornerRadius.large,
-            bottomLeadingRadius: isUser ? CornerRadius.large : CornerRadius.small,
-            bottomTrailingRadius: isUser ? CornerRadius.small : CornerRadius.large,
-            topTrailingRadius: CornerRadius.large,
+            topLeadingRadius: CornerRadius.medium,
+            bottomLeadingRadius: isUser ? CornerRadius.medium : CornerRadius.small,
+            bottomTrailingRadius: isUser ? CornerRadius.small : CornerRadius.medium,
+            topTrailingRadius: CornerRadius.medium,
             style: .continuous
         )
     }

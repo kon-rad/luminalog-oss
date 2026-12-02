@@ -209,7 +209,7 @@ struct ChatView: View {
             }
             .padding(.horizontal, Spacing.m)
             .padding(.vertical, Spacing.xs)
-            .background(Color.accentWarm.opacity(0.08))
+            .background(Color.accentTint)
         }
     }
 
@@ -300,20 +300,29 @@ struct ChatInputBar: View {
             .padding(.horizontal, Spacing.m)
             .padding(.vertical, Spacing.s + 2)
             .background(
-                RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                     .fill(Color.cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                    .strokeBorder(Color.line, lineWidth: 1)
             )
 
             Button(action: onSend) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(canSend ? Color.accentWarm : Color.textSecondary.opacity(0.4))
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.onAccent)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                            .fill(canSend ? Color.accentWarm : Color.textTertiary)
+                    )
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
             .accessibilityLabel("Send message")
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.screenMargin)
         .padding(.vertical, Spacing.s)
         .background(Color.appBackground)
     }

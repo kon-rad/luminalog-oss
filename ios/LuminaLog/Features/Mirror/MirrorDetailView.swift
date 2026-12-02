@@ -186,7 +186,7 @@ struct MirrorDetailView: View {
         Button { showChatPicker = true } label: {
             Label("Chat about this", systemImage: "bubble.left.and.text.bubble.right")
                 .font(.uiBody.weight(.semibold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
         }

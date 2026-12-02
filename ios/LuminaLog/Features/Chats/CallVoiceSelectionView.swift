@@ -47,7 +47,7 @@ struct CallVoiceSelectionView: View {
                 if let error = preference.errorMessage ?? previewError {
                     Section {
                         Text(error)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.danger)
                             .accessibilityAddTraits(.updatesFrequently)
                         if let failed = preference.failedChoice {
                             Button("Retry \(failed.title)") {
