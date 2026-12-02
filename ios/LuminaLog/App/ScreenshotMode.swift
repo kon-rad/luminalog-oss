@@ -95,6 +95,8 @@ struct ScreenshotHost: View {
             row("c/3", .audio, .awaitingUpload, "Evening wrap-up", 7200),
         ])
         return vm
+    }
+
     private static var mockInfoRequest: InfoRequest {
         InfoRequest(
             id: "demo-request",
@@ -238,12 +240,6 @@ struct ScreenshotHost: View {
             WalletUnlockView(failedAttempt: false, isSubmitting: false, onUnlock: {}, onUseRecoveryCodeInstead: {}, onSignOut: {})
         case "soul-consent":
             SoulConsentStep(firstName: "Konrad", onDecision: { _ in })
-        case "zk-migration":
-            ZKMigrationView(
-                userId: "demo-user", dek: SymmetricKey(size: .bits256),
-                migrator: ClientKeyEnroller(transport: ProxyKeyMigrationTransport(api: services.api),
-                                            iCloudStore: KeychainStore()),
-                onDone: {})
         // MARK: p2-b routes
         case "entry-detail-more": entry("demo-entry-01", tab: .more)
         case "entry-detail-related": entry("demo-entry-01", tab: .related)
