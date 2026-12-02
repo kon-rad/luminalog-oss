@@ -200,7 +200,7 @@ private struct LegendShapeSwatch: View {
         case .feeling:
             Ellipse().strokeBorder(Color.textSecondary, lineWidth: 1.5)
         case .belief:
-            Capsule().strokeBorder(Color.textSecondary, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: .infinity, style: .continuous).strokeBorder(Color.textSecondary, lineWidth: 1.5)
         case .intent:
             RoundedRectangle(cornerRadius: CornerRadius.small)
                 .strokeBorder(Color.textSecondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))

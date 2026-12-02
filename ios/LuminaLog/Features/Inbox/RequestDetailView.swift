@@ -21,15 +21,15 @@ struct RequestDetailView: View {
             Color.appBackground.ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
                     headerSection
                     reasonSection
                     questionsSection
                     sendSection
                 }
-                .padding(.horizontal, Spacing.cardPaddingH)
+                .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.cardPaddingV)
-                .padding(.bottom, 32)
+                .padding(.bottom, Spacing.xl)
             }
         }
         .navigationTitle("Request")
@@ -54,8 +54,8 @@ struct RequestDetailView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.xs) {
                 Text(request.sender.name)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(Color.textPrimary)
@@ -81,7 +81,7 @@ struct RequestDetailView: View {
     // MARK: - Reason
 
     private var reasonSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             Label("Reason", systemImage: "info.circle")
                 .font(.headline)
                 .foregroundStyle(Color.textPrimary)
@@ -94,13 +94,14 @@ struct RequestDetailView: View {
                 .padding(.vertical, Spacing.cardPaddingV)
                 .background(Color.cardBackground)
                 .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
     }
 
     // MARK: - Questions
 
     private var questionsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             HStack {
                 Label("Questions", systemImage: "questionmark.bubble")
                     .font(.headline)
@@ -134,7 +135,7 @@ struct RequestDetailView: View {
 
     @ViewBuilder
     private func questionCard(index: Int, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             Text(text)
                 .font(.body.weight(.medium))
                 .foregroundStyle(Color.textPrimary)
@@ -147,7 +148,7 @@ struct RequestDetailView: View {
                         .font(.caption)
                         .foregroundStyle(Color.textSecondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Spacing.xs)
             } else {
                 TextField("Your answer...", text: Binding(
                     get: { answers[index] ?? "" },
@@ -156,9 +157,10 @@ struct RequestDetailView: View {
                 .textFieldStyle(.plain)
                 .font(.body)
                 .foregroundStyle(Color.textPrimary)
-                .padding(8)
-                .background(Color.cardBackground)
+                .padding(Spacing.s)
+                .background(Color.appBackground)
                 .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
                 .lineLimit(3...6)
             }
 
@@ -179,12 +181,13 @@ struct RequestDetailView: View {
         .padding(.vertical, Spacing.cardPaddingV)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
 
     // MARK: - Send
 
     private var sendSection: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Spacing.s) {
             if let error = viewModel.error, !error.isEmpty {
                 Text(error)
                     .font(.caption)
@@ -204,20 +207,19 @@ struct RequestDetailView: View {
                         Text("Send Answers")
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
             .font(.body.weight(.semibold))
             .foregroundStyle(Color.onAccent)
             .background(Color.accentWarm)
-            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
             .disabled(isSending || isDrafting)
 
             Button("Ignore Request") { showIgnoreConfirm = true }
                 .font(.body)
                 .foregroundStyle(Color.danger)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, Spacing.s)
                 .disabled(isSending)
         }
     }

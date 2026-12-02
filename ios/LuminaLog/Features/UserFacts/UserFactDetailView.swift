@@ -13,74 +13,66 @@ struct UserFactDetailView: View {
 
     var body: some View {
         if let fact = viewModel.fact(id: factId), fact.status != .rejected {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: Spacing.s) {
-                        Text(fact.statement).font(.journalDetailTitle).foregroundStyle(Color.textPrimary)
-                        HStack(spacing: Spacing.s) {
-                            Text(fact.subject.isEmpty ? fact.category.singular : "\(fact.category.singular) \u{00B7} \(fact.subject)")
-                                .font(.captionText)
-                                .foregroundStyle(Color.textSecondary)
-                            Spacer(minLength: 4)
-                            Text(fact.memoryKind.label)
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, Spacing.s)
-                                .padding(.vertical, 3)
-                                .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
-                                .foregroundStyle(Color.accentText)
+            ThemedScroll {
+                ThemedSection {
+                    ThemedRow {
+                        VStack(alignment: .leading, spacing: Spacing.s) {
+                            Text(fact.statement).font(.journalDetailTitle).foregroundStyle(Color.textPrimary)
+                            HStack(spacing: Spacing.s) {
+                                Text(fact.subject.isEmpty ? fact.category.singular : "\(fact.category.singular) \u{00B7} \(fact.subject)")
+                                    .font(.captionText)
+                                    .foregroundStyle(Color.textSecondary)
+                                Spacer(minLength: 4)
+                                Text(fact.memoryKind.label)
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, Spacing.s)
+                                    .padding(.vertical, Spacing.xs)
+                                    .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+                                    .foregroundStyle(Color.accentText)
+                            }
                         }
                     }
-                    .padding(.vertical, Spacing.xs)
                 }
-                .listRowBackground(Color.cardBackground)
-                .listRowSeparatorTint(Color.line)
-                Section {
-                    LabeledContent("Importance", value: "\(fact.importance) / 10")
-                    LabeledContent("True since", value: fact.validFrom.map { UserFactFormat.day($0) } ?? "Not known")
-                    if let end = fact.validTo { LabeledContent("Ended", value: UserFactFormat.day(end)) }
-                    if !fact.evidence.isEmpty {
-                        LabeledContent("First mentioned", value: UserFactFormat.day(fact.firstObservedAt))
-                        LabeledContent("Last mentioned", value: UserFactFormat.day(fact.lastConfirmedAt))
+                ThemedSection(header: "Details") {
+                    detailRow("Importance", "\(fact.importance) / 10")
+                    ThemedDivider()
+                    detailRow("True since", fact.validFrom.map { UserFactFormat.day($0) } ?? "Not known")
+                    if let end = fact.validTo {
+                        ThemedDivider()
+                        detailRow("Ended", UserFactFormat.day(end))
                     }
-                } header: {
-                    sectionHeader("Details")
+                    if !fact.evidence.isEmpty {
+                        ThemedDivider()
+                        detailRow("First mentioned", UserFactFormat.day(fact.firstObservedAt))
+                        ThemedDivider()
+                        detailRow("Last mentioned", UserFactFormat.day(fact.lastConfirmedAt))
+                    }
                 }
-                .listRowBackground(Color.cardBackground)
-                .listRowSeparatorTint(Color.line)
-                .foregroundStyle(Color.textPrimary)
                 if !fact.evidence.isEmpty {
-                    Section {
-                        ForEach(viewModel.sources(for: fact)) { source in
+                    ThemedSection(header: "Where it was mentioned") {
+                        let sources = viewModel.sources(for: fact)
+                        ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
+                            if index > 0 { ThemedDivider() }
                             sourceRows(source)
                         }
-                    } header: {
-                        sectionHeader("Where it was mentioned")
                     }
-                    .listRowBackground(Color.cardBackground)
-                    .listRowSeparatorTint(Color.line)
                 }
-                Section {
-                    Button("Edit") { editing = fact }
-                        .foregroundStyle(Color.accentText)
+                ThemedSection {
+                    actionRow("Edit", color: Color.accentText) { editing = fact }
+                    ThemedDivider()
                     if fact.status == .active {
-                        Button("Not true anymore") { ending = fact }
-                            .foregroundStyle(Color.accentText)
+                        actionRow("Not true anymore", color: Color.accentText) { ending = fact }
                     } else {
-                        Button("Still true") { Task { await viewModel.restore(fact) } }
-                            .foregroundStyle(Color.accentText)
+                        actionRow("Still true", color: Color.accentText) { Task { await viewModel.restore(fact) } }
                     }
-                    Button("Delete", role: .destructive) { confirmDelete = true }
-                        .foregroundStyle(Color.danger)
+                    ThemedDivider()
+                    actionRow("Delete", color: Color.danger) { confirmDelete = true }
                 }
-                .listRowBackground(Color.cardBackground)
-                .listRowSeparatorTint(Color.line)
             }
             .tint(Color.accentWarm)
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle(fact.category.singular)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
             .sheet(item: $editing) { fact in
                 UserFactEditorView(title: "Edit", draft: UserFactDraft(fact: fact)) { draft in
                     Task {
@@ -116,56 +108,87 @@ struct UserFactDetailView: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.textSecondary)
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        ThemedRow {
+            HStack {
+                Text(label).font(.uiBody).foregroundStyle(Color.textPrimary)
+                Spacer(minLength: Spacing.s)
+                Text(value).font(.uiBody).foregroundStyle(Color.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func actionRow(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ThemedRow {
+                Text(title).font(.uiBody).foregroundStyle(color)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private func sourceRows(_ source: UserFactsViewModel.Source) -> some View {
         if let date = source.date {
             NavigationLink(value: route(for: source)) {
-                HStack(alignment: .top, spacing: Spacing.s) {
-                    Image(systemName: source.ref.kind.systemImage)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color.accentWarm)
-                        .frame(width: 22, alignment: .center)
-                        .padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.title).font(.uiBody).foregroundStyle(Color.textPrimary)
-                        Text("\(source.ref.kind.label) \u{00B7} \(UserFactFormat.day(date))")
-                            .font(.captionText)
-                            .foregroundStyle(Color.textSecondary)
-                    }
-                }
-            }
-            if source.ref.kind == .journal && source.hasCognitiveMap {
-                NavigationLink(value: UserFactsRoute.entry(id: source.ref.id, initialTab: .map)) {
-                    HStack(spacing: Spacing.xs) {
-                        Image(systemName: "point.3.connected.trianglepath.dotted")
-                            .font(.caption)
+                ThemedRow {
+                    HStack(alignment: .top, spacing: Spacing.s) {
+                        Image(systemName: source.ref.kind.systemImage)
+                            .font(.system(size: 16))
                             .foregroundStyle(Color.accentWarm)
-                        Text("Concept map")
-                            .font(.captionText.weight(.medium))
-                            .foregroundStyle(Color.accentText)
-                        if let beatText = source.linkedBeatText {
-                            Text("\u{00B7} \(beatText)")
+                            .frame(width: 22, alignment: .center)
+                            .padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.title).font(.uiBody).foregroundStyle(Color.textPrimary)
+                            Text("\(source.ref.kind.label) \u{00B7} \(UserFactFormat.day(date))")
                                 .font(.captionText)
                                 .foregroundStyle(Color.textSecondary)
-                                .lineLimit(1)
                         }
+                        Spacer(minLength: Spacing.s)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.textTertiary)
                     }
-                    .padding(.leading, 30)
                 }
             }
+            .buttonStyle(.plain)
+            if source.ref.kind == .journal && source.hasCognitiveMap {
+                ThemedDivider()
+                NavigationLink(value: UserFactsRoute.entry(id: source.ref.id, initialTab: .map)) {
+                    ThemedRow {
+                        HStack(spacing: Spacing.xs) {
+                            Image(systemName: "point.3.connected.trianglepath.dotted")
+                                .font(.caption)
+                                .foregroundStyle(Color.accentWarm)
+                            Text("Concept map")
+                                .font(.captionText.weight(.medium))
+                                .foregroundStyle(Color.accentText)
+                            if let beatText = source.linkedBeatText {
+                                Text("\u{00B7} \(beatText)")
+                                    .font(.captionText)
+                                    .foregroundStyle(Color.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: Spacing.s)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.textTertiary)
+                        }
+                        .padding(.leading, 30)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
         } else {
-            HStack(spacing: Spacing.s) {
-                Image(systemName: source.ref.kind.systemImage)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.textSecondary)
-                    .frame(width: 22, alignment: .center)
-                Text(source.title).font(.uiBody).foregroundStyle(Color.textSecondary)
+            ThemedRow {
+                HStack(spacing: Spacing.s) {
+                    Image(systemName: source.ref.kind.systemImage)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.textSecondary)
+                        .frame(width: 22, alignment: .center)
+                    Text(source.title).font(.uiBody).foregroundStyle(Color.textSecondary)
+                }
             }
         }
     }

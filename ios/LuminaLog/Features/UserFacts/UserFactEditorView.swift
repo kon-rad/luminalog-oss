@@ -48,37 +48,52 @@ struct UserFactEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Group {
-                Picker("Category", selection: $draft.category) {
-                    ForEach(UserFactCategory.allCases, id: \.self) { category in
-                        Label(category.singular, systemImage: category.systemImage).tag(category)
+            ThemedScroll {
+                ThemedSection {
+                    ThemedRow {
+                        Picker("Category", selection: $draft.category) {
+                            ForEach(UserFactCategory.allCases, id: \.self) { category in
+                                Label(category.singular, systemImage: category.systemImage).tag(category)
+                            }
+                        }
+                        .tint(Color.accentText)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Picker("Type", selection: $draft.memoryKind) {
+                            ForEach(UserFactMemoryKind.allCases, id: \.self) { kind in
+                                Text(kind.label).tag(kind)
+                            }
+                        }
+                        .tint(Color.accentText)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
                     }
                 }
-                Picker("Type", selection: $draft.memoryKind) {
-                    ForEach(UserFactMemoryKind.allCases, id: \.self) { kind in
-                        Text(kind.label).tag(kind)
+                ThemedSection(footer: "Written the way you'd say it, for example \"Maya is my younger sister.\"") {
+                    ThemedRow {
+                        TextField("Who or what (optional)", text: $draft.subject)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        TextField("What's true", text: $draft.statement, axis: .vertical)
+                            .lineLimit(2...5)
                     }
                 }
-                Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
-                }
-                .listRowBackground(Color.cardBackground)
-                Section {
-                    TextField("Who or what (optional)", text: $draft.subject)
-                    TextField("What's true", text: $draft.statement, axis: .vertical)
-                        .lineLimit(2...5)
-                } footer: {
-                    Text("Written the way you'd say it, for example \"Maya is my younger sister.\"")
-                        .foregroundStyle(Color.textSecondary)
-                }
-                .listRowBackground(Color.cardBackground)
-                Section {
-                    Toggle("I know when it started", isOn: $draft.hasSince)
+                ThemedSection {
+                    ThemedRow {
+                        Toggle("I know when it started", isOn: $draft.hasSince)
+                            .tint(Color.accentWarm)
+                    }
                     if draft.hasSince {
-                        DatePicker("True since", selection: $draft.since, in: ...Date(), displayedComponents: .date)
+                        ThemedDivider()
+                        ThemedRow {
+                            DatePicker("True since", selection: $draft.since, in: ...Date(), displayedComponents: .date)
+                        }
                     }
                 }
-                .listRowBackground(Color.cardBackground)
             }
             .formThemed()
             .navigationTitle(title)
@@ -132,16 +147,18 @@ struct NotTrueAnymoreSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
-                } footer: {
-                    Text("Argo keeps it in your history, with when it was true.")
-                        .foregroundStyle(Color.textSecondary)
+            ThemedScroll {
+                ThemedSection(footer: "Argo keeps it in your history, with when it was true.") {
+                    ThemedRow {
+                        Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
+                    }
                 }
-                .listRowBackground(Color.cardBackground)
-                DatePicker("Stopped being true on", selection: $endedOn,
-                           in: Self.range(validFrom: fact.validFrom, now: now), displayedComponents: .date)
+                ThemedSection {
+                    ThemedRow {
+                        DatePicker("Stopped being true on", selection: $endedOn,
+                                   in: Self.range(validFrom: fact.validFrom, now: now), displayedComponents: .date)
+                    }
+                }
             }
             .formThemed()
             .navigationTitle("Not true anymore")
@@ -162,12 +179,9 @@ struct NotTrueAnymoreSheet: View {
 }
 
 private extension View {
-    /// Theme-driven Form: hidden system grouping, app background, line separators.
+    /// Theme-driven sheet chrome: app background, tint, toolbar and presentation tokens.
     func formThemed() -> some View {
         self
-            .scrollContentBackground(.hidden)
-            .background(Color.appBackground.ignoresSafeArea())
-            .listRowSeparatorTint(Color.line)
             .tint(Color.accentWarm)
             .foregroundStyle(Color.textPrimary)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
