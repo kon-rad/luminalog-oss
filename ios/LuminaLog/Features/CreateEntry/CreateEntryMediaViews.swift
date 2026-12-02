@@ -117,10 +117,10 @@ struct AttachmentStrip: View {
                             Text(badge).font(.system(size: 9, weight: .semibold))
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white) // fixed: badge over a photo thumbnail
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(.black.opacity(0.6)))
+                    .background(Capsule().fill(.black.opacity(0.6))) // fixed: scrim over a photo thumbnail
                     .padding(4)
                 }
             }
@@ -159,7 +159,7 @@ struct AttachmentStrip: View {
             Image(systemName: "xmark.circle.fill")
                 .font(.system(size: 18))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, .black.opacity(0.65))
+                .foregroundStyle(.white, .black.opacity(0.65)) // fixed: remove button over a photo thumbnail
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -200,10 +200,10 @@ struct MediaRow: View {
                             .monospacedDigit()
                     }
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.s)
-                    .background(Capsule().fill(Color.red))
+                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.danger))
                 } else {
                     mediaIcon("mic.fill", label: "Record")
                 }
@@ -230,11 +230,11 @@ struct MediaRow: View {
                     VStack(spacing: Spacing.xs) {
                         Image(systemName: "waveform")
                             .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(isListening ? Color.red : Color.accentWarm)
+                            .foregroundStyle(isListening ? Color.danger : Color.accentWarm)
                             .frame(height: 24)
                         Text(isListening ? "Stop" : "Dictate")
                             .font(.captionText)
-                            .foregroundStyle(isListening ? Color.red : Color.textSecondary)
+                            .foregroundStyle(isListening ? Color.danger : Color.textSecondary)
                     }
                     .frame(width: 64)
                 }

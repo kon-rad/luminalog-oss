@@ -131,10 +131,10 @@ struct TranscriptEditorView: View {
                     }
                 } label: {
                     Text("Stop").font(.uiBody.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onAccent)
                         .padding(.horizontal, Spacing.l)
                         .frame(minHeight: 44)
-                        .background(Capsule().fill(Color.danger))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.danger))
                 }
                 .buttonStyle(.plain)
             }

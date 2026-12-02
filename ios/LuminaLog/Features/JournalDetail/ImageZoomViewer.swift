@@ -22,7 +22,7 @@ struct ImageZoomViewer: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black
+            Color.black // fixed: photo viewer backdrop
                 .ignoresSafeArea()
 
             AsyncImage(url: url) { phase in
@@ -40,7 +40,7 @@ struct ImageZoomViewer: View {
                     unavailable
                 case .empty:
                     ProgressView()
-                        .tint(.white)
+                        .tint(.white) // fixed: photo viewer
                 @unknown default:
                     unavailable
                 }
@@ -95,9 +95,9 @@ struct ImageZoomViewer: View {
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.white) // fixed: photo viewer chrome
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(.white.opacity(0.15)))
+                .background(Circle().fill(.white.opacity(0.15))) // fixed: photo viewer chrome
         }
         .buttonStyle(.plain)
         .padding(Spacing.m)
@@ -111,7 +111,7 @@ struct ImageZoomViewer: View {
             Text("Photo unavailable")
                 .font(.captionText)
         }
-        .foregroundStyle(.white.opacity(0.7))
+        .foregroundStyle(.white.opacity(0.7)) // fixed: photo viewer
         .accessibilityLabel("Photo unavailable")
     }
 }

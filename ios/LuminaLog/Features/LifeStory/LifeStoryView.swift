@@ -101,7 +101,7 @@ struct LifeStoryView: View {
                     .font(.captionText)
                     .opacity(0.85)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onAccent)
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
@@ -321,7 +321,7 @@ struct LifeInterviewDetailView: View {
             } label: {
                 Text(actionTitle(progress))
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(progress == .done ? Color.accentWarm : .white)
+                    .foregroundStyle(progress == .done ? Color.accentText : Color.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)

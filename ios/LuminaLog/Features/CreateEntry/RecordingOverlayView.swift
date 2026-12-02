@@ -14,7 +14,7 @@ struct RecordingOverlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Drag handle
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
                 .fill(Color.textSecondary.opacity(0.3))
                 .frame(width: 36, height: 5)
                 .padding(.top, Spacing.s)
@@ -50,7 +50,7 @@ struct RecordingOverlayView: View {
                         ZStack {
                             Circle().fill(Color.accentWarm).frame(width: 64, height: 64)
                             Image(systemName: "mic.fill")
-                                .font(.system(size: 22)).foregroundStyle(.white)
+                                .font(.system(size: 22)).foregroundStyle(Color.onAccent)
                         }
                     }
                     .buttonStyle(.plain)
@@ -58,9 +58,9 @@ struct RecordingOverlayView: View {
                 } else {
                     Button(action: onStop) {
                         ZStack {
-                            Circle().fill(Color.red).frame(width: 64, height: 64)
+                            Circle().fill(Color.danger).frame(width: 64, height: 64)
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 22)).foregroundStyle(.white)
+                                .font(.system(size: 22)).foregroundStyle(Color.onAccent)
                         }
                     }
                     .buttonStyle(.plain)
@@ -85,8 +85,11 @@ struct RecordingOverlayView: View {
         }
         .background(
             Color.appBackground
-                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 16, x: 0, y: -4)
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
+                        .strokeBorder(Color.line, lineWidth: 1)
+                )
                 .ignoresSafeArea(edges: .bottom)
         )
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }

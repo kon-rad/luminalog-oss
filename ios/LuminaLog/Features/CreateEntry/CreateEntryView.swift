@@ -256,10 +256,10 @@ struct CreateEntryView: View {
                 } label: {
                     Text("Save")
                         .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onAccent)
                         .frame(minWidth: 72, minHeight: 38)
                         .background(
-                            Capsule().fill(
+                            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(
                                 Color.accentWarm.opacity(saveDisabled ? 0.4 : 1)
                             )
                         )
