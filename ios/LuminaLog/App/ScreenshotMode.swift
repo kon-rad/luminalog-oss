@@ -192,6 +192,16 @@ struct ScreenshotHost: View {
                 LeaderboardView(service: services.leaderboard, currentUserId: MockData.userId)
             }
 
+        // MARK: p2-d routes
+        case "chat-journal-cover":
+            JournalTextChatCover(
+                request: JournalChatRequest(journalId: "demo-entry-01", journalTitle: "Morning pages", kind: .text),
+                chats: services.chats, ai: services.ai, speech: services.speech)
+        case "key-unlocking": UnlockingView()
+        case "key-unlock-failed":
+            KeyUnlockFailedView(message: "The network is unreachable. Check your connection and try again.", onRetry: {})
+        case "splash": SplashView()
+
         default:
             VStack(spacing: 12) {
                 Text("Unknown screenshot route").font(.headline)

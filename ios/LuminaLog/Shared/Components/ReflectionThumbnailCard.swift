@@ -36,7 +36,7 @@ struct ReflectionThumbnailCard: View {
                             .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(Color.onGold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.onGold.opacity(0.25)))
+                            .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.onGold.opacity(0.25)))
                     }
                 }
 
@@ -48,10 +48,10 @@ struct ReflectionThumbnailCard: View {
                         .foregroundStyle(Color.onGold)
                         .lineLimit(1)
                     GeometryReader { geo in
-                        Capsule()
+                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
                             .fill(Color.onGold.opacity(0.15))
                             .overlay(alignment: .leading) {
-                                Capsule()
+                                RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
                                     .fill(Color.onGold)
                                     .frame(width: geo.size.width * min(1, max(0, CGFloat(top.score))))
                             }

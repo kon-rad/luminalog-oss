@@ -37,15 +37,21 @@ struct ReportCardShareBar: View {
             HStack(spacing: Spacing.s) {
                 Button { handleDownload() } label: {
                     Label("Download", systemImage: "arrow.down.to.line")
-                        .font(.uiBody.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48)
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.accentText)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentTint))
                 }
-                .buttonStyle(.bordered).tint(Color.accentWarm)
+                .buttonStyle(.plain)
 
                 Button { onShareSheet(currentImage()) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.uiBody.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48)
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
-                .buttonStyle(.borderedProminent).tint(Color.accentWarm)
+                .buttonStyle(.plain)
             }
         }
         .toast(message: $toastMessage)
