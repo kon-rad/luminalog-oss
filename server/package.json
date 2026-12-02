@@ -38,6 +38,8 @@
       "zod": "4.6.7"
     },
     "@fastify/busboy": "3.2.6",
-    "proxy-addr": "2.0.8"
+    "proxy-addr": "2.0.8",
+    "websocket-driver": "0.8.3",
+    "ws": "8.23.1"
   }
 }
