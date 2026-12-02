@@ -36,7 +36,7 @@ struct VoiceCallDetailView: View {
             .padding(.vertical, Spacing.s)
 
             Divider()
-                .foregroundStyle(Color.textSecondary.opacity(0.15))
+                .foregroundStyle(Color.line)
 
             switch selectedTab {
             case .home:

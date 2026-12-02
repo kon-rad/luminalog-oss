@@ -174,7 +174,7 @@ struct ChatListView: View {
                     ChatRow(chat: chat)
                 }
                 .listRowBackground(Color.appBackground)
-                .listRowSeparatorTint(Color.textSecondary.opacity(0.15))
+                .listRowSeparatorTint(Color.line)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         Task { await viewModel.delete(chat) }
@@ -241,11 +241,11 @@ struct ChatListView: View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
                 .font(.uiBody.weight(.semibold))
-                .foregroundStyle(prominent ? Color.white : Color.accentWarm)
+                .foregroundStyle(prominent ? Color.onAccent : Color.accentText)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                        .fill(prominent ? Color.accentWarm : Color.accentWarm.opacity(0.15))
+                        .fill(prominent ? Color.accentWarm : Color.accentTint)
                 )
         }
         .buttonStyle(.plain)
@@ -287,21 +287,17 @@ struct ChatListView: View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
                 .font(.uiBody.weight(.semibold))
-                .foregroundStyle(prominent ? Color.white : Color.accentWarm)
+                .foregroundStyle(prominent ? Color.onAccent : Color.accentText)
                 .padding(.horizontal, Spacing.l)
                 .padding(.vertical, Spacing.s + 4)
                 .background(
-                    Capsule(style: .continuous)
+                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                         .fill(prominent ? Color.accentWarm : Color.cardBackground)
                 )
                 .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(
-                            prominent ? Color.clear : Color.accentWarm.opacity(0.35),
-                            lineWidth: 1
-                        )
+                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                        .strokeBorder(Color.line, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -345,13 +341,13 @@ private struct ChatRow: View {
                     NavigationLink(value: JournalDetailRoute(entryId: journalId)) {
                         Label(journalTitle, systemImage: "book.closed")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.accentWarm)
+                            .foregroundStyle(Color.accentText)
                             .lineLimit(1)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.accentWarm.opacity(0.12))
+                                RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                                    .fill(Color.accentTint)
                             )
                     }
                     .buttonStyle(.plain)

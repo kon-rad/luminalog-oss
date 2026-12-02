@@ -110,7 +110,7 @@ struct HermesBridgeView: View {
                     withAnimation { proxy.scrollTo(lastIndex, anchor: .bottom) }
                 }
             }
-            .background(Color.black.opacity(0.85))
+            .background(Color.black.opacity(0.85)) // fixed: console overlay is always dark
 
             Divider()
 
@@ -161,7 +161,7 @@ private struct PairingFormView: View {
 
             if let errorMessage = viewModel.errorMessage {
                 Section {
-                    Text(errorMessage).foregroundStyle(.red)
+                    Text(errorMessage).foregroundStyle(Color.danger)
                 }
             }
 
