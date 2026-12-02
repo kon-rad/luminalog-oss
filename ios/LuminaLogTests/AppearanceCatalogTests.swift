@@ -3,7 +3,7 @@ import XCTest
 
 final class AppearanceCatalogTests: XCTestCase {
 
-    func testAllEightThemesDecode() {
+    func testAllBundledThemesDecode() {
         let catalog = ThemeCatalog(bundle: Bundle(for: ThemeCatalog.self))
         XCTAssertEqual(catalog.all.map(\.id), ThemeCatalog.bundledIds)
         XCTAssertEqual(catalog.all.count, 10)
@@ -22,7 +22,7 @@ final class AppearanceCatalogTests: XCTestCase {
 
     func testDarkFlags() {
         let dark = Set(ThemeCatalog.shared.all.filter(\.isDark).map(\.id))
-        XCTAssertEqual(dark, ["ink", "midnight", "dusk"])
+        XCTAssertEqual(dark, ["ink", "midnight", "dusk", "solarized-dark"])
     }
 
     private func json(accent: String = "#B85A1A", dropKey: String? = nil) -> Data {
@@ -31,7 +31,7 @@ final class AppearanceCatalogTests: XCTestCase {
             "line": "#E3DCCF", "textPrimary": "#2B2722", "textSecondary": "#655D52",
             "textTertiary": "#8A8173", "accent": accent, "accentText": "#A64F14",
             "accentTint": "#F3E0D0", "onAccent": "#FFFFFF", "danger": "#E5544B",
-            "gold": "#9C7C2A", "plate": "#0B0A08",
+            "gold": "#9C7C2A", "onGold": "#FFFFFF", "plate": "#0B0A08",
         ]
         if let dropKey { colors.removeValue(forKey: dropKey) }
         let object: [String: Any] = ["id": "t", "name": "T", "version": 1, "isDark": false, "colors": colors]
