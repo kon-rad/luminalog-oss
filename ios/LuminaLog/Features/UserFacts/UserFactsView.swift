@@ -52,8 +52,68 @@ struct UserFactsDestinationView: View {
     }
 }
 
-/// Settings > "What Argo knows": the facts and memories Argo has noted from journals,
-/// voice calls, text chats, and Life Story sittings, grouped by category.
+/// Horizontal underline tab strip for filtering "What Argo knows" by type or category.
+private struct MemoriesFilterTabBar: View {
+    @Binding var selection: UserFactsViewModel.MemoryFilter
+    @Namespace private var underlineNamespace
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.m) {
+                        ForEach(UserFactsViewModel.MemoryFilter.allTabs) { tab in
+                            tabButton(tab)
+                                .id(tab.id)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.m)
+                }
+                .onChange(of: selection) { _, newValue in
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(newValue.id, anchor: .center)
+                    }
+                }
+            }
+            Divider()
+                .overlay(Color.textSecondary.opacity(0.2))
+        }
+        .background(Color.appBackground)
+    }
+
+    private func tabButton(_ tab: UserFactsViewModel.MemoryFilter) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                selection = tab
+            }
+        } label: {
+            VStack(spacing: Spacing.xs) {
+                Text(tab.title)
+                    .font(.captionText.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.textPrimary : Color.textSecondary)
+                    .lineLimit(1)
+                ZStack {
+                    Color.clear.frame(height: 2.5)
+                    if isSelected {
+                        Capsule()
+                            .fill(Color.accentWarm)
+                            .frame(height: 2.5)
+                            .matchedGeometryEffect(id: "memoriesTabUnderline", in: underlineNamespace)
+                    }
+                }
+            }
+            .padding(.top, Spacing.s)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tab.title) tab")
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+/// Settings > "What Argo knows": tabular, filterable list of facts and memories
+/// extracted from journals, voice calls, text chats, and Life Story sittings.
 /// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 struct UserFactsView: View {
 
@@ -75,15 +135,23 @@ struct UserFactsView: View {
     }
 
     var body: some View {
-        List {
-            Section { privacyCard }
-                .listRowBackground(Color.cardBackground)
-            content
+        VStack(spacing: 0) {
+            if viewModel.loadState == .loaded && !viewModel.isEmpty {
+                MemoriesFilterTabBar(selection: $viewModel.filter)
+            }
+            List {
+                Section { privacyRow }
+                    .listRowBackground(Color.appBackground)
+                    .listRowInsets(EdgeInsets(top: Spacing.s, leading: Spacing.m, bottom: Spacing.s, trailing: Spacing.m))
+                content
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.appBackground)
+            .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
+            .refreshable { await viewModel.start() }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background(Color.appBackground.ignoresSafeArea())
-        .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
         .navigationTitle("What Argo knows")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -95,7 +163,6 @@ struct UserFactsView: View {
                 Button("Forget everything", role: .destructive) { showForget = true }
             }
         }
-        .refreshable { await viewModel.start() }
         .task { await viewModel.appear() }
         .navigationDestination(for: UserFactsRoute.self) { route in
             UserFactsDestinationView(route: route, viewModel: viewModel, services: services, onPrompt: onPrompt)
@@ -155,38 +222,40 @@ struct UserFactsView: View {
         }
     }
 
-    // MARK: - Privacy card
+    // MARK: - Compact Privacy Strip
 
-    private var privacyCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Text(privacyText)
-                .font(.captionText)
-                .foregroundStyle(Color.textSecondary)
+    private var privacyRow: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             if viewModel.hasConsent {
                 Toggle("Learn from my journal", isOn: Binding(
                     get: { viewModel.learning },
                     set: { on in Task { await viewModel.setLearning(on) } }
                 ))
-                .font(.uiBody)
+                .font(.subheadline)
                 .tint(Color.accentWarm)
             }
-            if let progress = viewModel.progress {
-                Text("Read \(progress.read) of \(progress.total) entries")
+            HStack(spacing: Spacing.s) {
+                Text(privacySummary)
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
+                if let progress = viewModel.progress {
+                    Spacer(minLength: 4)
+                    Text("\(progress.read)/\(progress.total) read")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Color.textSecondary)
+                }
             }
         }
-        .padding(.vertical, Spacing.xs)
     }
 
-    private var privacyText: String {
+    private var privacySummary: String {
         if !viewModel.hasConsent {
-            return "Argo AI is off, so nothing is learned from your journal. You can still add facts yourself."
+            return "Argo AI is off. You can still add memories yourself."
         }
         if !viewModel.learning {
-            return "Learning is paused. Facts you have are kept."
+            return "Learning is paused. Existing memories are kept."
         }
-        return "Argo notes the people, places, goals, and key moments in your entries, calls, chats, and Life Story so it can remember them. The list is encrypted on this phone; Argo's server reads new episodes only to suggest changes and keeps nothing."
+        return "Encrypted on device from journals, calls, chats, and Life Story."
     }
 
     // MARK: - Content
@@ -196,8 +265,10 @@ struct UserFactsView: View {
         switch viewModel.loadState {
         case .loading:
             Section {
-                ForEach(0..<3, id: \.self) { _ in
-                    UserFactRow(fact: .placeholder).redacted(reason: .placeholder)
+                ForEach(0..<4, id: \.self) { _ in
+                    UserFactRow(fact: .placeholder)
+                        .redacted(reason: .placeholder)
+                        .listRowBackground(Color.appBackground)
                 }
             }
         case .failed:
@@ -206,53 +277,88 @@ struct UserFactsView: View {
                                message: "Check your connection and try again.", actionTitle: "Try again") {
                     Task { await viewModel.start() }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
-            .listRowBackground(Color.clear)
         case .loaded:
             if viewModel.isEmpty {
-                Section { emptyState }.listRowBackground(Color.clear)
-            } else {
                 Section {
-                    Picker("Filter", selection: $viewModel.filter) {
-                        ForEach(UserFactsViewModel.MemoryFilter.allCases) { option in
-                            Text(option.rawValue).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets(top: Spacing.xs, leading: 0, bottom: Spacing.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
+                    emptyState
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
             if !viewModel.proposals.isEmpty {
-                Section("Argo noticed") {
-                    ForEach(viewModel.proposals) { fact in ProposalCard(fact: fact, viewModel: viewModel) }
+                Section {
+                    ForEach(viewModel.proposals) { fact in
+                        ProposalCard(fact: fact, viewModel: viewModel)
+                            .listRowBackground(Color.appBackground)
+                    }
+                } header: {
+                    tableSectionHeader(title: "Argo noticed", systemImage: "exclamationmark.bubble")
+                }
+            }
+            if !viewModel.isEmpty && viewModel.sections.isEmpty {
+                Section {
+                    Text("No items in this tab yet.")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, Spacing.l)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
             ForEach(viewModel.sections) { section in
                 Section {
                     ForEach(section.facts) { fact in
-                        NavigationLink(value: UserFactsRoute.fact(fact.id)) { UserFactRow(fact: fact) }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) { deleting = fact } label: { Label("Delete", systemImage: "trash") }
-                                Button { ending = fact } label: { Label("Not true anymore", systemImage: "clock.arrow.circlepath") }
-                                    .tint(Color.accentWarm)
-                            }
+                        NavigationLink(value: UserFactsRoute.fact(fact.id)) {
+                            UserFactRow(fact: fact)
+                        }
+                        .listRowBackground(Color.appBackground)
+                        .listRowInsets(EdgeInsets(top: 8, leading: Spacing.m, bottom: 8, trailing: Spacing.m))
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { deleting = fact } label: { Label("Delete", systemImage: "trash") }
+                            Button { ending = fact } label: { Label("Not true anymore", systemImage: "clock.arrow.circlepath") }
+                                .tint(Color.accentWarm)
+                        }
                     }
                 } header: {
-                    Label(section.category.label, systemImage: section.category.systemImage)
-                        .font(.sectionHeader)
+                    tableSectionHeader(title: section.category.label, systemImage: section.category.systemImage, count: section.facts.count)
                 }
             }
             if !viewModel.history.isEmpty {
                 Section {
                     DisclosureGroup("No longer true (\(viewModel.history.count))", isExpanded: $showHistory) {
                         ForEach(viewModel.history) { fact in
-                            NavigationLink(value: UserFactsRoute.fact(fact.id)) { HistoryRow(fact: fact, viewModel: viewModel) }
+                            NavigationLink(value: UserFactsRoute.fact(fact.id)) {
+                                HistoryRow(fact: fact, viewModel: viewModel)
+                            }
+                            .listRowBackground(Color.appBackground)
                         }
                     }
+                    .listRowBackground(Color.appBackground)
                 }
             }
         }
+    }
+
+    private func tableSectionHeader(title: String, systemImage: String, count: Int? = nil) -> some View {
+        HStack(spacing: Spacing.xs) {
+            Image(systemName: systemImage)
+                .font(.caption2)
+                .foregroundStyle(Color.accentWarm)
+            Text(title.uppercased())
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.textSecondary)
+            if let count {
+                Spacer(minLength: 4)
+                Text("\(count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Color.textSecondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -270,28 +376,51 @@ struct UserFactsView: View {
     }
 }
 
-// MARK: - Rows
+// MARK: - Table Rows
 
+/// Compact flat table row with left category icon, main content column, and right metadata column.
 struct UserFactRow: View {
     let fact: UserFact
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+        HStack(alignment: .top, spacing: Spacing.s) {
+            Image(systemName: fact.category.systemImage)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.accentWarm)
+                .frame(width: 18, alignment: .center)
+                .padding(.top, 3)
+
+            VStack(alignment: .leading, spacing: 2) {
                 if !fact.subject.isEmpty {
-                    Text(fact.subject).font(.entryTitle).foregroundStyle(Color.textPrimary)
+                    Text(fact.subject)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 4)
-                if fact.importance >= 7 {
-                    Text("\(fact.importance)/10")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.accentWarm)
+                Text(fact.statement)
+                    .font(.footnote)
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(3)
+                Text(UserFactFormat.caption(for: fact))
+                    .font(.caption2)
+                    .foregroundStyle(Color.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(fact.importance)/10")
+                    .font(.caption2.monospacedDigit().weight(fact.importance >= 7 ? .semibold : .regular))
+                    .foregroundStyle(fact.importance >= 7 ? Color.accentWarm : Color.textSecondary)
+                if !fact.evidence.isEmpty {
+                    Text("\(fact.evidence.count) src")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Color.textSecondary)
                 }
             }
-            Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
-            Text(UserFactFormat.caption(for: fact)).font(.captionText).foregroundStyle(Color.textSecondary)
+            .frame(minWidth: 34, alignment: .trailing)
+            .padding(.top, 2)
         }
-        .padding(.vertical, Spacing.xs)
         .accessibilityElement(children: .combine)
     }
 }
@@ -301,11 +430,11 @@ private struct HistoryRow: View {
     @ObservedObject var viewModel: UserFactsViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(fact.statement).font(.journalBody).foregroundStyle(Color.textSecondary)
-            Text(UserFactFormat.span(for: fact)).font(.captionText).foregroundStyle(Color.textSecondary)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(fact.statement).font(.footnote).foregroundStyle(Color.textSecondary)
+            Text(UserFactFormat.span(for: fact)).font(.caption2).foregroundStyle(Color.textSecondary)
             if let next = fact.supersededBy.flatMap(viewModel.fact(id:)) {
-                Text("Then: \(next.statement)").font(.captionText).foregroundStyle(Color.textSecondary)
+                Text("Then: \(next.statement)").font(.caption2).foregroundStyle(Color.textSecondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -319,13 +448,13 @@ private struct ProposalCard: View {
     var body: some View {
         if let proposal = fact.proposal {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Text(fact.statement).font(.journalBody)
+                Text(fact.statement).font(.footnote)
                 switch proposal.kind {
                 case .update:
-                    Text("Your journal now says:").font(.captionText).foregroundStyle(Color.textSecondary)
-                    Text(proposal.statement ?? "").font(.journalBody)
+                    Text("Your journal now says:").font(.caption2).foregroundStyle(Color.textSecondary)
+                    Text(proposal.statement ?? "").font(.footnote)
                 case .invalidate:
-                    Text(invalidateLine(proposal)).font(.captionText).foregroundStyle(Color.textSecondary)
+                    Text(invalidateLine(proposal)).font(.caption2).foregroundStyle(Color.textSecondary)
                 }
                 HStack {
                     Button(proposal.kind == .update ? "Update" : "Mark not true") {

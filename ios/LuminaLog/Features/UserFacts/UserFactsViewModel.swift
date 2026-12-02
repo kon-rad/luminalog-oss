@@ -8,11 +8,42 @@ final class UserFactsViewModel: ObservableObject {
 
     enum LoadState: Equatable { case loading, loaded, failed }
 
-    enum MemoryFilter: String, CaseIterable, Identifiable {
-        case all = "All"
-        case facts = "Facts"
-        case memories = "Memories"
-        var id: String { rawValue }
+    enum MemoryFilter: Hashable, Identifiable {
+        case all
+        case facts
+        case memories
+        case category(UserFactCategory)
+
+        var id: String {
+            switch self {
+            case .all: return "all"
+            case .facts: return "facts"
+            case .memories: return "memories"
+            case .category(let cat): return "cat:\(cat.rawValue)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .all: return "All"
+            case .facts: return "Facts"
+            case .memories: return "Memories"
+            case .category(let cat):
+                switch cat {
+                case .person: return "People"
+                case .place: return "Places"
+                case .work: return "Work"
+                case .interest: return "Interests"
+                case .goal: return "Goals"
+                case .identity: return "Identity"
+                case .event: return "Events"
+                }
+            }
+        }
+
+        static var allTabs: [MemoryFilter] {
+            [.all, .facts, .memories] + UserFactCategory.allCases.map { .category($0) }
+        }
     }
 
     struct Section: Identifiable, Equatable {
@@ -100,11 +131,14 @@ final class UserFactsViewModel: ObservableObject {
     var sections: [Section] {
         let currentNow = now()
         return UserFactCategory.allCases.compactMap { category in
+            if case .category(let selected) = filter, selected != category {
+                return nil
+            }
             let list = facts
                 .filter { fact in
                     guard fact.status == .active && fact.category == category else { return false }
                     switch filter {
-                    case .all: return true
+                    case .all, .category: return true
                     case .facts: return fact.memoryKind == .semantic
                     case .memories: return fact.memoryKind == .episodic
                     }
@@ -117,6 +151,20 @@ final class UserFactsViewModel: ObservableObject {
                 }
             return list.isEmpty ? nil : Section(category: category, facts: list)
         }
+    }
+
+    /// Active items extracted from a specific journal entry, filtered by memory kind
+    /// and ordered by effective importance.
+    func activeItems(forEntryId entryId: String, kind: UserFactMemoryKind) -> [UserFact] {
+        let currentNow = now()
+        return facts
+            .filter { $0.status == .active && $0.memoryKind == kind && $0.citesJournal(entryId: entryId) }
+            .sorted { lhs, rhs in
+                let li = lhs.effectiveImportance(now: currentNow)
+                let ri = rhs.effectiveImportance(now: currentNow)
+                if li != ri { return li > ri }
+                return lhs.lastConfirmedAt > rhs.lastConfirmedAt
+            }
     }
 
     var proposals: [UserFact] {

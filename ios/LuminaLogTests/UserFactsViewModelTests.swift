@@ -52,6 +52,31 @@ final class UserFactsViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isEmpty)
     }
 
+    func testTabFiltersAndPerEntryActiveItems() async throws {
+        var f1 = F.fact("f1", category: .person, evidence: ["journal:e1"])
+        f1.memoryKind = .semantic
+        var m1 = F.fact("m1", category: .event, evidence: ["journal:e1"])
+        m1.memoryKind = .episodic
+        var f2 = F.fact("f2", category: .place, evidence: ["journal:e2"])
+        f2.memoryKind = .semantic
+        for fact in [f1, m1, f2] { try await repo.save(fact) }
+        let vm = make()
+        await vm.load()
+
+        vm.filter = .facts
+        XCTAssertEqual(vm.sections.flatMap(\.facts).map(\.id), ["f1", "f2"])
+        vm.filter = .memories
+        XCTAssertEqual(vm.sections.flatMap(\.facts).map(\.id), ["m1"])
+        vm.filter = .category(.place)
+        XCTAssertEqual(vm.sections.flatMap(\.facts).map(\.id), ["f2"])
+        vm.filter = .all
+        XCTAssertEqual(vm.sections.flatMap(\.facts).count, 3)
+
+        XCTAssertEqual(vm.activeItems(forEntryId: "e1", kind: .semantic).map(\.id), ["f1"])
+        XCTAssertEqual(vm.activeItems(forEntryId: "e1", kind: .episodic).map(\.id), ["m1"])
+        XCTAssertTrue(vm.activeItems(forEntryId: "e2", kind: .episodic).isEmpty)
+    }
+
     func testProgressCountsReadEntriesUntilAllAreRead() async throws {
         try await repo.saveState(UserFactExtractionState(processed: ["e1": 1]))
         let vm = make()
