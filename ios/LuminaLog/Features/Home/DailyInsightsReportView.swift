@@ -371,7 +371,7 @@ struct InsightsCardView: View {
                     HStack(spacing: 8) {
                         Text(e.name).font(.captionText).frame(width: 90, alignment: .leading)
                         GeometryReader { geo in
-                            Capsule().fill(hasPhoto ? Color.white.opacity(0.18) : Color.line)
+                            Capsule().fill(hasPhoto ? Color.white.opacity(0.18) : Color.textSecondary.opacity(0.22))
                                 .overlay(alignment: .leading) {
                                     Capsule().fill(Color.accentWarm)
                                         .frame(width: geo.size.width * min(1, max(0, e.score)))
