@@ -68,11 +68,11 @@ struct HermesBridgeView: View {
         List(viewModel.tasks) { task in
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title).font(.body)
-                Text(task.status).font(.caption).foregroundStyle(.secondary)
+                Text(task.status).font(.caption).foregroundStyle(Color.textSecondary)
             }
         }
         .overlay {
-            if viewModel.tasks.isEmpty { Text("No completed tasks yet").foregroundStyle(.secondary) }
+            if viewModel.tasks.isEmpty { Text("No completed tasks yet").foregroundStyle(Color.textSecondary) }
         }
         .task { await viewModel.loadRecentTasks() }
         .refreshable { await viewModel.loadRecentTasks() }
@@ -82,11 +82,11 @@ struct HermesBridgeView: View {
         List(viewModel.commits) { commit in
             VStack(alignment: .leading, spacing: 4) {
                 Text(commit.subject).font(.body)
-                Text("\(commit.shortHash) · \(commit.author)").font(.caption).foregroundStyle(.secondary)
+                Text("\(commit.shortHash) · \(commit.author)").font(.caption).foregroundStyle(Color.textSecondary)
             }
         }
         .overlay {
-            if viewModel.commits.isEmpty { Text("No commits found").foregroundStyle(.secondary) }
+            if viewModel.commits.isEmpty { Text("No commits found").foregroundStyle(Color.textSecondary) }
         }
         .task { await viewModel.loadRecentChanges() }
         .refreshable { await viewModel.loadRecentChanges() }

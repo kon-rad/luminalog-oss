@@ -72,7 +72,7 @@ struct AppTabBar: View {
 
     private var barBackground: some View {
         Rectangle()
-            .fill(.regularMaterial)
+            .fill(Color.appBackground.opacity(0.94))
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(Color.line)
