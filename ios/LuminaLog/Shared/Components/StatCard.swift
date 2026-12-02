@@ -9,27 +9,30 @@ struct StatCard: View {
     var systemImage: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(spacing: Spacing.s) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.accentWarm)
-                }
-                Text(value)
-                    .font(.statValue)
-                    .foregroundStyle(Color.textPrimary)
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.accentText)
             }
-
+            Text(value)
+                .font(.statValue)
+                .foregroundStyle(Color.textPrimary)
             Text(label)
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.m)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                .strokeBorder(Color.line, lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(value) \(label)")

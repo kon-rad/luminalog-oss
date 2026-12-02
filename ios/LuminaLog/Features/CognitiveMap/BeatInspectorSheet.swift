@@ -182,6 +182,6 @@ struct BeatInspectorSheet: View {
             }
         }
         .padding(Spacing.s)
-        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
     }
 }

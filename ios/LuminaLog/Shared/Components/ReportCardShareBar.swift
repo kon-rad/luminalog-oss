@@ -139,7 +139,7 @@ private struct PlatformTile: View {
         case .instagramPost:
             LinearGradient(colors: [.brand(0xFEDA75), .brand(0xFA7E1E), .brand(0xD62976)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .x:        Color.black
+        case .x:        Color.black // fixed: third-party brand glyph
         case .linkedIn: Color.brand(0x0A66C2)
         case .facebook: Color.brand(0x1877F2)
         }
@@ -149,16 +149,16 @@ private struct PlatformTile: View {
         switch platform {
         case .instagramStories: brandSymbol("camera.circle")
         case .instagramPost:    brandSymbol("camera")
-        case .x:                Text("𝕏").font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
-        case .linkedIn:         Text("in").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white)
-        case .facebook:         Text("f").font(.system(size: 24, weight: .black, design: .serif)).foregroundStyle(.white)
+        case .x:                Text("𝕏").font(.system(size: 22, weight: .bold)).foregroundStyle(.white) // fixed: third-party brand glyph
+        case .linkedIn:         Text("in").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white) // fixed: third-party brand glyph
+        case .facebook:         Text("f").font(.system(size: 24, weight: .black, design: .serif)).foregroundStyle(.white) // fixed: third-party brand glyph
         }
     }
 
     private func brandSymbol(_ systemName: String) -> some View {
         Image(systemName: systemName)
             .font(.system(size: 22, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(.white) // fixed: third-party brand glyph
     }
 }
 
@@ -166,7 +166,7 @@ private extension Color {
     /// Build a Color from a 0xRRGGBB hex literal. File-private to avoid clashing
     /// with any future shared helper.
     static func brand(_ hex: UInt32) -> Color {
-        Color(red: Double((hex >> 16) & 0xFF) / 255,
+        Color(red: Double((hex >> 16) & 0xFF) / 255, // fixed: third-party brand glyph
               green: Double((hex >> 8) & 0xFF) / 255,
               blue: Double(hex & 0xFF) / 255)
     }

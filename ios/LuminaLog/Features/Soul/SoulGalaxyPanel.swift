@@ -6,18 +6,16 @@ import SwiftUI
 struct SoulGalaxyPanel: View {
     @ObservedObject var viewModel: SoulViewModel
 
-    private let panelBackground = LinearGradient(
-        colors: [Color(red: 0.18, green: 0.16, blue: 0.37), Color(red: 0.02, green: 0.02, blue: 0.03)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
+    private var panelBackground: Color { Color.plate }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(panelBackground)
+            RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous).fill(panelBackground)
             content
         }
         .frame(height: 340)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Soul constellation")
     }
@@ -31,7 +29,7 @@ struct SoulGalaxyPanel: View {
         case .failed:
             Text("Couldn't load your soul right now.")
                 .font(.captionText).italic()
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(.white.opacity(0.7)) // fixed: text on starfield
                 .multilineTextAlignment(.center).padding(.horizontal, Spacing.l)
         case .loaded:
             if hasStars {
@@ -42,7 +40,7 @@ struct SoulGalaxyPanel: View {
                         .shadow(color: Color.accentWarm.opacity(0.7), radius: 12)
                     Text("Your constellation begins with your first 750-word day.")
                         .font(.captionText).italic()
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.white.opacity(0.85)) // fixed: text on starfield
                         .multilineTextAlignment(.center).padding(.horizontal, Spacing.l)
                 }
             }

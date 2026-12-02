@@ -34,7 +34,8 @@ struct GoalProgressCard: View {
                 .font(.captionText)
                 .foregroundStyle(isMet ? Color.accentWarm : Color.textSecondary)
         }
-        .padding(Spacing.m)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)

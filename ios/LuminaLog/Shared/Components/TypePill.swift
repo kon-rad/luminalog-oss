@@ -49,11 +49,11 @@ struct TypePill: View {
             Text(type.displayName)
                 .font(.captionText.weight(.semibold))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.onAccent)
         .padding(.horizontal, Spacing.s)
         .padding(.vertical, Spacing.xs)
         .background(
-            Capsule().fill(type.tint)
+            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(type.tint)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(type.displayName) entry")

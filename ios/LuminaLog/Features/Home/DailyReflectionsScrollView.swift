@@ -226,10 +226,10 @@ private struct GenerateInsightsCard: View {
             VStack(spacing: Spacing.xs) {
                 Image(systemName: systemImage)
                     .font(.title2)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                 Text(title)
                     .font(.captionText.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                     .multilineTextAlignment(.center)
             }
         }

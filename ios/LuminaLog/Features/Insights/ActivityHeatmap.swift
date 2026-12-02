@@ -26,9 +26,20 @@ struct ActivityHeatmap: View {
     private var maxCount: Int { max(days.map(\.entryCount).max() ?? 0, 1) }
 
     private func color(_ day: ActivityDay?) -> Color {
-        guard let day, day.entryCount > 0 else { return Color.secondary.opacity(0.12) }
+        guard let day, day.entryCount > 0 else { return Color.line }
         let t = Double(day.entryCount) / Double(maxCount)
-        return Color.accentWarm.opacity(0.25 + 0.75 * t)
+        // Ramp: 25, 60 and 100 percent accent mixed into the card colour.
+        let amount = t < 0.34 ? 0.25 : (t < 0.67 ? 0.6 : 1.0)
+        return Self.mix(Color.accentWarm, into: Color.cardBackground, amount: amount)
+    }
+
+    private static func mix(_ a: Color, into b: Color, amount: Double) -> Color {
+        var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0, aa: CGFloat = 0
+        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        UIColor(a).getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
+        UIColor(b).getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        let k = CGFloat(amount)
+        return Color(red: Double(br + (ar - br) * k), green: Double(bg + (ag - bg) * k), blue: Double(bb + (ab - bb) * k))
     }
 
     private var totalEntries: Int { days.reduce(0) { $0 + $1.entryCount } }
@@ -65,7 +76,7 @@ struct ActivityHeatmap: View {
                         VStack(alignment: .leading, spacing: 4) {
                             VStack(spacing: 3) {
                                 ForEach(0..<7, id: \.self) { row in
-                                    RoundedRectangle(cornerRadius: 2)
+                                    RoundedRectangle(cornerRadius: CornerRadius.small / 2)
                                         .fill(color(week[row]))
                                         .frame(width: 12, height: 12)
                                 }

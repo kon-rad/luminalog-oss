@@ -10,10 +10,11 @@ private struct ToastModifier: ViewModifier {
             if let message {
                 Text(message)
                     .font(.captionText.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.textPrimary)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.s)
-                    .background(Capsule().fill(.black.opacity(0.8)))
+                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.cardBackground))
+                    .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
                     .padding(.bottom, Spacing.xl)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: message) {
