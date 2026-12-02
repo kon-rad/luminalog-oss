@@ -1,0 +1,22 @@
+{
+  "id": "ink",
+  "name": "Ink",
+  "version": 1,
+  "isDark": true,
+  "colors": {
+    "background": "#16130E",
+    "backgroundElevated": "#1D1913",
+    "card": "#221E17",
+    "line": "#3A3429",
+    "textPrimary": "#F3EEE4",
+    "textSecondary": "#A89E8F",
+    "textTertiary": "#847B6D",
+    "accent": "#E5A063",
+    "accentText": "#E5A063",
+    "accentTint": "#3A2A1A",
+    "onAccent": "#16130E",
+    "danger": "#E5544B",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

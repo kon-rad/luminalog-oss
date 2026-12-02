@@ -1,0 +1,22 @@
+{
+  "id": "rose",
+  "name": "Rose",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#F7EEEE",
+    "backgroundElevated": "#FBF5F5",
+    "card": "#FFFFFF",
+    "line": "#E8D6D8",
+    "textPrimary": "#2E2224",
+    "textSecondary": "#6A5559",
+    "textTertiary": "#8D7A7E",
+    "accent": "#B23A5A",
+    "accentText": "#B23A5A",
+    "accentTint": "#F6DDE3",
+    "onAccent": "#FFFFFF",
+    "danger": "#C93B3B",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "dusk",
+  "name": "Dusk",
+  "version": 1,
+  "isDark": true,
+  "colors": {
+    "background": "#1A1625",
+    "backgroundElevated": "#201A2E",
+    "card": "#241E33",
+    "line": "#3A3150",
+    "textPrimary": "#ECE6F5",
+    "textSecondary": "#B9AECE",
+    "textTertiary": "#9488AC",
+    "accent": "#C79BFF",
+    "accentText": "#C79BFF",
+    "accentTint": "#38285A",
+    "onAccent": "#140F1E",
+    "danger": "#E5544B",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

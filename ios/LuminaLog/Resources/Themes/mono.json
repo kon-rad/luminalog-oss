@@ -1,0 +1,25 @@
+{
+  "id": "mono",
+  "name": "Mono",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#FFFFFF",
+    "backgroundElevated": "#F5F5F5",
+    "card": "#FFFFFF",
+    "line": "#000000",
+    "textPrimary": "#000000",
+    "textSecondary": "#333333",
+    "textTertiary": "#595959",
+    "accent": "#000000",
+    "accentText": "#000000",
+    "accentTint": "#E6E6E6",
+    "onAccent": "#FFFFFF",
+    "danger": "#B00020",
+    "gold": "#6B5314",
+    "plate": "#000000",
+    "tintVoice": "#3A3A3A",
+    "tintVideo": "#595959",
+    "tintImage": "#767676"
+  }
+}

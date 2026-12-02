@@ -1,0 +1,22 @@
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#F4F0E9",
+    "backgroundElevated": "#FBF8F3",
+    "card": "#FFFFFF",
+    "line": "#E3DCCF",
+    "textPrimary": "#2B2722",
+    "textSecondary": "#655D52",
+    "textTertiary": "#8A8173",
+    "accent": "#B85A1A",
+    "accentText": "#A64F14",
+    "accentTint": "#F3E0D0",
+    "onAccent": "#FFFFFF",
+    "danger": "#E5544B",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

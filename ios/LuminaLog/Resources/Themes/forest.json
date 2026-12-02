@@ -1,0 +1,22 @@
+{
+  "id": "forest",
+  "name": "Forest",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#EEF1EA",
+    "backgroundElevated": "#F6F8F2",
+    "card": "#FBFCF8",
+    "line": "#D6DDCF",
+    "textPrimary": "#1F2A21",
+    "textSecondary": "#55614F",
+    "textTertiary": "#7A8574",
+    "accent": "#3C6E47",
+    "accentText": "#3C6E47",
+    "accentTint": "#DDE8DA",
+    "onAccent": "#FFFFFF",
+    "danger": "#D64540",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

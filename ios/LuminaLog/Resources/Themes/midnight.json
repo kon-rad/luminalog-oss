@@ -1,0 +1,22 @@
+{
+  "id": "midnight",
+  "name": "Midnight",
+  "version": 1,
+  "isDark": true,
+  "colors": {
+    "background": "#0F1420",
+    "backgroundElevated": "#141B2B",
+    "card": "#182033",
+    "line": "#2A3550",
+    "textPrimary": "#E6ECF5",
+    "textSecondary": "#B4C0D4",
+    "textTertiary": "#8E9BB3",
+    "accent": "#6EA8FE",
+    "accentText": "#6EA8FE",
+    "accentTint": "#1F3358",
+    "onAccent": "#000000",
+    "danger": "#E5544B",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}
