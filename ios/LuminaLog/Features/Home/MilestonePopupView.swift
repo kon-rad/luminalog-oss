@@ -15,8 +15,10 @@ struct MilestonePopupView: View {
         VStack(spacing: Spacing.m) {
             Spacer()
 
-            Text("🎉")
+            Image(systemName: "party.popper")
                 .font(.system(size: 72))
+                .foregroundStyle(Color.accentWarm)
+                .accessibilityHidden(true)
                 .scaleEffect(appeared ? 1 : 0.4)
                 .animation(.spring(response: 0.5, dampingFraction: 0.6), value: appeared)
 

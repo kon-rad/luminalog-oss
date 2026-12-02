@@ -348,16 +348,24 @@ struct InsightsCardView: View {
 
     private var statsRow: some View {
         HStack(spacing: Spacing.m) {
-            stat("🔥 \(report.streakCount)", "day streak")
+            stat("\(report.streakCount)", "day streak", systemImage: "flame")
             stat("\(report.wordsToday.formatted())", "words today")
             stat("\(report.totalWords.formatted())", "total words")
         }
         .frame(maxWidth: .infinity)
     }
     /// De-emphasized stat: no filled box, smaller value, faint label.
-    private func stat(_ v: String, _ l: String) -> some View {
+    private func stat(_ v: String, _ l: String, systemImage: String? = nil) -> some View {
         VStack(spacing: 1) {
-            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(ink.opacity(0.9))
+            HStack(spacing: 3) {
+                if let systemImage {
+                    Image(systemName: systemImage).font(.captionText.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(v).font(.captionText.weight(.semibold))
+            }
+            .foregroundStyle(ink.opacity(0.9))
+            .accessibilityElement(children: .combine)
             Text(l.uppercased()).font(.system(size: 8)).kerning(0.5)
                 .foregroundStyle(inkSecondary)
         }
