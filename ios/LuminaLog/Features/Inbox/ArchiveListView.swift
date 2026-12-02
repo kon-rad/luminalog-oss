@@ -15,13 +15,13 @@ struct ArchiveListView: View {
             VStack(spacing: 16) {
                 Image(systemName: "archivebox")
                     .font(.system(size: 48))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
                 Text("Archive is empty")
                     .font(.title3)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.textPrimary)
                 Text("Responses you send will appear here.")
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appBackground)

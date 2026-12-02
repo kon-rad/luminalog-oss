@@ -202,17 +202,17 @@ private struct SearchResultRow: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(result.title.isEmpty ? "Untitled" : result.title)
                 .font(.entryTitle)
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Color.textPrimary)
                 .lineLimit(1)
 
             Text(dateText)
                 .font(.captionText)
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(Color.textSecondary)
 
             if !result.snippet.isEmpty {
                 Text(result.snippet)
                     .font(.uiBody)
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.textSecondary)
                     .lineLimit(2)
             }
         }

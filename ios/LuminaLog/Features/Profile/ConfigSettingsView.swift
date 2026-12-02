@@ -25,7 +25,7 @@ struct ConfigSettingsView: View {
                     .font(.body)
                 Text("Use {type} where the entry type (text, voice, …) should appear.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
                 Button("Reset to default") { viewModel.resetToDefaults() }
             }
 
