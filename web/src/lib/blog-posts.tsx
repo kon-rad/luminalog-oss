@@ -19745,7 +19745,172 @@ function PeopleMustRemainInControlOfTheFutureContent() {
   )
 }
 
+/* ── Post: Amazon Ergo: a 1.1T open-weights model for coding agents ── */
+function AmazonErgoOpenWeightsCodingModelContent() {
+  return (
+    <>
+      <P>
+        Coding agents rarely finish a real feature in one pass. They read dozens of files, run test suites, and iterate across stack traces, turning a routine change into a long wait when generation is slow or expensive.
+      </P>
+      <P>
+        On December 1, 2026, Amazon Frontier Model Research (FMR) released <A href="https://www.aboutamazon.com/amazon-ergo">Amazon Ergo</A>, a fully open-weights reasoning model built for long software engineering and enterprise agent workflows. Ergo pairs a 1.1-trillion-parameter sparse architecture with custom AWS Trainium3 silicon, running on Amazon Bedrock at $1 per million input tokens and $3 per million output tokens while shipping downloadable open weights on <A href="https://huggingface.co/Amazon-FMR/Ergo">Hugging Face</A>.
+      </P>
+      <P>
+        Yesterday we looked at <A href="https://myargoquest.com/blog/claude-code-auto-mode">Claude Code auto mode</A>, which screens an autonomous agent&apos;s actions so developers can let long tasks run unattended. Ergo targets the other half of that loop: making the coding model fast and cheap enough to iterate freely. This post covers Ergo&apos;s architecture, benchmarks, Trainium3 speed, and deployment options.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-1.jpg"
+        alt="About Amazon announcement page for Introducing Amazon Ergo showing the headline and subheadline for the open-weights coding model"
+        width={1920}
+        height={1327}
+        priority
+        caption="Amazon Frontier Model Research announced Amazon Ergo on December 1, 2026 as a fully open-weights agentic reasoning model. Screenshot: Amazon."
+      />
+      <H2>How does Ergo&apos;s architecture keep a 1.1T model fast?</H2>
+      <P>
+        A traditional dense language model runs every parameter in the network for every word it generates. That becomes slow and expensive once a model crosses a trillion parameters.
+      </P>
+      <P>
+        Ergo uses a <strong>mixture-of-experts transformer</strong> (a network split into many specialized sub-networks where a router selects only a few per token). Think of an engineering firm with 256 specialists where each question goes to 8 specialists plus 1 generalist who sees everything. The analogy stops at memory: even though only a fraction runs per token, you still need enough memory to hold the whole model.
+      </P>
+      <P>
+        In practice, this lets Ergo hold trillion-parameter knowledge while paying the compute cost of a much smaller model. According to the official <A href="https://huggingface.co/Amazon-FMR/Ergo">Hugging Face model card</A>, Ergo holds <strong>1.1 trillion total parameters</strong> organized into 256 routed experts per layer plus 1 shared expert. Each token activates 8 routed experts and the 1 shared expert, totaling <strong>55 billion active parameters per token</strong>, or 5% of the model. It supports a 1-million-token context window (enough to hold large codebases and multi-step tool logs) and up to 128,000 output tokens.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-2.jpg"
+        alt="Diagram of Amazon Ergo's mixture-of-experts architecture showing 1.1 trillion total parameters, 55 billion active per token, 1 million token context window, 128K max output, and 8 of 256 routed experts plus 1 shared expert"
+        width={1920}
+        height={1080}
+        caption="Each token passes through 8 of 256 routed experts plus 1 shared expert, activating 55 billion of Ergo's 1.1 trillion parameters. Diagram: Argo, from Amazon Frontier Model Research."
+      />
+      <P>
+        Amazon FMR reports that it built the training stack from scratch in 11 months. Pretraining ran on large AWS GPU clusters with fault-tolerant, bitwise-deterministic infrastructure that achieved 96% goodput (the share of cluster time spent on useful training progress rather than restarts or overhead), with no loss spikes from start to finish. Post-training used a mix of accelerators including AWS Trainium.
+      </P>
+      <P>
+        To estimate compute efficiency, Amazon FMR measured loss in <strong>nats per byte</strong> (a measure of how surprised a model is by unseen text, where lower is better) on two private held-out datasets of code and documents deduplicated against Ergo&apos;s training data. On those internal tests, Amazon estimates Ergo&apos;s base model is 19.6 times as compute-efficient as Kimi K2 Base on code (0.1559 vs 0.1664 nats per byte) and 5.9 times as efficient on documents (0.4301 vs 0.4479 nats per byte). Its scaling ladder predicted 0.1562 on code and 0.4311 on documents, matching the final 55B-active run closely.
+      </P>
+      <H2>How does Ergo perform on coding and agent benchmarks?</H2>
+      <P>
+        Ergo ranks first among U.S. open-weights models on all seven coding benchmarks Amazon Frontier Model Research published, and first or second among all open-weights models it compared against. Amazon evaluated the model across public coding suites, public professional-work and science benchmarks, and an internal held-out suite called FMR-Bench drawn from tasks across Amazon&apos;s businesses, from retail to chip design.
+      </P>
+      <P>
+        The concrete results show a split picture: Ergo competes closely with Kimi K3.1 Pro at the top of the open-weights tier, beats previous-generation closed models (GPT-5.5 and Opus 4.8) across the reported coding and automation suites, edges ahead of Opus 5.5 and GPT-6 Astra on DeepSWE and AutomationBench-AA, and still trails those current frontier closed models on Amazon&apos;s internal FMR-Bench, FrontierSWE v2, and scientific benchmarks.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-3.jpg"
+        alt="Two-panel horizontal bar chart comparing Amazon Ergo against open-weights models and closed reference models: on FMR-Bench AI SWE Ergo scores 65.4 behind Opus 5.5 at 85.3 and GPT-6 Astra at 80.8; on AutomationBench-AA Ergo scores 70.0 behind Kimi K3.1 Pro at 73.3 and ahead of Opus 5.5 at 69.5"
+        width={1920}
+        height={1080}
+        caption="Ergo against open-weights and closed reference models: trailing Opus 5.5 and GPT-6 Astra on Amazon's internal AI SWE suite while edging ahead of both on the independent AutomationBench-AA leaderboard. Diagram: Argo, from Amazon Frontier Model Research."
+      />
+      <P>
+        On software engineering evaluations, where agents must inspect repositories, edit code, and pass hidden tests:
+      </P>
+      <UL items={[
+        <><strong>FMR-Bench AI SWE (pass@1, internal Amazon runs):</strong> Ergo scores 65.4, leading Kimi K3.1 Pro (58.6) and Inkling 2 Small (51.3) among open-weights models, while trailing closed models Opus 5.5 (85.3) and GPT-6 Astra (80.8). Pass@1 measures the share of tasks solved correctly on the first full attempt.</>,
+        <><strong>DeepSWE (pass@1, Amazon runs):</strong> Ergo scores 74.2, second among open-weights behind Kimi K3.1 Pro (77.9), and ahead of Opus 5.5 (71.3) and GPT-6 Astra (71.2) in Amazon&apos;s runs.</>,
+        <><strong>FrontierSWE v2 (Score):</strong> Ergo scores 31.5, first among open-weights ahead of GLM 5.3 (30.2 on an independent leaderboard) and Kimi K3.1 Pro (29.3), compared with 65.5 for GPT-6 Astra and 62.3 for Opus 5.5 on the independent leaderboard.</>,
+        <><strong>Terminal-Bench 4.0 (pass@1):</strong> Ergo scores 46.2 (first among U.S. open-weights), behind Kimi K3.1 Pro (63.3) and closed models Opus 5.5 (65.2) and GPT-6 Astra (58.3).</>,
+      ]} />
+      <P>
+        The other three coding benchmarks Amazon published (FMR-Bench Ultra Long Horizon at 20.5, FMR-Bench Code Quality at 32.1, and ProgramBench at 23.5) follow the same pattern, with Ergo leading U.S. open-weights models.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-4.jpg"
+        alt="Official Amazon Frontier Model Research bar chart comparing Amazon Ergo with leading open-weights models across five coding benchmarks, showing Ergo leading AI SWE at 65.4 and ranking second on DeepSWE at 74.2"
+        width={1436}
+        height={772}
+        caption="Amazon Frontier Model Research's official benchmark chart: Ergo leads open-weights models on AI SWE (65.4), Ultra Long Horizon (20.5), Code Quality (32.1), and FrontierSWE v2 (31.5), and ranks second on DeepSWE (74.2). Chart: Amazon Frontier Model Research."
+      />
+      <P>
+        On multi-step enterprise automation and scientific reasoning evaluations:
+      </P>
+      <UL items={[
+        <><strong>AutomationBench-AA (independently run public leaderboard):</strong> Ergo scores 70.0, behind Kimi K3.1 Pro (73.3) and slightly above Opus 5.5 (69.5) and GPT-6 Astra (68.5).</>,
+        <><strong>Terminal-Bench Science 0.1 (pass@1, Amazon runs):</strong> Ergo scores 21.3, trailing Kimi K3.1 Pro (35.7), Opus 5.5 (61.2), and GPT-6 Astra (67.9), reflecting the release&apos;s narrower focus on coding and agentic work.</>,
+      ]} />
+      <P>
+        Amazon FMR also published seven single-prompt demonstrations with no human intervention, ranging from a 31-word prompt that produced a complete chess engine matching standard perft move counts to a 13-word prompt that built a standard-library rate-limiting package passing 48 of 48 hidden tests. In two enterprise examples, Ergo reconciled 62 invoice scans against purchase orders (flagging two disguised duplicates) and triaged 60 customer support emails across English, German, and Spanish.
+      </P>
+      <H2>Why is Ergo so fast on Amazon Bedrock?</H2>
+      <P>
+        For an interactive coding agent, generation speed changes how often a developer stays in flow. On Amazon Bedrock, Ergo runs on AWS Trainium3 chips at <strong>over 400 output tokens per second</strong>. Pricing is <strong>$1 per million input tokens</strong>, <strong>$0.03 per million cached input tokens</strong> (a 97% discount for reused repository context), and <strong>$3 per million output tokens</strong>.
+      </P>
+      <P>
+        On Amazon&apos;s internal FMR-Bench AI SWE suite, that combination translates to an average of 14.3 minutes and $1.41 per task. In Amazon&apos;s comparison, Kimi K3.1 Pro averaged 21.7 minutes and $1.58 per task, making Ergo 50% faster and about 10% cheaper per task on that suite.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-5.jpg"
+        alt="Three-column chart showing Amazon Bedrock pricing at 1 dollar input, 3 cents cached input, and 3 dollars output per million tokens, Trainium3 speed at 400 plus tokens per second and Trainium3SR Turbo at 2200 tokens per second, and AI SWE per-task time and cost versus Kimi K3.1 Pro"
+        width={1920}
+        height={1080}
+        caption="Amazon Bedrock pricing, Trainium3 and Trainium3SR throughput, and per-task time and cost on FMR-Bench AI SWE. Diagram: Argo, from Amazon Frontier Model Research."
+      />
+      <P>
+        Amazon also previewed <strong>Turbo mode</strong> on <strong>Trainium3SR</strong>, a setup that pairs Trainium3 with a specialized <strong>SRAM chip</strong> (static random-access memory built directly onto the processor to remove the memory-bandwidth bottleneck during token generation). Running across both chips, Ergo reaches <strong>2,200 output tokens per second</strong>, nearly five times its standard speed. Turbo mode is in limited preview, with pricing to be announced later.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-6.jpg"
+        alt="AWS What's New announcement page detailing Amazon Ergo open-weight foundation model availability on Amazon Bedrock"
+        width={1920}
+        height={1327}
+        caption="AWS What's New notice for Amazon Ergo on Amazon Bedrock, which runs on AWS Trainium3 with zero data retention. Screenshot: Amazon Web Services."
+      />
+      <H2>What are the practical limits to know before adopting it?</H2>
+      <P>
+        Amazon&apos;s launch post and Hugging Face model card highlight four practical constraints that matter in day-to-day engineering work:
+      </P>
+      <UL items={[
+        <><strong>Text only:</strong> Ergo cannot read images, screenshots, or diagrams in this release. Front-end workflows that rely on visual inspection need a separate vision model.</>,
+        <><strong>Fixed reasoning effort:</strong> Ergo always runs its reasoning trace, which helps on complex multi-file edits but consumes extra output tokens on trivial prompts.</>,
+        <><strong>Verify-and-iterate workflow:</strong> Because first-attempt accuracy trails top closed models like Opus 5.5 and GPT-6 Astra, Amazon recommends giving the agent access to tests so it can check and repair its own changes.</>,
+        <><strong>Custom open-weights license:</strong> The Amazon Ergo Open-Weights License is free for commercial use, fine-tuning, modification, and redistribution, subject to Amazon&apos;s acceptable use policy rather than a standard OSI license like Apache 2.0.</>,
+      ]} />
+      <H2>How can you run Amazon Ergo today?</H2>
+      <P>
+        Teams can run Amazon Ergo in three ways: on Amazon Bedrock, as self-hosted open weights, or on Amazon SageMaker AI.
+      </P>
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-7.jpg"
+        alt="Hugging Face model repository page for Amazon-FMR Ergo showing the open-weights model card, precision links, and license"
+        width={1920}
+        height={1327}
+        caption="The official Amazon-FMR/Ergo Hugging Face repository distributes weights in MXFP4, MXFP8, and BF16 precisions. Screenshot: Hugging Face."
+      />
+      <UL items={[
+        <><strong>Amazon Bedrock:</strong> Fastest path to production, with zero data retention (Amazon does not store prompts or outputs or train on them), zero operator access on the AWS Nitro System, and optional Amazon Bedrock Guardrails.</>,
+        <><strong>Self-hosted open weights:</strong> Download from Hugging Face in three precisions: MXFP4 (<code>Amazon-FMR/Ergo</code>, 626 GB), MXFP8 (<code>Amazon-FMR/Ergo-mxfp8</code>, 1.17 TB), or BF16 (<code>Amazon-FMR/Ergo-bf16</code>, 2.22 TB), where MXFP4 and MXFP8 are compressed formats that cut download and memory footprint while BF16 is full 16-bit precision. Day-one serving recipes are published for <code>SGLang</code> and <code>vLLM</code>, and self-hosters are responsible for evaluating and safeguarding their own deployments and runtime data.</>,
+        <><strong>Amazon SageMaker AI:</strong> Fine-tune the weights on internal codebases and host dedicated endpoints inside your own AWS account.</>,
+      ]} />
+      <Figure
+        src="/blog/amazon-ergo-open-weights-coding-model-8.jpg"
+        alt="Three-column diagram comparing Amazon Bedrock managed API, self-hosted Hugging Face weights with vLLM or SGLang, and Amazon SageMaker AI fine-tuning, plus a footer bar listing Claude Code, Codex, OpenCode, and Kiro"
+        width={1920}
+        height={1080}
+        caption="Deployment paths for Amazon Ergo across Bedrock, self-hosted SGLang or vLLM servers, and SageMaker AI, alongside supported coding agents. Diagram: Argo, from Amazon Frontier Model Research."
+      />
+      <P>
+        On the developer-tool side, Amazon lists day-one compatibility with <code>Claude Code</code>, <code>Codex</code>, <code>OpenCode</code>, and <code>Kiro</code> (available in Kiro at launch). Teams already running automated tests inside those harnesses can benchmark Ergo&apos;s 400+ token-per-second throughput and $0.03 cached input rate directly on their own repositories.
+      </P>
+      <P>
+        Follow more Argo explainers on the <A href="https://myargoquest.com/blog">Argo blog</A> and on X at <A href="https://x.com/myargoquest">x.com/myargoquest</A>.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "amazon-ergo-open-weights-coding-model",
+    title: "Amazon Ergo: a 1.1T open-weights model for coding agents",
+    description: "Amazon Ergo is a 1.1T open-weights coding model running at 400+ tokens per second for $1/$3 per million tokens. How its architecture and deployment work.",
+    category: "ai-news",
+    date: "December 2, 2026",
+    isoDate: "2026-12-02T19:12",
+    readingTime: "10 min read",
+    image: "/blog/amazon-ergo-open-weights-coding-model-1.jpg",
+    Content: AmazonErgoOpenWeightsCodingModelContent,
+  },
   {
     slug: "people-must-remain-in-control-of-the-future",
     title: "OpenAI says superintelligence should stay under human control",
