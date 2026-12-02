@@ -47,7 +47,7 @@ struct DetailTabBar: View {
                 // body size, and the tab bar is chrome.
                 Text(tab.rawValue)
                     .font(.captionText.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.textPrimary : Color.textSecondary)
+                    .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
 
@@ -55,7 +55,7 @@ struct DetailTabBar: View {
                     Color.clear
                         .frame(height: 3)
                     if isSelected {
-                        Capsule()
+                        Rectangle()
                             .fill(Color.accentWarm)
                             .frame(height: 3)
                             .matchedGeometryEffect(id: "underline", in: underlineNamespace)

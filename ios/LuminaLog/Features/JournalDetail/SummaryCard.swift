@@ -33,13 +33,14 @@ struct SummaryCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
+        .padding(.vertical, Spacing.cardPaddingV)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                .fill(Color.cardBackground)
+                .fill(Color.accentTint)
                 .overlay(
                     RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                        .strokeBorder(Color.accentWarm.opacity(0.25))
+                        .strokeBorder(Color.line, lineWidth: 1)
                 )
         )
         .contentShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
@@ -118,7 +119,7 @@ struct SummaryPendingCard: View {
                 .foregroundStyle(Color.textSecondary)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.secondaryBackground)
@@ -155,7 +156,7 @@ struct SummaryRetryRow: View {
 
             Spacer()
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.secondaryBackground)

@@ -91,12 +91,12 @@ private struct MemoriesFilterTabBar: View {
             VStack(spacing: Spacing.xs) {
                 Text(tab.title)
                     .font(.captionText.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.textPrimary : Color.textSecondary)
+                    .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
                     .lineLimit(1)
                 ZStack {
                     Color.clear.frame(height: 2.5)
                     if isSelected {
-                        Capsule()
+                        Rectangle()
                             .fill(Color.accentWarm)
                             .frame(height: 2.5)
                             .matchedGeometryEffect(id: "memoriesTabUnderline", in: underlineNamespace)
