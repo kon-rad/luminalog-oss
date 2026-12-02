@@ -38,6 +38,9 @@ protocol ChatRepository: AnyObject {
     /// question unchanged.
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws
 
+    /// Persist the combined encrypted voice-call recording path and duration on the chat.
+    func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws
+
     /// One-shot fetch of all chats plus whether the snapshot was confirmed by the server.
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
 
@@ -72,6 +75,8 @@ extension ChatRepository {
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {}
+
+    func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {}
 
     /// Convenience for callers that don't need journal context.
     func createChat(kind: ChatKind, title: String) async throws -> Chat {

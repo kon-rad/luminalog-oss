@@ -20,12 +20,17 @@ final class VoiceCallDetailViewModel: ObservableObject {
     private let media: MediaUploader?
     private let importer: VoiceRecordingImporter?
     private var didStartImport = false
+    private var watchTask: Task<Void, Never>?
 
     init(chatId: String, repository: ChatRepository, media: MediaUploader?, importer: VoiceRecordingImporter?) {
         self.chatId = chatId
         self.repository = repository
         self.media = media
         self.importer = importer
+    }
+
+    deinit {
+        watchTask?.cancel()
     }
 
     func start() async {
@@ -43,6 +48,22 @@ final class VoiceCallDetailViewModel: ObservableObject {
             break
         }
         await loadRecording()
+        // If a local call just ended, its combined audio may still be finishing
+        // upload in the background. Keep watching until recordingPath arrives.
+        if recordingState != .ready, watchTask == nil {
+            watchTask = Task { [weak self] in
+                guard let self else { return }
+                for await chats in self.repository.chats() {
+                    guard !Task.isCancelled else { return }
+                    if let updated = chats.first(where: { $0.id == self.chatId }),
+                       updated.recordingPath != self.chat?.recordingPath {
+                        self.chat = updated
+                        await self.loadRecording()
+                        if self.recordingState == .ready { return }
+                    }
+                }
+            }
+        }
     }
 
     func deleteChat() async {

@@ -50,6 +50,11 @@ final class VoiceCallViewModel: ObservableObject {
     /// first call). Nil shows the default "Connecting…".
     @Published private(set) var connectingDetail: String?
     @Published private(set) var speakingState: SpeakingState = .listening
+    /// Instantaneous smoothed audio level (0...1) for the active speaker.
+    @Published private(set) var audioLevel: CGFloat = 0
+    /// Rolling buffer of recent normalized audio levels (0...1), oldest first, newest last.
+    @Published private(set) var audioLevels: [CGFloat] = Array(repeating: 0, count: VoiceCallViewModel.audioLevelSampleCount)
+    static let audioLevelSampleCount = 48
     @Published private(set) var transcript: [ChatMessage] = []
     /// In-progress assistant caption while it speaks.
     @Published private(set) var assistantPartial: String?
@@ -83,6 +88,7 @@ final class VoiceCallViewModel: ObservableObject {
     let interview: LifeInterviewSitting?
 
     private var eventsTask: Task<Void, Never>?
+    private var levelsTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     private var balanceTask: Task<Void, Never>?
     private var proximityObserver: NSObjectProtocol?
@@ -106,6 +112,7 @@ final class VoiceCallViewModel: ObservableObject {
 
     deinit {
         eventsTask?.cancel()
+        levelsTask?.cancel()
         timerTask?.cancel()
         balanceTask?.cancel()
     }
@@ -150,6 +157,14 @@ final class VoiceCallViewModel: ObservableObject {
             for await event in stream {
                 guard let self, !Task.isCancelled else { return }
                 self.handle(event)
+            }
+        }
+
+        let levelStream = voice.audioLevels
+        levelsTask = Task { [weak self] in
+            for await levels in levelStream {
+                guard let self, !Task.isCancelled else { return }
+                self.ingestAudioLevels(levels)
             }
         }
 
@@ -248,6 +263,7 @@ final class VoiceCallViewModel: ObservableObject {
 
         case .ended(let reason):
             stopTimer()
+            stopAudioLevels()
             setScreenAwake(false)
             setProximityMonitoring(false)
             deductCreditsForCall()
@@ -260,11 +276,48 @@ final class VoiceCallViewModel: ObservableObject {
 
         case .failed(let message):
             stopTimer()
+            stopAudioLevels()
             setScreenAwake(false)
             setProximityMonitoring(false)
             deductCreditsForCall()
             phase = .failed(message: message)
         }
+    }
+
+    // MARK: - Live audio metering
+
+    /// Updates `audioLevel` and the rolling `audioLevels` waveform buffer from
+    /// real-time microphone and assistant playback metering samples.
+    func ingestAudioLevels(_ levels: VoiceAudioLevels) {
+        let mic = isMuted ? 0 : levels.mic
+        let raw: Float
+        switch speakingState {
+        case .assistantSpeaking:
+            raw = max(levels.playback, mic)
+        case .thinking:
+            raw = mic
+        case .listening, .userSpeaking:
+            raw = max(mic, levels.playback)
+        }
+
+        let clamped = CGFloat(max(0, min(1, raw)))
+        // Fast attack so syllables snap up immediately; smooth decay on pauses.
+        let alpha: CGFloat = clamped >= audioLevel ? 0.65 : 0.28
+        let smoothed = audioLevel + (clamped - audioLevel) * alpha
+        let settled = smoothed < 0.004 ? 0 : smoothed
+
+        audioLevel = settled
+        audioLevels.append(settled)
+        if audioLevels.count > Self.audioLevelSampleCount {
+            audioLevels.removeFirst(audioLevels.count - Self.audioLevelSampleCount)
+        }
+    }
+
+    private func stopAudioLevels() {
+        levelsTask?.cancel()
+        levelsTask = nil
+        audioLevel = 0
+        audioLevels = Array(repeating: 0, count: Self.audioLevelSampleCount)
     }
 
     // MARK: - Credit budget (live metering)
