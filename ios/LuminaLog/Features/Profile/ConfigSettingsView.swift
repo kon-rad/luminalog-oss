@@ -31,7 +31,7 @@ struct ConfigSettingsView: View {
 
             if viewModel.saveFailed {
                 Text("Couldn't save. Try again.")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.danger)
                     .font(.caption)
             }
         }

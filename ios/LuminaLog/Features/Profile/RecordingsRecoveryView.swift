@@ -38,7 +38,7 @@ struct RecordingsRecoveryView: View {
                     }
                 }
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, Spacing.s)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
@@ -233,7 +233,7 @@ struct RecordingsRecoveryView: View {
             .foregroundStyle(tint)
             .padding(.horizontal, Spacing.s)
             .padding(.vertical, 3)
-            .background(Capsule().fill(tint.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(tint.opacity(0.12)))
     }
 
     private func toggleExpanded(_ item: RecoverableRecording) {

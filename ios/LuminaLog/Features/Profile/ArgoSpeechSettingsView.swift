@@ -260,7 +260,8 @@ struct ArgoSpeechSettingsView: View {
             Text(title).font(.sectionHeader).foregroundStyle(Color.textPrimary)
             VStack(alignment: .leading, spacing: Spacing.m) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Spacing.m)
+                .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                 .background(RoundedRectangle(cornerRadius: CornerRadius.large).fill(Color.cardBackground))
         }
     }
