@@ -221,7 +221,7 @@ struct AudioPlayerCard: View {
         } label: {
             Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(width: 48, height: 48)
                 .background(
                     Circle().fill(isUnavailable ? Color.textSecondary.opacity(0.4) : Color.accentWarm)

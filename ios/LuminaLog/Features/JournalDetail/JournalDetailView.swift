@@ -110,7 +110,7 @@ struct JournalDetailView: View {
     private func loadedBody(_ entry: JournalEntry) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             titleHeader(entry)
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.m)
 
             processingBanner(entry)
@@ -145,7 +145,7 @@ struct JournalDetailView: View {
                                 EmptyView()
                             }
                         }
-                        .padding(Spacing.m)
+                        .padding(Spacing.screenMargin)
 
                         // Colophon endpiece: a quiet decorative mark that greets the
                         // reader at the bottom of every tab once they scroll to the end.
@@ -206,7 +206,7 @@ struct JournalDetailView: View {
                     .foregroundStyle(Color.textSecondary)
                 Spacer()
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, Spacing.s)
 
         case .failed:
@@ -232,7 +232,7 @@ struct JournalDetailView: View {
                     .accessibilityLabel("Retry upload")
                 }
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, Spacing.s)
 
         case .transcribing, .ready, .none:
@@ -378,6 +378,16 @@ struct JournalDetailView: View {
             .lineSpacing(6)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
+            .background(
+                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                    .fill(Color.cardBackground)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                            .strokeBorder(Color.line, lineWidth: 1)
+                    )
+            )
     }
 
     private func imageContent(_ entry: JournalEntry) -> some View {
@@ -463,7 +473,7 @@ struct JournalDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.screenMargin)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.secondaryBackground)
@@ -512,7 +522,7 @@ struct JournalDetailView: View {
 
             Spacer()
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.screenMargin)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.secondaryBackground)
@@ -578,7 +588,7 @@ struct JournalDetailView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.screenMargin)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.secondaryBackground)
