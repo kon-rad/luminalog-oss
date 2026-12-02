@@ -15,12 +15,7 @@ struct LeaderboardView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Spacing.cardGap) {
-                Picker("Board", selection: $viewModel.selected) {
-                    ForEach(LeaderboardViewModel.Board.allCases) { board in
-                        Text(board.title).tag(board)
-                    }
-                }
-                .pickerStyle(.segmented)
+                SegmentedChoice(title: "Board", options: LeaderboardViewModel.Board.allCases.map { ($0, $0.title) }, selection: $viewModel.selected)
                 .padding(.horizontal, Spacing.screenMargin)
 
                 content
@@ -48,8 +43,15 @@ struct LeaderboardView: View {
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("Retry") { Task { await viewModel.load() } }
-                    .buttonStyle(.borderedProminent)
+                Button { Task { await viewModel.load() } } label: {
+                    Text("Retry")
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .padding(.horizontal, Spacing.l)
+                        .frame(minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
+                }
+                .buttonStyle(.plain)
             }
             .padding(Spacing.l)
         case .loaded:
@@ -80,15 +82,17 @@ private struct LeaderboardRow: View {
     let board: LeaderboardViewModel.Board
     let isCurrentUser: Bool
 
+    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 34
+
     var body: some View {
-        HStack(spacing: Spacing.m) {
+        HStack(spacing: Spacing.s) {
             Text("\(entry.rank)")
                 .font(.uiBody.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.textSecondary)
                 .frame(minWidth: 28, alignment: .trailing)
 
             avatar
-                .frame(width: 40, height: 40)
+                .frame(width: avatarSize, height: avatarSize)
                 .clipShape(Circle())
 
             Text(displayName)
@@ -103,10 +107,15 @@ private struct LeaderboardRow: View {
                 .foregroundStyle(Color.accentWarm)
         }
         .padding(.horizontal, Spacing.cardPaddingH)
-            .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .frame(minHeight: 44)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(isCurrentUser ? Color.accentWarm.opacity(0.14) : Color.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                .strokeBorder(isCurrentUser ? Color.accentWarm : Color.line, lineWidth: 1)
         )
     }
 

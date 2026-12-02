@@ -35,7 +35,7 @@ struct PendingReflectionCard: View {
                             .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(Color.onGold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.onGold.opacity(0.25)))
+                            .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.onGold.opacity(0.25)))
                     }
                 }
                 Spacer(minLength: Spacing.s)

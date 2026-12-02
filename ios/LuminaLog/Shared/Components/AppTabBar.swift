@@ -112,26 +112,19 @@ struct AppTabBar: View {
             ZStack {
                 // Background ring in the app background color separates the
                 // FAB from the blurred bar below (matches design nav.jsx outline).
-                Circle()
+                RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
                     .fill(Color.appBackground)
                     .frame(width: Self.createButtonSize + 8, height: Self.createButtonSize + 8)
 
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.accentWarm, Color.accentWarm.opacity(0.8)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                    .fill(Color.accentWarm)
                     .frame(width: Self.createButtonSize, height: Self.createButtonSize)
-                    .shadow(color: Color.accentWarm.opacity(0.4), radius: 10, y: 4)
 
                 Image(systemName: "plus")
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Color.onAccent)
             }
-            .contentShape(Circle())
+            .contentShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)

@@ -49,7 +49,7 @@ struct ArgoSpeechSettingsView: View {
                     Text(message).font(.captionText).foregroundStyle(Color.accentWarm)
                 }
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, Spacing.s)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
@@ -60,12 +60,22 @@ struct ArgoSpeechSettingsView: View {
         .onDisappear { backupKey = ""; restoreKey = "" }
         .sheet(item: $editingTerm) { term in
             SpeechTermEditor(term: term) { updated in saveTerm(updated) }
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
         .sheet(item: $sharedFile, onDismiss: cleanupSharedFile) { file in
             SpeechFileShareSheet(url: file.url)
         }
-        .sheet(isPresented: $showBackup, onDismiss: { backupKey = "" }) { backupSheet }
-        .sheet(isPresented: $showRestore, onDismiss: { restoreKey = "" }) { restoreSheet }
+        .sheet(isPresented: $showBackup, onDismiss: { backupKey = "" }) {
+            backupSheet
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
+        }
+        .sheet(isPresented: $showRestore, onDismiss: { restoreKey = "" }) {
+            restoreSheet
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
+        }
         .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: [.json]) { result in
             Task { await importProfile(result) }
         }
@@ -129,7 +139,7 @@ struct ArgoSpeechSettingsView: View {
             }
             ForEach(profile.terms) { term in
                 HStack {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(term.canonical).font(.uiBody)
                         Text(term.aliases.isEmpty ? term.locale : term.aliases.joined(separator: ", "))
                             .font(.captionText).foregroundStyle(Color.textSecondary)
@@ -138,11 +148,11 @@ struct ArgoSpeechSettingsView: View {
                     Button("Edit") { editingTerm = term }
                         .font(.captionText)
                     Button(role: .destructive) { deletingTerm = term } label: {
-                        Image(systemName: "trash")
+                        Image(systemName: "trash").foregroundStyle(Color.danger)
                     }
                     .accessibilityLabel("Delete \(term.canonical)")
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Spacing.xs)
             }
             Button {
                 editingTerm = SpeechTerm(id: UUID().uuidString, canonical: "", locale: "en-US")
@@ -176,7 +186,7 @@ struct ArgoSpeechSettingsView: View {
                 .font(.captionText).foregroundStyle(Color.textSecondary)
 
             ForEach(records) { record in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(record.createdAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.captionText).foregroundStyle(Color.textSecondary)
                     Text(record.correctedText).font(.uiBody).lineLimit(3)
@@ -189,7 +199,7 @@ struct ArgoSpeechSettingsView: View {
                     }
                     .font(.captionText)
                 }
-                .padding(.vertical, 5)
+                .padding(.vertical, Spacing.xs)
             }
             if !records.isEmpty {
                 Button("Delete all speech history", role: .destructive) { showDeleteHistory = true }
@@ -215,20 +225,33 @@ struct ArgoSpeechSettingsView: View {
 
     private var backupSheet: some View {
         NavigationStack {
-            Form {
-                Section("Recovery key") {
-                    Text(backupKey).font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                    Button("Copy recovery key") { UIPasteboard.general.string = backupKey }
-                    Text("Save this key somewhere private. Argo cannot recover an archive without it.")
-                        .font(.captionText)
+            ThemedScroll {
+                ThemedSection(header: "Recovery key", footer: "Save this key somewhere private. Argo cannot recover an archive without it.") {
+                    ThemedRow {
+                        Text(backupKey).font(.system(.footnote, design: .monospaced))
+                            .foregroundStyle(Color.textPrimary)
+                            .textSelection(.enabled)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Button("Copy recovery key") { UIPasteboard.general.string = backupKey }
+                            .foregroundStyle(Color.accentText)
+                    }
                 }
-                Section {
-                    Toggle("Include retained audio copies", isOn: $includeAudio)
-                        .disabled(!retention.audio)
-                    Button("Export encrypted backup") { Task { await exportArchive() } }
+                ThemedSection {
+                    ThemedRow {
+                        Toggle("Include retained audio copies", isOn: $includeAudio)
+                            .tint(Color.accentWarm)
+                            .disabled(!retention.audio)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Button("Export encrypted backup") { Task { await exportArchive() } }
+                            .foregroundStyle(Color.accentText)
+                    }
                 }
             }
+            .font(.uiBody)
             .navigationTitle("Encrypted backup")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showBackup = false } } }
         }
@@ -236,20 +259,27 @@ struct ArgoSpeechSettingsView: View {
 
     private var restoreSheet: some View {
         NavigationStack {
-            Form {
-                SecureField("Paste 44-character recovery key", text: $restoreKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Text("Import requires empty local speech history and replaces your local terms. Journal entries are unchanged.")
-                    .font(.captionText)
-                Button("Choose encrypted backup") {
-                    guard decodedKey(restoreKey) != nil else {
-                        errorMessage = "Paste the 32-byte recovery key as Base64 first."
-                        return
+            ThemedScroll {
+                ThemedSection(footer: "Import requires empty local speech history and replaces your local terms. Journal entries are unchanged.") {
+                    ThemedRow {
+                        SecureField("Paste 44-character recovery key", text: $restoreKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                     }
-                    showArchiveImporter = true
+                    ThemedDivider()
+                    ThemedRow {
+                        Button("Choose encrypted backup") {
+                            guard decodedKey(restoreKey) != nil else {
+                                errorMessage = "Paste the 32-byte recovery key as Base64 first."
+                                return
+                            }
+                            showArchiveImporter = true
+                        }
+                        .foregroundStyle(Color.accentText)
+                    }
                 }
             }
+            .font(.uiBody)
             .navigationTitle("Restore backup")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showRestore = false } } }
         }
@@ -259,10 +289,14 @@ struct ArgoSpeechSettingsView: View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             Text(title).font(.sectionHeader).foregroundStyle(Color.textPrimary)
             VStack(alignment: .leading, spacing: Spacing.m) { content() }
+                .font(.uiBody)
+                .foregroundStyle(Color.textPrimary)
+                .tint(Color.accentWarm)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Spacing.cardPaddingH)
-            .padding(.vertical, Spacing.cardPaddingV)
-                .background(RoundedRectangle(cornerRadius: CornerRadius.large).fill(Color.cardBackground))
+                .padding(.vertical, Spacing.cardPaddingV)
+                .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+                .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
         }
     }
 
@@ -478,15 +512,22 @@ private struct SpeechTermEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                TextField("Term, for example Argo", text: $canonical)
-                TextField("Heard alternatives, separated by commas", text: $aliases)
-                TextField("Locale", text: $locale)
-                    .textInputAutocapitalization(.never)
-                Toggle("Enabled", isOn: $enabled)
-                Text("Aliases are corrected only when they match a complete word or phrase. Approximate matches are suggestions, not automatic edits.")
-                    .font(.captionText)
+            ThemedScroll {
+                ThemedSection(footer: "Aliases are corrected only when they match a complete word or phrase. Approximate matches are suggestions, not automatic edits.") {
+                    ThemedRow { TextField("Term, for example Argo", text: $canonical) }
+                    ThemedDivider()
+                    ThemedRow { TextField("Heard alternatives, separated by commas", text: $aliases) }
+                    ThemedDivider()
+                    ThemedRow {
+                        TextField("Locale", text: $locale)
+                            .textInputAutocapitalization(.never)
+                    }
+                    ThemedDivider()
+                    ThemedRow { Toggle("Enabled", isOn: $enabled).tint(Color.accentWarm) }
+                }
             }
+            .font(.uiBody)
+            .foregroundStyle(Color.textPrimary)
             .navigationTitle(term.canonical.isEmpty ? "Add speech term" : "Edit speech term")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }

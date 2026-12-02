@@ -205,6 +205,8 @@ struct RootView: View {
                         }
                     }
             }
+            .presentationCornerRadius(CornerRadius.xLarge)
+            .presentationBackground(Color.appBackground)
         }
         .onAppear(perform: presentPendingMirror)
         .onChange(of: mirrorRouter.pendingMirrorId) { _, _ in presentPendingMirror() }
@@ -230,7 +232,7 @@ struct RootView: View {
                 // Catch-up path: iOS may run the 5 AM background refresh late or
                 // not at all, so every foreground re-runs the (idempotent) cycle.
                 Task { await encouragements?.runCycle(profile: latestProfile) }
-                // "What Argo knows" catch-up. Throttled inside the reconciler (30 min).
+                // "Memory" catch-up. Throttled inside the reconciler (30 min).
                 Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
                 services.drafts.reload()
             }

@@ -35,7 +35,7 @@ struct DailyMessagesHistoryView: View {
     private var card: some View {
         VStack(spacing: 0) {
             ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                if index > 0 { Divider().padding(.leading, Spacing.m) }
+                if index > 0 { ThemedDivider() }
                 row(message)
             }
             // Pagination sentinel: loads the next page as it scrolls into view.
@@ -72,7 +72,7 @@ struct DailyMessagesHistoryView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
-                    .padding(.top, 4)
+                    .padding(.top, Spacing.xs)
             }
             .padding(Spacing.m)
             .frame(maxWidth: .infinity, alignment: .leading)

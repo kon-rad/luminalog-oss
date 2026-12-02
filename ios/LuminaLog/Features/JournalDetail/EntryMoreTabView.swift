@@ -22,7 +22,7 @@ struct EntryMoreTabView: View {
         VStack(alignment: .leading, spacing: Spacing.l) {
             VStack(alignment: .leading, spacing: 0) {
                 sectionHeader("EXTRACTED FROM THIS ENTRY")
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
 
                 linkRow(
                     title: "Facts",
@@ -40,7 +40,7 @@ struct EntryMoreTabView: View {
                         )
                     }
                 }
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
 
                 linkRow(
                     title: "Memories",
@@ -58,25 +58,25 @@ struct EntryMoreTabView: View {
                         )
                     }
                 }
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
             }
 
             VStack(alignment: .leading, spacing: 0) {
                 sectionHeader("ENTRY DETAILS")
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
                 metadataRow("Created", value: formattedDateTime(entry.createdAt))
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
                 metadataRow("Type", value: entry.type.rawValue.capitalized)
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
                 metadataRow("Words", value: "\(entry.wordCount)")
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
                 if let edited = entry.contentEditedAt {
                     metadataRow("Last edited", value: formattedDateTime(edited))
-                    Divider().overlay(Color.textSecondary.opacity(0.2))
+                    Rectangle().fill(Color.line).frame(height: 1)
                 }
                 let beatCount = entry.cognitiveMap?.map.drawnBeats.count ?? 0
                 metadataRow("Concept map", value: beatCount > 0 ? "\(beatCount) beats" : "Not mapped yet")
-                Divider().overlay(Color.textSecondary.opacity(0.2))
+                Rectangle().fill(Color.line).frame(height: 1)
             }
         }
         .task(id: entry.id) {
@@ -172,20 +172,30 @@ struct EntryMemoriesListView: View {
                     message: "No \(title.lowercased()) have been extracted from \"\(entryTitle)\" yet."
                 )
             } else {
-                List {
-                    ForEach(items) { fact in
-                        NavigationLink {
-                            UserFactDetailView(factId: fact.id, viewModel: viewModel)
-                        } label: {
-                            UserFactRow(fact: fact)
+                ThemedScroll {
+                    ThemedSection {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, fact in
+                                if index > 0 { ThemedDivider() }
+                                NavigationLink {
+                                    UserFactDetailView(factId: fact.id, viewModel: viewModel)
+                                } label: {
+                                    ThemedRow {
+                                        HStack(spacing: Spacing.s) {
+                                            UserFactRow(fact: fact)
+                                            Image(systemName: "chevron.right")
+                                                .font(.captionText.weight(.semibold))
+                                                .foregroundStyle(Color.textTertiary)
+                                                .accessibilityHidden(true)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .listRowBackground(Color.appBackground)
-                        .listRowInsets(EdgeInsets(top: 8, leading: Spacing.m, bottom: 8, trailing: Spacing.m))
                     }
+                    .padding(.bottom, AppTabBar.scrollBottomPadding)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
             }
         }
         .background(Color.appBackground.ignoresSafeArea())

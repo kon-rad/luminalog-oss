@@ -299,7 +299,7 @@ struct CreateEntryView: View {
         .padding(Spacing.m)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                .fill(Color.accentWarm.opacity(0.08))
+                .fill(Color.accentTint)
         )
         .padding(.horizontal, Spacing.m)
         .padding(.bottom, Spacing.s)

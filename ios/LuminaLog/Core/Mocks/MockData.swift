@@ -83,6 +83,33 @@ enum MockData {
         )
     }
 
+    // MARK: - Memory (user facts)
+
+    static var userFacts: [UserFact] {
+        func fact(_ id: String, _ category: UserFactCategory, _ subject: String, _ statement: String,
+                  status: UserFactStatus = .active, kind: UserFactMemoryKind = .semantic,
+                  importance: Int = 6, evidence: [String] = ["journal:demo-entry-01", "journal:demo-entry-02"],
+                  validTo: Date? = nil) -> UserFact {
+            UserFact(
+                id: id, category: category, subject: subject, statement: statement,
+                status: status, origin: .extracted, userAuthored: false, evidence: evidence,
+                firstObservedAt: Date().addingTimeInterval(-86_400 * 40), lastConfirmedAt: Date().addingTimeInterval(-86_400),
+                validFrom: Date().addingTimeInterval(-86_400 * 900), validTo: validTo, supersededBy: nil, proposal: nil,
+                createdAt: Date().addingTimeInterval(-86_400 * 40), updatedAt: Date(), model: "mock", promptVersion: 1,
+                memoryKind: kind, importance: importance
+            )
+        }
+        return [
+            fact("demo-fact-01", .person, "Maya", "Maya is your younger sister.", importance: 9),
+            fact("demo-fact-02", .place, "Lisbon", "You lived in Lisbon for two years.", importance: 6),
+            fact("demo-fact-03", .work, "Product design", "You work as a product designer.", importance: 8),
+            fact("demo-fact-04", .goal, "Onboarding", "You want to finish the onboarding flow designs.", kind: .episodic, importance: 5),
+            fact("demo-fact-05", .interest, "Slow mornings", "You do your best work after a slow morning.", importance: 7),
+            fact("demo-fact-06", .place, "Berlin", "You lived in Berlin.", status: .invalidated, importance: 3,
+                 validTo: Date().addingTimeInterval(-86_400 * 200)),
+        ]
+    }
+
     // MARK: - Journal entries
 
     static var journalEntries: [JournalEntry] {

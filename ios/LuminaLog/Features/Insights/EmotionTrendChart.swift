@@ -22,6 +22,7 @@ struct EmotionTrendChart: View {
                 .foregroundStyle(by: .value("Emotion", point.emotion))
         }
         .chartLegend(position: .bottom)
+        .foregroundStyle(Color.textSecondary)
         .frame(height: 220)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Emotional trends over time")

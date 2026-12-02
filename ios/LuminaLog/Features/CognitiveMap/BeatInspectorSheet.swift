@@ -73,24 +73,26 @@ struct BeatInspectorSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     header
-                    Divider().overlay(Color.textSecondary.opacity(0.2))
+                    Divider().overlay(Color.line)
                     Text(BeatQuoteHighlighter.highlight(content: entryContent, beat: beat))
                         .font(.journalBody)
                         .foregroundStyle(Color.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !connectedFacts.isEmpty {
-                        Divider().overlay(Color.textSecondary.opacity(0.2))
+                        Divider().overlay(Color.line)
                         connectedMemoriesSection
                     }
                 }
-                .padding(Spacing.m)
+                .padding(Spacing.screenMargin)
             }
             .background(Color.appBackground)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
             .navigationTitle("In your words")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .foregroundStyle(Color.accentText)
                 }
             }
             .navigationDestination(for: UserFactsRoute.self) { route in
@@ -181,7 +183,12 @@ struct BeatInspectorSheet: View {
                     .padding(.top, 4)
             }
         }
-        .padding(Spacing.s)
+        .padding(.horizontal, Spacing.cardPaddingH)
+        .padding(.vertical, Spacing.cardPaddingV)
         .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.large)
+                .strokeBorder(Color.line, lineWidth: 1)
+        )
     }
 }

@@ -58,7 +58,7 @@ final class SegmentRecorder: NSObject, SegmentRecording {
         let t0 = CFAbsoluteTimeGetCurrent()
         func mark(_ label: String) {
             let dt = CFAbsoluteTimeGetCurrent() - t0
-            Self.logger.notice("⏱️ [begin] \(label, privacy: .public): +\(dt, format: .fixed(precision: 2), privacy: .public)s")
+            Self.logger.notice("[begin] \(label, privacy: .public): +\(dt, format: .fixed(precision: 2), privacy: .public)s")
         }
 
         mark("start")

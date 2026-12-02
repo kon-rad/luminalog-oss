@@ -1,6 +1,6 @@
 import Foundation
 
-/// Backs "What Argo knows". Every edit here is authoritative: it sets `userAuthored`,
+/// Backs "Memory". Every edit here is authoritative: it sets `userAuthored`,
 /// so extraction can never rewrite the fact afterwards (see `UserFactMerger`).
 /// Dependencies are closures so tests need no Firebase.
 @MainActor

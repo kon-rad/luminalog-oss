@@ -143,7 +143,7 @@ struct KeyGate<Content: View>: View {
 }
 
 /// Neutral progress state while the key is being loaded, enrolled, or unlocked.
-private struct UnlockingView: View {
+struct UnlockingView: View {
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
@@ -160,7 +160,7 @@ private struct UnlockingView: View {
 /// A transient failure (offline, server unreachable). Explicitly NOT treated as
 /// "this account has no key" — enrolling on a network blip would mint a second
 /// DEK and orphan everything already encrypted under the first.
-private struct KeyUnlockFailedView: View {
+struct KeyUnlockFailedView: View {
     let message: String
     var onRetry: () -> Void
 

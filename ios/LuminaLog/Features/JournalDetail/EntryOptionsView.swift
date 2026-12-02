@@ -15,41 +15,71 @@ struct EntryOptionsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Details") {
-                    LabeledContent("Created", value: Self.format(entry.createdAt))
+            ThemedScroll {
+                ThemedSection(header: "Details") {
+                    ThemedRow {
+                        HStack {
+                            Text("Created")
+                                .font(.uiBody)
+                                .foregroundStyle(Color.textPrimary)
+                            Spacer()
+                            Text(Self.format(entry.createdAt))
+                                .font(.uiBody)
+                                .foregroundStyle(Color.textSecondary)
+                        }
+                    }
                 }
 
-                Section("Edits") {
+                ThemedSection(header: "Edits") {
                     if entry.editHistory.isEmpty {
-                        Text("No edits yet.")
-                            .foregroundStyle(Color.textSecondary)
+                        ThemedRow {
+                            Text("No edits yet.")
+                                .font(.uiBody)
+                                .foregroundStyle(Color.textSecondary)
+                        }
                     } else {
-                        ForEach(Array(entry.editHistory.reversed().enumerated()), id: \.offset) { _, record in
-                            VStack(alignment: .leading, spacing: Spacing.xs) {
-                                Text(Self.format(record.editedAt))
-                                    .font(.uiBody)
-                                Text(Self.fieldsLabel(record.fields))
-                                    .font(.captionText)
-                                    .foregroundStyle(Color.textSecondary)
+                        let records = Array(entry.editHistory.reversed().enumerated())
+                        ForEach(records, id: \.offset) { index, record in
+                            if index > 0 { ThemedDivider() }
+                            ThemedRow {
+                                VStack(alignment: .leading, spacing: Spacing.xs) {
+                                    Text(Self.format(record.editedAt))
+                                        .font(.uiBody)
+                                        .foregroundStyle(Color.textPrimary)
+                                    Text(Self.fieldsLabel(record.fields))
+                                        .font(.captionText)
+                                        .foregroundStyle(Color.textSecondary)
+                                }
                             }
                         }
                     }
                 }
 
-                Section {
+                ThemedSection {
                     Button {
                         dismiss()
                         onEdit()
                     } label: {
-                        Label("Edit", systemImage: "pencil")
+                        ThemedRow {
+                            Label("Edit", systemImage: "pencil")
+                                .font(.uiBody)
+                                .foregroundStyle(Color.accentText)
+                        }
                     }
+                    .buttonStyle(.plain)
+
+                    ThemedDivider()
 
                     Button(role: .destructive) {
                         isConfirmingDelete = true
                     } label: {
-                        Label("Delete", systemImage: "trash")
+                        ThemedRow {
+                            Label("Delete", systemImage: "trash")
+                                .font(.uiBody)
+                                .foregroundStyle(Color.danger)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .navigationTitle("Options")
@@ -73,6 +103,8 @@ struct EntryOptionsView: View {
                 Text("This can't be undone. The entry, its media, and all related data will be permanently removed.")
             }
         }
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
     }
 
     private static func format(_ date: Date) -> String {

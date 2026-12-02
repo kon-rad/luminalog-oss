@@ -48,43 +48,67 @@ struct UserFactEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker("Category", selection: $draft.category) {
-                    ForEach(UserFactCategory.allCases, id: \.self) { category in
-                        Label(category.singular, systemImage: category.systemImage).tag(category)
+            ThemedScroll {
+                ThemedSection {
+                    ThemedRow {
+                        Picker("Category", selection: $draft.category) {
+                            ForEach(UserFactCategory.allCases, id: \.self) { category in
+                                Label(category.singular, systemImage: category.systemImage).tag(category)
+                            }
+                        }
+                        .tint(Color.accentText)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Picker("Type", selection: $draft.memoryKind) {
+                            ForEach(UserFactMemoryKind.allCases, id: \.self) { kind in
+                                Text(kind.label).tag(kind)
+                            }
+                        }
+                        .tint(Color.accentText)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
                     }
                 }
-                Picker("Type", selection: $draft.memoryKind) {
-                    ForEach(UserFactMemoryKind.allCases, id: \.self) { kind in
-                        Text(kind.label).tag(kind)
+                ThemedSection(footer: "Written the way you'd say it, for example \"Maya is my younger sister.\"") {
+                    ThemedRow {
+                        TextField("Who or what (optional)", text: $draft.subject)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        TextField("What's true", text: $draft.statement, axis: .vertical)
+                            .lineLimit(2...5)
                     }
                 }
-                Stepper("Importance: \(draft.importance) / 10", value: $draft.importance, in: 1...10)
-                Section {
-                    TextField("Who or what (optional)", text: $draft.subject)
-                    TextField("What's true", text: $draft.statement, axis: .vertical)
-                        .lineLimit(2...5)
-                } footer: {
-                    Text("Written the way you'd say it, for example \"Maya is my younger sister.\"")
-                }
-                Section {
-                    Toggle("I know when it started", isOn: $draft.hasSince)
+                ThemedSection {
+                    ThemedRow {
+                        Toggle("I know when it started", isOn: $draft.hasSince)
+                            .tint(Color.accentWarm)
+                    }
                     if draft.hasSince {
-                        DatePicker("True since", selection: $draft.since, in: ...Date(), displayedComponents: .date)
+                        ThemedDivider()
+                        ThemedRow {
+                            DatePicker("True since", selection: $draft.since, in: ...Date(), displayedComponents: .date)
+                        }
                     }
                 }
             }
+            .formThemed()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .foregroundStyle(Color.accentText)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(draft)
                         dismiss()
                     }
+                    .foregroundStyle(Color.accentText)
                     .disabled(!draft.isValid)
                 }
             }
@@ -123,27 +147,45 @@ struct NotTrueAnymoreSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text(fact.statement).font(.journalBody)
-                } footer: {
-                    Text("Argo keeps it in your history, with when it was true.")
+            ThemedScroll {
+                ThemedSection(footer: "Argo keeps it in your history, with when it was true.") {
+                    ThemedRow {
+                        Text(fact.statement).font(.journalBody).foregroundStyle(Color.textPrimary)
+                    }
                 }
-                DatePicker("Stopped being true on", selection: $endedOn,
-                           in: Self.range(validFrom: fact.validFrom, now: now), displayedComponents: .date)
+                ThemedSection {
+                    ThemedRow {
+                        DatePicker("Stopped being true on", selection: $endedOn,
+                                   in: Self.range(validFrom: fact.validFrom, now: now), displayedComponents: .date)
+                    }
+                }
             }
+            .formThemed()
             .navigationTitle("Not true anymore")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.foregroundStyle(Color.accentText) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         onSave(endedOn)
                         dismiss()
                     }
+                    .foregroundStyle(Color.accentText)
                 }
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+private extension View {
+    /// Theme-driven sheet chrome: app background, tint, toolbar and presentation tokens.
+    func formThemed() -> some View {
+        self
+            .tint(Color.accentWarm)
+            .foregroundStyle(Color.textPrimary)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
+            .presentationBackground(Color.appBackground)
+            .presentationCornerRadius(CornerRadius.xLarge)
     }
 }

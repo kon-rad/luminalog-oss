@@ -29,8 +29,7 @@ struct DetailTabBar: View {
                 }
             }
 
-            Divider()
-                .overlay(Color.textSecondary.opacity(0.2))
+            Rectangle().fill(Color.line).frame(height: 1)
         }
         .background(Color.appBackground)
     }

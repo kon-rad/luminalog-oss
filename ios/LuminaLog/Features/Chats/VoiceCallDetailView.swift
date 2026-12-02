@@ -38,17 +38,12 @@ struct VoiceCallDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tab", selection: $selectedTab) {
-                ForEach(DetailTab.allCases, id: \.self) {
-                    Text($0.rawValue).tag($0)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Spacing.m)
-            .padding(.vertical, Spacing.s)
+            ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
+                                title: { $0.rawValue }, accessibilityLabel: "Tab")
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.vertical, Spacing.s)
 
-            Divider()
-                .foregroundStyle(Color.line)
+            Rectangle().fill(Color.line).frame(height: 1)
 
             switch selectedTab {
             case .home:

@@ -325,7 +325,7 @@ struct LifeInterviewDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                            .fill(progress == .done ? Color.accentWarm.opacity(0.12) : Color.accentWarm)
+                            .fill(progress == .done ? Color.accentTint : Color.accentWarm)
                     )
             }
             .buttonStyle(.plain)

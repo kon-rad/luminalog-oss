@@ -55,6 +55,11 @@ extension Color {
     /// Destructive actions (Delete Account, end call).
     static var danger: Color { tokens.danger.color }
 
+    /// Recording buttons and indicators (record start/stop, live dots, listening mic).
+    static var record: Color { tokens.record.color }
+    /// Glyph or text on a `record` fill.
+    static var onRecord: Color { tokens.onRecord.color }
+
     // MARK: Journal-type tints
     //
     // Derived from the accent hue unless the theme overrides them.

@@ -27,4 +27,17 @@ final class AppearanceContrastTests: XCTestCase {
             }
         }
     }
+
+    func testRecordTokensAreLegibleAndDistinctInEveryTheme() {
+        for theme in ThemeCatalog.shared.all {
+            let c = theme.colors
+            XCTAssertGreaterThanOrEqual(HexColor.contrast(c.record, c.background), 3.0,
+                                        "\(theme.id): record on background")
+            XCTAssertGreaterThanOrEqual(HexColor.contrast(c.record, c.card), 3.0,
+                                        "\(theme.id): record on card")
+            XCTAssertGreaterThanOrEqual(HexColor.contrast(c.onRecord, c.record), minimum,
+                                        "\(theme.id): onRecord on record")
+            XCTAssertNotEqual(c.record, c.accent, "\(theme.id): record must differ from accent")
+        }
+    }
 }

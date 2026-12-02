@@ -69,8 +69,7 @@ struct DailyInsightsReportView: View {
                                     .font(.uiBody.weight(.semibold))
                                     .frame(maxWidth: .infinity, minHeight: 48)
                             }
-                            .buttonStyle(.bordered)
-                            .tint(Color.danger)
+                            .buttonStyle(HomeActionButtonStyle(kind: .danger))
                             .padding(.horizontal, Spacing.m)
                         }
                     }
@@ -134,7 +133,7 @@ struct DailyInsightsReportView: View {
             ProgressView().tint(Color.accentWarm)
             Text("Generating today's insights…").font(.uiBody).foregroundStyle(Color.textSecondary)
             Button("Cancel generation") { showCancelConfirmation = true }
-                .buttonStyle(.bordered)
+                .buttonStyle(HomeActionButtonStyle(kind: .outline))
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, Spacing.xl)
@@ -154,7 +153,7 @@ struct DailyInsightsReportView: View {
                         .font(.uiBody).foregroundStyle(Color.textPrimary)
                 }
                 Button("Try again") { startLoad(force: true) }
-                    .buttonStyle(.borderedProminent).tint(Color.accentWarm)
+                    .buttonStyle(HomeActionButtonStyle(kind: .filled))
             case .noEntries:
                 Image(systemName: "square.and.pencil")
                     .font(.largeTitle).foregroundStyle(Color.accentWarm)
@@ -288,8 +287,8 @@ struct InsightsCardView: View {
     /// photo the card is a plain themed surface.
     private var hasPhoto: Bool { backgroundImage != nil || report.imageUrl != nil }
     private var label: Color { hasPhoto ? .accentWarm : .accentText }
-    private var ink: Color { hasPhoto ? .white : .textPrimary }
-    private var inkSecondary: Color { hasPhoto ? .white.opacity(0.75) : .textSecondary }
+    private var ink: Color { hasPhoto ? .white : .textPrimary } // fixed: text over a photo
+    private var inkSecondary: Color { hasPhoto ? .white.opacity(0.75) : .textSecondary } // fixed: text over a photo
 
     @ViewBuilder private var background: some View {
         if let img = backgroundImage {
@@ -348,16 +347,24 @@ struct InsightsCardView: View {
 
     private var statsRow: some View {
         HStack(spacing: Spacing.m) {
-            stat("🔥 \(report.streakCount)", "day streak")
+            stat("\(report.streakCount)", "day streak", systemImage: "flame")
             stat("\(report.wordsToday.formatted())", "words today")
             stat("\(report.totalWords.formatted())", "total words")
         }
         .frame(maxWidth: .infinity)
     }
     /// De-emphasized stat: no filled box, smaller value, faint label.
-    private func stat(_ v: String, _ l: String) -> some View {
+    private func stat(_ v: String, _ l: String, systemImage: String? = nil) -> some View {
         VStack(spacing: 1) {
-            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(ink.opacity(0.9))
+            HStack(spacing: 3) {
+                if let systemImage {
+                    Image(systemName: systemImage).font(.captionText.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(v).font(.captionText.weight(.semibold))
+            }
+            .foregroundStyle(ink.opacity(0.9))
+            .accessibilityElement(children: .combine)
             Text(l.uppercased()).font(.system(size: 8)).kerning(0.5)
                 .foregroundStyle(inkSecondary)
         }
@@ -371,9 +378,9 @@ struct InsightsCardView: View {
                     HStack(spacing: 8) {
                         Text(e.name).font(.captionText).frame(width: 90, alignment: .leading)
                         GeometryReader { geo in
-                            Capsule().fill(hasPhoto ? Color.white.opacity(0.18) : Color.textSecondary.opacity(0.22))
+                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(hasPhoto ? Color.white.opacity(0.18) : Color.textSecondary.opacity(0.22)) // fixed: bar track over a photo
                                 .overlay(alignment: .leading) {
-                                    Capsule().fill(Color.accentWarm)
+                                    RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.accentWarm)
                                         .frame(width: geo.size.width * min(1, max(0, e.score)))
                                 }
                         }.frame(height: 7)
@@ -392,7 +399,7 @@ struct InsightsCardView: View {
                 .scaledToFill()
                 .frame(width: 34, height: 34)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(hasPhoto ? Color.white.opacity(0.25) : Color.line, lineWidth: 1))
+                .overlay(Circle().stroke(hasPhoto ? Color.white.opacity(0.25) : Color.line, lineWidth: 1)) // fixed: stroke over a photo
             VStack(alignment: .leading, spacing: 1) {
                 Text("myargoquest.com").font(.captionText.weight(.semibold)).kerning(1)
                 Text("journaling companion").font(.system(size: 9))

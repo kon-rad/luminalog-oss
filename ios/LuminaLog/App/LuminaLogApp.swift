@@ -311,7 +311,7 @@ private struct ZKMigrationPresentation: Identifiable {
 /// asset (its gold wordmark has no contrast on warm paper), and matching
 /// `LaunchBackground` means the system launch screen hands over to this view
 /// with no flash.
-private struct SplashView: View {
+struct SplashView: View {
     var body: some View {
         ZStack {
             Color("LaunchBackground")

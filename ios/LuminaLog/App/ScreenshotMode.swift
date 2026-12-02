@@ -1,4 +1,5 @@
 #if DEBUG
+import CryptoKit
 import SwiftUI
 
 /// DEBUG-only screenshot mode for the UI-review pipeline (the `ios-screenshots`
@@ -66,6 +67,47 @@ struct ScreenshotHost: View {
         }
     }
 
+    /// Memory view model over `MockData.userFacts`; `load` runs `start()` so the detail page has data.
+    private static func mockFactsViewModel(_ services: AppServices, load: Bool = false) -> UserFactsViewModel {
+        let vm = UserFactsViewModel(
+            repository: InMemoryUserFactRepository(MockData.userFacts),
+            loadEntries: { MockData.journalEntries },
+            hasConsent: { true },
+            reconcile: { 0 }
+        )
+        if load { Task { await vm.start() } }
+        return vm
+    }
+
+    private static func mockRecoveryViewModel(_ services: AppServices) -> RecordingsRecoveryViewModel {
+        let vm = RecordingsRecoveryViewModel(
+            inventory: RecordingInventory(drafts: services.drafts, uploads: services.uploads),
+            drafts: services.drafts, processor: services.entryProcessor)
+        let now = Date()
+        func row(_ id: String, _ kind: RecoverableRecording.Kind, _ status: RecoverableRecording.Status, _ title: String, _ ago: Double) -> RecoverableRecording {
+            RecoverableRecording(id: id, draftId: id, kind: kind, fileURL: URL(fileURLWithPath: "/tmp/\(id).m4a"),
+                                 segmentURLs: [], durationSec: 184, sizeBytes: 2_400_000,
+                                 createdAt: now.addingTimeInterval(-ago), title: title, status: status)
+        }
+        vm.seedForScreenshot([
+            row("a/1", .audio, .uploadFailed, "Morning walk thoughts", 3600),
+            row("b/2", .video, .unsaved, "Notes after the call", 86400),
+            row("c/3", .audio, .awaitingUpload, "Evening wrap-up", 7200),
+        ])
+        return vm
+    }
+
+    private static var mockInfoRequest: InfoRequest {
+        InfoRequest(
+            id: "demo-request",
+            sender: InfoRequestSender(address: "0x1234567890abcdef1234567890abcdef12345678", ens: "alpha.eth",
+                                      name: "Agent Alpha", description: "Coordinator agent"),
+            reason: "Needs your daily journal summary to plan tomorrow.",
+            questions: ["What was your focus today?", "Anything blocking you this week?"],
+            webhookHost: "https://example.com",
+            createdAt: Date().addingTimeInterval(-3600), expiresAt: Date().addingTimeInterval(86400))
+    }
+
     private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
 
     @ViewBuilder
@@ -101,6 +143,11 @@ struct ScreenshotHost: View {
         case "entry-detail-video": entry("demo-entry-06", tab: .main)
         case "create-entry":
             CreateEntryView(request: CreateEntryRequest(promptText: MockData.cannedDailyPrompt), services: services)
+        case "recording-overlay":
+            ZStack(alignment: .bottom) {
+                Color.appBackground.ignoresSafeArea()
+                RecordingOverlayView(recorder: RecordingSession(), onStop: {}, onResume: {})
+            }
         case "search":
             NavigationStack {
                 SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
@@ -154,7 +201,11 @@ struct ScreenshotHost: View {
             NavigationStack { CreditsView(credits: services.credits) }
         case "user-facts":
             NavigationStack {
-                UserFactsView(viewModel: UserFactsViewModel(services: services))
+                UserFactsView(viewModel: Self.mockFactsViewModel(services))
+            }
+        case "user-fact-detail":
+            NavigationStack {
+                UserFactDetailView(factId: "demo-fact-01", viewModel: Self.mockFactsViewModel(services, load: true))
             }
         case "inbox":
             NavigationStack { InboxListView(viewModel: InboxViewModel(inboxService: services.inboxService)) }
@@ -170,6 +221,84 @@ struct ScreenshotHost: View {
             NavigationStack {
                 LeaderboardView(service: services.leaderboard, currentUserId: MockData.userId)
             }
+
+
+        // MARK: p2-a routes
+        case "argo-speech":
+            NavigationStack { ArgoSpeechSettingsView(auth: services.auth) }
+        case "paywall":
+            SubscriptionPaywall()
+        case "recordings-recovery":
+            NavigationStack {
+                RecordingsRecoveryView(viewModel: Self.mockRecoveryViewModel(services), onResumeDraft: { _ in })
+            }
+        case "recovery-code-display":
+            RecoveryCodeDisplayView(code: "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6789", onContinue: {})
+        case "recovery-code-entry":
+            RecoveryCodeEntryView(failedAttempt: true, isSubmitting: false, onSubmit: { _ in }, onSignOut: {}, onUseWalletInstead: {})
+        case "wallet-unlock":
+            WalletUnlockView(failedAttempt: false, isSubmitting: false, onUnlock: {}, onUseRecoveryCodeInstead: {}, onSignOut: {})
+        case "soul-consent":
+            SoulConsentStep(firstName: "Konrad", onDecision: { _ in })
+        // MARK: p2-b routes
+        case "entry-detail-more": entry("demo-entry-01", tab: .more)
+        case "entry-detail-related": entry("demo-entry-01", tab: .related)
+        case "entry-options":
+            EntryOptionsView(
+                entry: MockData.journalEntries.first(where: { $0.id == "demo-entry-01" }) ?? MockData.journalEntries[0],
+                onEdit: {}, onDelete: {})
+        case "entry-edit":
+            EntryEditView(
+                entry: MockData.journalEntries.first(where: { $0.id == "demo-entry-04" }) ?? MockData.journalEntries[0],
+                journals: services.journals, profiles: services.profiles, ai: services.ai)
+        case "transcript-editor":
+            TranscriptEditorView(
+                entryId: "demo-entry-04", entryCreatedAt: Date(),
+                initialText: MockData.journalEntries.first(where: { $0.id == "demo-entry-04" })?.content ?? "",
+                journals: services.journals, profiles: services.profiles, ai: services.ai, media: services.media)
+        case "chat-picker":
+            ZStack { Color.appBackground.ignoresSafeArea()
+                JournalChatPickerSheet(journalTitle: "Morning Reflection") { _ in } }
+        case "entry-memories-list":
+            NavigationStack {
+                EntryMemoriesListView(title: "Memories", entryTitle: "Morning Reflection",
+                                      items: MockData.userFacts,
+                                      viewModel: Self.mockFactsViewModel(services), onPrompt: noPrompt)
+            }
+        // MARK: end p2-b routes
+        // MARK: p2-c routes
+        case "entry-detail-map": entry("demo-entry-01", tab: .map)
+        case "cognitive-map-legend":
+            NavigationStack { CognitiveMapLegendSheet() }
+        case "user-fact-editor":
+            UserFactEditorView(title: "Add a memory") { _ in }
+        case "user-fact-not-true":
+            NotTrueAnymoreSheet(fact: MockData.userFacts[0]) { _ in }
+        case "inbox-request":
+            NavigationStack {
+                RequestDetailView(request: Self.mockInfoRequest,
+                                  viewModel: InboxViewModel(inboxService: services.inboxService))
+            }
+        case "username-edit":
+            UsernameEditView(service: services.inboxService, current: "konrad", changedAt: nil, onSaved: { _ in })
+        case "archive-list":
+            ArchiveListView(entries: [])
+        case "constellation-inspector":
+            ConstellationInspectorSheet(entryId: "demo-entry-01", journals: services.journals, onOpenEntry: { _ in })
+        case "milestone":
+            MilestonePopupView(target: 750, onGenerate: {}, onDismiss: {})
+        case "hermes-bridge":
+            HermesBridgeView(viewModel: HermesBridgeViewModel(service: URLSessionHermesBridgeService(),
+                                                             secretStore: ScreenshotSecretStore()))
+        // MARK: p2-d routes
+        case "chat-journal-cover":
+            JournalTextChatCover(
+                request: JournalChatRequest(journalId: "demo-entry-01", journalTitle: "Morning pages", kind: .text),
+                chats: services.chats, ai: services.ai, speech: services.speech)
+        case "key-unlocking": UnlockingView()
+        case "key-unlock-failed":
+            KeyUnlockFailedView(message: "The network is unreachable. Check your connection and try again.", onRetry: {})
+        case "splash": SplashView()
 
         default:
             VStack(spacing: 12) {
@@ -224,5 +353,14 @@ struct ScreenshotHost: View {
             AppTabBar(selectedTab: .constant(selected), onCreateTapped: {})
         }
     }
+}
+
+
+/// In-memory secret store for the DEBUG Hermes Bridge route.
+private final class ScreenshotSecretStore: SecretStore {
+    private var items: [String: Data] = [:]
+    func data(for account: String) -> Data? { items[account] }
+    func set(_ data: Data, for account: String) { items[account] = data }
+    func remove(for account: String) { items[account] = nil }
 }
 #endif

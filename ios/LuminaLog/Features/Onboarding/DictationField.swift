@@ -80,10 +80,10 @@ struct DictationField: View {
         } label: {
             Image(systemName: isListening ? "mic.fill" : "mic")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isListening ? Color.onAccent : Color.accentWarm)
+                .foregroundStyle(isListening ? Color.onRecord : Color.accentWarm)
                 .frame(width: 38, height: 38)
                 .background(
-                    Circle().fill(isListening ? Color.accentWarm : Color.accentWarm.opacity(0.12))
+                    Circle().fill(isListening ? Color.record : Color.accentWarm.opacity(0.12))
                 )
         }
         .buttonStyle(.plain)

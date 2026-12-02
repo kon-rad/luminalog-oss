@@ -36,7 +36,7 @@ struct InboxListView: View {
             if let error = viewModel.error {
                 errorBanner(error)
             }
-            LazyVStack(spacing: 8) {
+            LazyVStack(spacing: Spacing.cardGap) {
                 ForEach(viewModel.requests) { request in
                     NavigationLink {
                         RequestDetailView(request: request, viewModel: viewModel)
@@ -47,7 +47,7 @@ struct InboxListView: View {
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, 8)
+            .padding(.top, Spacing.s)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
     }
@@ -55,7 +55,7 @@ struct InboxListView: View {
     // MARK: - Empty state
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Spacing.m) {
             Image(systemName: "tray")
                 .font(.system(size: 48))
                 .foregroundStyle(Color.textSecondary)
@@ -68,14 +68,14 @@ struct InboxListView: View {
                 .font(.body)
                 .foregroundStyle(Color.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, Spacing.xl)
         }
     }
 
     // MARK: - Error banner
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.s) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Color.danger)
             Text(message)
@@ -83,11 +83,11 @@ struct InboxListView: View {
                 .foregroundStyle(Color.danger)
             Spacer()
         }
-        .padding(8)
+        .padding(Spacing.s)
         .background(Color.danger.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
         .padding(.horizontal, Spacing.screenMargin)
-        .padding(.top, 8)
+        .padding(.top, Spacing.s)
     }
 }
 
@@ -127,6 +127,7 @@ private struct InboxRowView: View {
         .padding(.vertical, Spacing.cardPaddingV)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
 
     @ViewBuilder

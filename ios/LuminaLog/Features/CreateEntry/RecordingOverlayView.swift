@@ -15,7 +15,7 @@ struct RecordingOverlayView: View {
         VStack(spacing: 0) {
             // Drag handle
             RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                .fill(Color.textSecondary.opacity(0.3))
+                .fill(Color.line)
                 .frame(width: 36, height: 5)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.xs)
@@ -29,7 +29,7 @@ struct RecordingOverlayView: View {
 
             // Waveform + timer row
             HStack(spacing: Spacing.m) {
-                WaveformView(levels: recorder.levels)
+                WaveformView(levels: recorder.levels, color: Color.record)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
 
@@ -48,9 +48,9 @@ struct RecordingOverlayView: View {
                 if case .paused = recorder.state {
                     Button(action: onResume) {
                         ZStack {
-                            Circle().fill(Color.accentWarm).frame(width: 64, height: 64)
+                            Circle().fill(Color.record).frame(width: 64, height: 64)
                             Image(systemName: "mic.fill")
-                                .font(.system(size: 22)).foregroundStyle(Color.onAccent)
+                                .font(.system(size: 22)).foregroundStyle(Color.onRecord)
                         }
                     }
                     .buttonStyle(.plain)
@@ -58,9 +58,9 @@ struct RecordingOverlayView: View {
                 } else {
                     Button(action: onStop) {
                         ZStack {
-                            Circle().fill(Color.danger).frame(width: 64, height: 64)
+                            Circle().fill(Color.record).frame(width: 64, height: 64)
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 22)).foregroundStyle(Color.onAccent)
+                                .font(.system(size: 22)).foregroundStyle(Color.onRecord)
                         }
                     }
                     .buttonStyle(.plain)

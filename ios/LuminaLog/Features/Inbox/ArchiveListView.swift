@@ -12,7 +12,7 @@ struct ArchiveListView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
+            VStack(spacing: Spacing.m) {
                 Image(systemName: "archivebox")
                     .font(.system(size: 48))
                     .foregroundStyle(Color.textSecondary)
@@ -25,13 +25,16 @@ struct ArchiveListView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appBackground)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
             .navigationTitle("Archive")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { dismiss() }.foregroundStyle(Color.accentText)
                 }
             }
         }
+        .presentationBackground(Color.appBackground)
+        .presentationCornerRadius(CornerRadius.xLarge)
     }
 }

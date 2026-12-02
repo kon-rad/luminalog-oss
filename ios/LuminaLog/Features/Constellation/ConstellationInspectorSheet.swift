@@ -18,6 +18,7 @@ struct ConstellationInspectorSheet: View {
             if let entry {
                 Text(entry.title.isEmpty ? "Untitled" : entry.title)
                     .font(.headline)
+                    .foregroundStyle(Color.textPrimary)
                 Text(summaryText(for: entry))
                     .font(.body)
                     .foregroundStyle(Color.textSecondary)
@@ -26,19 +27,27 @@ struct ConstellationInspectorSheet: View {
                     onOpenEntry(entry.id)
                 } label: {
                     Label("View full entry", systemImage: "arrow.up.right.square")
-                        .frame(maxWidth: .infinity)
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
             } else if loadFailed {
                 Text("Couldn't load this entry.")
                     .foregroundStyle(Color.textSecondary)
             } else {
                 ProgressView()
+                    .tint(Color.accentWarm)
                     .frame(maxWidth: .infinity)
             }
         }
         .padding(Spacing.l)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.appBackground.ignoresSafeArea())
         .presentationDetents([.medium])
+        .presentationBackground(Color.appBackground)
+        .presentationCornerRadius(CornerRadius.xLarge)
         .task(id: entryId) { await load() }
     }
 

@@ -38,7 +38,7 @@ struct SettingsView: View {
     private let ai: AIService
     /// Reopens a draft in the Create flow from the recordings recovery screen.
     private let onResumeDraft: (String) -> Void
-    /// Opens the Create flow from child screens (such as source entries in What Argo knows).
+    /// Opens the Create flow from child screens (such as source entries in Memory).
     private let onPrompt: (CreateEntryRequest) -> Void
 
     @State private var navigationPath: NavigationPath
@@ -247,15 +247,23 @@ struct SettingsView: View {
         .toast(message: $walletToastMessage)
         .sheet(isPresented: $showPaywall) {
             SubscriptionPaywall()
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
         .sheet(isPresented: $showCredits) {
-            if VoiceCreditPolicy.isEnabled { CreditsView(credits: credits) }
+            if VoiceCreditPolicy.isEnabled {
+                CreditsView(credits: credits)
+                    .presentationCornerRadius(CornerRadius.xLarge)
+                    .presentationBackground(Color.appBackground)
+            }
         }
         .sheet(isPresented: $showConfig) {
             if let profile = viewModel.profile {
                 NavigationStack {
                     ConfigSettingsView(profile: profile, profiles: viewModel.profiles)
                 }
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
             }
         }
         .confirmationDialog(
@@ -459,7 +467,7 @@ struct SettingsView: View {
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
     }
 
-    // MARK: - What Argo knows row
+    // MARK: - Memory row
 
     private var userFactsRow: some View {
         Button { navigationPath.append(SettingsRoute.userFacts) } label: {
@@ -473,7 +481,7 @@ struct SettingsView: View {
                             .fill(Color.accentWarm.opacity(0.12))
                     )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("What Argo knows")
+                    Text("Memory")
                         .font(.uiBody)
                         .foregroundStyle(Color.textPrimary)
                     Text("People, places and goals from your journal")
@@ -494,7 +502,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("What Argo knows")
+        .accessibilityLabel("Memory")
         .accessibilityHint("Opens the people, places and goals Argo remembers from your journal")
     }
 
@@ -1508,6 +1516,8 @@ struct SettingsView: View {
                 changedAt: viewModel.profile?.usernameChangedAt,
                 onSaved: { _ in }
             )
+            .presentationCornerRadius(CornerRadius.xLarge)
+            .presentationBackground(Color.appBackground)
         }
     }
 
@@ -1590,6 +1600,8 @@ struct SettingsView: View {
         .accessibilityLabel("Call voice, choose how Argo speaks")
         .sheet(isPresented: $showCallVoice) {
             CallVoiceSelectionView(inCall: false)
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
         }
     }
 

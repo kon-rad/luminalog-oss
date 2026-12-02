@@ -54,9 +54,13 @@ struct CognitiveMapView: View {
                 connectedFacts: linked,
                 factsViewModel: factsViewModel
             )
+            .presentationBackground(Color.appBackground)
+            .presentationCornerRadius(CornerRadius.xLarge)
         }
         .sheet(isPresented: $isShowingLegend) {
             CognitiveMapLegendSheet()
+                .presentationBackground(Color.appBackground)
+                .presentationCornerRadius(CornerRadius.xLarge)
         }
     }
 

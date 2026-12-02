@@ -28,6 +28,11 @@ final class RecordingsRecoveryViewModel: ObservableObject {
         self.merger = merger
     }
 
+    #if DEBUG
+    /// Screenshot mode only: show fixed rows without touching disk.
+    func seedForScreenshot(_ rows: [RecoverableRecording]) { items = rows }
+    #endif
+
     /// Grouped for display. Anything the user can act on comes first.
     var sections: [(title: String, items: [RecoverableRecording])] {
         let needsAttention = items.filter {

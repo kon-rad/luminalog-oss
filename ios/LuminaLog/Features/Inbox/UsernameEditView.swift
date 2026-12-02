@@ -31,7 +31,7 @@ struct UsernameEditView: View {
                 Color.appBackground.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: Spacing.m) {
                         headerSection
                         textFieldSection
                         statusSection
@@ -44,10 +44,11 @@ struct UsernameEditView: View {
             }
             .navigationTitle("Edit Username")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.appBackground, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .foregroundStyle(Color.textSecondary)
+                        .foregroundStyle(Color.accentText)
                 }
             }
             .onChange(of: viewModel.status) { _, status in
@@ -57,12 +58,14 @@ struct UsernameEditView: View {
                 }
             }
         }
+        .presentationBackground(Color.appBackground)
+        .presentationCornerRadius(CornerRadius.xLarge)
     }
 
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             Text("Choose a username")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
@@ -76,8 +79,8 @@ struct UsernameEditView: View {
     // MARK: - Text field
 
     private var textFieldSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.s) {
                 TextField("Username", text: $viewModel.text)
                     .textFieldStyle(.plain)
                     .font(.body)
@@ -90,7 +93,7 @@ struct UsernameEditView: View {
 
                 statusIcon
             }
-            .padding(12)
+            .padding(Spacing.cardPaddingH)
             .background(Color.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
             .overlay(
@@ -135,7 +138,7 @@ struct UsernameEditView: View {
     private var borderColor: Color {
         switch viewModel.status {
         case .idle, .checking, .saving:
-            return Color.clear
+            return Color.line
         case .available, .saved:
             return Color.accentText
         case .unavailable, .failed:
@@ -148,7 +151,7 @@ struct UsernameEditView: View {
     @ViewBuilder
     private var statusSection: some View {
         if case .available = viewModel.status {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(Color.accentText)
@@ -157,7 +160,7 @@ struct UsernameEditView: View {
                     .foregroundStyle(Color.accentText)
             }
         } else if case .unavailable(let reason) = viewModel.status {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(Color.danger)
@@ -166,7 +169,7 @@ struct UsernameEditView: View {
                     .foregroundStyle(Color.danger)
             }
         } else if case .failed(let message) = viewModel.status {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(Color.danger)
@@ -182,8 +185,8 @@ struct UsernameEditView: View {
     @ViewBuilder
     private var cooldownSection: some View {
         if let lockedUntil = viewModel.lockedUntil {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                HStack(spacing: Spacing.xs) {
                     Image(systemName: "lock.fill")
                         .font(.caption)
                         .foregroundStyle(Color.textSecondary)
@@ -192,7 +195,7 @@ struct UsernameEditView: View {
                         .foregroundStyle(Color.textSecondary)
                 }
             }
-            .padding(12)
+            .padding(Spacing.cardPaddingH)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.secondaryBackground)
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
@@ -202,7 +205,7 @@ struct UsernameEditView: View {
     // MARK: - Save button
 
     private var saveButtonSection: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Spacing.s) {
             Button {
                 Task { await viewModel.save() }
             } label: {
@@ -216,12 +219,12 @@ struct UsernameEditView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                
             }
             .font(.body.weight(.semibold))
             .foregroundStyle(Color.onAccent)
             .background(viewModel.canSave ? Color.accentWarm : Color.textTertiary)
-            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
             .disabled(!viewModel.canSave)
         }
     }

@@ -200,10 +200,10 @@ struct MediaRow: View {
                             .monospacedDigit()
                     }
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(Color.onAccent)
+                    .foregroundStyle(Color.onRecord)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.s)
-                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.danger))
+                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.record))
                 } else {
                     mediaIcon("mic.fill", label: "Record")
                 }
@@ -230,11 +230,11 @@ struct MediaRow: View {
                     VStack(spacing: Spacing.xs) {
                         Image(systemName: "waveform")
                             .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(isListening ? Color.danger : Color.accentWarm)
+                            .foregroundStyle(isListening ? Color.record : Color.accentWarm)
                             .frame(height: 24)
                         Text(isListening ? "Stop" : "Dictate")
                             .font(.captionText)
-                            .foregroundStyle(isListening ? Color.danger : Color.textSecondary)
+                            .foregroundStyle(isListening ? Color.record : Color.textSecondary)
                     }
                     .frame(width: 64)
                 }

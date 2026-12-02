@@ -65,7 +65,7 @@ enum DevFlags {
         set { UserDefaults.standard.set(newValue, forKey: lifeInterviewKey) }
     }
 
-    /// Gates "What Argo knows": the extraction reconciler, the Settings row, and the
+    /// Gates "Memory": the extraction reconciler, the Settings row, and the
     /// facts block in voice memory. Registered ON for every build (see
     /// LuminaLogApp.init); set false in UserDefaults to turn it off on one device.
     static var userFacts: Bool {
