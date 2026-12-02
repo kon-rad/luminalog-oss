@@ -116,6 +116,13 @@ final class FirestoreChatRepository: ChatRepository {
         try await chatsRef.document(chatId).updateData(data)
     }
 
+    func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {
+        try await chatsRef.document(chatId).updateData([
+            "recordingPath": recordingPath,
+            "recordingDurationSeconds": durationSeconds
+        ])
+    }
+
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
         guard let uid = auth.currentUserId else { return ([], false) }
         guard let cipher = keys.currentCipher else { return ([], false) }

@@ -76,6 +76,13 @@ final class MockChatRepository: ChatRepository {
         broadcastChats()
     }
 
+    func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {
+        guard let index = chatStore.firstIndex(where: { $0.id == chatId }) else { return }
+        chatStore[index].recordingPath = recordingPath
+        chatStore[index].recordingDurationSeconds = durationSeconds
+        broadcastChats()
+    }
+
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
         messageStore[chatId, default: []].append(message)
         if let index = chatStore.firstIndex(where: { $0.id == chatId }) {

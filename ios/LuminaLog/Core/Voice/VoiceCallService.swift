@@ -69,6 +69,10 @@ protocol VoiceCallService: AnyObject {
     /// is observed (events are buffered per-stream once subscribed).
     var events: AsyncStream<VoiceCallEvent> { get }
 
+    /// High-frequency (~30 Hz) stream of real-time normalized microphone and
+    /// assistant playback audio levels for driving the live wavelength view.
+    var audioLevels: AsyncStream<VoiceAudioLevels> { get }
+
     /// Begin a call whose transcript persists into `chats/{chatId}`.
     /// Pass `journalId`/`journalTitle` to anchor the AI on a specific entry.
     /// Throws when the call cannot be set up at all; failures after setup
@@ -85,6 +89,11 @@ protocol VoiceCallService: AnyObject {
 }
 
 extension VoiceCallService {
+    /// Default empty audio-level stream for mocks/test doubles that do not produce PCM audio.
+    var audioLevels: AsyncStream<VoiceAudioLevels> {
+        AsyncStream { $0.finish() }
+    }
+
     /// An ordinary call with the companion.
     func startCall(chatId: String, journalId: String?, journalTitle: String?) async throws {
         try await startCall(chatId: chatId, journalId: journalId, journalTitle: journalTitle, interview: nil)
@@ -118,6 +127,38 @@ final class VoiceCallEventBroadcaster {
     func send(_ event: VoiceCallEvent) {
         for continuation in continuations.values {
             continuation.yield(event)
+        }
+    }
+}
+
+/// Thread-safe, backpressure-bounded multicast broadcaster for real-time audio
+/// level metering (~30 Hz). Can be called directly from audio tap threads.
+final class VoiceAudioLevelBroadcaster: @unchecked Sendable {
+
+    private let lock = NSLock()
+    private var continuations: [UUID: AsyncStream<VoiceAudioLevels>.Continuation] = [:]
+
+    func makeStream() -> AsyncStream<VoiceAudioLevels> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(4)) { continuation in
+            let key = UUID()
+            lock.lock()
+            continuations[key] = continuation
+            lock.unlock()
+            continuation.onTermination = { [weak self] _ in
+                guard let self else { return }
+                self.lock.lock()
+                self.continuations[key] = nil
+                self.lock.unlock()
+            }
+        }
+    }
+
+    func send(_ levels: VoiceAudioLevels) {
+        lock.lock()
+        let targets = Array(continuations.values)
+        lock.unlock()
+        for continuation in targets {
+            continuation.yield(levels)
         }
     }
 }

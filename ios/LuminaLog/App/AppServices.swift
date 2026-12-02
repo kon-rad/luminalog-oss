@@ -415,7 +415,7 @@ final class AppServices: ObservableObject {
             credits: credits,
             speech: localSpeech,
             ocr: ocr,
-            voice: LocalVoiceCallService(api: api, ai: ai),
+            voice: LocalVoiceCallService(api: api, ai: ai, media: media, chats: chats),
             leaderboard: ProxyLeaderboardService(api: api),
             soul: ProxySoulService(api: api),
             consentStore: consentStore,

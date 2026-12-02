@@ -29,13 +29,27 @@ final class VoiceAudioIO: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: AsyncStream<[Float]>.Continuation?
     private var converter: AVAudioConverter?
+    private var playbackConverter: AVAudioConverter?
     private var observers: [NSObjectProtocol] = []
     private var running = false
     private var attached = false
+    private var muted = false
+    private var latestMicLevel: Float = 0
+    private var latestPlaybackLevel: Float = 0
+    private var lastMeterEmitTime: CFAbsoluteTime = 0
 
     /// Called (on an arbitrary queue) when the system takes the audio session
     /// away, for example an incoming phone call.
     var onInterruption: (@Sendable () -> Void)?
+
+    /// Called (on the audio tap queue) with each 16 kHz mono microphone chunk.
+    var onUserAudio: (@Sendable ([Float]) -> Void)?
+
+    /// Called (on the audio tap queue) with each 24 kHz mono assistant playback chunk.
+    var onAssistantAudio: (@Sendable ([Float]) -> Void)?
+
+    /// Called at up to ~30 Hz with real-time normalized mic and playback levels.
+    var onAudioLevels: (@Sendable (VoiceAudioLevels) -> Void)?
 
     /// 16 kHz mono microphone chunks. Call once per `start()`.
     func microphone() -> AsyncStream<[Float]> {
@@ -92,17 +106,28 @@ final class VoiceAudioIO: @unchecked Sendable {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
         engine.inputNode.removeTap(onBus: 0)
+        engine.mainMixerNode.removeTap(onBus: 0)
         player.stop()
         engine.stop()
         lock.lock()
         continuation?.finish()
         continuation = nil
+        converter = nil
+        playbackConverter = nil
+        latestMicLevel = 0
+        latestPlaybackLevel = 0
         lock.unlock()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     func setMuted(_ muted: Bool) {
+        lock.lock()
+        self.muted = muted
+        if muted { latestMicLevel = 0 }
+        let levels = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: latestPlaybackLevel)
+        lock.unlock()
         engine.inputNode.isVoiceProcessingInputMuted = muted
+        onAudioLevels?(levels)
     }
 
     /// Plays 24 kHz mono samples and returns when they have been heard, or as
@@ -124,6 +149,11 @@ final class VoiceAudioIO: @unchecked Sendable {
         guard running else { return }
         player.stop()
         player.play()
+        lock.lock()
+        latestPlaybackLevel = 0
+        let levels = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: 0)
+        lock.unlock()
+        onAudioLevels?(levels)
     }
 
     // MARK: - Capture
@@ -146,6 +176,21 @@ final class VoiceAudioIO: @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
             self?.deliver(buffer)
         }
+
+        let mixer = engine.mainMixerNode
+        mixer.removeTap(onBus: 0)
+        let mixerFormat = mixer.outputFormat(forBus: 0)
+        if mixerFormat.sampleRate > 0, mixerFormat.channelCount > 0,
+           let playbackConverter = AVAudioConverter(from: mixerFormat, to: playbackFormat) {
+            if mixerFormat.channelCount > 1 { playbackConverter.channelMap = [0] }
+            lock.lock()
+            self.playbackConverter = playbackConverter
+            lock.unlock()
+            mixer.installTap(onBus: 0, bufferSize: 1024, format: mixerFormat) { [weak self] buffer, _ in
+                self?.deliverPlayback(buffer)
+            }
+        }
+
         engine.prepare()
         try engine.start()
         player.play()
@@ -155,6 +200,7 @@ final class VoiceAudioIO: @unchecked Sendable {
         lock.lock()
         let converter = self.converter
         let continuation = self.continuation
+        let isMuted = self.muted
         lock.unlock()
         guard let converter, let continuation, buffer.frameLength > 0 else { return }
 
@@ -174,6 +220,56 @@ final class VoiceAudioIO: @unchecked Sendable {
             return buffer
         }
         guard conversionError == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] else { return }
-        continuation.yield(Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength))))
+        let pointer = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
+        let samples = Array(pointer)
+        let micLevel = isMuted ? 0 : VoiceAudioMeter.normalizedLevel(for: pointer)
+        continuation.yield(samples)
+        onUserAudio?(samples)
+        updateMeter(mic: micLevel, playback: nil)
+    }
+
+    private func deliverPlayback(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        let converter = self.playbackConverter
+        lock.unlock()
+        guard let converter, buffer.frameLength > 0 else { return }
+
+        let ratio = playbackFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
+        guard let output = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: capacity) else { return }
+
+        var consumed = false
+        var conversionError: NSError?
+        converter.convert(to: output, error: &conversionError) { _, status in
+            if consumed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard conversionError == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] else { return }
+        let pointer = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
+        let samples = Array(pointer)
+        let playbackLevel = VoiceAudioMeter.normalizedLevel(for: pointer)
+        onAssistantAudio?(samples)
+        updateMeter(mic: nil, playback: playbackLevel)
+    }
+
+    private func updateMeter(mic: Float?, playback: Float?) {
+        let now = CFAbsoluteTimeGetCurrent()
+        var toEmit: VoiceAudioLevels?
+        lock.lock()
+        if let mic { latestMicLevel = muted ? 0 : mic }
+        if let playback { latestPlaybackLevel = playback }
+        if now - lastMeterEmitTime >= 0.033 {
+            lastMeterEmitTime = now
+            toEmit = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: latestPlaybackLevel)
+        }
+        lock.unlock()
+        if let toEmit {
+            onAudioLevels?(toEmit)
+        }
     }
 }

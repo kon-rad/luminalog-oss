@@ -20,12 +20,16 @@ final class LocalVoiceCallService: VoiceCallService {
 
     private let api: ProxyAPIClient
     private let ai: AIService
+    private let media: MediaUploader?
+    private let chats: ChatRepository?
     private let engineProvider: LocalVoiceEngineProviding
     private let requestMicPermission: () async -> Bool
     private let broadcaster = VoiceCallEventBroadcaster()
+    private let levelBroadcaster = VoiceAudioLevelBroadcaster()
 
     // Per-call state.
     private var audio: VoiceAudioIO?
+    private var recorder: VoiceCallRecorder?
     private var pipeline: VoiceCapturePipeline?
     private var engines: LocalVoiceEngineSet?
     private var captureTask: Task<Void, Never>?
@@ -64,6 +68,8 @@ final class LocalVoiceCallService: VoiceCallService {
     init(
         api: ProxyAPIClient,
         ai: AIService,
+        media: MediaUploader? = nil,
+        chats: ChatRepository? = nil,
         engineProvider: LocalVoiceEngineProviding = LocalVoiceEngines.shared,
         requestMicPermission: @escaping () async -> Bool = {
             await AVAudioApplication.requestRecordPermission()
@@ -71,6 +77,8 @@ final class LocalVoiceCallService: VoiceCallService {
     ) {
         self.api = api
         self.ai = ai
+        self.media = media
+        self.chats = chats
         self.engineProvider = engineProvider
         self.requestMicPermission = requestMicPermission
         // Models stay loaded between calls so the second call connects at once.
@@ -93,6 +101,10 @@ final class LocalVoiceCallService: VoiceCallService {
 
     var events: AsyncStream<VoiceCallEvent> {
         broadcaster.makeStream()
+    }
+
+    var audioLevels: AsyncStream<VoiceAudioLevels> {
+        levelBroadcaster.makeStream()
     }
 
     func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws {
@@ -135,6 +147,7 @@ final class LocalVoiceCallService: VoiceCallService {
         guard callGeneration == generation else { return }
 
         let audio = VoiceAudioIO()
+        let recorder = VoiceCallRecorder(callId: chatId)
         let pipeline = VoiceCapturePipeline(
             classifier: engines.classifier,
             config: interview == nil ? .default : Self.interviewTurnConfig
@@ -144,16 +157,28 @@ final class LocalVoiceCallService: VoiceCallService {
         audio.onInterruption = { [weak self] in
             Task { @MainActor [weak self] in self?.endForInterruption() }
         }
+        audio.onUserAudio = { samples in
+            recorder.appendUser(samples)
+        }
+        audio.onAssistantAudio = { samples in
+            recorder.appendAssistant(samples)
+        }
+        audio.onAudioLevels = { [levelBroadcaster] levels in
+            levelBroadcaster.send(levels)
+        }
+        recorder.start()
         do {
             try audio.start()
         } catch {
             Self.logger.error("audio start failed: \(error.localizedDescription, privacy: .public)")
             audio.stop()
+            recorder.discard()
             let message = "The microphone couldn't be started. Close other apps using it and try again."
             broadcaster.send(.failed(message: message))
             throw VoiceCallError.callConfigFailed(message)
         }
         self.audio = audio
+        self.recorder = recorder
         self.pipeline = pipeline
         self.engines = engines
         if CallVoicePreference.shared.selected == .device {
@@ -183,8 +208,10 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     func endCall() async {
-        teardown()
+        let finishedChatId = chatId
+        let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: nil))
+        persistRecording(recorder: finishedRecorder, chatId: finishedChatId)
     }
 
     func setMuted(_ muted: Bool) {
@@ -431,22 +458,63 @@ final class LocalVoiceCallService: VoiceCallService {
 
     private func endForInterruption() {
         guard audio != nil else { return }
-        teardown()
+        let finishedChatId = chatId
+        let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: "The call was interrupted."))
+        persistRecording(recorder: finishedRecorder, chatId: finishedChatId)
     }
 
-    private func teardown() {
+    @discardableResult
+    private func teardown(discardRecording: Bool = true) -> VoiceCallRecorder? {
         generation += 1
         turnTask?.cancel()
         turnTask = nil
         captureTask?.cancel()
         captureTask = nil
+        audio?.onUserAudio = nil
+        audio?.onAssistantAudio = nil
+        audio?.onAudioLevels = nil
         audio?.stop()
         audio = nil
+        let activeRecorder = recorder
+        recorder = nil
+        if discardRecording {
+            activeRecorder?.discard()
+        }
+        levelBroadcaster.send(.zero)
         pipeline = nil
         engines = nil
         assistantActive = false
         CallVoicePreference.shared.clearCall()
+        return discardRecording ? nil : activeRecorder
+    }
+
+    /// Combines the recorded user and assistant tracks into one `.m4a` file,
+    /// encrypts and uploads it via `MediaUploader`, seeds the local cache, and
+    /// stores `recordingPath` + `recordingDurationSeconds` on the chat.
+    private func persistRecording(recorder: VoiceCallRecorder?, chatId: String) {
+        guard let recorder, !chatId.isEmpty else { return }
+        let media = self.media
+        let chats = self.chats
+        Task {
+            guard let recording = await recorder.finalize() else { return }
+            defer {
+                try? FileManager.default.removeItem(at: recording.fileURL.deletingLastPathComponent())
+            }
+            guard let media, let chats else {
+                Self.logger.warning("call recording finalized but media/chats not configured")
+                return
+            }
+            do {
+                let item = try await media.upload(fileURL: recording.fileURL, kind: .audio, journalId: chatId)
+                await media.cacheLocalOriginal(recording.fileURL, for: item.s3Key)
+                let duration = item.durationSec ?? recording.durationSeconds
+                try await chats.updateRecording(chatId: chatId, recordingPath: item.s3Key, durationSeconds: duration)
+                Self.logger.log("saved combined call recording (\(duration, format: .fixed(precision: 1), privacy: .public)s)")
+            } catch {
+                Self.logger.error("failed to save combined call recording: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     private func resetCallState() {

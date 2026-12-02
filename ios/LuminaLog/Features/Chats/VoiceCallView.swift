@@ -256,7 +256,11 @@ struct VoiceCallView: View {
 
     private var animationMode: some View {
         VStack(spacing: Spacing.xl) {
-            VoiceWavelengthView(state: viewModel.speakingState)
+            VoiceWavelengthView(
+                state: viewModel.speakingState,
+                audioLevel: viewModel.audioLevel,
+                audioLevels: viewModel.audioLevels
+            )
 
             VStack(spacing: Spacing.s) {
                 Text(viewModel.speakingState.caption)
@@ -518,12 +522,16 @@ struct VoiceCallView: View {
 
 // MARK: - Voice wavelength
 
-/// Smooth, layered harmonic wavelength visualization for active voice calls.
-/// Uses `Canvas` inside `TimelineView` for cheap 60/120fps rendering and
-/// respects `accessibilityReduceMotion` by settling to a calm static wave.
+/// Real-time audio-reactive wavelength visualization for active voice calls.
+/// Driven directly by the live microphone and assistant playback audio levels,
+/// radiating newest audio energy symmetrically from the center outward.
+/// Uses `Canvas` inside `TimelineView` for smooth rendering and respects
+/// `accessibilityReduceMotion` by pausing carrier phase motion.
 struct VoiceWavelengthView: View {
 
     let state: VoiceCallViewModel.SpeakingState
+    var audioLevel: CGFloat = 0
+    var audioLevels: [CGFloat] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct WaveLayer {
@@ -544,19 +552,22 @@ struct VoiceWavelengthView: View {
 
     var body: some View {
         let params = Self.params(for: state)
+        let clampedLevel = Double(max(0, min(1, audioLevel)))
+        let auraOpacity = 0.12 + clampedLevel * 0.30
 
         ZStack {
-            // Soft ambient aura behind the wavelength.
+            // Soft ambient aura behind the wavelength, scaling with live audio energy.
             Ellipse()
                 .fill(
                     RadialGradient(
-                        colors: [params.tint.opacity(0.28), params.tint.opacity(0.0)],
+                        colors: [params.tint.opacity(auraOpacity), params.tint.opacity(0.0)],
                         center: .center,
                         startRadius: 10,
                         endRadius: 140
                     )
                 )
                 .frame(width: 280, height: 160)
+                .scaleEffect(0.92 + clampedLevel * 0.22)
                 .blur(radius: 18)
 
             TimelineView(.animation(paused: reduceMotion)) { timeline in
@@ -566,16 +577,25 @@ struct VoiceWavelengthView: View {
                     let midY = size.height / 2
                     let width = size.width
                     let step: CGFloat = 3
+                    let maxDynamicAmplitude = Double(size.height) * 0.42
 
                     for layer in Self.layers {
                         var path = Path()
                         var x: CGFloat = 0
                         while x <= width {
                             let progress = Double(x / width)
-                            // Smooth cosine-squared envelope so waves taper to zero at both edges.
-                            let envelope = pow(sin(progress * .pi), 1.8)
+                            // Smooth envelope so waves taper cleanly to zero at both edges.
+                            let envelope = pow(sin(progress * .pi), 1.6)
+                            // Map center -> newest audio sample, edges -> recent history ripple.
+                            let distanceFromCenter = abs(progress - 0.5) * 2.0
+                            let realLevel = Self.sampleLevel(
+                                in: audioLevels,
+                                fallback: clampedLevel,
+                                distanceFromCenter: distanceFromCenter
+                            )
+                            let localAmplitude = params.idleAmplitude + realLevel * maxDynamicAmplitude
                             let angle = progress * .pi * 2 * layer.frequency + time * layer.speed * params.speed + layer.phaseOffset
-                            let y = midY + CGFloat(sin(angle) * envelope * params.amplitude * layer.amplitudeScale)
+                            let y = midY + CGFloat(sin(angle) * envelope * localAmplitude * layer.amplitudeScale)
                             if x == 0 {
                                 path.move(to: CGPoint(x: x, y: y))
                             } else {
@@ -596,22 +616,40 @@ struct VoiceWavelengthView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 220)
-        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: state)
+        .animation(.easeOut(duration: 0.15), value: state)
         .accessibilityHidden(true)
+    }
+
+    /// Reads the rolling real-audio level buffer from newest (center, distance 0)
+    /// to older samples (edges, distance 1) using linear interpolation.
+    private static func sampleLevel(
+        in levels: [CGFloat],
+        fallback: Double,
+        distanceFromCenter: Double
+    ) -> Double {
+        guard !levels.isEmpty else { return fallback }
+        if levels.count == 1 { return Double(levels[0]) }
+        let lastIndex = Double(levels.count - 1)
+        let exactIndex = max(0, min(lastIndex, lastIndex * (1.0 - distanceFromCenter)))
+        let low = Int(floor(exactIndex))
+        let high = min(levels.count - 1, low + 1)
+        let fraction = exactIndex - Double(low)
+        let interpolated = Double(levels[low]) * (1.0 - fraction) + Double(levels[high]) * fraction
+        return max(0, min(1, interpolated))
     }
 
     private static func params(
         for state: VoiceCallViewModel.SpeakingState
-    ) -> (speed: Double, amplitude: Double, tint: Color) {
+    ) -> (speed: Double, idleAmplitude: Double, tint: Color) {
         switch state {
         case .listening:
-            return (0.75, 14, .accentWarm)
+            return (0.85, 2.5, .accentWarm)
         case .thinking:
-            return (1.6, 10, .accentWarm)
+            return (1.6, 5.5, .accentWarm)
         case .assistantSpeaking:
-            return (1.35, 54, .accentWarm)
+            return (1.35, 3.0, .accentWarm)
         case .userSpeaking:
-            return (1.45, 46, .tintVoice)
+            return (1.45, 3.0, .tintVoice)
         }
     }
 }
