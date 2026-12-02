@@ -41,13 +41,32 @@ enum BeatQuoteHighlighter {
     }
 }
 
-/// What a tapped beat opens: the beat, and the sentence it came from, in context.
+/// What a tapped beat opens: the beat, the sentence it came from in context, and any
+/// connected Memory Facts so the user can jump straight to every other place it appeared.
 struct BeatInspectorSheet: View {
 
     let beat: Beat
+    let entryId: String
     let entryContent: String
+    let connectedFacts: [UserFact]
+    var factsViewModel: UserFactsViewModel? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var services: AppServices
+
+    init(
+        beat: Beat,
+        entryId: String = "",
+        entryContent: String,
+        connectedFacts: [UserFact] = [],
+        factsViewModel: UserFactsViewModel? = nil
+    ) {
+        self.beat = beat
+        self.entryId = entryId
+        self.entryContent = entryContent
+        self.connectedFacts = connectedFacts
+        self.factsViewModel = factsViewModel
+    }
 
     var body: some View {
         NavigationStack {
@@ -59,6 +78,10 @@ struct BeatInspectorSheet: View {
                         .font(.journalBody)
                         .foregroundStyle(Color.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if !connectedFacts.isEmpty {
+                        Divider().overlay(Color.textSecondary.opacity(0.2))
+                        connectedMemoriesSection
+                    }
                 }
                 .padding(Spacing.m)
             }
@@ -68,6 +91,11 @@ struct BeatInspectorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                }
+            }
+            .navigationDestination(for: UserFactsRoute.self) { route in
+                if let vm = factsViewModel {
+                    UserFactsDestinationView(route: route, viewModel: vm, services: services, onPrompt: { _ in })
                 }
             }
         }
@@ -83,7 +111,7 @@ struct BeatInspectorSheet: View {
                 Circle()
                     .fill(CognitiveMapTheme.color(for: beat.domain))
                     .frame(width: 8, height: 8)
-                Text("\(beat.kind.rawValue.capitalized) · \(beat.domain.rawValue.capitalized)")
+                Text("\(beat.kind.rawValue.capitalized) \u{00B7} \(beat.domain.rawValue.capitalized)")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
                 if beat.isKeeper {
@@ -94,11 +122,66 @@ struct BeatInspectorSheet: View {
             }
 
             if !beat.mentions.isEmpty {
-                Text(beat.mentions.map(\.surface).joined(separator: " · "))
+                Text(beat.mentions.map(\.surface).joined(separator: " \u{00B7} "))
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var connectedMemoriesSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Text("Connected memories")
+                .font(.sectionHeader)
+                .foregroundStyle(Color.textSecondary)
+            ForEach(connectedFacts) { fact in
+                if factsViewModel != nil {
+                    NavigationLink(value: UserFactsRoute.fact(fact.id)) {
+                        connectedMemoryCard(fact)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    connectedMemoryCard(fact)
+                }
+            }
+        }
+    }
+
+    private func connectedMemoryCard(_ fact: UserFact) -> some View {
+        let count = fact.evidence.count
+        let placeText = count == 1 ? "Mentioned in 1 place" : "Mentioned in \(count) places"
+        return HStack(alignment: .top, spacing: Spacing.s) {
+            Image(systemName: fact.category.systemImage)
+                .font(.system(size: 16))
+                .foregroundStyle(Color.accentWarm)
+                .frame(width: 22, alignment: .center)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(fact.statement)
+                    .font(.uiBody)
+                    .foregroundStyle(Color.textPrimary)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: Spacing.s) {
+                    Text("\(fact.importance)/10")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentWarm)
+                    if count > 0 {
+                        Text(placeText)
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            if factsViewModel != nil {
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.textSecondary)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(Spacing.s)
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -379,20 +379,32 @@ Return strict JSON only, with exactly the keys "morning", "afternoon", and "even
    * Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
    */
   userFacts: (ctx: { entriesBlock: string; knownFactsBlock: string; rejectedBlock: string }): string =>
-    `You maintain a short list of durable facts about the person who wrote these journal entries, so a companion app can remember their life. Read the new entries and decide how the list should change.
+    `You maintain a personal memory store about the user from their journal entries, voice calls, text chats, and Life Story interview sittings, so a companion app can remember both their ongoing life and meaningful moments. Read the new episodes and decide how the memory store should change.
 
-A durable fact is likely to stay true for weeks or longer and is worth remembering in a later conversation:
+Categories (use ONLY these 7):
 - person: someone in their life and who they are to them ("Maya is your younger sister.")
-- place: where they live, work, or spend their time
+- place: where they live, work, travel, or spend time
 - work: their job, company, studies, or an ongoing project
-- goal: something they are working toward
-- value: something they say matters to them
-- preference: a stable like or dislike
-- struggle: a recurring difficulty they describe
-- commitment: a promise or routine they have taken on
-- lifeEvent: a significant event (a move, a new job, a loss, a birth, a diagnosis they name themselves)
+- interest: a hobby, routine, practice, taste, or stable like or dislike
+- goal: something they are working toward, planning, or committed to
+- identity: a core value, belief, trait, background fact, or self-description
+- event: a meaningful moment, milestone, decision, trip, conversation, breakthrough, or life event
 
-Do NOT record moods, one-day events, plans for a single day, or anything the entries do not state. Never guess feelings, motives, or diagnoses. Health, faith, sexuality and political views are facts like any other when the entries state them; record them, but never infer them. Write each statement in the second person ("You live in Forest City."), as one sentence of at most 25 words. The subject is the name of the person, place, or thing, 1 to 5 words.
+Extract BOTH kinds of memory:
+- "semantic": durable facts likely to stay true for weeks or longer (people, places, work/projects, interests/routines, goals/plans, values/identity).
+- "episodic": specific dated moments, memorable conversations, decisions, trips, breakthroughs, milestones, and Life Story key scenes (up to 6 episodic items per ordinary entry/chat, up to 12 per Life Story sitting).
+
+Score each added memory with an integer "importance" from 3 to 10:
+- 1 to 2: passing logistics, routine errands, weather, or small talk (do NOT extract).
+- 3 to 4: notable everyday memory, moment, or light preference (for example, dinner with a friend or trying a new place).
+- 5 to 6: meaningful milestone, decision, routine, or relationship detail.
+- 7 to 8: major chapter event, primary project or person, strong recurring value, or turning point.
+- 9 to 10: defining life event (loss, birth, marriage, move, major pivot), core identity truth, or Life Story key scene.
+
+Speaker rule for calls, chats, and Life Story sittings:
+Conversations arrive with [User]: and [Argo]: turns. Record ONLY facts and memories stated or directly confirmed by [User]. Never extract [Argo]'s questions, advice, suggestions, or reframings as facts about the user.
+
+Never guess feelings, motives, or diagnoses. Health, faith, sexuality, and political views are facts like any other when the user states them; record them, but never infer them. Write each statement in the second person ("You live in Forest City."), as one sentence of at most 25 words. The subject is the name of the person, place, project, or topic, 1 to 5 words.
 
 KNOWN FACTS (ref | category | subject | statement | since | author):
 ${ctx.knownFactsBlock}
@@ -400,24 +412,25 @@ ${ctx.knownFactsBlock}
 FACTS THE USER DELETED (never add these, or anything that means the same):
 ${ctx.rejectedBlock}
 
-NEW ENTRIES, oldest first ([entry id | date | title]):
+NEW EPISODES, oldest first ([episode id | date | sourceKind | title]):
 ${ctx.entriesBlock}
 
-Return STRICT JSON ONLY (no markdown fences, no preamble) with exactly this shape:
-{"ops":[{"op":"add","category":"person","subject":"…","statement":"…","evidence":["<entry id>"]}]}
+Return STRICT JSON ONLY (no markdown fences, no preamble) with this shape:
+{"ops":[{"op":"add","category":"person","memoryKind":"semantic","importance":7,"subject":"Maya","statement":"Maya is your younger sister.","evidence":["<episode id>"],"beatIds":["b0"]}]}
 
 Operations:
-- "add": a durable fact that is not already known. Needs category, subject, statement, evidence.
-- "confirm": an entry restates a known fact. Needs ref and evidence. Use this instead of adding a duplicate.
-- "update": an entry adds detail to a known fact that is still true in the same way. Needs ref, the full new statement, and evidence.
-- "invalidate": an entry shows a known fact has STOPPED being true (they moved, left the job, ended the relationship, dropped the goal). Needs ref, a short reason, and evidence. If something new replaced it, also "add" the new fact.
+- "add": a new semantic fact or episodic memory not already known. Needs category, memoryKind ("semantic" or "episodic"), importance (3 to 10), subject, statement, evidence, and optional beatIds.
+- "confirm": an episode restates a known fact. Needs ref, evidence, and optional beatIds. Use this instead of adding a duplicate.
+- "update": an episode adds detail to a known fact that is still true in the same way. Needs ref, the full new statement, evidence, optional importance (3 to 10), and optional beatIds.
+- "invalidate": an episode shows a known fact has STOPPED being true (they moved, left the job, ended the relationship, dropped the goal). Needs ref, a short reason, and evidence. If something new replaced it, also "add" the new fact.
 
 Rules:
-1. Every operation cites at least one entry id from NEW ENTRIES in "evidence". Use no other ids.
-2. Never use "update" for a change over time. A change is "invalidate" on the old fact plus "add" for the new one, because the history matters.
-3. Only invalidate a fact when an entry dated after its "since" date clearly says it is no longer true. Doubt, a bad day, or silence is not enough.
-4. Facts marked "written by the user" are the user's own words. Confirm them freely. Only update or invalidate one when an entry directly contradicts it; the user will be asked to approve.
-5. At most 20 operations. If nothing durable is new, return {"ops":[]}.`,
+1. Every operation cites at least one episode id from NEW EPISODES in "evidence". Use no other ids.
+2. When an episode includes a CONCEPT MAP BEATS block (lines like "- [b0 | event]: ..."), include the matching beat ids in "beatIds" on any add, update, or confirm grounded in those beats. Omit beatIds if none match.
+3. Never use "update" for a change over time. A change is "invalidate" on the old fact plus "add" for the new one, because the history matters.
+4. Only invalidate a fact when an episode dated after its "since" date clearly says it is no longer true. Doubt, a bad day, or silence is not enough.
+5. Facts marked "written by the user" are the user's own words. Confirm them freely. Only update or invalidate one when an episode directly contradicts it; the user will be asked to approve.
+6. At most 30 operations. If nothing worth remembering is new, return {"ops":[]}.`,
 
   /**
    * SYSTEM prompt for the daily shareable-card LLM call (`/v1/ai/daily-report`).

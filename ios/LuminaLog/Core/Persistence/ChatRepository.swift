@@ -37,9 +37,29 @@ protocol ChatRepository: AnyObject {
     /// Record how far an interview sitting has got. `item` nil leaves the last
     /// question unchanged.
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws
+
+    /// One-shot fetch of all chats plus whether the snapshot was confirmed by the server.
+    func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
+
+    /// One-shot fetch of all messages for one chat, oldest first.
+    func fetchMessages(chatId: String) async throws -> [ChatMessage]
 }
 
 extension ChatRepository {
+    func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
+        for await list in chats() {
+            return (list, false)
+        }
+        return ([], false)
+    }
+
+    func fetchMessages(chatId: String) async throws -> [ChatMessage] {
+        for await list in messages(chatId: chatId) {
+            return list
+        }
+        return []
+    }
+
     /// Convenience for callers that anchor to an entry but not a Mirror reflection.
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?) async throws -> Chat {
         try await createChat(kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: nil)

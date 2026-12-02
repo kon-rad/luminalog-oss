@@ -16,6 +16,7 @@ struct VoiceCallView: View {
     let onInsufficientCredits: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var services: AppServices
 
     /// Deep near-black canvas used regardless of system appearance.
     private static let canvas = Color(red: 0.05, green: 0.045, blue: 0.04)
@@ -69,6 +70,10 @@ struct VoiceCallView: View {
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .task {
+            viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
+                guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
+                Task { await reconciler?.extractNow(episode: episode) }
+            }
             await viewModel.start()
         }
         .onDisappear {

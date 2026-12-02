@@ -64,7 +64,7 @@ const body = {
 
 const goodReply = JSON.stringify({ ops: [
   { op: 'invalidate', ref: 'f1', reason: 'You moved.', evidence: ['e1'] },
-  { op: 'add', category: 'place', subject: 'Forest City', statement: 'You live in Forest City.', evidence: ['e1'] },
+  { op: 'add', category: 'place', memoryKind: 'semantic', importance: 8, subject: 'Forest City', statement: 'You live in Forest City.', evidence: ['e1'] },
 ] })
 
 beforeEach(() => { chatCompletion.mockReset() })
@@ -79,7 +79,7 @@ describe('userFactsHandler', () => {
     expect(res.body).toEqual({
       ops: [
         { op: 'invalidate', ref: 'f1', reason: 'You moved.', evidence: ['e1'] },
-        { op: 'add', category: 'place', subject: 'Forest City', statement: 'You live in Forest City.', evidence: ['e1'] },
+        { op: 'add', category: 'place', memoryKind: 'semantic', importance: 8, subject: 'Forest City', statement: 'You live in Forest City.', evidence: ['e1'] },
       ],
       model: 'mock-model',
     })

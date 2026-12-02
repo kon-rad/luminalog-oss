@@ -189,12 +189,30 @@ final class AppServices: ObservableObject {
         let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()
         self.userFacts = resolvedUserFacts
         if let extractor = ai as? UserFactExtracting {
-            self.userFactReconciler = UserFactReconciler(
+            let reconciler = UserFactReconciler(
                 extractor: extractor,
                 repository: resolvedUserFacts,
                 loadEntries: { [journals] in try await journals.fetchAllEntriesWithSource() },
+                loadChats: { [chats] in
+                    let (allChats, isFromServer) = try await chats.fetchAllChatsWithSource()
+                    var pairs: [(Chat, [ChatMessage])] = []
+                    pairs.reserveCapacity(allChats.count)
+                    for chat in allChats {
+                        let msgs = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
+                        pairs.append((chat, msgs))
+                    }
+                    return (pairs, isFromServer)
+                },
                 hasConsent: { [consentStore] in consentStore.hasConsentedAI }
             )
+            self.userFactReconciler = reconciler
+            entryAIGenerator.onEntryFinalized = { [weak reconciler] entry in
+                guard let episode = UserFactPlanner.episode(from: entry, requireSettled: false) else { return }
+                Task { await reconciler?.extractNow(episode: episode) }
+            }
+            entryAIGenerator.onMapGenerated = { [weak reconciler] entry in
+                Task { await reconciler?.linkBeats(for: entry) }
+            }
         } else {
             self.userFactReconciler = nil
         }

@@ -5,6 +5,8 @@ import SwiftUI
 struct ChatView: View {
 
     @StateObject private var viewModel: ChatViewModel
+    @EnvironmentObject private var services: AppServices
+    @Environment(\.scenePhase) private var scenePhase
 
     private let journalTitle: String?
 
@@ -72,6 +74,12 @@ struct ChatView: View {
         }
         .onDisappear {
             viewModel.stopDictation()
+            viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+            }
         }
         .alert("Microphone access needed", isPresented: $viewModel.showDictationDeniedAlert) {
             Button("OK", role: .cancel) {}

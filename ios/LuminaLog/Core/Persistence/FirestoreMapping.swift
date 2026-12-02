@@ -716,6 +716,7 @@ extension UserFact {
     static let subjectContext = "userFacts.subject"
     static let statementContext = "userFacts.statement"
     static let proposalContext = "userFacts.proposal"
+    static let metaContext = "userFacts.meta"
 
     /// Proposal JSON uses epoch milliseconds so a non-Swift reader can parse it.
     private static let proposalEncoder: JSONEncoder = {
@@ -730,17 +731,20 @@ extension UserFact {
         return decoder
     }()
 
-    /// Decrypts `category`, `subject` and `statement` (required) and `proposal` (optional:
-    /// a proposal that fails to open or decode is dropped, the fact still loads).
+    /// Decrypts `category`, `subject` and `statement` (required), plus optional `proposal`
+    /// and `meta` (if absent or undecodable, clean v1 defaults are used).
     init(firestore data: [String: Any], id: String, cipher: FieldCipher) throws {
-        guard let category = UserFactCategory(rawValue: try cipher.opened(data["category"], Self.categoryContext)) else {
+        guard let category = UserFactCategory.decodeMigrating(try cipher.opened(data["category"], Self.categoryContext)) else {
             throw MappingDecryptionError.missingField("userFacts.category")
         }
         guard let status = (data["status"] as? String).flatMap(UserFactStatus.init(rawValue:)) else {
             throw MappingDecryptionError.missingField("userFacts.status")
         }
+        let userAuthored = data["userAuthored"] as? Bool ?? false
         let proposal = (try? cipher.openedIfPresent(data["proposal"], Self.proposalContext))
             .flatMap { json in try? Self.proposalDecoder.decode(UserFactProposal.self, from: Data(json.utf8)) }
+        let meta = (try? cipher.openedIfPresent(data["meta"], Self.metaContext))
+            .flatMap { json in try? JSONDecoder().decode(UserFactMeta.self, from: Data(json.utf8)) }
         self.init(
             id: id,
             category: category,
@@ -748,7 +752,7 @@ extension UserFact {
             statement: try cipher.opened(data["statement"], Self.statementContext),
             status: status,
             origin: (data["origin"] as? String).flatMap(UserFactOrigin.init(rawValue:)) ?? .extracted,
-            userAuthored: data["userAuthored"] as? Bool ?? false,
+            userAuthored: userAuthored,
             evidence: data["evidence"] as? [String] ?? [],
             firstObservedAt: timestamp(data["firstObservedAt"]) ?? .distantPast,
             lastConfirmedAt: timestamp(data["lastConfirmedAt"]) ?? .distantPast,
@@ -759,17 +763,23 @@ extension UserFact {
             createdAt: timestamp(data["createdAt"]) ?? .distantPast,
             updatedAt: timestamp(data["updatedAt"]) ?? .distantPast,
             model: data["model"] as? String ?? "",
-            promptVersion: data["promptVersion"] as? Int ?? 0
+            promptVersion: data["promptVersion"] as? Int ?? 0,
+            memoryKind: meta?.memoryKind ?? .semantic,
+            importance: meta?.importance ?? (userAuthored ? 8 : 5),
+            beatLinks: meta?.beatLinks ?? []
         )
     }
 
     /// The document body for `userFacts/{uid}/facts/{id}`, written with `setData` (a
     /// full replace, so a cleared proposal or end date really disappears).
     func firestoreData(cipher: FieldCipher) throws -> [String: Any] {
+        let meta = UserFactMeta(v: 1, memoryKind: memoryKind, importance: importance, beatLinks: beatLinks)
+        let metaJson = String(decoding: try JSONEncoder().encode(meta), as: UTF8.self)
         var data: [String: Any] = [
             "category": try cipher.sealed(category.rawValue, Self.categoryContext),
             "subject": try cipher.sealed(subject, Self.subjectContext),
             "statement": try cipher.sealed(statement, Self.statementContext),
+            "meta": try cipher.sealed(metaJson, Self.metaContext),
             "status": status.rawValue,
             "origin": origin.rawValue,
             "userAuthored": userAuthored,

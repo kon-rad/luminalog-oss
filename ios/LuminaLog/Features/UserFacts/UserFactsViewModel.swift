@@ -8,6 +8,13 @@ final class UserFactsViewModel: ObservableObject {
 
     enum LoadState: Equatable { case loading, loaded, failed }
 
+    enum MemoryFilter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case facts = "Facts"
+        case memories = "Memories"
+        var id: String { rawValue }
+    }
+
     struct Section: Identifiable, Equatable {
         let category: UserFactCategory
         let facts: [UserFact]
@@ -20,11 +27,16 @@ final class UserFactsViewModel: ObservableObject {
     }
 
     struct Source: Identifiable, Equatable {
-        /// The entry id.
-        let id: String
+        let ref: EvidenceRef
         let title: String
-        /// nil when the entry has been deleted.
+        let subtitle: String?
+        /// nil when the underlying entry or chat has been deleted.
         let date: Date?
+        let hasCognitiveMap: Bool
+        let linkedBeatText: String?
+        let journalTitle: String?
+
+        var id: String { ref.encoded }
         var exists: Bool { date != nil }
     }
 
@@ -33,10 +45,12 @@ final class UserFactsViewModel: ObservableObject {
     @Published private(set) var learning = true
     @Published private(set) var progress: Progress?
     @Published private(set) var hasEntries = false
+    @Published var filter: MemoryFilter = .all
     @Published var errorMessage: String?
 
     private let repository: UserFactRepository
     private let loadEntries: @MainActor () async throws -> [JournalEntry]
+    private let loadChats: @MainActor () async throws -> [Chat]
     private let consent: @MainActor () -> Bool
     private let reconcile: @MainActor () async -> Int
     /// Tells a run in flight to stop writing (`UserFactReconciler.pause()`).
@@ -44,11 +58,13 @@ final class UserFactsViewModel: ObservableObject {
     private let now: @MainActor () -> Date
     private let makeId: () -> String
     private var entriesById: [String: JournalEntry] = [:]
+    private var chatsById: [String: Chat] = [:]
     private var didStart = false
 
     init(
         repository: UserFactRepository,
         loadEntries: @escaping @MainActor () async throws -> [JournalEntry],
+        loadChats: @escaping @MainActor () async throws -> [Chat] = { [] },
         hasConsent: @escaping @MainActor () -> Bool,
         reconcile: @escaping @MainActor () async -> Int,
         pauseLearning: @escaping @MainActor () -> Void = {},
@@ -57,6 +73,7 @@ final class UserFactsViewModel: ObservableObject {
     ) {
         self.repository = repository
         self.loadEntries = loadEntries
+        self.loadChats = loadChats
         self.consent = hasConsent
         self.reconcile = reconcile
         self.pauseLearning = pauseLearning
@@ -71,6 +88,7 @@ final class UserFactsViewModel: ObservableObject {
         self.init(
             repository: services.userFacts,
             loadEntries: { [journals = services.journals] in try await journals.fetchAllEntries() },
+            loadChats: { [chats = services.chats] in try await chats.fetchAllChatsWithSource().chats },
             hasConsent: { [consentStore = services.consentStore] in consentStore.hasConsentedAI },
             reconcile: { await reconciler?.run(budget: UserFactReconciler.screenBudget, force: true).batches ?? 0 },
             pauseLearning: { reconciler?.pause() }
@@ -80,10 +98,23 @@ final class UserFactsViewModel: ObservableObject {
     var hasConsent: Bool { consent() }
 
     var sections: [Section] {
-        UserFactCategory.allCases.compactMap { category in
+        let currentNow = now()
+        return UserFactCategory.allCases.compactMap { category in
             let list = facts
-                .filter { $0.status == .active && $0.category == category }
-                .sorted { $0.lastConfirmedAt > $1.lastConfirmedAt }
+                .filter { fact in
+                    guard fact.status == .active && fact.category == category else { return false }
+                    switch filter {
+                    case .all: return true
+                    case .facts: return fact.memoryKind == .semantic
+                    case .memories: return fact.memoryKind == .episodic
+                    }
+                }
+                .sorted { lhs, rhs in
+                    let li = lhs.effectiveImportance(now: currentNow)
+                    let ri = rhs.effectiveImportance(now: currentNow)
+                    if li != ri { return li > ri }
+                    return lhs.lastConfirmedAt > rhs.lastConfirmedAt
+                }
             return list.isEmpty ? nil : Section(category: category, facts: list)
         }
     }
@@ -102,11 +133,81 @@ final class UserFactsViewModel: ObservableObject {
 
     func fact(id: String) -> UserFact? { facts.first { $0.id == id } }
 
-    /// The entries a fact rests on, newest first.
+    /// The sources a fact rests on (journal entries, voice calls, text chats, Life Story
+    /// sittings), newest first.
     func sources(for fact: UserFact) -> [Source] {
-        fact.evidence.reversed().map { id in
-            guard let entry = entriesById[id] else { return Source(id: id, title: "Entry deleted", date: nil) }
-            return Source(id: id, title: entry.title.isEmpty ? "Untitled" : entry.title, date: entry.createdAt)
+        fact.evidence.reversed().map { raw in
+            let ref = EvidenceRef(encoded: raw)
+            switch ref.kind {
+            case .journal:
+                guard let entry = entriesById[ref.id] else {
+                    return Source(ref: ref, title: "Entry deleted", subtitle: nil, date: nil,
+                                  hasCognitiveMap: false, linkedBeatText: nil, journalTitle: nil)
+                }
+                let hasMap = entry.cognitiveMap?.map.drawnBeats.isEmpty == false
+                let explicitBeat = fact.beatLinks.first { $0.entryId == entry.id }?.beatText
+                let fallbackBeat = explicitBeat ?? (hasMap ? FactBeatLinker.matchingBeats(for: fact, in: entry).first?.text : nil)
+                return Source(
+                    ref: ref,
+                    title: entry.title.isEmpty ? "Untitled" : entry.title,
+                    subtitle: nil,
+                    date: entry.createdAt,
+                    hasCognitiveMap: hasMap,
+                    linkedBeatText: fallbackBeat,
+                    journalTitle: nil
+                )
+
+            case .voiceCall:
+                guard let chat = chatsById[ref.id] else {
+                    return Source(ref: ref, title: "Voice call deleted", subtitle: nil, date: nil,
+                                  hasCognitiveMap: false, linkedBeatText: nil, journalTitle: nil)
+                }
+                return Source(
+                    ref: ref,
+                    title: chat.title.isEmpty ? "Voice call" : chat.title,
+                    subtitle: nil,
+                    date: chat.createdAt,
+                    hasCognitiveMap: false,
+                    linkedBeatText: nil,
+                    journalTitle: chat.journalTitle
+                )
+
+            case .textChat:
+                guard let chat = chatsById[ref.id] else {
+                    return Source(ref: ref, title: "Chat deleted", subtitle: nil, date: nil,
+                                  hasCognitiveMap: false, linkedBeatText: nil, journalTitle: nil)
+                }
+                return Source(
+                    ref: ref,
+                    title: chat.title.isEmpty ? "Text chat" : chat.title,
+                    subtitle: chat.journalTitle,
+                    date: chat.createdAt,
+                    hasCognitiveMap: false,
+                    linkedBeatText: nil,
+                    journalTitle: chat.journalTitle
+                )
+
+            case .lifeStory:
+                guard let chat = chatsById[ref.id] else {
+                    return Source(ref: ref, title: "Life story deleted", subtitle: nil, date: nil,
+                                  hasCognitiveMap: false, linkedBeatText: nil, journalTitle: nil)
+                }
+                let title: String
+                if let section = chat.interviewSection, !section.isEmpty {
+                    title = "Life story \u{00B7} Part \(section)"
+                } else {
+                    title = chat.title.isEmpty ? "Life story" : chat.title
+                }
+                return Source(
+                    ref: ref,
+                    title: title,
+                    subtitle: nil,
+                    date: chat.createdAt,
+                    hasCognitiveMap: false,
+                    linkedBeatText: nil,
+                    journalTitle: nil
+                )
+            }
         }
     }
 
@@ -130,15 +231,19 @@ final class UserFactsViewModel: ObservableObject {
             let all = try await repository.all()
             let state = try await repository.state()
             let entries = (try? await loadEntries()) ?? []
+            let chats = (try? await loadChats()) ?? []
             entriesById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            chatsById = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             facts = all
             learning = state.learning
-            hasEntries = !entries.isEmpty
-            // Only what the reader will read (settled, not empty) counts, and a skipped
-            // entry is done, so the line can finish.
+            hasEntries = !entries.isEmpty || !chats.isEmpty
             let date = now()
             let readable = entries.filter { UserFactPlanner.isEligible($0, now: date) }
-            let read = readable.filter { state.processed[$0.id] != nil || state.skipped[$0.id] != nil }.count
+            let read = readable.filter { entry in
+                let ref = EvidenceRef(kind: .journal, id: entry.id)
+                return UserFactPlanner.storedStamp(for: ref, in: state.processed) != nil
+                    || UserFactPlanner.storedStamp(for: ref, in: state.skipped) != nil
+            }.count
             progress = (learning && read < readable.count) ? Progress(read: read, total: readable.count) : nil
             loadState = .loaded
         } catch {
@@ -148,23 +253,41 @@ final class UserFactsViewModel: ObservableObject {
 
     // MARK: - Edits (all authoritative)
 
-    func add(category: UserFactCategory, subject: String, statement: String, validFrom: Date?) async {
+    func add(
+        category: UserFactCategory,
+        subject: String,
+        statement: String,
+        validFrom: Date?,
+        importance: Int = 8,
+        memoryKind: UserFactMemoryKind = .semantic
+    ) async {
         let stamp = now()
         await persist(UserFact(
             id: makeId(), category: category, subject: Self.clean(subject), statement: Self.clean(statement),
             status: .active, origin: .user, userAuthored: true, evidence: [],
             firstObservedAt: stamp, lastConfirmedAt: stamp, validFrom: validFrom, validTo: nil,
             supersededBy: nil, proposal: nil, createdAt: stamp, updatedAt: stamp,
-            model: "", promptVersion: UserFactPlanner.promptVersion
+            model: "", promptVersion: UserFactPlanner.promptVersion,
+            memoryKind: memoryKind, importance: max(1, min(10, importance)), beatLinks: []
         ))
     }
 
-    func edit(_ fact: UserFact, category: UserFactCategory, subject: String, statement: String, validFrom: Date?) async {
+    func edit(
+        _ fact: UserFact,
+        category: UserFactCategory,
+        subject: String,
+        statement: String,
+        validFrom: Date?,
+        importance: Int? = nil,
+        memoryKind: UserFactMemoryKind? = nil
+    ) async {
         var changed = fact
         changed.category = category
         changed.subject = Self.clean(subject)
         changed.statement = Self.clean(statement)
         changed.validFrom = validFrom
+        if let importance { changed.importance = max(1, min(10, importance)) }
+        if let memoryKind { changed.memoryKind = memoryKind }
         await persist(authored(changed))
     }
 
@@ -224,9 +347,6 @@ final class UserFactsViewModel: ObservableObject {
         if on { await start() }
     }
 
-    /// Hard-deletes every fact, tombstones included, resets what has been read, and
-    /// turns learning off so nothing comes back until the user turns it on. Learning goes
-    /// off first (in this process and in the store), so a run can't refill the facts.
     func forgetEverything() async {
         pauseLearning()
         do {
@@ -243,8 +363,6 @@ final class UserFactsViewModel: ObservableObject {
 
     // MARK: - Private
 
-    /// Marks a change as the user's: authoritative from now on, and any pending
-    /// proposal is answered by it.
     private func authored(_ fact: UserFact) -> UserFact {
         var changed = fact
         changed.userAuthored = true

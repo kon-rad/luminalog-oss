@@ -4,7 +4,20 @@ import Foundation
 /// `USER_FACT_CATEGORIES` in `server/src/services/userFacts.ts`. `allCases` order is
 /// the section order on screen.
 enum UserFactCategory: String, Codable, CaseIterable, Sendable {
-    case person, place, work, goal, value, preference, struggle, commitment, lifeEvent
+    case person, place, work, interest, goal, identity, event
+
+    /// Decodes both canonical v2 categories and legacy v1 raw strings so
+    /// already-encrypted Firestore documents never fail to open.
+    static func decodeMigrating(_ raw: String) -> UserFactCategory? {
+        if let current = UserFactCategory(rawValue: raw) { return current }
+        switch raw {
+        case "struggle", "lifeEvent": return .event
+        case "commitment":            return .goal
+        case "preference":            return .interest
+        case "value":                 return .identity
+        default:                      return nil
+        }
+    }
 
     /// Section title in "What Argo knows".
     var label: String {
@@ -12,12 +25,10 @@ enum UserFactCategory: String, Codable, CaseIterable, Sendable {
         case .person: return "People"
         case .place: return "Places"
         case .work: return "Work and projects"
-        case .goal: return "Goals"
-        case .value: return "Values"
-        case .preference: return "Preferences"
-        case .struggle: return "Struggles"
-        case .commitment: return "Commitments"
-        case .lifeEvent: return "Life events"
+        case .interest: return "Interests and routines"
+        case .goal: return "Goals and plans"
+        case .identity: return "Values and identity"
+        case .event: return "Moments and events"
         }
     }
 
@@ -27,12 +38,10 @@ enum UserFactCategory: String, Codable, CaseIterable, Sendable {
         case .person: return "Person"
         case .place: return "Place"
         case .work: return "Work or project"
-        case .goal: return "Goal"
-        case .value: return "Value"
-        case .preference: return "Preference"
-        case .struggle: return "Struggle"
-        case .commitment: return "Commitment"
-        case .lifeEvent: return "Life event"
+        case .interest: return "Interest or routine"
+        case .goal: return "Goal or plan"
+        case .identity: return "Value or identity"
+        case .event: return "Moment or event"
         }
     }
 
@@ -41,14 +50,106 @@ enum UserFactCategory: String, Codable, CaseIterable, Sendable {
         case .person: return "person.2"
         case .place: return "mappin.and.ellipse"
         case .work: return "briefcase"
+        case .interest: return "sparkles"
         case .goal: return "flag"
-        case .value: return "heart"
-        case .preference: return "hand.thumbsup"
-        case .struggle: return "cloud.rain"
-        case .commitment: return "checkmark.seal"
-        case .lifeEvent: return "star"
+        case .identity: return "heart"
+        case .event: return "star"
         }
     }
+}
+
+/// Which source produced an evidence reference.
+enum MemorySourceKind: String, Codable, Hashable, Sendable {
+    case journal
+    case voiceCall
+    case textChat
+    case lifeStory
+
+    var label: String {
+        switch self {
+        case .journal: return "Journal"
+        case .voiceCall: return "Voice call"
+        case .textChat: return "Text chat"
+        case .lifeStory: return "Life story"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .journal: return "book.closed"
+        case .voiceCall: return "phone.fill"
+        case .textChat: return "bubble.left.and.bubble.right"
+        case .lifeStory: return "person.wave.2"
+        }
+    }
+}
+
+/// Typed reference stored in `UserFact.evidence`. Bare v1 `<entryId>` strings
+/// decode as `.journal` for full backward compatibility.
+struct EvidenceRef: Hashable, Codable, Sendable {
+    let kind: MemorySourceKind
+    let id: String
+
+    var encoded: String {
+        switch kind {
+        case .journal:   return "journal:\(id)"
+        case .voiceCall: return "call:\(id)"
+        case .textChat:  return "chat:\(id)"
+        case .lifeStory: return "lifeStory:\(id)"
+        }
+    }
+
+    init(kind: MemorySourceKind, id: String) {
+        self.kind = kind
+        self.id = id
+    }
+
+    init(encoded: String) {
+        if encoded.hasPrefix("journal:") {
+            self.kind = .journal
+            self.id = String(encoded.dropFirst("journal:".count))
+        } else if encoded.hasPrefix("call:") {
+            self.kind = .voiceCall
+            self.id = String(encoded.dropFirst("call:".count))
+        } else if encoded.hasPrefix("chat:") {
+            self.kind = .textChat
+            self.id = String(encoded.dropFirst("chat:".count))
+        } else if encoded.hasPrefix("lifeStory:") {
+            self.kind = .lifeStory
+            self.id = String(encoded.dropFirst("lifeStory:".count))
+        } else {
+            // Backward compatibility: v1 facts stored bare journal entry IDs.
+            self.kind = .journal
+            self.id = encoded
+        }
+    }
+}
+
+enum UserFactMemoryKind: String, Codable, CaseIterable, Sendable {
+    case semantic
+    case episodic
+
+    var label: String {
+        switch self {
+        case .semantic: return "Durable fact"
+        case .episodic: return "Key memory"
+        }
+    }
+}
+
+/// Explicit link from a `UserFact` to a beat inside a journal entry's CognitiveMap.
+struct FactBeatLink: Codable, Hashable, Sendable {
+    var entryId: String
+    var beatId: String
+    var beatText: String
+}
+
+/// Sealed v2 metadata blob stored under AAD `userFacts.meta`.
+struct UserFactMeta: Codable, Equatable, Sendable {
+    var v: Int = 1
+    var memoryKind: UserFactMemoryKind = .semantic
+    var importance: Int = 5
+    var beatLinks: [FactBeatLink] = []
 }
 
 enum UserFactStatus: String, Codable, Sendable {
@@ -77,8 +178,9 @@ struct UserFactProposal: Codable, Equatable, Sendable {
 }
 
 /// One stored fact, decrypted. Firestore doc `userFacts/{uid}/facts/{id}`; `category`,
-/// `subject`, `statement` and `proposal` are sealed, the rest is plaintext metadata. Mapping lives
-/// in `FirestoreMapping.swift`. Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md.
+/// `subject`, `statement`, `proposal`, and `meta` are sealed, the rest is plaintext metadata.
+/// Mapping lives in `FirestoreMapping.swift`.
+/// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 struct UserFact: Identifiable, Equatable, Sendable {
     let id: String
     var category: UserFactCategory
@@ -91,9 +193,9 @@ struct UserFact: Identifiable, Equatable, Sendable {
     /// True once the user created, edited, ended, restored, deleted or accepted a change
     /// to it. Extraction may then only add evidence or leave a proposal.
     var userAuthored: Bool
-    /// Entry ids this rests on, oldest first, newest 20 kept.
+    /// Typed source refs (`journal:...`, `call:...`, `chat:...`, `lifeStory:...`, or legacy bare entry ids).
     var evidence: [String]
-    /// Earliest and latest cited entry (creation time for a fact the user added).
+    /// Earliest and latest cited episode (creation time for a fact the user added).
     var firstObservedAt: Date
     var lastConfirmedAt: Date
     /// When it was true in the user's life. nil `validFrom` = unknown; nil `validTo` = still true.
@@ -106,15 +208,51 @@ struct UserFact: Identifiable, Equatable, Sendable {
     var updatedAt: Date
     var model: String
     var promptVersion: Int
+    var memoryKind: UserFactMemoryKind = .semantic
+    var importance: Int = 5
+    var beatLinks: [FactBeatLink] = []
+
+    var evidenceRefs: [EvidenceRef] {
+        evidence.map(EvidenceRef.init(encoded:))
+    }
+
+    /// Deterministic local salience score (`0.0...1.0`) combining extraction importance,
+    /// reinforcement, cross-source diversity, concept-map linkage, user authorship,
+    /// and gentle decay for low-importance episodic memories.
+    func effectiveImportance(now: Date = Date()) -> Double {
+        let base = Double(max(1, min(10, importance)) - 1) / 9.0
+        let refs = evidenceRefs
+        let reinforce = min(log2(1.0 + Double(refs.count)) / 3.0, 1.0)
+        let distinctKinds = Set(refs.map(\.kind)).count
+        let crossSource = min(Double(max(0, distinctKinds - 1)) / 2.0, 1.0)
+        let mapLinkBoost = beatLinks.isEmpty ? 0.0 : 1.0
+        let userBoost = userAuthored ? 1.0 : 0.0
+
+        let days = max(0.0, now.timeIntervalSince(lastConfirmedAt) / 86_400.0)
+        let decay = (memoryKind == .episodic && importance <= 5) ? exp(-days / 120.0) : 1.0
+
+        return decay * (
+            0.44 * base
+          + 0.18 * reinforce
+          + 0.12 * crossSource
+          + 0.10 * mapLinkBoost
+          + 0.16 * userBoost
+        )
+    }
+
+    /// True if this fact cites the given journal entry id (whether bare or `journal:`-prefixed).
+    func citesJournal(entryId: String) -> Bool {
+        evidenceRefs.contains { $0.kind == .journal && $0.id == entryId }
+    }
 }
 
 /// Plaintext bookkeeping at `userFacts/{uid}/state/extraction`.
 struct UserFactExtractionState: Equatable, Sendable {
-    /// Entry id to the stamp (`contentEditedAt ?? createdAt`, ms) it was read at.
+    /// Episode id to the stamp (ms) it was read at.
     var processed: [String: Int64] = [:]
-    /// Failed batches that included the entry. Solo at 2, skipped at 4.
+    /// Failed batches that included the episode. Solo at 2, skipped at 4.
     var failures: [String: Int] = [:]
-    /// Entry id to the stamp it was given up at. Retried once it is edited.
+    /// Episode id to the stamp it was given up at. Retried once it changes.
     var skipped: [String: Int64] = [:]
     /// "Learn from my journal".
     var learning: Bool = true
@@ -123,13 +261,37 @@ struct UserFactExtractionState: Equatable, Sendable {
 
 // MARK: - Wire contract (POST /v1/ai/user-facts)
 
-/// One entry in the request. PLAINTEXT, built on device; the server forgets it.
+struct EpisodeBeatHintInput: Encodable, Equatable, Sendable {
+    let id: String
+    let text: String
+    let kind: String
+}
+
+/// One episode in the request. PLAINTEXT, built on device; the server forgets it.
 struct UserFactsEntryInput: Encodable, Equatable, Sendable {
     let id: String
-    /// Local `yyyy-MM-dd`, a hint for the model. Stored dates come from `createdAt`.
+    let sourceKind: String?
+    /// Local `yyyy-MM-dd`, a hint for the model. Stored dates come from episode `date`.
     let date: String
     let title: String
     let text: String
+    let beats: [EpisodeBeatHintInput]?
+
+    init(
+        id: String,
+        sourceKind: String? = nil,
+        date: String,
+        title: String,
+        text: String,
+        beats: [EpisodeBeatHintInput]? = nil
+    ) {
+        self.id = id
+        self.sourceKind = sourceKind
+        self.date = date
+        self.title = title
+        self.text = text
+        self.beats = beats
+    }
 }
 
 struct KnownFactInput: Encodable, Equatable, Sendable {
@@ -160,10 +322,13 @@ struct UserFactOperation: Decodable, Equatable, Sendable {
     let op: String
     var ref: String? = nil
     var category: String? = nil
+    var memoryKind: String? = nil
+    var importance: Int? = nil
     var subject: String? = nil
     var statement: String? = nil
     var reason: String? = nil
     let evidence: [String]
+    var beatIds: [String]? = nil
 }
 
 struct UserFactsResponse: Decodable, Equatable, Sendable {

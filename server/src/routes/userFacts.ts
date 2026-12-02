@@ -39,9 +39,16 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       knownFactsBlock: buildKnownFactsBlock(parsed.facts),
       rejectedBlock: buildRejectedBlock(parsed.rejected),
     })
+    const beatIdsByEntry = new Map<string, Set<string>>()
+    for (const entry of parsed.entries) {
+      if (entry.beats && entry.beats.length > 0) {
+        beatIdsByEntry.set(entry.id, new Set(entry.beats.map(b => b.id)))
+      }
+    }
     const ctx = {
       entryIds: new Set(parsed.entries.map(e => e.id)),
       refs: new Set(parsed.facts.map(f => f.ref)),
+      beatIdsByEntry,
     }
     let ops = parseUserFactOps(await complete(systemPrompt), ctx)
     if (!ops) ops = parseUserFactOps(await complete(systemPrompt), ctx)

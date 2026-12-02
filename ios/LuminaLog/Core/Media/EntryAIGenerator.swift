@@ -24,6 +24,11 @@ final class EntryAIGenerator {
     private let ai: AIService
     private let backgroundActivity: BackgroundActivityGranting
 
+    /// Optional hook called when an entry finishes generating a CognitiveMap.
+    var onMapGenerated: (@MainActor (JournalEntry) -> Void)?
+    /// Optional hook called when an entry finishes finalizing with non-empty content.
+    var onEntryFinalized: (@MainActor (JournalEntry) -> Void)?
+
     /// Entries with a generation currently in flight, so the pipeline + sweep (or a
     /// repeated ensure) can't fire a second `/entry-ai` call for the same entry.
     /// Claimed synchronously before the first `await`, so concurrent `ensureAI` calls
@@ -153,6 +158,9 @@ final class EntryAIGenerator {
             try await backgroundActivity.run("entry-map-generation") {
                 let map = try await self.ai.generateEntryMap(journalId: entryID)
                 try await self.journals.updateCognitiveMap(id: entryID, map: map)
+                var updated = entry
+                updated.cognitiveMap = map
+                self.onMapGenerated?(updated)
             }
             return true
         } catch {

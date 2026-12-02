@@ -1,11 +1,9 @@
 import Foundation
 import OSLog
 
-/// Keeps "What Argo knows" caught up with the journal. Client-driven because the server
-/// is zero-knowledge (ADR-0073). Each run: load, prune evidence of deleted entries, then
-/// ask `UserFactPlanner` for the next chronological batch, send it, apply the ops with
-/// `UserFactMerger` to a FRESH read of the facts, save, repeat until the budget or the
-/// backlog runs out. Unfinished work waits for the next run, which paces the backfill.
+/// Keeps "What Argo knows" caught up with journals, voice calls, text chats, and Life Story
+/// sittings. Client-driven because the server is zero-knowledge (ADR-0073).
+/// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 @MainActor
 final class UserFactReconciler {
 
@@ -29,10 +27,8 @@ final class UserFactReconciler {
 
     private let extractor: UserFactExtracting
     private let repository: UserFactRepository
-    /// All entries, plus whether the read was confirmed by the server (not the offline
-    /// cache, no undecodable docs dropped). Pruning trusts only a server-confirmed list;
-    /// extraction runs regardless, since a cache read still yields real content.
     private let loadEntries: @MainActor () async throws -> (entries: [JournalEntry], isFromServer: Bool)
+    private let loadChats: (@MainActor () async throws -> (chats: [(Chat, [ChatMessage])], isFromServer: Bool))?
     private let hasConsent: @MainActor () -> Bool
     private let isEnabled: @MainActor () -> Bool
     private let timeZone: @MainActor () -> TimeZone
@@ -40,17 +36,16 @@ final class UserFactReconciler {
     private let makeId: () -> String
 
     private var inFlight: Task<RunResult, Never>?
+    private var immediateInFlight: Set<EvidenceRef> = []
     private var lastRunAt: Date?
     private var notEntitledUntil: Date?
-    /// Bumped by `pause()`. A run records it at the start and stops before any write
-    /// once it has changed, so a same-process "Forget everything" or pause that lands
-    /// between the run's re-read and its saves is never undone.
     private var pauseEpoch = 0
 
     init(
         extractor: UserFactExtracting,
         repository: UserFactRepository,
         loadEntries: @escaping @MainActor () async throws -> (entries: [JournalEntry], isFromServer: Bool),
+        loadChats: (@MainActor () async throws -> (chats: [(Chat, [ChatMessage])], isFromServer: Bool))? = nil,
         hasConsent: @escaping @MainActor () -> Bool,
         isEnabled: @escaping @MainActor () -> Bool = { DevFlags.userFacts },
         timeZone: @escaping @MainActor () -> TimeZone = { .current },
@@ -60,6 +55,7 @@ final class UserFactReconciler {
         self.extractor = extractor
         self.repository = repository
         self.loadEntries = loadEntries
+        self.loadChats = loadChats
         self.hasConsent = hasConsent
         self.isEnabled = isEnabled
         self.timeZone = timeZone
@@ -71,6 +67,97 @@ final class UserFactReconciler {
     /// before it writes. A run in flight stops without writing anything more.
     func pause() {
         pauseEpoch += 1
+    }
+
+    /// Immediate single-episode extraction (journal finalize, voice call / Life Story end,
+    /// text chat settle). Deduplicated by `episode.ref`, bypasses 30-min throttle.
+    @discardableResult
+    func extractNow(episode: MemoryEpisode) async -> RunResult {
+        var result = RunResult()
+        guard isEnabled() else { result.skipped = .disabled; return result }
+        guard hasConsent() else { result.skipped = .noConsent; return result }
+        let startedAt = now()
+        if let until = notEntitledUntil, startedAt < until { result.skipped = .notEntitled; return result }
+        guard !immediateInFlight.contains(episode.ref) else { return result }
+        immediateInFlight.insert(episode.ref)
+        defer { immediateInFlight.remove(episode.ref) }
+
+        let epoch = pauseEpoch
+        var isPaused: Bool { pauseEpoch != epoch }
+
+        let facts: [UserFact]
+        let state: UserFactExtractionState
+        do {
+            facts = try await repository.all()
+            state = try await repository.state()
+        } catch {
+            result.aborted = true
+            return result
+        }
+        guard state.learning, !isPaused else { result.skipped = .paused; return result }
+        if UserFactPlanner.storedStamp(for: episode.ref, in: state.processed) == episode.stamp {
+            return result
+        }
+
+        let batch = UserFactPlanner.singleEpisodeBatch(
+            episode: episode, facts: facts, now: now(), timeZone: timeZone()
+        )
+        let response: UserFactsResponse
+        do {
+            response = try await extractor.extractUserFacts(batch.request)
+        } catch {
+            if Self.isNotEntitled(error) {
+                notEntitledUntil = now().addingTimeInterval(Self.notEntitledBackoff)
+            }
+            Self.logger.error("user facts: immediate extract failed for \(episode.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            result.failed = 1
+            result.aborted = true
+            return result
+        }
+
+        do {
+            let fresh = try await repository.all()
+            var latestState = try await repository.state()
+            guard latestState.learning, !isPaused else { result.skipped = .paused; return result }
+            let outcome = UserFactMerger.apply(
+                response.ops, to: fresh, batch: batch, model: response.model,
+                now: Self.wholeMillis(now()), makeId: makeId
+            )
+            for fact in outcome.upserts {
+                guard !isPaused else { result.skipped = .paused; return result }
+                try await repository.save(fact)
+            }
+            guard !isPaused else { result.skipped = .paused; return result }
+            for (id, stamp) in batch.stamps {
+                latestState.processed[id] = stamp
+                latestState.failures[id] = nil
+            }
+            latestState.promptVersion = UserFactPlanner.promptVersion
+            try await repository.saveExtractionProgress(latestState)
+            result.batches = 1
+            result.added = outcome.added
+        } catch {
+            Self.logger.error("user facts: immediate save failed: \(error.localizedDescription, privacy: .public)")
+            result.aborted = true
+        }
+        return result
+    }
+
+    /// Runs deterministic client-side beat linking when a CognitiveMap finishes generating
+    /// for a journal entry that already has citing `UserFact`s.
+    func linkBeats(for entry: JournalEntry) async {
+        guard isEnabled(), entry.cognitiveMap != nil else { return }
+        let epoch = pauseEpoch
+        do {
+            let facts = try await repository.all()
+            let updated = FactBeatLinker.linkFacts(facts, to: entry, now: Self.wholeMillis(now()))
+            for fact in updated {
+                guard pauseEpoch == epoch else { return }
+                try await repository.save(fact)
+            }
+        } catch {
+            Self.logger.error("user facts: beat link failed for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// One pass. A call made during a pass joins it instead of starting another.
@@ -99,13 +186,17 @@ final class UserFactReconciler {
         var isPaused: Bool { pauseEpoch != epoch }
 
         let entries: [JournalEntry]
-        let isFromServer: Bool
-        // The FULL fresh list, tombstones (`.rejected`) and invalidated facts included:
-        // the merger's tombstone guard must see a deleted fact to keep it dead.
+        let journalsFromServer: Bool
+        var chatPairs: [(Chat, [ChatMessage])] = []
+        var chatsFromServer = false
         var facts: [UserFact]
         var state: UserFactExtractionState
         do {
-            (entries, isFromServer) = try await loadEntries()
+            (entries, journalsFromServer) = try await loadEntries()
+            if let loadChats, let loaded = try? await loadChats() {
+                chatPairs = loaded.chats
+                chatsFromServer = loaded.isFromServer
+            }
             facts = try await repository.all()
             state = try await repository.state()
         } catch {
@@ -115,30 +206,41 @@ final class UserFactReconciler {
         }
         guard state.learning, !isPaused else { result.skipped = .paused; return result }
 
-        // Prune only against a server-confirmed, complete list. A cache read
-        // (isFromServer == false) may be missing entries that still exist, and an
-        // empty list (the key not loaded yet) would otherwise delete every fact.
-        // Extraction below is unaffected: it only reads what `loadEntries()` gave it.
-        if isFromServer, !entries.isEmpty {
+        // Prune journal refs only against a server-confirmed journal list, and chat refs
+        // only against a server-confirmed chat list.
+        let liveJournalIds: Set<String>? = (journalsFromServer && !entries.isEmpty) ? Set(entries.map(\.id)) : nil
+        let liveChatIds: Set<String>? = (chatsFromServer && !chatPairs.isEmpty) ? Set(chatPairs.map(\.0.id)) : nil
+        if liveJournalIds != nil || liveChatIds != nil {
             do {
-                result.pruned = try await prune(facts: &facts, state: &state,
-                                                liveIds: Set(entries.map(\.id)), at: startedAt,
-                                                isPaused: { isPaused })
+                result.pruned = try await prune(
+                    facts: &facts,
+                    state: &state,
+                    liveJournalIds: liveJournalIds,
+                    liveChatIds: liveChatIds,
+                    at: startedAt,
+                    isPaused: { isPaused }
+                )
             } catch {
                 Self.logger.error("user facts: prune failed: \(error.localizedDescription, privacy: .public)")
             }
         }
 
+        let currentNow = now()
+        let journalEpisodes = entries.compactMap {
+            UserFactPlanner.episode(from: $0, now: currentNow, requireSettled: true)
+        }
+        let chatEpisodes = chatPairs.compactMap { pair in
+            UserFactPlanner.episode(from: pair.0, messages: pair.1, now: currentNow, requireSettled: true)
+        }
+        let episodes = journalEpisodes + chatEpisodes
+
         let tz = timeZone()
         var remaining = budget
         var consecutiveFailures = 0
         batches: while remaining > 0,
-              let batch = UserFactPlanner.nextBatch(entries: entries, facts: facts, state: state, now: now(), timeZone: tz) {
+              let batch = UserFactPlanner.nextBatch(episodes: episodes, facts: facts, state: state, now: now(), timeZone: tz) {
             guard !isPaused else { result.skipped = .paused; break batches }
             remaining -= 1
-            // Only the model call can charge the entries a failure. A storage error
-            // after it (below) is not the entries' fault, so it never counts toward
-            // skipping them.
             let response: UserFactsResponse
             do {
                 response = try await extractor.extractUserFacts(batch.request)
@@ -151,7 +253,6 @@ final class UserFactReconciler {
                 Self.logger.error("user facts: batch failed: \(error.localizedDescription, privacy: .public)")
                 result.failed += 1
                 consecutiveFailures += 1
-                // Fresh state, so a concurrent "Forget everything" is not overwritten.
                 var latest = (try? await repository.state()) ?? state
                 guard latest.learning, !isPaused else { result.skipped = .paused; break batches }
                 for id in batch.entryIds {
@@ -170,15 +271,13 @@ final class UserFactReconciler {
                 continue batches
             }
             do {
-                // Re-read both, full and fresh: an edit, a delete or "Forget everything"
-                // made while the request was in flight must win over this run's copies.
                 let fresh = try await repository.all()
                 state = try await repository.state()
-                // The merge below is synchronous, so this is the last check before the
-                // first write; `isPaused` is re-checked before every later one.
                 guard state.learning, !isPaused else { result.skipped = .paused; break batches }
-                let outcome = UserFactMerger.apply(response.ops, to: fresh, batch: batch, model: response.model,
-                                                   now: Self.wholeMillis(now()), makeId: makeId)
+                let outcome = UserFactMerger.apply(
+                    response.ops, to: fresh, batch: batch, model: response.model,
+                    now: Self.wholeMillis(now()), makeId: makeId
+                )
                 for fact in outcome.upserts {
                     guard !isPaused else { result.skipped = .paused; break batches }
                     try await repository.save(fact)
@@ -205,10 +304,16 @@ final class UserFactReconciler {
     }
 
     private func prune(
-        facts: inout [UserFact], state: inout UserFactExtractionState, liveIds: Set<String>, at date: Date,
+        facts: inout [UserFact],
+        state: inout UserFactExtractionState,
+        liveJournalIds: Set<String>?,
+        liveChatIds: Set<String>?,
+        at date: Date,
         isPaused: () -> Bool
     ) async throws -> Int {
-        let (updated, deletedIds) = UserFactMerger.pruneDeletedEntries(facts, liveEntryIds: liveIds, now: date)
+        let (updated, deletedIds) = UserFactMerger.pruneDeletedSources(
+            facts, liveJournalIds: liveJournalIds, liveChatIds: liveChatIds, now: date
+        )
         for id in deletedIds {
             guard !isPaused() else { return 0 }
             try await repository.delete(id: id)
@@ -218,10 +323,23 @@ final class UserFactReconciler {
             try await repository.save(fact)
         }
         facts = Self.replacing(facts.filter { !deletedIds.contains($0.id) }, with: updated)
+
+        func keepKey(_ key: String) -> Bool {
+            let ref = EvidenceRef(encoded: key)
+            switch ref.kind {
+            case .journal:
+                guard let liveJournalIds else { return true }
+                return liveJournalIds.contains(ref.id)
+            case .voiceCall, .textChat, .lifeStory:
+                guard let liveChatIds else { return true }
+                return liveChatIds.contains(ref.id)
+            }
+        }
+
         var next = state
-        next.processed = next.processed.filter { liveIds.contains($0.key) }
-        next.failures = next.failures.filter { liveIds.contains($0.key) }
-        next.skipped = next.skipped.filter { liveIds.contains($0.key) }
+        next.processed = next.processed.filter { keepKey($0.key) }
+        next.failures = next.failures.filter { keepKey($0.key) }
+        next.skipped = next.skipped.filter { keepKey($0.key) }
         if next != state, !isPaused() {
             try await repository.saveExtractionProgress(next)
             state = next
@@ -244,7 +362,6 @@ final class UserFactReconciler {
         return order.compactMap { byId[$0] }
     }
 
-    /// Whole milliseconds, so a Firestore Timestamp round trip gives the same value back.
     private static func wholeMillis(_ date: Date) -> Date {
         Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1_000).rounded(.down) / 1_000)
     }

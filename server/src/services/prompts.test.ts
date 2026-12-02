@@ -107,6 +107,18 @@ describe('PROMPTS.userFacts', () => {
     expect(p).not.toContain('"delete"')
   })
 
+  it('covers 7 general categories, semantic and episodic memories, importance rubric, and speaker guard', () => {
+    expect(p).not.toContain('struggle')
+    expect(p).toContain('interest')
+    expect(p).toContain('identity')
+    expect(p).toContain('event')
+    expect(p).toContain('"episodic"')
+    expect(p).toContain('"semantic"')
+    expect(p).toContain('[User]')
+    expect(p).toContain('[Argo]')
+    expect(p).toContain('beatIds')
+  })
+
   it('contains no em dash', () => {
     expect(p).not.toContain('\u2014')
   })

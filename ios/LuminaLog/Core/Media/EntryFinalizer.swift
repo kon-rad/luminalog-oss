@@ -74,6 +74,12 @@ struct EntryFinalizer {
                 // Same deal for the cognitive map: built headlessly at save so the Map
                 // tab is already populated the first time the entry is opened.
                 await aiGenerator?.ensureMap(for: entry.id)
+                var latest = entry
+                for await fetched in journals.entry(id: entry.id) {
+                    if let fetched { latest = fetched }
+                    break
+                }
+                aiGenerator?.onEntryFinalized?(latest)
             }
             // The entry is now durable (Firestore + S3), so its retained handed-off
             // draft — kept only as the cross-launch retry source — is no longer
