@@ -1,0 +1,23 @@
+{
+  "id": "solarized-light",
+  "name": "Solarized Light",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#FDF6E3",
+    "backgroundElevated": "#EEE8D5",
+    "card": "#FFFBEF",
+    "line": "#DDD6C1",
+    "textPrimary": "#073642",
+    "textSecondary": "#586E75",
+    "textTertiary": "#657B83",
+    "accent": "#1E6FA8",
+    "accentText": "#1E6FA8",
+    "accentTint": "#DCE9F2",
+    "onAccent": "#FDF6E3",
+    "danger": "#DC322F",
+    "gold": "#8A6700",
+    "onGold": "#FFFFFF",
+    "plate": "#002B36"
+  }
+}

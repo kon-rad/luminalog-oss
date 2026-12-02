@@ -1,0 +1,23 @@
+{
+  "id": "solarized-dark",
+  "name": "Solarized Dark",
+  "version": 1,
+  "isDark": true,
+  "colors": {
+    "background": "#002B36",
+    "backgroundElevated": "#073642",
+    "card": "#0A3A47",
+    "line": "#164B59",
+    "textPrimary": "#EEE8D5",
+    "textSecondary": "#93A1A1",
+    "textTertiary": "#839496",
+    "accent": "#2AA198",
+    "accentText": "#2AA198",
+    "accentTint": "#0B4A4F",
+    "onAccent": "#002B36",
+    "danger": "#E8625F",
+    "gold": "#B58900",
+    "onGold": "#002B36",
+    "plate": "#00212B"
+  }
+}
