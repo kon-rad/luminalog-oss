@@ -289,7 +289,7 @@ struct JournalDetailView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color.accentWarm)
                 .frame(width: 36, height: 36)
-                .background(Color.accentWarm.opacity(0.12), in: Circle())
+                .background(Color.accentTint, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

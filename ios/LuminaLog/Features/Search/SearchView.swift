@@ -36,7 +36,7 @@ struct SearchView: View {
             VStack(spacing: 0) {
                 searchBar
                 modePicker
-                Divider()
+                Rectangle().fill(Color.line).frame(height: 1)
                 resultBody
             }
             .background(Color.appBackground.ignoresSafeArea())
@@ -97,14 +97,15 @@ struct SearchView: View {
                 }
             }
             .padding(.horizontal, Spacing.m)
-            .padding(.vertical, Spacing.s + 2)
+            .padding(.vertical, Spacing.s)
+            .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                     .fill(Color.secondaryBackground)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                    .strokeBorder(Color.textSecondary.opacity(0.18), lineWidth: 1)
+                    .strokeBorder(Color.line, lineWidth: 1)
             )
 
             Button {
@@ -112,7 +113,10 @@ struct SearchView: View {
             } label: {
                 Text("Search")
                     .font(.uiBody.weight(.semibold))
+                    .foregroundStyle(Color.accentText)
+                    .frame(minHeight: 44)
             }
+            .buttonStyle(.plain)
             .disabled(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, Spacing.m)
@@ -123,12 +127,35 @@ struct SearchView: View {
     // MARK: - Mode picker
 
     private var modePicker: some View {
-        Picker("Search mode", selection: $viewModel.mode) {
+        HStack(spacing: 0) {
             ForEach(SearchViewModel.Mode.allCases, id: \.self) { mode in
-                Text(mode.rawValue).tag(mode)
+                let selected = viewModel.mode == mode
+                Button {
+                    viewModel.mode = mode
+                } label: {
+                    Text(mode.rawValue)
+                        .font(.uiBody.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.onAccent : Color.textPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                                .fill(selected ? Color.accentWarm : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode.rawValue)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
         }
-        .pickerStyle(.segmented)
+        .padding(Spacing.xs)
+        .background(
+            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                .fill(Color.secondaryBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                .strokeBorder(Color.line, lineWidth: 1)
+        )
         .padding(.horizontal, Spacing.m)
         .padding(.bottom, Spacing.s)
     }
@@ -176,7 +203,7 @@ struct SearchView: View {
                         SearchResultRow(result: result)
                     }
                     .buttonStyle(.plain)
-                    Divider()
+                    Rectangle().fill(Color.line).frame(height: 1)
                         .padding(.leading, Spacing.screenMargin)
                 }
             }

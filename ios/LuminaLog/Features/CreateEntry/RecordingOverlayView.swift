@@ -15,7 +15,7 @@ struct RecordingOverlayView: View {
         VStack(spacing: 0) {
             // Drag handle
             RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                .fill(Color.textSecondary.opacity(0.3))
+                .fill(Color.line)
                 .frame(width: 36, height: 5)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.xs)

@@ -37,8 +37,8 @@ struct JournalChatPickerSheet: View {
                 .padding(.horizontal, Spacing.s)
                 .padding(.vertical, Spacing.xs)
                 .background(
-                    Capsule(style: .continuous)
-                        .fill(Color.accentWarm.opacity(0.12))
+                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                        .fill(Color.accentTint)
                 )
             }
             .frame(maxWidth: .infinity)
@@ -70,7 +70,7 @@ struct JournalChatPickerSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                .fill(Color.accentWarm.opacity(0.12))
+                                .fill(Color.accentTint)
                         )
                 }
                 .buttonStyle(.plain)
@@ -80,6 +80,8 @@ struct JournalChatPickerSheet: View {
         .padding(.bottom, Spacing.m)
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
         .background(Color.appBackground.ignoresSafeArea())
     }
 }

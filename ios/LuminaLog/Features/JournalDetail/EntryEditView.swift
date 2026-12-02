@@ -15,33 +15,49 @@ struct EntryEditView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Title") {
-                    TextField("Title", text: $viewModel.title, axis: .vertical)
+            ThemedScroll {
+                ThemedSection(header: "Title") {
+                    ThemedRow {
+                        TextField("Title", text: $viewModel.title, axis: .vertical)
+                            .font(.uiBody)
+                            .foregroundStyle(Color.textPrimary)
+                    }
                 }
 
-                Section(viewModel.contentLabel) {
-                    TextEditor(text: $viewModel.content)
-                        .frame(minHeight: 200)
+                ThemedSection(header: viewModel.contentLabel) {
+                    ThemedRow {
+                        TextEditor(text: $viewModel.content)
+                            .font(.uiBody)
+                            .foregroundStyle(Color.textPrimary)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 200)
+                    }
                 }
 
                 if viewModel.hasMedia {
-                    Section {
-                        Label(
-                            "Photos, audio, and video can't be changed after creation.",
-                            systemImage: "lock"
-                        )
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
+                    ThemedSection {
+                        ThemedRow {
+                            Label(
+                                "Photos, audio, and video can't be changed after creation.",
+                                systemImage: "lock"
+                            )
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
+                        }
                     }
                 }
 
                 if let errorMessage = viewModel.errorMessage {
-                    Section {
-                        Text(errorMessage).foregroundStyle(Color.danger)
+                    ThemedSection {
+                        ThemedRow {
+                            Text(errorMessage)
+                                .font(.uiBody)
+                                .foregroundStyle(Color.danger)
+                        }
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Edit Entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -59,6 +75,8 @@ struct EntryEditView: View {
                 if didSave { dismiss() }
             }
         }
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
     }
 }
 
