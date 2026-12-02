@@ -36,8 +36,7 @@ struct MilestonePopupView: View {
                     .font(.uiBody.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.accentWarm)
+            .buttonStyle(HomeActionButtonStyle(kind: .filled))
 
             Button("Maybe later", action: onDismiss)
                 .font(.captionText).foregroundStyle(Color.textSecondary)

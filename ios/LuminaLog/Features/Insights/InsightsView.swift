@@ -17,12 +17,15 @@ struct InsightsView: View {
                 .background(Color.appBackground.ignoresSafeArea())
                 .navigationTitle("Insights")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.appBackground, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { dismiss() }.foregroundStyle(Color.accentText)
                     }
                 }
         }
+        .presentationBackground(Color.appBackground)
+        .presentationCornerRadius(CornerRadius.xLarge)
         .task { await viewModel.load() }
         .onAppear { Analytics.capture(.insightViewed) }
     }
@@ -32,6 +35,8 @@ struct InsightsView: View {
         switch viewModel.state {
         case .idle, .loading:
             ProgressView("Reading your journal…")
+                .tint(Color.accentWarm)
+                .foregroundStyle(Color.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
             EmptyStateView(

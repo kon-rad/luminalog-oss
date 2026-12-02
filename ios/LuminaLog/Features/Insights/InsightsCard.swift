@@ -14,8 +14,8 @@ struct InsightsCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
+            VStack(alignment: .leading, spacing: Spacing.xs / 2) {
+                Text(title).font(.headline).foregroundStyle(Color.textPrimary)
                 if let subtitle {
                     Text(subtitle).font(.captionText).foregroundStyle(Color.textSecondary)
                 }

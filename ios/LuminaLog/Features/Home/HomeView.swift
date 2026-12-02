@@ -107,6 +107,8 @@ struct HomeView: View {
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .presentationBackground(Color.appBackground)
+                .presentationCornerRadius(CornerRadius.xLarge)
             }
             .fullScreenCover(isPresented: $viewModel.showReport) {
                 DailyInsightsReportView(ai: ai, reports: dailyReports, date: nil, failedReports: failedReports)

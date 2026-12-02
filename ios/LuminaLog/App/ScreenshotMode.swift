@@ -95,6 +95,15 @@ struct ScreenshotHost: View {
             row("c/3", .audio, .awaitingUpload, "Evening wrap-up", 7200),
         ])
         return vm
+    private static var mockInfoRequest: InfoRequest {
+        InfoRequest(
+            id: "demo-request",
+            sender: InfoRequestSender(address: "0x1234567890abcdef1234567890abcdef12345678", ens: "alpha.eth",
+                                      name: "Agent Alpha", description: "Coordinator agent"),
+            reason: "Needs your daily journal summary to plan tomorrow.",
+            questions: ["What was your focus today?", "Anything blocking you this week?"],
+            webhookHost: "https://example.com",
+            createdAt: Date().addingTimeInterval(-3600), expiresAt: Date().addingTimeInterval(86400))
     }
 
     private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
@@ -261,6 +270,30 @@ struct ScreenshotHost: View {
                                       viewModel: Self.mockFactsViewModel(services), onPrompt: noPrompt)
             }
         // MARK: end p2-b routes
+        // MARK: p2-c routes
+        case "entry-detail-map": entry("demo-entry-01", tab: .map)
+        case "cognitive-map-legend":
+            NavigationStack { CognitiveMapLegendSheet() }
+        case "user-fact-editor":
+            UserFactEditorView(title: "Add a memory") { _ in }
+        case "user-fact-not-true":
+            NotTrueAnymoreSheet(fact: MockData.userFacts[0]) { _ in }
+        case "inbox-request":
+            NavigationStack {
+                RequestDetailView(request: Self.mockInfoRequest,
+                                  viewModel: InboxViewModel(inboxService: services.inboxService))
+            }
+        case "username-edit":
+            UsernameEditView(service: services.inboxService, current: "konrad", changedAt: nil, onSaved: { _ in })
+        case "archive-list":
+            ArchiveListView(entries: [])
+        case "constellation-inspector":
+            ConstellationInspectorSheet(entryId: "demo-entry-01", journals: services.journals, onOpenEntry: { _ in })
+        case "milestone":
+            MilestonePopupView(target: 750, onGenerate: {}, onDismiss: {})
+        case "hermes-bridge":
+            HermesBridgeView(viewModel: HermesBridgeViewModel(service: URLSessionHermesBridgeService(),
+                                                             secretStore: ScreenshotSecretStore()))
 
         default:
             VStack(spacing: 12) {
@@ -315,5 +348,14 @@ struct ScreenshotHost: View {
             AppTabBar(selectedTab: .constant(selected), onCreateTapped: {})
         }
     }
+}
+
+
+/// In-memory secret store for the DEBUG Hermes Bridge route.
+private final class ScreenshotSecretStore: SecretStore {
+    private var items: [String: Data] = [:]
+    func data(for account: String) -> Data? { items[account] }
+    func set(_ data: Data, for account: String) { items[account] = data }
+    func remove(for account: String) { items[account] = nil }
 }
 #endif

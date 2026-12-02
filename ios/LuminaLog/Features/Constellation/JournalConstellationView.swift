@@ -39,9 +39,10 @@ struct JournalConstellationView: View {
             content
                 .navigationTitle("Constellation")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.appBackground, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { dismiss() }.foregroundStyle(Color.accentText)
                     }
                 }
                 .navigationDestination(for: JournalDetailRoute.self) { route in
@@ -74,6 +75,8 @@ struct JournalConstellationView: View {
         switch viewModel.state {
         case .idle, .loading:
             ProgressView("Mapping your journal…")
+                .tint(Color.accentWarm)
+                .foregroundStyle(Color.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.appBackground.ignoresSafeArea())
         case .loaded(let graph):

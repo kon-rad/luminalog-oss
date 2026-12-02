@@ -59,7 +59,7 @@ struct MirrorDetailView: View {
                 detailsSection(inputs)
                 chatButton
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, Spacing.s)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
@@ -77,6 +77,8 @@ struct MirrorDetailView: View {
                 explainer: "Start a new text or voice call with your AI. This reflection and the journal entries it came from will be included as context."
             )
             .presentationDetents([.medium])
+            .presentationBackground(Color.appBackground)
+            .presentationCornerRadius(CornerRadius.xLarge)
         }
     }
 
@@ -95,6 +97,7 @@ struct MirrorDetailView: View {
         .padding(Spacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -130,6 +133,7 @@ struct MirrorDetailView: View {
         .padding(Spacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
 
     private func sourcesList(_ inputs: MirrorInputs) -> some View {
