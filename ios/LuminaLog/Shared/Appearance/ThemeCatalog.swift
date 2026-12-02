@@ -53,7 +53,7 @@ final class ThemeCatalog {
             background: white, backgroundElevated: white, card: white, line: gray,
             textPrimary: black, textSecondary: gray, textTertiary: gray,
             accent: black, accentText: black, accentTint: white, onAccent: white,
-            danger: black, gold: gray, onGold: white, plate: black,
+            danger: black, record: black, onRecord: white, gold: gray, onGold: white, plate: black,
             tintVoiceOverride: nil, tintVideoOverride: nil, tintImageOverride: nil)
         return ThemeDefinition(id: "emergency", name: "Emergency", version: 1, isDark: false, colors: colors)
     }()
