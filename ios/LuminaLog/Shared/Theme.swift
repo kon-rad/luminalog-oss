@@ -25,6 +25,8 @@ extension Color {
 
     /// Solid mid-tone gold card surface (Daily Reflections); white text stays legible.
     static var goldSurface: Color { tokens.gold.color }
+    /// Text colour on `goldSurface` (at least 4.5:1).
+    static var onGold: Color { tokens.onGold.color }
 
     /// Constellation and hero plates (always near-black).
     static var plate: Color { tokens.plate.color }

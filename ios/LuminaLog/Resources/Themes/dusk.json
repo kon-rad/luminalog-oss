@@ -16,7 +16,8 @@
     "accentTint": "#38285A",
     "onAccent": "#140F1E",
     "danger": "#E5544B",
-    "gold": "#9C7C2A",
+    "gold": "#7A55B0",
+    "onGold": "#FFFFFF",
     "plate": "#0B0A08"
   }
 }

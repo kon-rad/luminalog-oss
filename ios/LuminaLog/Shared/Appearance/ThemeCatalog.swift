@@ -9,7 +9,7 @@ final class ThemeCatalog {
     static let fallbackId = "paper"
 
     /// Display order. The loader reads exactly these files.
-    static let bundledIds = ["paper", "ink", "slate", "forest", "midnight", "dusk", "rose", "mono"]
+    static let bundledIds = ["paper", "ink", "slate", "forest", "midnight", "dusk", "rose", "mono", "solarized-light", "solarized-dark"]
 
     private final class BundleToken {}
 
@@ -53,7 +53,7 @@ final class ThemeCatalog {
             background: white, backgroundElevated: white, card: white, line: gray,
             textPrimary: black, textSecondary: gray, textTertiary: gray,
             accent: black, accentText: black, accentTint: white, onAccent: white,
-            danger: black, gold: gray, plate: black,
+            danger: black, gold: gray, onGold: white, plate: black,
             tintVoiceOverride: nil, tintVideoOverride: nil, tintImageOverride: nil)
         return ThemeDefinition(id: "emergency", name: "Emergency", version: 1, isDark: false, colors: colors)
     }()

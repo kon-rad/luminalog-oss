@@ -20,7 +20,7 @@ struct ConstellationInspectorSheet: View {
                     .font(.headline)
                 Text(summaryText(for: entry))
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
                 Button {
                     dismiss()
                     onOpenEntry(entry.id)
@@ -31,7 +31,7 @@ struct ConstellationInspectorSheet: View {
                 .buttonStyle(.borderedProminent)
             } else if loadFailed {
                 Text("Couldn't load this entry.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity)

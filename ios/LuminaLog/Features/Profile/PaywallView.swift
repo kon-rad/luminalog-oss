@@ -160,7 +160,7 @@ struct PaywallLegalFooter: View {
         .font(.caption2)
         .padding(.vertical, 6)
         .padding(.horizontal, Spacing.m)
-        .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(Color.cardBackground))
     }
 
     private func link(_ title: String, _ urlString: String) -> some View {

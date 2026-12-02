@@ -98,6 +98,7 @@ struct ThemeColors: Codable, Equatable {
     let onAccent: HexColor
     let danger: HexColor
     let gold: HexColor
+    let onGold: HexColor
     let plate: HexColor
     let tintVoiceOverride: HexColor?
     let tintVideoOverride: HexColor?
@@ -105,7 +106,7 @@ struct ThemeColors: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case background, backgroundElevated, card, line, textPrimary, textSecondary
-        case textTertiary, accent, accentText, accentTint, onAccent, danger, gold, plate
+        case textTertiary, accent, accentText, accentTint, onAccent, danger, gold, onGold, plate
         case tintVoiceOverride = "tintVoice"
         case tintVideoOverride = "tintVideo"
         case tintImageOverride = "tintImage"
