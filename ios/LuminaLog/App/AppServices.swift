@@ -77,7 +77,7 @@ final class AppServices: ObservableObject {
     /// from the entries created today (self-healing across transcript retries,
     /// edits, and deletes). Started per signed-in user from `LuminaLogApp`.
     let dailyGoalReconciler: DailyGoalReconciler
-    /// "What Argo knows": encrypted facts extracted from the journal (ADR-0164).
+    /// "Memory": encrypted facts extracted from the journal (ADR-0164).
     let userFacts: UserFactRepository
     /// Keeps `userFacts` caught up (foreground, background refresh, the facts screen).
     /// Nil when the AI service cannot extract (mock wiring).
@@ -216,7 +216,7 @@ final class AppServices: ObservableObject {
         } else {
             self.userFactReconciler = nil
         }
-        // Voice memory: current facts from "What Argo knows" (ADR-0164).
+        // Voice memory: current facts from "Memory" (ADR-0164).
         // Gated on DevFlags.userFacts only: "Learn from my journal" governs extraction,
         // not use of facts already learned.
         if let proxy = ai as? ProxyAIService {

@@ -38,7 +38,7 @@ struct SettingsView: View {
     private let ai: AIService
     /// Reopens a draft in the Create flow from the recordings recovery screen.
     private let onResumeDraft: (String) -> Void
-    /// Opens the Create flow from child screens (such as source entries in What Argo knows).
+    /// Opens the Create flow from child screens (such as source entries in Memory).
     private let onPrompt: (CreateEntryRequest) -> Void
 
     @State private var navigationPath: NavigationPath
@@ -459,7 +459,7 @@ struct SettingsView: View {
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
     }
 
-    // MARK: - What Argo knows row
+    // MARK: - Memory row
 
     private var userFactsRow: some View {
         Button { navigationPath.append(SettingsRoute.userFacts) } label: {
@@ -473,7 +473,7 @@ struct SettingsView: View {
                             .fill(Color.accentWarm.opacity(0.12))
                     )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("What Argo knows")
+                    Text("Memory")
                         .font(.uiBody)
                         .foregroundStyle(Color.textPrimary)
                     Text("People, places and goals from your journal")
@@ -494,7 +494,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("What Argo knows")
+        .accessibilityLabel("Memory")
         .accessibilityHint("Opens the people, places and goals Argo remembers from your journal")
     }
 
