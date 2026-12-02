@@ -6,7 +6,7 @@ final class AppearanceCatalogTests: XCTestCase {
     func testAllEightThemesDecode() {
         let catalog = ThemeCatalog(bundle: Bundle(for: ThemeCatalog.self))
         XCTAssertEqual(catalog.all.map(\.id), ThemeCatalog.bundledIds)
-        XCTAssertEqual(catalog.all.count, 8)
+        XCTAssertEqual(catalog.all.count, 10)
     }
 
     func testIdsAreUniqueAndPaperExists() {

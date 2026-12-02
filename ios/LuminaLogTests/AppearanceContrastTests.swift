@@ -12,7 +12,7 @@ final class AppearanceContrastTests: XCTestCase {
     }
 
     func testEveryBundledThemeMeetsContrastRules() {
-        XCTAssertEqual(ThemeCatalog.shared.all.count, 8)
+        XCTAssertEqual(ThemeCatalog.shared.all.count, 10)
         for theme in ThemeCatalog.shared.all {
             let c = theme.colors
             let checks: [(String, Double)] = [
@@ -20,6 +20,7 @@ final class AppearanceContrastTests: XCTestCase {
                 ("textPrimary on background", HexColor.contrast(c.textPrimary, c.background)),
                 ("textSecondary on background", HexColor.contrast(c.textSecondary, c.background)),
                 ("accentText on background", HexColor.contrast(c.accentText, c.background)),
+                ("onGold on gold", HexColor.contrast(c.onGold, c.gold)),
             ]
             for (name, ratio) in checks {
                 XCTAssertGreaterThanOrEqual(ratio, minimum, "\(theme.id): \(name) is \(ratio)")

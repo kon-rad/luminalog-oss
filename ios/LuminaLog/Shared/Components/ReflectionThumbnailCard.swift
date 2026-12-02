@@ -29,11 +29,11 @@ struct ReflectionThumbnailCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     Text(displayDate)
                         .font(.captionText.weight(.semibold))
-                        .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
+                        .foregroundStyle(Color.onGold)
                     if let badge {
                         Text(badge)
                             .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
+                            .foregroundStyle(Color.onGold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(Capsule().fill(Color.accentWarm))
                     }
@@ -44,11 +44,11 @@ struct ReflectionThumbnailCard: View {
                 if let top = report.emotions.first {
                     Text(top.name)
                         .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
+                        .foregroundStyle(Color.onGold)
                         .lineLimit(1)
                     GeometryReader { geo in
                         Capsule()
-                            .fill(.white.opacity(0.15)) // fixed: text on goldSurface and crosshatch art
+                            .fill(Color.onGold.opacity(0.15))
                             .overlay(alignment: .leading) {
                                 Capsule()
                                     .fill(Color.accentWarm)
@@ -63,7 +63,7 @@ struct ReflectionThumbnailCard: View {
 
                 Text("\(report.totalWords.formatted()) words  🔥\(report.streakCount)")
                     .font(.captionText)
-                    .foregroundStyle(.white.opacity(0.7)) // fixed: text on goldSurface and crosshatch art
+                    .foregroundStyle(Color.onGold.opacity(0.7))
                     .lineLimit(1)
             }
             .padding(Spacing.s)
