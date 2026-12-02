@@ -89,8 +89,8 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
                 }
                 let selectedInputs = session.currentRoute.inputs.map(describe)
                 let availableInputs = (session.availableInputs ?? []).map(describe)
-                Self.logger.notice("🎤 [Transcriber] selected input(s): \(selectedInputs, privacy: .public)")
-                Self.logger.notice("🎤 [Transcriber] available inputs: \(availableInputs, privacy: .public)")
+                Self.logger.notice("[Transcriber] selected input(s): \(selectedInputs, privacy: .public)")
+                Self.logger.notice("[Transcriber] available inputs: \(availableInputs, privacy: .public)")
 
                 let inputNode = audioEngine.inputNode
                 let format = inputNode.outputFormat(forBus: 0)

@@ -55,8 +55,8 @@ final class AudioRecorderController: NSObject, ObservableObject {
         }
         let selected = session.currentRoute.inputs.map(describe)
         let available = (session.availableInputs ?? []).map(describe)
-        logger.notice("🎤 [\(context, privacy: .public)] selected input(s): \(selected, privacy: .public)")
-        logger.notice("🎤 [\(context, privacy: .public)] available inputs: \(available, privacy: .public)")
+        logger.notice("[\(context, privacy: .public)] selected input(s): \(selected, privacy: .public)")
+        logger.notice("[\(context, privacy: .public)] available inputs: \(available, privacy: .public)")
     }
 
     var elapsedLabel: String {
