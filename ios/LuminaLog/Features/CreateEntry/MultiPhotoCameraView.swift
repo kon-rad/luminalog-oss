@@ -141,7 +141,7 @@ final class MultiPhotoCameraController: UIViewController {
         shutterButton.backgroundColor = .white // fixed: camera UI
         shutterButton.layer.cornerRadius = 36 // fixed: camera UI
         shutterButton.layer.borderColor = UIColor.white.cgColor // fixed: camera UI
-        shutterButton.layer.borderWidth = 4
+        shutterButton.layer.borderWidth = 4 // fixed: camera UI
         shutterButton.addTarget(self, action: #selector(didTapShutter), for: .touchUpInside)
         view.addSubview(shutterButton)
 

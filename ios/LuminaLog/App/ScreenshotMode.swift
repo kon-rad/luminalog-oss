@@ -101,6 +101,11 @@ struct ScreenshotHost: View {
         case "entry-detail-video": entry("demo-entry-06", tab: .main)
         case "create-entry":
             CreateEntryView(request: CreateEntryRequest(promptText: MockData.cannedDailyPrompt), services: services)
+        case "recording-overlay":
+            ZStack(alignment: .bottom) {
+                Color.appBackground.ignoresSafeArea()
+                RecordingOverlayView(recorder: RecordingSession(), onStop: {}, onResume: {})
+            }
         case "search":
             NavigationStack {
                 SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,

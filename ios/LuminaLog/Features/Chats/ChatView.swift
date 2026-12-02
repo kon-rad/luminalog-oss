@@ -289,7 +289,7 @@ struct ChatInputBar: View {
                 Button(action: onMic) {
                     Image(systemName: isListening ? "mic.fill" : "mic")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(isListening ? Color.tintVoice : Color.textSecondary)
+                        .foregroundStyle(isListening ? Color.record : Color.textSecondary)
                         .symbolEffect(.pulse, isActive: isListening)
                         .frame(width: 32, height: 28)
                         .contentShape(Rectangle())
