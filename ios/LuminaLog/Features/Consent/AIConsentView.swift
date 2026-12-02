@@ -23,7 +23,8 @@ struct AIConsentView: View {
                         providerRow("Deepgram (with Together AI or Venice AI as backup)", "transcribing your voice & video entries")
                         providerRow("Venice AI", "live voice calls: your voice is transcribed and the reply is spoken on this iPhone, so no audio leaves it; the text of each turn and the journal passages it needs go to Venice AI, which runs the conversational model")
                     }
-                    .padding(Spacing.m)
+                    .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                     .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
 
                     Text("Your journal is encrypted at rest and we can't read your stored entries, but text or audio you use with an AI feature is shared with these providers to generate your results. They process it only to provide these features, never to train their models or for advertising.")
@@ -47,9 +48,9 @@ struct AIConsentView: View {
                 Button(action: onAgree) {
                     Text("I Agree & Continue")
                         .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Capsule().fill(Color.accentWarm))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("I Agree and Continue")

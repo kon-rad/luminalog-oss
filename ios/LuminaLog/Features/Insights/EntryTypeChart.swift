@@ -12,7 +12,7 @@ struct EntryTypeChart: View {
                        angularInset: 1.5)
                 .foregroundStyle(slice.type.tint)
                 .annotation(position: .overlay) {
-                    Text("\(slice.count)").font(.captionText).foregroundStyle(.white)
+                    Text("\(slice.count)").font(.captionText).foregroundStyle(Color.onAccent)
                 }
         }
         .chartForegroundStyleScale(domain: slices.map { $0.type.displayName },

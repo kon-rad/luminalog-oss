@@ -43,13 +43,13 @@ struct JournalListView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.s, pinnedViews: []) {
+                LazyVStack(alignment: .leading, spacing: Spacing.cardGap, pinnedViews: []) {
                     filterChips
                         .padding(.bottom, Spacing.s)
 
                     content
                 }
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
             .background(Color.appBackground.ignoresSafeArea())
@@ -227,7 +227,7 @@ private struct FilterChip: View {
         switch filter {
         case .all: return .accentWarm
         case .type(let type): return type.tint
-        case .withPrompt: return .purple
+        case .withPrompt: return .accentText
         }
     }
 
@@ -235,13 +235,13 @@ private struct FilterChip: View {
         Button(action: action) {
             Text(filter.title)
                 .font(.captionText.weight(.semibold))
-                .foregroundStyle(isSelected ? Color.white : tint)
+                .foregroundStyle(isSelected ? Color.onAccent : tint)
                 .padding(.horizontal, Spacing.m)
                 .frame(minHeight: 32)
                 .background(
-                    Capsule().fill(isSelected ? tint : tint.opacity(0.15))
+                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(isSelected ? tint : tint.opacity(0.15))
                 )
-                .contentShape(Capsule())
+                .contentShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Filter: \(filter.title)")

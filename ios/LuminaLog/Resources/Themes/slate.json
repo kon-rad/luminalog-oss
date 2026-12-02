@@ -1,0 +1,22 @@
+{
+  "id": "slate",
+  "name": "Slate",
+  "version": 1,
+  "isDark": false,
+  "colors": {
+    "background": "#EEF1F4",
+    "backgroundElevated": "#F6F8FA",
+    "card": "#FFFFFF",
+    "line": "#D5DCE4",
+    "textPrimary": "#1B2430",
+    "textSecondary": "#4F5B6B",
+    "textTertiary": "#76818F",
+    "accent": "#2F5D9E",
+    "accentText": "#2F5D9E",
+    "accentTint": "#DCE6F3",
+    "onAccent": "#FFFFFF",
+    "danger": "#D64540",
+    "gold": "#9C7C2A",
+    "plate": "#0B0A08"
+  }
+}

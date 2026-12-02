@@ -70,7 +70,7 @@ struct DailyInsightsReportView: View {
                                     .frame(maxWidth: .infinity, minHeight: 48)
                             }
                             .buttonStyle(.bordered)
-                            .tint(.red)
+                            .tint(Color.danger)
                             .padding(.horizontal, Spacing.m)
                         }
                     }
@@ -244,7 +244,7 @@ struct InsightsCardView: View {
                 Text("DAILY INSIGHTS").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.accentWarm).kerning(2)
                 Text(formattedDate).font(.captionText.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.9)) // fixed: exported share card is always Ink
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -266,11 +266,11 @@ struct InsightsCardView: View {
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.l)
         .frame(width: 320, height: 692)
-        .foregroundStyle(.white)
+        .foregroundStyle(.white) // fixed: exported share card is always Ink
         .background {
             ZStack {
                 background
-                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.9)],
+                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.9)], // fixed: exported share card is always Ink
                                startPoint: .top, endPoint: .bottom)
             }
         }
@@ -299,7 +299,7 @@ struct InsightsCardView: View {
         }
     }
     private var gradient: some View {
-        LinearGradient(colors: [Color.accentWarm.opacity(0.5), .black],
+        LinearGradient(colors: [Color.accentWarm.opacity(0.5), .black], // fixed: exported share card is always Ink
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -324,7 +324,7 @@ struct InsightsCardView: View {
                 .foregroundStyle(Color.accentWarm).kerning(3)
             Text(report.gem)
                 .font(.system(.title2, design: .serif))
-                .foregroundStyle(.white)
+                .foregroundStyle(.white) // fixed: exported share card is always Ink
                 .lineSpacing(6)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -343,9 +343,9 @@ struct InsightsCardView: View {
     /// De-emphasized stat: no filled box, smaller value, faint label.
     private func stat(_ v: String, _ l: String) -> some View {
         VStack(spacing: 1) {
-            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+            Text(v).font(.captionText.weight(.semibold)).foregroundStyle(.white.opacity(0.9)) // fixed: exported share card is always Ink
             Text(l.uppercased()).font(.system(size: 8)).kerning(0.5)
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.white.opacity(0.6)) // fixed: exported share card is always Ink
         }
         .frame(maxWidth: .infinity)
     }
@@ -357,9 +357,9 @@ struct InsightsCardView: View {
                     HStack(spacing: 8) {
                         Text(e.name).font(.captionText).frame(width: 90, alignment: .leading)
                         GeometryReader { geo in
-                            Capsule().fill(.white.opacity(0.18))
+                            Capsule().fill(.white.opacity(0.18)) // fixed: exported share card is always Ink
                                 .overlay(alignment: .leading) {
-                                    Capsule().fill(Color.accentWarm)
+                                    Capsule().fill(Color.accentWarm) // fixed: exported share card is always Ink
                                         .frame(width: geo.size.width * min(1, max(0, e.score)))
                                 }
                         }.frame(height: 7)
@@ -378,11 +378,11 @@ struct InsightsCardView: View {
                 .scaledToFill()
                 .frame(width: 34, height: 34)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1)) // fixed: exported share card is always Ink
             VStack(alignment: .leading, spacing: 1) {
                 Text("myargoquest.com").font(.captionText.weight(.semibold)).kerning(1)
                 Text("journaling companion").font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(0.85)) // fixed: exported share card is always Ink
             }
         }
     }

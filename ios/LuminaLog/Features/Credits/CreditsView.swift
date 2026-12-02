@@ -77,9 +77,9 @@ struct CreditsView: View {
             Button { dismiss() } label: {
                 Text("Done")
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Capsule().fill(Color.accentWarm))
+                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s)

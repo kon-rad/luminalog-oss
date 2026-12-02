@@ -28,11 +28,11 @@ struct PendingReflectionCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     Text(displayDate)
                         .font(.captionText.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
                     if let badge {
                         Text(badge)
                             .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(Capsule().fill(Color.accentWarm))
                     }
@@ -40,12 +40,12 @@ struct PendingReflectionCard: View {
                 Spacer(minLength: Spacing.s)
                 Text("Daily Reflection")
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white) // fixed: text on goldSurface and crosshatch art
                     .lineLimit(2)
                 Spacer(minLength: Spacing.xs)
                 Text("Tap to view")
                     .font(.captionText)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.7)) // fixed: text on goldSurface and crosshatch art
             }
             .padding(Spacing.s)
         }

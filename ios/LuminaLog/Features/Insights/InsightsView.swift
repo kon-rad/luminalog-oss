@@ -49,7 +49,7 @@ struct InsightsView: View {
             )
         case .loaded(let insights):
             ScrollView {
-                VStack(spacing: Spacing.m) {
+                VStack(spacing: Spacing.cardGap) {
                     if insights.showWords {
                         InsightsCard(title: "Your words", subtitle: "Most-used words across your journal") {
                             WordCloudView(words: insights.words)
@@ -71,7 +71,7 @@ struct InsightsView: View {
                         }
                     }
                 }
-                .padding(Spacing.m)
+                .padding(Spacing.screenMargin)
             }
         }
     }

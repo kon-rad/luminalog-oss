@@ -23,7 +23,7 @@ struct WalletConnectButton: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: CornerRadius.medium)
-                    .strokeBorder(Color.textSecondary.opacity(0.25), lineWidth: 1)
+                    .strokeBorder(Color.line, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

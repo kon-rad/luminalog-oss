@@ -16,7 +16,7 @@ struct ProfileDetailView: View {
                 }
                 detailsCards
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xl)
         }
@@ -122,7 +122,8 @@ struct ProfileDetailView: View {
                                 }
                             }
                         }
-                        .padding(Spacing.m)
+                        .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                                 .fill(Color.cardBackground)
@@ -140,7 +141,8 @@ struct ProfileDetailView: View {
                     .foregroundStyle(Color.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(Spacing.m)
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -168,7 +170,8 @@ struct ProfileDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss error")
         }
-        .padding(Spacing.m)
+        .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                 .fill(Color.danger.opacity(0.1))

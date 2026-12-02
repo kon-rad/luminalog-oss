@@ -46,7 +46,7 @@ struct RecoveryCodeDisplayView: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                .strokeBorder(Color.textSecondary.opacity(0.25), lineWidth: 1)
+                                .strokeBorder(Color.line, lineWidth: 1)
                         )
                     CopyButton(text: code, accessibilityText: "Copy recovery code")
                 }
@@ -113,7 +113,8 @@ struct RecoveryCodeEntryView: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled(true)
                     .lineLimit(3, reservesSpace: true)
-                    .padding(Spacing.m)
+                    .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                             .fill(Color.cardBackground)
@@ -121,7 +122,7 @@ struct RecoveryCodeEntryView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                             .strokeBorder(
-                                failedAttempt ? Color.danger : Color.textSecondary.opacity(0.25),
+                                failedAttempt ? Color.danger : Color.line,
                                 lineWidth: 1
                             )
                     )
@@ -170,7 +171,7 @@ struct KeyGatePrimaryButton: View {
                 .foregroundStyle(Color.appBackground)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: 50)
-                .background(Capsule().fill(Color.accentWarm.opacity(disabled ? 0.4 : 1)))
+                .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm.opacity(disabled ? 0.4 : 1)))
         }
         .buttonStyle(.plain)
         .disabled(disabled)

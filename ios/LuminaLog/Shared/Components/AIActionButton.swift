@@ -32,7 +32,7 @@ struct AIActionButton: View {
                         Text(title)
                     case .loading:
                         ProgressView()
-                            .tint(.white)
+                            .tint(Color.onAccent)
                         Text(loadingTitle)
                     case .failed:
                         Image(systemName: "arrow.clockwise")
@@ -40,7 +40,7 @@ struct AIActionButton: View {
                     }
                 }
                 .font(.uiBody.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)

@@ -75,7 +75,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.l) {
+                VStack(alignment: .leading, spacing: Spacing.cardGap) {
                     header
                     soulSection
                     promptCard
@@ -83,8 +83,8 @@ struct HomeView: View {
                     reflectionsScroll
                     recentSection
                 }
-                .padding(.horizontal, Spacing.m)
-                .padding(.top, Spacing.m)
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.screenMargin)
                 .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
             .scrollDisabled(galaxyTouched)
@@ -164,8 +164,8 @@ struct HomeView: View {
                 )
             soulControlsRow
             LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: Spacing.m), GridItem(.flexible())],
-                spacing: Spacing.m
+                columns: [GridItem(.flexible(), spacing: Spacing.cardGap), GridItem(.flexible())],
+                spacing: Spacing.cardGap
             ) {
                 StatCard(value: "\(soulViewModel.stars)", label: "stars", systemImage: "sparkles")
                 StatCard(value: (soulViewModel.payload?.stats.totalWords ?? 0).formatted(),
@@ -220,7 +220,7 @@ struct HomeView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.textPrimary)
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.cardBackground))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
                 }
                 .accessibilityLabel("Open full-screen galaxy")
             }
@@ -274,7 +274,8 @@ struct HomeView: View {
             }
             .frame(minHeight: 60, alignment: .leading)
         }
-        .padding(Spacing.l)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)

@@ -11,7 +11,6 @@ struct LuminaLogApp: App {
     @StateObject private var services: AppServices
     @StateObject private var session: SessionStore
 
-    @AppStorage(ThemeMode.storageKey) private var themeMode: String = ThemeMode.system.rawValue
     /// Mirrors `OnboardingStore`'s completion flag so the gate re-renders the
     /// moment onboarding finishes (it writes the same UserDefaults key).
     @AppStorage(OnboardingStore.completedKey) private var onboardingCompleted: Bool = false
@@ -44,9 +43,9 @@ struct LuminaLogApp: App {
         UserDefaults.standard.register(defaults: [DevFlags.lifeInterviewKey: true])
         #endif
 
-        // Upgrade the legacy `ll-force-dark` boolean to the three-way theme setting
-        // before any view reads it; runs at most once.
-        ThemeMode.migrateLegacyIfNeeded()
+        // Upgrade the legacy `ll-theme-mode` / `ll-force-dark` settings to the
+        // appearance store before any view reads a colour; runs at most once.
+        AppearanceMigration.runIfNeeded()
 
         // DEBUG-only UI-review screenshot mode: no Firebase, no analytics, mock services.
         #if DEBUG
@@ -242,7 +241,7 @@ struct LuminaLogApp: App {
             .environmentObject(services)
             .environmentObject(session)
             .tint(.accentWarm)
-            .preferredColorScheme((ThemeMode(rawValue: themeMode) ?? .system).colorScheme)
+            .appearanceRoot()
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
             }

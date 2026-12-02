@@ -46,7 +46,7 @@ struct InboxListView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Spacing.screenMargin)
             .padding(.top, 8)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
@@ -77,16 +77,16 @@ struct InboxListView: View {
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Color.danger)
             Text(message)
                 .font(.caption)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Color.danger)
             Spacer()
         }
         .padding(8)
-        .background(Color.red.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 16)
+        .background(Color.danger.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+        .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, 8)
     }
 }
@@ -123,9 +123,10 @@ private struct InboxRowView: View {
                 .font(.caption)
                 .foregroundStyle(Color.textSecondary)
         }
-        .padding(16)
+        .padding(.horizontal, Spacing.cardPaddingH)
+        .padding(.vertical, Spacing.cardPaddingV)
         .background(Color.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
     }
 
     @ViewBuilder

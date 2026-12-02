@@ -51,7 +51,7 @@ struct JournalChatPickerSheet: View {
                 } label: {
                     Label("Start Text Chat", systemImage: "bubble.left.and.text.bubble.right")
                         .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)

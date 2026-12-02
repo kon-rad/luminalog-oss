@@ -26,8 +26,8 @@ struct UserFactDetailView: View {
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Color.accentWarm.opacity(0.14), in: Capsule())
-                                .foregroundStyle(Color.accentWarm)
+                                .background(Color.accentWarm.opacity(0.14), in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+                                .foregroundStyle(Color.accentText)
                         }
                     }
                     .padding(.vertical, Spacing.xs)

@@ -41,7 +41,7 @@ struct AppTabBar: View {
     var onCreateTapped: () -> Void
 
     /// Height of the bar's content area (above the home-indicator inset).
-    static let barHeight: CGFloat = 56
+    static let barHeight: CGFloat = 50
     /// Diameter of the raised create button.
     static let createButtonSize: CGFloat = 64
 
@@ -75,8 +75,8 @@ struct AppTabBar: View {
             .fill(.regularMaterial)
             .overlay(alignment: .top) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.06))
-                    .frame(height: 0.5)
+                    .fill(Color.line)
+                    .frame(height: 1)
             }
             .ignoresSafeArea(edges: .bottom)
     }
@@ -93,7 +93,7 @@ struct AppTabBar: View {
                 Text(tab.title)
                     .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
             }
-            .foregroundStyle(isSelected ? Color.accentWarm : Color.textSecondary)
+            .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -129,7 +129,7 @@ struct AppTabBar: View {
 
                 Image(systemName: "plus")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
             }
             .contentShape(Circle())
         }

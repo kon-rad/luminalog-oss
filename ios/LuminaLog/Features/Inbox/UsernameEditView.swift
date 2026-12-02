@@ -38,7 +38,7 @@ struct UsernameEditView: View {
                         cooldownSection
                         saveButtonSection
                     }
-                    .padding(16)
+                    .padding(Spacing.screenMargin)
                     .padding(.bottom, AppTabBar.scrollBottomPadding)
                 }
             }
@@ -92,9 +92,9 @@ struct UsernameEditView: View {
             }
             .padding(12)
             .background(Color.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                     .stroke(borderColor, lineWidth: 1)
             )
         }
@@ -112,7 +112,7 @@ struct UsernameEditView: View {
                 .controlSize(.small)
         case .available:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.accentText)
                 .font(.body)
         case .unavailable:
             Image(systemName: "exclamationmark.circle.fill")
@@ -123,7 +123,7 @@ struct UsernameEditView: View {
                 .controlSize(.small)
         case .saved:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.accentText)
                 .font(.body)
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
@@ -137,7 +137,7 @@ struct UsernameEditView: View {
         case .idle, .checking, .saving:
             return Color.clear
         case .available, .saved:
-            return .green
+            return Color.accentText
         case .unavailable, .failed:
             return Color.danger
         }
@@ -151,10 +151,10 @@ struct UsernameEditView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Color.accentText)
                 Text("Username is available!")
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Color.accentText)
             }
         } else if case .unavailable(let reason) = viewModel.status {
             HStack(spacing: 6) {
@@ -195,7 +195,7 @@ struct UsernameEditView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.secondaryBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
         }
     }
 
@@ -210,7 +210,7 @@ struct UsernameEditView: View {
                     if case .saving = viewModel.status {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(Color.onAccent)
                     } else {
                         Text("Save Username")
                     }
@@ -219,9 +219,9 @@ struct UsernameEditView: View {
                 .padding(.vertical, 8)
             }
             .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
-            .background(viewModel.canSave ? Color.accentWarm : Color.textSecondary.opacity(0.3))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(Color.onAccent)
+            .background(viewModel.canSave ? Color.accentWarm : Color.textTertiary)
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
             .disabled(!viewModel.canSave)
         }
     }

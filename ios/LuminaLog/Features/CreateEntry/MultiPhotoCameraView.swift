@@ -53,7 +53,7 @@ final class MultiPhotoCameraController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = .black // fixed: camera UI
         setupPreviewLayer()
         setupOverlay()
         configureForAuthorization()
@@ -138,9 +138,9 @@ final class MultiPhotoCameraController: UIViewController {
     private func setupOverlay() {
         // Shutter
         shutterButton.translatesAutoresizingMaskIntoConstraints = false
-        shutterButton.backgroundColor = .white
-        shutterButton.layer.cornerRadius = 36
-        shutterButton.layer.borderColor = UIColor.white.cgColor
+        shutterButton.backgroundColor = .white // fixed: camera UI
+        shutterButton.layer.cornerRadius = 36 // fixed: camera UI
+        shutterButton.layer.borderColor = UIColor.white.cgColor // fixed: camera UI
         shutterButton.layer.borderWidth = 4
         shutterButton.addTarget(self, action: #selector(didTapShutter), for: .touchUpInside)
         view.addSubview(shutterButton)
@@ -148,26 +148,26 @@ final class MultiPhotoCameraController: UIViewController {
         // Done
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         doneButton.setTitle("Done", for: .normal)
-        doneButton.setTitleColor(.white, for: .normal)
+        doneButton.setTitleColor(.white, for: .normal) // fixed: camera UI
         doneButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
         doneButton.addTarget(self, action: #selector(didTapDone), for: .touchUpInside)
         view.addSubview(doneButton)
 
         // Flash
         flashButton.translatesAutoresizingMaskIntoConstraints = false
-        flashButton.tintColor = .white
+        flashButton.tintColor = .white // fixed: camera UI
         flashButton.addTarget(self, action: #selector(didTapFlash), for: .touchUpInside)
         view.addSubview(flashButton)
 
         // Count
         countLabel.translatesAutoresizingMaskIntoConstraints = false
-        countLabel.textColor = .white
+        countLabel.textColor = .white // fixed: camera UI
         countLabel.font = .systemFont(ofSize: 14, weight: .medium)
         view.addSubview(countLabel)
 
         // Hint
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        hintLabel.textColor = .white
+        hintLabel.textColor = .white // fixed: camera UI
         hintLabel.font = .systemFont(ofSize: 13)
         hintLabel.textAlignment = .center
         hintLabel.text = "Up to \(AttachmentSet.maxPhotos) photos per entry."
@@ -186,7 +186,7 @@ final class MultiPhotoCameraController: UIViewController {
         // Denied state
         deniedLabel.translatesAutoresizingMaskIntoConstraints = false
         deniedLabel.text = "Camera access is off. Enable it in Settings to take photos."
-        deniedLabel.textColor = .white
+        deniedLabel.textColor = .white // fixed: camera UI
         deniedLabel.numberOfLines = 0
         deniedLabel.textAlignment = .center
         deniedLabel.isHidden = true
@@ -317,12 +317,12 @@ final class MultiPhotoCameraController: UIViewController {
             imageView.translatesAutoresizingMaskIntoConstraints = false
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
-            imageView.layer.cornerRadius = 6
+            imageView.layer.cornerRadius = 6 // fixed: camera UI
             container.addSubview(imageView)
             let remove = UIButton(type: .system)
             remove.translatesAutoresizingMaskIntoConstraints = false
             remove.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
-            remove.tintColor = .white
+            remove.tintColor = .white // fixed: camera UI
             remove.tag = index
             remove.addTarget(self, action: #selector(didTapRemove(_:)), for: .touchUpInside)
             container.addSubview(remove)
@@ -352,7 +352,7 @@ final class MultiPhotoCameraController: UIViewController {
 
     private func flashScreen() {
         let flash = UIView(frame: view.bounds)
-        flash.backgroundColor = .black
+        flash.backgroundColor = .black // fixed: camera UI
         flash.alpha = 0
         view.addSubview(flash)
         UIView.animate(withDuration: 0.08, animations: { flash.alpha = 1 }) { _ in

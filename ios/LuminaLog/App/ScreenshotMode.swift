@@ -25,6 +25,21 @@ enum ScreenshotMode {
     }
 
     static var forceDark: Bool { CommandLine.arguments.contains("-shot-dark") }
+
+    /// Optional appearance arguments: `-shot-theme <id>`, `-shot-density compact|default|comfortable`,
+    /// `-shot-corners square|default|soft`, `-shot-text 1...5`. Applied to the shared store.
+    static func applyAppearanceArguments() {
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+        let store = AppearanceStore.shared
+        if let id = value("-shot-theme") { store.followSystem = false; store.themeId = id }
+        if let d = value("-shot-density").flatMap(AppearanceDensity.init(rawValue:)) { store.density = d }
+        if let c = value("-shot-corners").flatMap(AppearanceCorners.init(rawValue:)) { store.corners = c }
+        if let t = value("-shot-text").flatMap(Int.init) { store.textStep = t }
+    }
 }
 
 /// Renders one screen for the current `-shot-route`.
@@ -43,7 +58,12 @@ struct ScreenshotHost: View {
         }
         .environmentObject(chrome)
         .environmentObject(reminders)
-        .preferredColorScheme(ScreenshotMode.forceDark ? .dark : nil)
+        .appearanceRoot()
+        .onAppear {
+            // Colours come from the store, so tell it the forced scheme.
+            if ScreenshotMode.forceDark { AppearanceStore.shared.systemIsDark = true }
+            ScreenshotMode.applyAppearanceArguments()
+        }
     }
 
     private let noPrompt: (CreateEntryRequest) -> Void = { _ in }
@@ -65,6 +85,7 @@ struct ScreenshotHost: View {
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
+        case "appearance": NavigationStack { AppearanceSettingsView() }
 
         // MARK: Journal entries
         case "entry-detail-main": entry("demo-entry-01", tab: .main)

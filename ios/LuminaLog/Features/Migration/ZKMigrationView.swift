@@ -220,7 +220,7 @@ struct ZKMigrationView: View {
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: 50)
                 .background(
-                    Capsule().fill(Color.accentWarm.opacity(disabled ? 0.4 : 1))
+                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm.opacity(disabled ? 0.4 : 1))
                 )
         }
         .buttonStyle(.plain)

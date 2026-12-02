@@ -145,10 +145,10 @@ struct OnboardingView: View {
                 } label: {
                     Text("Get Started")
                         .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.m)
-                        .background(Capsule().fill(Color.accentWarm))
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
                 .padding(.horizontal, Spacing.m)
                 .padding(.bottom, Spacing.xl)
@@ -243,10 +243,10 @@ struct OnboardingView: View {
                 }
             }
             .font(.uiBody.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onAccent)
             .padding(.horizontal, Spacing.l)
             .padding(.vertical, Spacing.m)
-            .background(Capsule().fill(Color.accentWarm))
+            .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
         }
         .padding(.horizontal, Spacing.m)
         .padding(.bottom, Spacing.l)
