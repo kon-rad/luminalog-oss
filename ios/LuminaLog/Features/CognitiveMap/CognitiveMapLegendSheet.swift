@@ -110,10 +110,10 @@ struct CognitiveMapLegendSheet: View {
 
             HStack(alignment: .top, spacing: Spacing.m) {
                 VStack(spacing: Spacing.xs) {
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
                         .strokeBorder(Color.accentWarm, lineWidth: 1)
                         .frame(width: 44, height: 28)
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
                         .strokeBorder(Color.accentWarm, lineWidth: 1.75)
                         .frame(width: 44, height: 28)
                 }
@@ -130,9 +130,9 @@ struct CognitiveMapLegendSheet: View {
 
             HStack(alignment: .top, spacing: Spacing.m) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
                         .strokeBorder(Color.accentWarm, lineWidth: 1)
-                    RoundedRectangle(cornerRadius: 3)
+                    RoundedRectangle(cornerRadius: CornerRadius.small)
                         .strokeBorder(Color.goldSurface, lineWidth: 1)
                         .padding(3)
                 }
@@ -200,10 +200,10 @@ private struct LegendShapeSwatch: View {
         case .belief:
             Capsule().strokeBorder(Color.textSecondary, lineWidth: 1.5)
         case .intent:
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: CornerRadius.small)
                 .strokeBorder(Color.textSecondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
         case .event:
-            RoundedRectangle(cornerRadius: 4).strokeBorder(Color.textSecondary, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: CornerRadius.small).strokeBorder(Color.textSecondary, lineWidth: 1.5)
         }
     }
 }

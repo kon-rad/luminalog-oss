@@ -92,7 +92,7 @@ struct EntryStatusBadge: View {
             .foregroundStyle(tint)
             .padding(.horizontal, Spacing.s)
             .padding(.vertical, 3)
-            .background(Capsule().fill(tint.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous).fill(tint.opacity(0.12)))
             .accessibilityLabel(text)
         }
     }

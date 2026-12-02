@@ -83,7 +83,8 @@ struct DailyPromptCarousel: View {
 
             Spacer(minLength: 0)
         }
-        .padding(Spacing.l)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
@@ -117,7 +118,8 @@ struct DailyPromptCarousel: View {
                 .font(.promptQuote)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(Spacing.l)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -190,7 +192,7 @@ struct DailyPromptCarousel: View {
         Button { onStart(current) } label: {
             Text("Start writing")
                 .font(.uiBody.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)

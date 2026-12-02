@@ -12,13 +12,13 @@ struct SoulFullScreenView: View {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.9)) // fixed: media overlay
                     .padding(12)
-                    .background(Circle().fill(.black.opacity(0.35)))
+                    .background(Circle().fill(.black.opacity(0.35))) // fixed: media overlay
             }
             .padding(.top, Spacing.m)
             .padding(.trailing, Spacing.m)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea()) // fixed: starfield canvas
     }
 }

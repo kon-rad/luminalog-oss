@@ -23,7 +23,9 @@ struct InsightsCard<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.m)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color.cardBackground))
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
+        .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).strokeBorder(Color.line, lineWidth: 1))
     }
 }

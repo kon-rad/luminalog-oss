@@ -53,7 +53,7 @@ struct PromptCard: View {
             Button(action: action) {
                 Text(actionTitle)
                     .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
@@ -62,7 +62,8 @@ struct PromptCard: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(Spacing.l)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
@@ -113,7 +114,8 @@ struct PromptCard: View {
                 CopyButton(text: question, accessibilityText: "Copy prompt")
             }
         }
-        .padding(Spacing.m)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .padding(.horizontal, Spacing.cardPaddingH)
         .background(
             RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                 .fill(Color.cardBackground)
