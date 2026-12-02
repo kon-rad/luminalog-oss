@@ -347,7 +347,7 @@ struct VoiceCallView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 72, height: 72)
-                    .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22)))
+                    .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22))) // fixed: voice call is always dark
             }
             .buttonStyle(.plain)
             .accessibilityLabel("End call")
