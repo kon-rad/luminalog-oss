@@ -81,6 +81,7 @@ struct ChatListView: View {
                 }
                 .background(Color.appBackground.ignoresSafeArea())
                 .navigationTitle("Chats")
+                .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ChatRoute.self) { route in
                     if route.kind == .voice {
                         VoiceCallDetailView(chatId: route.chatId, repository: chats, media: media, importer: voiceRecordingImporter)
@@ -167,6 +168,12 @@ struct ChatListView: View {
         }
     }
 
+    /// List row insets: vertical from the card padding, horizontal from the screen margin.
+    private static var rowInsets: EdgeInsets {
+        EdgeInsets(top: Spacing.cardPaddingV, leading: Spacing.screenMargin,
+                   bottom: Spacing.cardPaddingV, trailing: Spacing.screenMargin)
+    }
+
     private var chatList: some View {
         List {
             ForEach(viewModel.chats) { chat in
@@ -174,7 +181,9 @@ struct ChatListView: View {
                     ChatRow(chat: chat)
                 }
                 .listRowBackground(Color.appBackground)
+                .listRowInsets(Self.rowInsets)
                 .listRowSeparatorTint(Color.line)
+                .alignmentGuide(.listRowSeparatorLeading) { _ in Spacing.screenMargin + 32 + Spacing.s }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         Task { await viewModel.delete(chat) }
@@ -195,6 +204,7 @@ struct ChatListView: View {
                 ChatRow(chat: .skeletonPlaceholder)
                     .redacted(reason: .placeholder)
                     .listRowBackground(Color.appBackground)
+                    .listRowInsets(Self.rowInsets)
             }
         }
         .listStyle(.plain)
@@ -271,7 +281,7 @@ struct ChatListView: View {
                 action: { isVoiceCallPresented = true }
             )
         }
-        .padding(.trailing, Spacing.m)
+        .padding(.trailing, Spacing.screenMargin)
         // Clear the root tab bar (and its raised "+"): the safe-area inset from
         // RootView doesn't propagate into this NavigationStack, so lift the FABs
         // by the same constant scroll views use, plus a small gap.
@@ -288,8 +298,9 @@ struct ChatListView: View {
             Label(title, systemImage: systemImage)
                 .font(.uiBody.weight(.semibold))
                 .foregroundStyle(prominent ? Color.onAccent : Color.accentText)
-                .padding(.horizontal, Spacing.l)
-                .padding(.vertical, Spacing.s + 4)
+                .padding(.horizontal, Spacing.m)
+                .padding(.vertical, Spacing.s + Spacing.xs)
+                .frame(minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                         .fill(prominent ? Color.accentWarm : Color.cardBackground)
@@ -318,19 +329,21 @@ private struct ChatRow: View {
 
     private var isVoice: Bool { chat.kind == .voice }
 
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 32
+
     var body: some View {
-        HStack(spacing: Spacing.m) {
+        HStack(spacing: Spacing.s) {
             Image(systemName: isVoice ? "waveform" : "bubble.left")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: iconSize * 0.45, weight: .medium))
                 .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
-                .frame(width: 40, height: 40)
+                .frame(width: iconSize, height: iconSize)
                 .background(
                     Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
                 )
 
-            VStack(alignment: .leading, spacing: Spacing.xs) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(chat.title.isEmpty ? "New chat" : chat.title)
-                    .font(.uiBody.weight(.medium))
+                    .font(.uiBody.weight(.semibold))
                     .foregroundStyle(Color.textPrimary)
                     .lineLimit(1)
                 Text(isVoice ? "Voice call" : "Text chat")
@@ -354,13 +367,14 @@ private struct ChatRow: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Text(chat.lastMessageAt.formatted(.relative(presentation: .named)))
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
         }
-        .padding(.vertical, Spacing.xs)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

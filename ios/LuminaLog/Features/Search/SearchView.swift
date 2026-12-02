@@ -177,7 +177,7 @@ struct SearchView: View {
                     }
                     .buttonStyle(.plain)
                     Divider()
-                        .padding(.leading, Spacing.m)
+                        .padding(.leading, Spacing.screenMargin)
                 }
             }
             .padding(.bottom, Spacing.xl)
@@ -216,8 +216,9 @@ private struct SearchResultRow: View {
                     .lineLimit(2)
             }
         }
-        .padding(.horizontal, Spacing.m)
-        .padding(.vertical, Spacing.s + 2)
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.vertical, Spacing.cardPaddingV)
+        .frame(minHeight: 44)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }

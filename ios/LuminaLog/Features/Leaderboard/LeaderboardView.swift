@@ -80,15 +80,17 @@ private struct LeaderboardRow: View {
     let board: LeaderboardViewModel.Board
     let isCurrentUser: Bool
 
+    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 34
+
     var body: some View {
-        HStack(spacing: Spacing.m) {
+        HStack(spacing: Spacing.s) {
             Text("\(entry.rank)")
                 .font(.uiBody.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.textSecondary)
                 .frame(minWidth: 28, alignment: .trailing)
 
             avatar
-                .frame(width: 40, height: 40)
+                .frame(width: avatarSize, height: avatarSize)
                 .clipShape(Circle())
 
             Text(displayName)
