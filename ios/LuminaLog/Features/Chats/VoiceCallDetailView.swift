@@ -4,7 +4,7 @@ import UIKit
 struct VoiceCallDetailView: View {
     @StateObject private var viewModel: VoiceCallDetailViewModel
     @StateObject private var audio = AudioPlayerController()
-    @State private var selectedTab: DetailTab = .home
+    @State private var selectedTab: DetailTab = Self.initialTab
     @State private var isConfirmingDelete = false
 
     @Environment(\.dismiss) private var dismiss
@@ -13,6 +13,18 @@ struct VoiceCallDetailView: View {
         case home = "Home"
         case transcript = "Transcript"
         case messages = "Messages"
+    }
+
+    private static var initialTab: DetailTab {
+        #if DEBUG
+        // Screenshot pipeline: `-shot-tab messages|transcript`.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "-shot-tab"), i + 1 < args.count,
+           let tab = DetailTab.allCases.first(where: { $0.rawValue.lowercased() == args[i + 1] }) {
+            return tab
+        }
+        #endif
+        return .home
     }
 
     init(
