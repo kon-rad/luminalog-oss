@@ -24,9 +24,13 @@ struct AIModelSettingsView: View {
                         }
                     }
                     .tint(Color.accentWarm)
-                    field("Model ID", text: $model.preference.modelID)
-                    Text("OpenAI and custom providers require an exact model ID to save. You can leave it blank while loading the catalog. Other providers can use their default. Argo managed supports model overrides accepted by the server.")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                    if model.preference.provider == .venice {
+                        veniceModelPicker
+                    } else {
+                        field("Model ID", text: $model.preference.modelID)
+                        Text("OpenAI and custom providers require an exact model ID to save. You can leave it blank while loading the catalog. Other providers can use their default. Argo managed supports model overrides accepted by the server.")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
                     if model.preference.provider == .custom {
                         field("HTTPS API base URL", text: Binding(get: { model.preference.baseURL }, set: {
                             model.preference.baseURL = $0
@@ -92,7 +96,7 @@ struct AIModelSettingsView: View {
                             .accessibilityIdentifier("aiModels.error")
                     }
                 }
-                if !model.models.isEmpty {
+                if model.preference.provider != .venice && !model.models.isEmpty {
                     card("Available models") {
                         ForEach(model.models) { item in
                             Button {
@@ -135,6 +139,37 @@ struct AIModelSettingsView: View {
         TextField(title, text: text)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .textFieldStyle(.roundedBorder)
+    }
+
+    private var veniceModelPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Model", selection: $model.preference.modelID) {
+                Text("Venice default").tag("")
+                if !model.preference.modelID.isEmpty,
+                   !model.veniceModels.contains(where: { $0.id == model.preference.modelID }) {
+                    Text("\(model.preference.modelID) (saved model, not listed)").tag(model.preference.modelID)
+                }
+                ForEach(model.veniceModels) { item in
+                    Text("\(item.name) (\(item.id))").tag(item.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .tint(Color.accentWarm)
+            .accessibilityIdentifier("aiModels.veniceModel")
+            if !model.veniceCatalogDate.isEmpty {
+                Text(model.hasLoadedModels
+                     ? "Showing the models returned for your API key."
+                     : "Models checked \(model.veniceCatalogDate). Your API key may have a different model list.")
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+            }
+            if let selected = model.veniceModels.first(where: { $0.id == model.preference.modelID }),
+               let privacy = selected.privacy {
+                Text("Provider-reported privacy: \(privacy)")
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+            }
+            Text("Choose a model, then save settings. Load models to check your account’s current catalog.")
+                .font(.captionText).foregroundStyle(Color.textSecondary)
+        }
     }
 
     private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
