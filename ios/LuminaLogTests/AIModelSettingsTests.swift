@@ -172,7 +172,7 @@ final class AIModelSettingsTests: XCTestCase {
     func testTextAndCatalogRoutesAttachHeadersButUnrelatedRoutesNeverDo() async throws {
         try configure()
         let api = client()
-        let textRoutes = ["/v1/ai/summary", "/v1/ai/chat", "/v1/chat", "/v1/ai/entry-ai",
+        let textRoutes = ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/summary", "/v1/ai/chat", "/v1/chat", "/v1/ai/entry-ai",
                           "/v1/ai/entry-map", "/v1/ai/user-facts", "/v1/ai/info-answer"]
         for route in textRoutes {
             try await api.post(path: route, body: ["text": "hello"])
