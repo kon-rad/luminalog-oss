@@ -119,6 +119,7 @@ final class LocalModelManager {
     }
 
     func refreshInstalled() async {
+        try? await assets.reclaimAbandonedStaging()
         for model in models {
             let original = state(for: model.id)
             switch original {
@@ -131,7 +132,7 @@ final class LocalModelManager {
             guard state(for: model.id) == original else { continue }
             if directory != nil {
                 states[model.id] = .installed
-            } else if original == .installed {
+            } else if original == .installed || original == .notInstalled {
                 states[model.id] = .notInstalled
             }
         }

@@ -6,7 +6,7 @@ on:
       - ArgoSpeech/**
       - LocalModelCore/**
       - ios/LuminaLog/Core/LocalAI/**
-      - ios/LuminaLog/Core/Encryption/EncryptedField.swift
+      - ios/LuminaLog/Core/Crypto/EncryptedField.swift
       - ios/LuminaLogTests/LocalModelTests.swift
       - ios/LuminaLogTests/LocalModelRuntimeTests.swift
       - ios/LuminaLogTests/LocalChatSyncStatusTests.swift
@@ -18,7 +18,7 @@ on:
       - ArgoSpeech/**
       - LocalModelCore/**
       - ios/LuminaLog/Core/LocalAI/**
-      - ios/LuminaLog/Core/Encryption/EncryptedField.swift
+      - ios/LuminaLog/Core/Crypto/EncryptedField.swift
       - ios/LuminaLogTests/LocalModelTests.swift
       - ios/LuminaLogTests/LocalModelRuntimeTests.swift
       - ios/LuminaLogTests/LocalChatSyncStatusTests.swift

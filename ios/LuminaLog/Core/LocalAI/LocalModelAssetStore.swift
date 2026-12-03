@@ -71,7 +71,6 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
             try? removeRevisions(of: model, keeping: installed)
             return installed
         }
-        installing = true
         let files = FileManager.default
         let staging = root.appending(path: ".staging-" + UUID().uuidString, directoryHint: .isDirectory)
         defer {
@@ -85,14 +84,8 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
             var resourceValues = URLResourceValues()
             resourceValues.isExcludedFromBackup = true
             try modelRoot.setResourceValues(resourceValues)
-            // A terminated app cannot run the defer below. Reclaim only
-            // staging folders from prior installs before checking free space.
-            for abandoned in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-                let name = abandoned.lastPathComponent
-                if name.hasPrefix(".staging-"), UUID(uuidString: String(name.dropFirst(".staging-".count))) != nil {
-                    try files.removeItem(at: abandoned)
-                }
-            }
+            try reclaimAbandonedStaging()
+            installing = true
             if let issue = downloadIssue(for: model) { throw issue }
             try files.createDirectory(at: staging, withIntermediateDirectories: false)
 
@@ -136,6 +129,18 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
             throw error
         } catch {
             throw LocalModelError.fileOperationFailed
+        }
+    }
+
+    // Refresh can enter this actor while the downloader is suspended.
+    func reclaimAbandonedStaging() throws {
+        let files = FileManager.default
+        guard !installing, files.fileExists(atPath: root.path) else { return }
+        for entry in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            let name = entry.lastPathComponent
+            if name.hasPrefix(".staging-"), UUID(uuidString: String(name.dropFirst(".staging-".count))) != nil {
+                try files.removeItem(at: entry)
+            }
         }
     }
 

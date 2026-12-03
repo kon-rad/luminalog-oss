@@ -17,7 +17,10 @@ vi.mock('../config', () => ({
 }))
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (_req: any, _res: any, next: any) => next(),
-  db: {},
+  db: {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    getAll: vi.fn(),
+  },
 }))
 vi.mock('../services/prompts', () => ({ PROMPTS: { voiceChat: vi.fn(() => 'VOICE_SYSTEM_PROMPT') } }))
 vi.mock('../services/ragStore', () => ({ searchChunks: vi.fn(async () => []) }))
@@ -41,12 +44,23 @@ vi.mock('../services/voiceRecordingStore', () => ({
 }))
 
 import { callConfigHandler, llmProxyHandler, buildFirstMessage } from './vapi'
+import { db } from '../middleware/firebaseAuth'
 import { config } from '../config'
 import { PROMPTS } from '../services/prompts'
 import { searchChunks } from '../services/ragStore'
 import { chatCompletion } from '../services/aiClient'
 import { createSession, getSession, _clearAllSessions } from '../services/voiceCallSessions'
 import { encryptField } from '../crypto/fieldCipher'
+
+function chatSnapshot(userId = 'user-123', fields: Record<string, unknown> = {}, seconds = 1) {
+  return { data: (): Record<string, unknown> => ({ userId, ...fields }), createTime: { seconds, nanoseconds: 0 } }
+}
+
+beforeEach(() => {
+  vi.mocked(db.getAll).mockReset().mockImplementation(async (ref: any) => [
+    chatSnapshot(ref.id === 'chat-1' ? 'user-1' : 'user-123'),
+  ] as any)
+})
 
 function mockRes() {
   const res: any = { statusCode: 200 }
@@ -88,7 +102,7 @@ function sseResponse(content: string, status = 200): Response {
 
 describe('vapi call-config → dashboard model + injected system prompt', () => {
   it('injects the system prompt via variableValues and sends NO model override', async () => {
-    const req: any = { uid: 'user-123', body: { ragContext: 'ctx' } }
+    const req: any = { uid: 'user-123', body: { chatId: 'chat-9', ragContext: 'ctx' } }
     const res = mockRes()
     await callConfigHandler(req, res)
 
@@ -104,7 +118,7 @@ describe('vapi call-config → dashboard model + injected system prompt', () => 
   it('forwards the client-sent local `now` and today-context to voiceChat', async () => {
     const req: any = {
       uid: 'user-123',
-      body: { ragContext: 'ctx', now: '2026-07-13 14:29 PDT', todayContext: 'today-block' },
+      body: { chatId: 'chat-9', ragContext: 'ctx', now: '2026-07-13 14:29 PDT', todayContext: 'today-block' },
     }
     const res = mockRes()
     await callConfigHandler(req, res)
@@ -118,7 +132,7 @@ describe('vapi call-config → dashboard model + injected system prompt', () => 
 
   it('forwards the client-sent memoryContext to voiceChat on the legacy path', async () => {
     ;(PROMPTS.voiceChat as any).mockClear()
-    const req: any = { uid: 'user-123', body: { ragContext: 'ctx', memoryContext: 'This week so far: You shipped.' } }
+    const req: any = { uid: 'user-123', body: { chatId: 'chat-9', ragContext: 'ctx', memoryContext: 'This week so far: You shipped.' } }
     const res = mockRes()
     await callConfigHandler(req, res)
     expect((PROMPTS.voiceChat as any).mock.calls[0][7]).toBe('This week so far: You shipped.')
@@ -126,13 +140,13 @@ describe('vapi call-config → dashboard model + injected system prompt', () => 
 
   it('caps memoryContext at 8000 characters on the legacy path', async () => {
     ;(PROMPTS.voiceChat as any).mockClear()
-    const req: any = { uid: 'user-123', body: { memoryContext: 'x'.repeat(9000) } }
+    const req: any = { uid: 'user-123', body: { chatId: 'chat-9', memoryContext: 'x'.repeat(9000) } }
     await callConfigHandler(req, mockRes())
     expect((PROMPTS.voiceChat as any).mock.calls[0][7]).toBe('x'.repeat(8000))
   })
 
   it('caps memoryContext at 8000 characters on the DEK path', async () => {
-    const req: any = { uid: 'user-123', body: { dek: Buffer.alloc(32).toString('base64'), memoryContext: 'y'.repeat(9000) } }
+    const req: any = { uid: 'user-123', body: { chatId: 'chat-9', dek: Buffer.alloc(32).toString('base64'), memoryContext: 'y'.repeat(9000) } }
     const res = mockRes()
     await callConfigHandler(req, res)
     const url: string = res.json.mock.calls[0][0].assistantOverrides.model.url
@@ -422,6 +436,44 @@ describe('vapi call-config → custom-LLM proxy when dek is present', () => {
   })
 })
 
+describe('hosted voice destination authorization', () => {
+  const dek = Buffer.alloc(32, 4).toString('base64')
+  const uid = 'user-123'
+  const chatId = 'chat-9'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    _clearAllSessions()
+  })
+
+  it.each([undefined, dek])('denies a marked destination before configuring the assistant', async key => {
+    vi.mocked(db.getAll).mockResolvedValueOnce([chatSnapshot(uid, { localModelID: null })] as any)
+    const res = mockRes()
+    await callConfigHandler({ uid, body: { chatId, dek: key } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.assistantOverrides).toBeUndefined()
+    expect(PROMPTS.voiceChat).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['locally marked', chatSnapshot(uid, { localModelID: 'fixture' })],
+    ['owned by another account', chatSnapshot('other')],
+    ['deleted', { data: (): undefined => undefined }],
+    ['recreated', chatSnapshot(uid, {}, 2)],
+  ])('rechecks an issued session when the destination is %s', async (_, destination) => {
+    const config = mockRes()
+    await callConfigHandler({ uid, body: { chatId, dek } } as any, config)
+    const token = config.body.assistantOverrides.model.url.split('/llm/')[1].split('/')[0]
+    vi.mocked(db.getAll).mockResolvedValueOnce([destination] as any)
+    const res = mockSseRes()
+    await llmProxyHandler({ params: { token }, body: { messages: [{ role: 'user', content: 'story fixture' }] } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.headersSent).toBe(false)
+    expect(searchChunks).not.toHaveBeenCalled()
+    expect(chatCompletion).not.toHaveBeenCalled()
+  })
+})
+
 describe('vapi /llm/:token proxy', () => {
   beforeEach(() => {
     _clearAllSessions()
@@ -434,7 +486,7 @@ describe('vapi /llm/:token proxy', () => {
 
   function makeSession(overrides: Record<string, unknown> = {}) {
     return createSession({
-      uid: 'user-1', chatId: 'chat-1', dek, name: 'Ada', bio: 'bio',
+      uid: 'user-1', chatId: 'chat-1', chatCreatedAt: '1:0', dek, name: 'Ada', bio: 'bio',
       profile: {}, todayContext: '', ...overrides,
     } as any)
   }
@@ -602,7 +654,7 @@ describe('vapi /llm delayed filler + retry-storm dedup', () => {
   const dek = Buffer.alloc(32, 9)
   const makeSession = (overrides: Record<string, unknown> = {}) =>
     createSession({
-      uid: 'user-1', chatId: 'chat-1', dek, name: 'Ada', bio: 'bio',
+      uid: 'user-1', chatId: 'chat-1', chatCreatedAt: '1:0', dek, name: 'Ada', bio: 'bio',
       profile: {}, todayContext: '', ...overrides,
     } as any)
 
@@ -617,6 +669,7 @@ describe('vapi /llm delayed filler + retry-storm dedup', () => {
     vi.useFakeTimers()
     try {
       const p = llmProxyHandler(req, res, journalsDbMock({}))
+      await vi.advanceTimersByTimeAsync(0) // authorizes the stored destination before opening SSE
       expect(res.headersSent).toBe(true)
       expect(res.writes.join('')).not.toContain('chatcmpl-filler')
 
@@ -791,7 +844,7 @@ describe('isBackchannel', () => {
 describe('vapi /llm backchannel handling', () => {
   const dekLocal = Buffer.alloc(32, 7)
   const newSession = () => createSession({
-    uid: 'user-1', chatId: 'chat-1', dek: dekLocal, name: 'Ada', bio: 'bio',
+    uid: 'user-1', chatId: 'chat-1', chatCreatedAt: '1:0', dek: dekLocal, name: 'Ada', bio: 'bio',
     profile: {}, todayContext: '',
   } as any)
 
@@ -821,7 +874,7 @@ describe('vapi /llm backchannel handling', () => {
 describe('vapi /llm stream idle timeout', () => {
   const dekIdle = Buffer.alloc(32, 9)
   const newSession = () => createSession({
-    uid: 'user-1', chatId: 'chat-1', dek: dekIdle, name: 'Ada', bio: 'bio',
+    uid: 'user-1', chatId: 'chat-1', chatCreatedAt: '1:0', dek: dekIdle, name: 'Ada', bio: 'bio',
     profile: {}, todayContext: '',
   } as any)
 

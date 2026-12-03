@@ -5,8 +5,9 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { stageRecording, deleteStaging } from '../services/voiceRecordingStore'
 import { PROMPTS } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
+import { hostedConversationSnapshot } from '../services/hostedConversation'
 import { config } from '../config'
-import { createSession, getSession, evictByChatId } from '../services/voiceCallSessions'
+import { createSession, getSession, evictSession, evictByChatId } from '../services/voiceCallSessions'
 import { decryptField } from '../crypto/fieldCipher'
 import { searchChunks } from '../services/ragStore'
 import { chatCompletion, resolveVoiceProvider } from '../services/aiClient'
@@ -30,8 +31,22 @@ export function buildFirstMessage(name: string): string {
   return `Hi${who}. I'm your private AI journal companion. What's on your mind?`
 }
 
+// A deleted chat can be recreated at the same path. Bind a call token to the
+// original document using Firestore's immutable, server-assigned create time.
+async function hostedChatCreation(uid: string, chatId: string): Promise<string | undefined> {
+  const created = (await hostedConversationSnapshot(uid, chatId))?.createTime
+  return created && `${created.seconds}:${created.nanoseconds}`
+}
+
 export async function callConfigHandler(req: Request, res: Response) {
   const chatId = (req.body?.chatId as string | undefined) ?? ''
+
+  const uid = (req as any).uid
+  const chatCreatedAt = await hostedChatCreation(uid, chatId)
+  if (!chatCreatedAt) {
+    res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
+    return
+  }
 
   const baseUrl =
     config.NODE_ENV === 'production'
@@ -107,8 +122,9 @@ export async function callConfigHandler(req: Request, res: Response) {
   if (dekB64) {
     const dek = Buffer.from(dekB64, 'base64')
     const token = createSession({
-      uid: (req as any).uid,
+      uid,
       chatId,
+      chatCreatedAt,
       dek,
       name,
       bio,
@@ -378,9 +394,17 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
   // filler timer if something throws unexpectedly after that point.
   let cancelFiller: (() => void) | undefined
   try {
-    const session = getSession(String(req.params.token))
+    const token = String(req.params.token)
+    const session = getSession(token)
     if (!session) {
       res.status(401).json({ error: 'invalid or expired call token' })
+      return
+    }
+
+    const current = await hostedChatCreation(session.uid, session.chatId)
+    if (!current || current !== session.chatCreatedAt || getSession(token) !== session) {
+      evictSession(token)
+      res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
 

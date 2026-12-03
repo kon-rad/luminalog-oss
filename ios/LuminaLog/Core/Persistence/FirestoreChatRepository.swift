@@ -418,20 +418,32 @@ final class FirestoreChatRepository: ChatRepository {
         if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
     }
 
+    // A server read can still contain local, unacknowledged changes to a parent.
+    static func permitsHostedHistory(parent: [String: Any], owner: String, hasPendingWrites: Bool) -> Bool {
+        !hasPendingWrites && parent["userId"] as? String == owner && parent["localModelID"] == nil
+    }
+
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
         guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
         let sessionIds: [String]
         if let interviewId {
             let result = try await chatsRef.whereField("userId", isEqualTo: uid)
                 .whereField("interviewId", isEqualTo: interviewId).getDocuments(source: .server)
-            let sessions = try result.documents.map { doc in
-                guard let chat = Chat(documentId: doc.documentID, data: doc.data(), cipher: cipher),
-                      chat.userId == uid, chat.interviewId == interviewId, chat.localModelID == nil else { throw ConversationHistoryError.incomplete }
+            let sessions = try result.documents.compactMap { doc -> Chat? in
+                let data = doc.data()
+                guard data["localModelID"] == nil else { return nil }
+                guard Self.permitsHostedHistory(parent: data, owner: uid, hasPendingWrites: doc.metadata.hasPendingWrites),
+                      let chat = Chat(documentId: doc.documentID, data: data, cipher: cipher),
+                      chat.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
                 return chat
             }
             guard sessions.contains(where: { $0.id == chatId }) else { throw ConversationHistoryError.incomplete }
             sessionIds = sessions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.map(\.id)
         } else {
+            let parent = try await chatsRef.document(chatId).getDocument(source: .server)
+            guard let data = parent.data(),
+                  Self.permitsHostedHistory(parent: data, owner: uid, hasPendingWrites: parent.metadata.hasPendingWrites)
+            else { throw ConversationHistoryError.incomplete }
             sessionIds = [chatId]
         }
         var history: [ChatMessage] = []

@@ -111,6 +111,65 @@ final class LocalConversationFirestoreTests: XCTestCase {
         _ = await reopenedApp.delete()
     }
 
+    func testHostedHistoryRequiresConfirmedParentMetadata() {
+        let owner = "fixture-owner"
+        let hosted: [String: Any] = ["userId": owner]
+        XCTAssertTrue(FirestoreChatRepository.permitsHostedHistory(parent: hosted, owner: owner, hasPendingWrites: false))
+        XCTAssertFalse(FirestoreChatRepository.permitsHostedHistory(parent: hosted, owner: owner, hasPendingWrites: true))
+        XCTAssertFalse(FirestoreChatRepository.permitsHostedHistory(parent: hosted, owner: "other-owner", hasPendingWrites: false))
+        for marker: Any in [NSNull(), false, "", "fixture-model"] as [Any] {
+            let marked: [String: Any] = ["userId": owner, "localModelID": marker]
+            XCTAssertFalse(FirestoreChatRepository.permitsHostedHistory(parent: marked, owner: owner, hasPendingWrites: false))
+        }
+    }
+
+    func testHostedInterviewHistoryAndStoryExcludeLocallyMarkedSittings() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1", "Requires Auth and Firestore emulators")
+        let app = try emulatorApp(named: "StoryHistory-" + UUID().uuidString)
+        let auth = Auth.auth(app: app)
+        auth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let uid = try await auth.signInAnonymously().user.uid
+        let owner = EmulatorIdentity()
+        owner.currentUserId = uid
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        let cipher = try await keys.loadCipher(userId: uid)
+        let db = try await offlineFirestore(for: app)
+        try await db.enableNetwork()
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
+        let interviewID = UUID().uuidString
+        let hosted = Chat(userId: uid, kind: .voice, title: "Hosted sitting", interviewId: interviewID,
+                          interviewSection: "A", interviewSectionDone: true)
+        let mixed = Chat(userId: uid, kind: .voice, title: "Local sitting", interviewId: interviewID,
+                         interviewSection: "A", interviewSectionDone: true)
+        let answer = ChatMessage(role: .user, text: "Hosted story fixture")
+        let local = ChatMessage(role: .user, text: "Local-only fixture")
+        for (chat, message) in [(hosted, answer), (mixed, local)] {
+            let parent = db.collection("chats").document(chat.id)
+            var metadata = try chat.firestoreData(cipher: cipher)
+            if chat.id == mixed.id { metadata["localModelID"] = NSNull() }
+            try await parent.setData(metadata)
+            try await parent.collection("messages").document(message.id).setData(try message.firestoreData(cipher: cipher))
+        }
+        let snapshot = try await repo.fetchAllChatsWithSource()
+        XCTAssertTrue(snapshot.isFromServer)
+        let interview = try XCTUnwrap(LifeInterviewGrouping.interviews(from: snapshot.chats).first)
+        XCTAssertEqual(interview.sittings.map(\.id), [hosted.id])
+        let story = try XCTUnwrap(LifeStoryPassage.make(interview: interview, sectionKey: "A", title: "A",
+                                                     messagesBySitting: [hosted.id: [answer], mixed.id: [local]]))
+        XCTAssertEqual(story.sources.map(\.messageId), [answer.id])
+        for scope in [nil, interviewID] {
+            let history = try await repo.conversationHistory(chatId: hosted.id, interviewId: scope)
+            XCTAssertEqual(history.map(\.id), [answer.id])
+            do {
+                _ = try await repo.conversationHistory(chatId: mixed.id, interviewId: scope)
+                XCTFail("Hosted history accepted a locally marked sitting")
+            } catch ConversationHistoryError.incomplete {}
+        }
+        try await db.terminate()
+        try await db.clearPersistence()
+        _ = await app.delete()
+    }
+
     private func emulatorApp(named name: String) throws -> FirebaseApp {
         let options = FirebaseOptions(googleAppID: "1:1234567890:ios:1234567890abcdef", gcmSenderID: "1234567890")
         options.projectID = "demo-argo-local"

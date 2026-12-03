@@ -144,6 +144,37 @@ final class LocalModelTests: XCTestCase {
     }
 
     @MainActor
+    func testRefreshReclaimsAbandonedStagingBeforeCheckingEligibility() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let abandoned = fixture.root.appendingPathComponent(".staging-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: true)
+        try fixture.data.write(to: abandoned.appendingPathComponent("config.json"))
+        let manager = fixture.manager(freeBytes: { FileManager.default.fileExists(atPath: abandoned.path) ? 0 : .max })
+        XCTAssertEqual(manager.eligibility(for: fixture.model.id, workload: .text).downloadIssue, .insufficientStorage)
+        await manager.refreshInstalled()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.path))
+        XCTAssertNil(manager.eligibility(for: fixture.model.id, workload: .text).downloadIssue)
+    }
+
+    @MainActor
+    func testRefreshDuringDownloadPreservesActiveStaging() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager()
+        let started = expectation(description: "download owns staging")
+        await fixture.transport.suspendNextDownload(onStart: started)
+        let download = manager.download(modelID: fixture.model.id)
+        await fulfillment(of: [started], timeout: 2)
+        let staging = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: fixture.root.path)
+            .first { $0.hasPrefix(".staging-") })
+        await manager.refreshInstalled()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent(staging).path))
+        manager.cancelDownload(modelID: fixture.model.id)
+        await download?.value
+    }
+
+    @MainActor
     func testCancelledDownloadCanRetryAndReportsActualInstallation() async throws {
         let fixture = try ModelFixture()
         defer { fixture.cleanUp() }
@@ -198,10 +229,10 @@ private struct ModelFixture {
     }
 
     @MainActor
-    func manager(catalog: LocalModelCatalog? = nil) -> LocalModelManager {
+    func manager(catalog: LocalModelCatalog? = nil, freeBytes: @escaping @Sendable () -> Int64? = { .max }) -> LocalModelManager {
         let activeCatalog = catalog ?? self.catalog
         return LocalModelManager(
-            catalog: activeCatalog, assets: assetStore(catalog: activeCatalog), generator: UnusedGenerator(),
+            catalog: activeCatalog, assets: assetStore(catalog: activeCatalog, freeBytes: freeBytes), generator: UnusedGenerator(),
             device: .init(supportsInference: true, memoryBytes: 100),
             defaults: UserDefaults(suiteName: suite)!
         )
@@ -217,8 +248,8 @@ private struct ModelFixture {
         return assetStore(catalog: .init(models: [updated, secondModel]))
     }
 
-    private func assetStore(catalog: LocalModelCatalog) -> LocalModelAssetStore {
-        LocalModelAssetStore(root: root, catalog: catalog, downloader: transport, freeBytes: { .max })
+    private func assetStore(catalog: LocalModelCatalog, freeBytes: @escaping @Sendable () -> Int64? = { .max }) -> LocalModelAssetStore {
+        LocalModelAssetStore(root: root, catalog: catalog, downloader: transport, freeBytes: freeBytes)
     }
 
     func cleanUp() {

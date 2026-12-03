@@ -50,7 +50,7 @@ protocol ChatRepository: LocalChatStoring {
     /// Stage a finalized spoken turn on disk before acknowledging it to the caller.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws
 
-    /// A verified, complete history for inference. An interview includes earlier sittings.
+    /// A verified history for hosted inference. An interview includes its earlier hosted sittings.
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage]
 
     /// One-shot fetch of all messages for one chat, oldest first.
@@ -68,13 +68,15 @@ extension ChatRepository {
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {}
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
-        guard let interviewId else { return try await fetchMessages(chatId: chatId) }
         let (all, complete) = try await fetchAllChatsWithSource()
-        guard complete else { throw ConversationHistoryError.incomplete }
-        guard let current = all.first(where: { $0.id == chatId && $0.interviewId == interviewId }) else { throw ConversationHistoryError.incomplete }
-        let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId }
+        guard complete, let current = all.first(where: { $0.id == chatId }) else {
+            throw ConversationHistoryError.incomplete
+        }
+        guard current.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
+        guard let interviewId else { return try await fetchMessages(chatId: chatId) }
+        guard current.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
+        let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId && $0.localModelID == nil }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-        guard sessions.allSatisfy({ $0.localModelID == nil }) else { throw LocalConversationError.hostedUnavailable }
         var result: [ChatMessage] = []
         for session in sessions { result += try await fetchMessages(chatId: session.id) }
         return result
