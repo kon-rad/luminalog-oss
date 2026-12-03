@@ -30,12 +30,21 @@ final class LifeStoryViewModel: ObservableObject {
     private var editionRevision: String?
     @Published private(set) var isEditingStory = false
 
+    typealias CompletedWriter = (LifeInterview, [String: [ChatMessage]]) async throws -> LifeStoryEdition.Section
+    @Published private(set) var completedStories: [String: LifeStoryEdition.Section] = [:]
+    @Published private(set) var generatingStoryIDs: Set<String> = []
+    @Published private(set) var failedStoryIDs: Set<String> = []
+    private var completedWriter: CompletedWriter?
+    private var storyRevisions: [String: String] = [:]
+    private var storyTasks: [String: Task<Void, Never>] = [:]
+
     private var labels = LifeInterviewLabels()
     private let chats: ChatRepository
     private let loadScript: ScriptLoader
     private var chatsTask: Task<Void, Never>?
 
-    init(chats: ChatRepository, loadScript: @escaping ScriptLoader) {
+    init(chats: ChatRepository, completedWriter: CompletedWriter? = nil, loadScript: @escaping ScriptLoader) {
+        self.completedWriter = completedWriter
         self.chats = chats
         self.loadScript = loadScript
     }
@@ -48,10 +57,12 @@ final class LifeStoryViewModel: ObservableObject {
         }
         labels = LifeInterviewLabels(accountId: services.auth.currentUserId, defaults: .standard)
         edition = LifeStoryEdition(services: services)
+        if let edition { completedWriter = edition.completedStory }
     }
 
     deinit {
         editionTask?.cancel()
+        for task in storyTasks.values { task.cancel() }
         chatsTask?.cancel()
         for task in transcriptTasks.values { task.cancel() }
     }
@@ -112,7 +123,68 @@ final class LifeStoryViewModel: ObservableObject {
         rebuildPassages()
     }
 
+    func retryStory(interviewId: String) {
+        guard failedStoryIDs.contains(interviewId) else { return }
+        storyRevisions.removeValue(forKey: interviewId)
+        reconcileCompletedStories()
+    }
+
+    private func forgetStory(_ id: String) {
+        storyTasks.removeValue(forKey: id)?.cancel()
+        storyRevisions.removeValue(forKey: id)
+        completedStories.removeValue(forKey: id)
+        failedStoryIDs.remove(id)
+        generatingStoryIDs.remove(id)
+    }
+
+    private func reconcileCompletedStories() {
+        guard let completedWriter else { return }
+        let visible = interviews.filter { !deletingInterviewIds.contains($0.id) }
+        let visibleIDs = Set(visible.map(\.id))
+        for id in Set(storyRevisions.keys).subtracting(visibleIDs) {
+            forgetStory(id)
+            edition?.discardStory(id)
+        }
+        for interview in visible {
+            let id = interview.id
+            if let script, !interview.isComplete(in: script) {
+                if storyRevisions[id] != nil { forgetStory(id) }
+                continue
+            }
+            guard let revision = LifeStoryEdition.revision(of: interview, messages: messagesBySitting) else {
+                if storyRevisions[id] != nil { forgetStory(id) }
+                continue
+            }
+            guard storyRevisions[id] != revision else { continue }
+            forgetStory(id)
+            if let saved = edition?.savedStory(id, revision: revision) {
+                completedStories[id] = saved
+                storyRevisions[id] = revision
+                continue
+            }
+            guard script != nil else { continue }
+            storyRevisions[id] = revision
+            generatingStoryIDs.insert(id)
+            // Capture only this interview. A snapshot change cancels stale work.
+            let source = messagesBySitting.filter { entry in interview.sittings.contains { $0.id == entry.key } }
+            storyTasks[id] = Task { [weak self] in
+                do {
+                    try await Task.sleep(nanoseconds: 350_000_000)
+                    let story = try await completedWriter(interview, source)
+                    guard !Task.isCancelled, self?.storyRevisions[id] == revision else { return }
+                    self?.completedStories[id] = story
+                } catch {
+                    guard !Task.isCancelled, self?.storyRevisions[id] == revision else { return }
+                    self?.failedStoryIDs.insert(id)
+                }
+                self?.generatingStoryIDs.remove(id)
+                self?.storyTasks.removeValue(forKey: id)
+            }
+        }
+    }
+
     private func rebuildPassages() {
+        reconcileCompletedStories()
         var next: [LifeStoryPassage] = []
         var loading = false
         for interview in interviews.reversed() where !deletingInterviewIds.contains(interview.id) {
@@ -177,6 +249,7 @@ final class LifeStoryViewModel: ObservableObject {
         deleteError = nil
         guard deletingInterviewIds.insert(interview.id).inserted else { return false }
         edition?.discard()
+        edition?.discardStory(interview.id)
         rebuildPassages()
         defer {
             deletingInterviewIds.remove(interview.id)

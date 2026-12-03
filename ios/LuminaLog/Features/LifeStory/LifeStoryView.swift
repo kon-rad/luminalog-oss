@@ -22,7 +22,7 @@ struct LifeStoryView: View {
 
     init(services: AppServices) {
         self.services = services
-        _viewModel = StateObject(wrappedValue: LifeStoryViewModel(services: services))
+        _viewModel = StateObject(wrappedValue: services.lifeStoryReader())
     }
 
     #if DEBUG
@@ -88,41 +88,105 @@ struct LifeStoryView: View {
         interviewId = nil
     }
 
+    private var completedInterviews: [LifeInterview] {
+        viewModel.interviews.filter { interview in
+            viewModel.completedStories[interview.id] != nil ||
+                viewModel.failedStoryIDs.contains(interview.id) ||
+                viewModel.generatingStoryIDs.contains(interview.id) ||
+                viewModel.script.map { interview.isComplete(in: $0) } == true
+        }
+    }
+
     @ViewBuilder private var story: some View {
         Text("Your life story, drawn from the interviews you record.")
             .font(.uiBody).foregroundStyle(Color.textSecondary)
-        Divider()
+
+        ForEach(completedInterviews) { interview in
+            Divider()
+            completedStory(interview)
+        }
+
         if viewModel.passages.isEmpty {
-            if viewModel.isLoadingPassages {
-                ProgressView("Loading your story")
-            } else {
-                Text("Your first passage will appear here after you finish an interview part.")
-                    .font(.journalBody).foregroundStyle(Color.textSecondary)
+            if completedInterviews.isEmpty {
+                if viewModel.isLoadingPassages {
+                    ProgressView("Loading your story")
+                } else {
+                    Text("Your first passage will appear here after you finish an interview part.")
+                        .font(.journalBody).foregroundStyle(Color.textSecondary)
+                }
             }
         } else {
-            if let date = viewModel.passages.map(\.updatedAt).max() {
-                Text("Updated \(date.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.captionText).foregroundStyle(Color.textSecondary)
-            }
+            Divider()
+            Text("Interview passages").font(.sectionHeader).accessibilityAddTraits(.isHeader)
             if viewModel.isEditingStory {
-                ProgressView("Updating story").font(.captionText).tint(Color.accentWarm)
+                ProgressView("Updating passages").font(.captionText).tint(Color.accentWarm)
             }
-            ForEach(viewModel.passages) { passage in
-                Button {
-                    part = PartRoute(interviewId: passage.interviewId, sectionKey: passage.sectionKey)
-                } label: {
-                    Text(passage.title).font(.journalDetailTitle)
-                        .foregroundStyle(Color.textPrimary).accessibilityAddTraits(.isHeader)
-                }
-                if let edited = passage.editedParagraphs {
-                    ForEach(Array(edited.enumerated()), id: \.offset) { _, text in storyParagraph(text) }
-                    sourceLink(passage)
-                } else {
-                    ForEach(passage.sources, id: \.messageId) { source in
-                        storyParagraph(source.text)
-                        sourceLink(passage, messageId: source.messageId)
+            ForEach(viewModel.interviews) { interview in
+                let passages = viewModel.passages.filter { $0.interviewId == interview.id }
+                if !passages.isEmpty {
+                    if viewModel.completedStories[interview.id] != nil {
+                        DisclosureGroup("Interview \(interview.number) · Read individual parts") {
+                            VStack(alignment: .leading, spacing: Spacing.m) {
+                                ForEach(passages) { passage in passageExcerpt(passage) }
+                            }.padding(.vertical, Spacing.s)
+                        }
+                    } else {
+                        Text("Interview \(interview.number)").font(.captionText.weight(.semibold))
+                            .foregroundStyle(Color.textSecondary)
+                        ForEach(passages) { passage in passageExcerpt(passage) }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func completedStory(_ interview: LifeInterview) -> some View {
+        Text("Interview \(interview.number) · \(interview.lastActivityAt.formatted(date: .abbreviated, time: .omitted))")
+            .font(.captionText.weight(.semibold)).foregroundStyle(Color.textSecondary)
+        if let completed = viewModel.completedStories[interview.id] {
+            Text(completed.title).font(.journalDetailTitle)
+                .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("completed-interview-title")
+            ForEach(Array(completed.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                storyParagraph(paragraph)
+            }
+            Button {
+                interviewId = interview.id
+            } label: {
+                Label("Open interview", systemImage: "mic")
+                    .font(.captionText.weight(.semibold)).foregroundStyle(Color.accentText).frame(minHeight: 44)
+            }.accessibilityLabel("Open interview \(interview.number)")
+        }
+
+        if viewModel.failedStoryIDs.contains(interview.id) {
+            Text(viewModel.completedStories[interview.id] == nil
+                 ? "Your interview is complete. Its story couldn’t be prepared."
+                 : "The latest changes couldn’t be added to this story.")
+                .font(.journalBody)
+            Button("Retry story") { viewModel.retryStory(interviewId: interview.id) }
+                .foregroundStyle(Color.accentText).frame(minHeight: 44)
+                .accessibilityLabel("Retry story for interview \(interview.number)")
+        } else if viewModel.generatingStoryIDs.contains(interview.id) {
+            ProgressView("Writing your interview story…").font(.uiBody).tint(Color.accentWarm)
+        } else if viewModel.completedStories[interview.id] == nil {
+            ProgressView("Loading your completed interview…").font(.uiBody).tint(Color.accentWarm)
+        }
+    }
+
+    @ViewBuilder private func passageExcerpt(_ passage: LifeStoryPassage) -> some View {
+        Button {
+            part = PartRoute(interviewId: passage.interviewId, sectionKey: passage.sectionKey)
+        } label: {
+            Text(passage.title).font(.journalDetailTitle)
+                .foregroundStyle(Color.textPrimary).accessibilityAddTraits(.isHeader)
+        }
+        if let edited = passage.editedParagraphs {
+            ForEach(Array(edited.enumerated()), id: \.offset) { _, text in storyParagraph(text) }
+            sourceLink(passage)
+        } else {
+            ForEach(passage.sources, id: \.messageId) { source in
+                storyParagraph(source.text)
+                sourceLink(passage, messageId: source.messageId)
             }
         }
     }
@@ -581,7 +645,7 @@ private struct LifeSittingPlayer: View {
 
 #if DEBUG
 /// The existing life-story screenshot route accepts -shot-tab interviews, parts,
-/// passage, transcript or recording. Every screen reads the same synthetic sitting.
+/// passage, transcript, recording or completed. Only completed seeds all seven parts.
 struct LifeStoryScreenshot: View {
     let services: AppServices
     @StateObject private var model: LifeStoryViewModel
@@ -632,8 +696,27 @@ struct LifeStoryScreenshot: View {
                                  opening: "Tell me about this part of your life.",
                                  items: [LifeInterviewItem(key: key + "1", title: title, question: "What stands out?")])
         }
+        var chats = [chat]
+        var messages = [chat.id: turns]
+        if screen == "completed" {
+            for (index, section) in sections.dropFirst().enumerated() {
+                let id = "sample-life-\(section.key)"
+                let time = date.addingTimeInterval(Double(index + 1) * 240)
+                chats.append(Chat(id: id, userId: MockData.userId, kind: .voice,
+                                  title: "Life story: " + section.title, createdAt: time, lastMessageAt: time,
+                                  interviewId: Self.interviewId, interviewSection: section.key,
+                                  interviewItem: section.items.first?.key, interviewSectionDone: true))
+                messages[id] = [ChatMessage(role: .user, text: "Skip", createdAt: time)]
+            }
+        }
         _model = StateObject(wrappedValue: LifeStoryViewModel(
-            chats: MockChatRepository(chats: [chat], messages: [chat.id: turns]),
+            chats: MockChatRepository(chats: chats, messages: messages),
+            completedWriter: { _, _ in
+                LifeStoryEdition.Section(title: "Finding my way home", paragraphs: [
+                    "My father taught me to find our stop by the green shutters on the corner. He let me notice them myself before I rang the bell.",
+                    "Years later, with my daughter beside me on the same bus, I knew our stop even though the shutters were gone."
+                ])
+            },
             loadScript: { LifeInterviewScript(version: "sample", sections: sections) }
         ))
     }

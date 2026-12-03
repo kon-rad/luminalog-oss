@@ -8,6 +8,22 @@ import UIKit
 @MainActor
 final class AppServices: ObservableObject {
 
+    // The authenticated session owns the reader so finishing a call and leaving
+    // the screen cannot tear down its transcript observer mid-generation.
+    private var activeLifeStoryReader: (owner: String?, reader: LifeStoryViewModel)?
+
+    func lifeStoryReader() -> LifeStoryViewModel {
+        let owner = auth.currentUserId
+        if let activeLifeStoryReader, activeLifeStoryReader.owner == owner { return activeLifeStoryReader.reader }
+        let reader = LifeStoryViewModel(services: self)
+        activeLifeStoryReader = (owner, reader)
+        return reader
+    }
+
+    func releaseLifeStoryReader(owner: String) {
+        if activeLifeStoryReader?.owner == owner { activeLifeStoryReader = nil }
+    }
+
     let auth: AuthService
     let keys: UserKeyStore
     let journals: JournalRepository

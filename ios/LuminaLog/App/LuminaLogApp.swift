@@ -245,6 +245,9 @@ struct LuminaLogApp: App {
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
             }
+            .onChange(of: session.state) { previous, _ in
+                if case .signedIn(let uid) = previous { services.releaseLifeStoryReader(owner: uid) }
+            }
             .onChange(of: scenePhase) { _, newPhase in
                 switch newPhase {
                 case .active:
