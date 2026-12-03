@@ -1,3 +1,4 @@
+import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
@@ -81,6 +82,10 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
     const body = parsed.data
 
+    if (!(await permitsHostedConversation((req as any).uid, body.chatId))) {
+      res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
+      return
+    }
     let systemPrompt: string
     let markerParser: InterviewMarkerParser | null = null
     let validInterviewItems = new Set<string>()

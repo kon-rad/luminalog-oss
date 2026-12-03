@@ -136,7 +136,10 @@ service cloud.firestore {
 
     // Chats: top-level collection keyed by a userId field.
     match /chats/{chatId} {
-      allow read, update, delete: if request.auth != null
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["userId", "localModelID"]);
+      allow read, delete: if request.auth != null
         && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid;

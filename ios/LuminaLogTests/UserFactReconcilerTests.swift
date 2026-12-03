@@ -33,6 +33,7 @@ final class UserFactReconcilerTests: XCTestCase {
     private var extractor: StubExtractor!
     private var repo: InMemoryUserFactRepository!
     private var nextId = 0
+    private var chatPairs: [(Chat, [ChatMessage])] = []
 
     override func setUp() async throws {
         extractor = StubExtractor()
@@ -46,6 +47,7 @@ final class UserFactReconcilerTests: XCTestCase {
             extractor: extractor,
             repository: repository ?? repo,
             loadEntries: { [unowned self] in (self.entries, self.fromServer) },
+            loadChats: { [unowned self] in (self.chatPairs, true) },
             hasConsent: { [unowned self] in self.consent },
             isEnabled: { [unowned self] in self.enabled },
             timeZone: { TimeZone(identifier: "UTC")! },
@@ -67,6 +69,43 @@ final class UserFactReconcilerTests: XCTestCase {
         XCTAssertEqual(state.processed, ["journal:e1": UserFactPlanner.stamp(entries[0]), "journal:e2": UserFactPlanner.stamp(entries[1])])
         let facts = try await repo.all()
         XCTAssertEqual(facts.map(\.statement), ["You live in Forest City."])
+    }
+
+    func testLeavingTextChatUsesStoredProvenanceForImmediateExtraction() async throws {
+        let owner = MockData.userId
+        let chats = MockChatRepository(chats: [], messages: [:])
+        let ai = StubChatAIService()
+        let models = IntegrationConversationModels(uid: owner)
+        let broker = LocalConversationService(manager: models, chats: chats, journals: MockJournalRepository(entries: []),
+                                              currentAccountID: { owner })
+        let local = try await broker.createChat(kind: .text, title: "Local")
+        let hosted = try await chats.createChat(kind: .text, title: "Hosted")
+        let reconciler = make()
+        for chat in [local, hosted] {
+            let vm = ChatViewModel(chatId: chat.id, kind: .text, title: chat.title, chats: chats, ai: ai,
+                                   speech: MockSpeechTranscriber())
+            await vm.start(localConversations: broker)
+            vm.draft = "This synthetic journal entry is long enough for immediate extraction."
+            await vm.send()
+            try await waitUntil { vm.messages.count == 2 }
+            vm.extractIfNeeded(reconciler: reconciler)
+        }
+        try await waitUntil { !self.extractor.requests.isEmpty }
+        XCTAssertEqual(extractor.requests.flatMap { $0.entries.map(\.id) }, ["chat:" + hosted.id])
+    }
+
+    func testLocalChatsStayLiveForPruningButNeverReachExtraction() async throws {
+        entries = []
+        let chat = Chat(id: "local", userId: "owner", kind: .voice, lastMessageAt: .distantPast, localModelID: "")
+        let transcript = [ChatMessage(role: .user, text: "Synthetic private recording")]
+        chatPairs = [(chat, transcript)]
+        XCTAssertNil(UserFactPlanner.episode(from: chat, messages: transcript, requireSettled: false))
+        try await repo.save(F.fact("retained", evidence: ["call:local", "call:deleted"]))
+        _ = await make().run(budget: 4, force: true)
+        XCTAssertTrue(extractor.requests.isEmpty)
+        let facts = try await repo.all()
+        XCTAssertEqual(facts.first?.evidence, ["call:local"])
+        XCTAssertTrue(Model1Requests.chatSearchEntries(from: chatPairs).isEmpty)
     }
 
     func testASecondRunWithNothingPendingMakesNoCalls() async {

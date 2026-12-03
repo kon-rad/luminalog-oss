@@ -88,6 +88,7 @@ final class VoiceCallViewModel: ObservableObject {
     /// Life Story Interview: true once the interviewer has closed the section.
     @Published private(set) var interviewSectionComplete = false
 
+    private var conversation: VoiceCallConversation?
     private let voice: VoiceCallService
     private let chats: ChatRepository
     private let credits: CreditService
@@ -105,6 +106,7 @@ final class VoiceCallViewModel: ObservableObject {
     private var balanceTask: Task<Void, Never>?
     private var proximityObserver: NSObjectProtocol?
     private var hasStarted = false
+    private var hangUpRequested = false
     /// Set to true when `.connected` fires; prevents charging for failed connection attempts.
     private var callWasConnected = false
     /// Seconds of call time the current balance buys (credits × 6 min). Snapshotted
@@ -152,7 +154,7 @@ final class VoiceCallViewModel: ObservableObject {
     /// Creates the voice chat, subscribes to call events (before starting,
     /// so `connecting` is observed), then starts the call. Idempotent.
     /// The retained credit gate is dormant while VoiceCreditPolicy is off.
-    func start() async {
+    func start(localConversations: LocalConversationService? = nil) async {
         guard !hasStarted else { return }
         hasStarted = true
 
@@ -164,6 +166,40 @@ final class VoiceCallViewModel: ObservableObject {
             }
         }
 
+        do {
+            let chat: Chat
+            if let interview {
+                try localConversations?.requireHostedInterview()
+                chat = try await chats.createInterviewChat(
+                    title: interview.chatTitle,
+                    interviewId: interview.interviewId,
+                    section: interview.section.key,
+                    item: interview.startItem
+                )
+            } else if let localConversations {
+                chat = try await localConversations.createChat(kind: .voice, title: "Voice call", journalId: journalId,
+                                                              journalTitle: journalTitle, mirrorId: mirrorId)
+            } else {
+                chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+            }
+            self.chat = chat
+            let conversation = try await VoiceCallConversation(chat: chat, broker: localConversations)
+            try Task.checkCancellation()
+            guard !hangUpRequested else { return }
+            self.conversation = conversation
+            observeCall()
+            try await voice.startCall(conversation: conversation, interview: interview)
+        } catch {
+            conversation = nil
+            Self.logger.error("start call failed: \(error.localizedDescription, privacy: .public)")
+            eventsTask?.cancel()
+            stopAudioLevels()
+            stopTimer()
+            phase = .failed(message: error.localizedDescription)
+        }
+    }
+
+    private func observeCall() {
         let stream = voice.events
         eventsTask = Task { [weak self] in
             for await event in stream {
@@ -179,34 +215,17 @@ final class VoiceCallViewModel: ObservableObject {
                 self.ingestAudioLevels(levels)
             }
         }
-
-        do {
-            let chat: Chat
-            if let interview {
-                chat = try await chats.createInterviewChat(
-                    title: interview.chatTitle,
-                    interviewId: interview.interviewId,
-                    section: interview.section.key,
-                    item: interview.startItem
-                )
-            } else {
-                chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
-            }
-            self.chat = chat
-            try await voice.startCall(chatId: chat.id, journalId: journalId, journalTitle: journalTitle, interview: interview)
-        } catch {
-            Self.logger.error("start call failed: \(error.localizedDescription, privacy: .public)")
-            stopTimer()
-            phase = .failed(message: error.localizedDescription)
-        }
     }
 
     func endCall() async {
+        hangUpRequested = true
+        guard let conversation, (try? conversation.checkAccount()) != nil else { return }
         await voice.endCall()
     }
 
     func toggleMute() {
         isMuted.toggle()
+        guard let conversation, (try? conversation.checkAccount()) != nil else { return }
         voice.setMuted(isMuted)
     }
 
@@ -222,6 +241,7 @@ final class VoiceCallViewModel: ObservableObject {
     // MARK: - Event handling
 
     private func handle(_ event: VoiceCallEvent) {
+        guard let conversation, (try? conversation.checkAccount()) != nil else { return }
         switch event {
         case .connecting:
             phase = .connecting
@@ -256,27 +276,30 @@ final class VoiceCallViewModel: ObservableObject {
             }
             // Speech runs on device and the server persists nothing, so persist each
             // finalized transcript message to the chat ourselves (client-encrypted).
-            if let chatId = chat?.id {
-                let repository = chats
-                Task { [weak self] in
-                    do { try await repository.appendMessage(message, to: chatId) }
-                    catch { self?.transcriptSaveWarning = "Transcript saved on this iPhone. Sync will retry when the conversation is restored." }
+            Task { [weak self, chats] in
+                do { try await conversation.append(message, using: chats) }
+                catch {
+                    guard (try? conversation.checkAccount()) != nil else { return }
+                    self?.transcriptSaveWarning = "Transcript saved on this iPhone. Sync will retry when the conversation is restored."
                 }
             }
 
         case .interviewProgress(let item, let sectionComplete):
             if let item { interviewItemKey = item }
             if sectionComplete { interviewSectionComplete = true }
-            // Saved on the chat so the section can be resumed, or shown as done.
-            if let chatId = chat?.id {
-                let repository = chats
-                Task { [weak self] in
-                    do { try await repository.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionComplete) }
-                    catch { self?.transcriptSaveWarning = "Interview progress could not sync. Your transcript is saved on this iPhone." }
+            Task { [weak self, chats] in
+                do {
+                    try conversation.checkAccount()
+                    try await chats.updateInterviewProgress(chatId: conversation.chat.id, item: item, sectionDone: sectionComplete)
+                } catch {
+                    guard (try? conversation.checkAccount()) != nil else { return }
+                    self?.transcriptSaveWarning = "Interview progress could not sync. Your transcript is saved on this iPhone."
                 }
             }
 
         case .ended(let reason):
+            self.conversation = nil
+            eventsTask?.cancel()
             stopTimer()
             stopAudioLevels()
             setScreenAwake(false)
@@ -290,6 +313,8 @@ final class VoiceCallViewModel: ObservableObject {
             phase = .ended(reason: outOfCredits ? "You're out of credits." : reason)
 
         case .failed(let message):
+            self.conversation = nil
+            eventsTask?.cancel()
             stopTimer()
             stopAudioLevels()
             setScreenAwake(false)
@@ -399,7 +424,7 @@ final class VoiceCallViewModel: ObservableObject {
         if remaining <= 0 && !outOfCredits {
             outOfCredits = true
             lowCreditWarning = false
-            Task { [weak self] in await self?.voice.endCall() }
+            Task { [weak self] in await self?.endCall() }
         }
     }
 

@@ -10,7 +10,20 @@ import OSLog
 /// it on speakerphone. Capture is delivered as 16 kHz mono Float32 (what the VAD
 /// and speech-to-text models take); playback takes 24 kHz mono Float32 (what the
 /// text-to-speech models produce).
-final class VoiceAudioIO: @unchecked Sendable {
+protocol VoiceCallAudio: AnyObject, Sendable {
+    var onInterruption: (@Sendable () -> Void)? { get set }
+    var onUserAudio: (@Sendable ([Float]) -> Void)? { get set }
+    var onAssistantAudio: (@Sendable ([Float]) -> Void)? { get set }
+    var onAudioLevels: (@Sendable (VoiceAudioLevels) -> Void)? { get set }
+    func microphone() -> AsyncStream<[Float]>
+    func start() throws
+    func stop()
+    func setMuted(_ muted: Bool)
+    func play(_ samples: [Float]) async
+    func stopPlayback()
+}
+
+final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
 
     static let captureSampleRate: Double = 16_000
     static let playbackSampleRate: Double = 24_000

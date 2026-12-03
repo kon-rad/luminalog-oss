@@ -4,12 +4,24 @@ on:
     paths:
       - Package.swift
       - ArgoSpeech/**
+      - LocalModelCore/**
+      - ios/LuminaLog/Core/LocalAI/**
+      - ios/LuminaLog/Core/Crypto/EncryptedField.swift
+      - ios/LuminaLogTests/LocalModelTests.swift
+      - ios/LuminaLogTests/LocalModelRuntimeTests.swift
+      - ios/LuminaLogTests/LocalChatSyncStatusTests.swift
       - .github/workflows/argospeech.yml
   push:
     branches: [main]
     paths:
       - Package.swift
       - ArgoSpeech/**
+      - LocalModelCore/**
+      - ios/LuminaLog/Core/LocalAI/**
+      - ios/LuminaLog/Core/Crypto/EncryptedField.swift
+      - ios/LuminaLogTests/LocalModelTests.swift
+      - ios/LuminaLogTests/LocalModelRuntimeTests.swift
+      - ios/LuminaLogTests/LocalChatSyncStatusTests.swift
       - .github/workflows/argospeech.yml
 permissions:
   contents: read

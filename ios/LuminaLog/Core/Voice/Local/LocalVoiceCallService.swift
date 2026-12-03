@@ -5,14 +5,8 @@ import UIKit
 
 /// A voice call whose speech runs on the iPhone.
 ///
-/// Microphone audio is segmented by Silero VAD, transcribed by Parakeet and the
-/// reply is spoken by Kokoro (or the system voice), all on device. Only the TEXT
-/// of each turn, plus the journal context the phone builds for it, goes to our
-/// server (`POST /v1/ai/voice-turn`). No audio leaves the phone and the journal
-/// key is never sent, so the server cannot decrypt anything during the call.
-///
-/// Fail closed: if the model cannot be reached the call says so and stays local.
-/// There is no fallback to a cloud voice service.
+/// Speech recognition and playback run on device. The pinned conversation
+/// selects either hosted context and replies or entirely local MLX inference.
 @MainActor
 final class LocalVoiceCallService: VoiceCallService {
 
@@ -22,6 +16,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private let ai: AIService
     private let media: MediaUploader?
     private let chats: ChatRepository?
+    private let makeAudio: () -> any VoiceCallAudio
     private let engineProvider: LocalVoiceEngineProviding
     private let requestMicPermission: () async -> Bool
     private let broadcaster = VoiceCallEventBroadcaster()
@@ -34,13 +29,14 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     // Per-call state.
-    private var audio: VoiceAudioIO?
+    private var audio: (any VoiceCallAudio)?
     private var recorder: VoiceCallRecorder?
     private var pipeline: VoiceCapturePipeline?
     private var engines: LocalVoiceEngineSet?
     private var captureTask: Task<Void, Never>?
     private var turnTask: Task<Void, Never>?
-    private var chatId = ""
+    private var conversation: VoiceCallConversation?
+    private var chatId: String { conversation?.chat.id ?? "" }
     private var context: VoiceCallContext?
     /// What both sides actually said and heard, in order. Sent as history.
     private var history: [ChatMessage] = []
@@ -84,6 +80,7 @@ final class LocalVoiceCallService: VoiceCallService {
         media: MediaUploader? = nil,
         chats: ChatRepository? = nil,
         engineProvider: LocalVoiceEngineProviding = LocalVoiceEngines.shared,
+        makeAudio: @escaping () -> any VoiceCallAudio = { VoiceAudioIO() },
         requestMicPermission: @escaping () async -> Bool = {
             await AVAudioApplication.requestRecordPermission()
         }
@@ -92,6 +89,7 @@ final class LocalVoiceCallService: VoiceCallService {
         self.ai = ai
         self.media = media
         self.chats = chats
+        self.makeAudio = makeAudio
         self.engineProvider = engineProvider
         self.requestMicPermission = requestMicPermission
         // Models stay loaded between calls so the second call connects at once.
@@ -120,62 +118,79 @@ final class LocalVoiceCallService: VoiceCallService {
         levelBroadcaster.makeStream()
     }
 
-    func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws {
-        // Microphone first: a call that cannot hear the user must fail loudly (ADR-0110).
-        guard await requestMicPermission() else {
-            Self.logger.error("mic permission denied, refusing to start the call")
-            broadcaster.send(.failed(message: VoiceCallError.microphonePermissionDenied.localizedDescription))
-            throw VoiceCallError.microphonePermissionDenied
-        }
-
-        broadcaster.send(.connecting)
+    func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws {
+        try conversation.checkAccount()
+        guard self.conversation == nil else { throw VoiceCallError.callConfigFailed("A call is already active.") }
+        guard interview == nil || conversation.chat.localModelID == nil else { throw LocalConversationError.interviewUnavailable }
         resetCallState()
-        self.chatId = chatId
+        self.conversation = conversation
         sitting = interview
         interviewItem = interview?.startItem
-        generation += 1
         let callGeneration = generation
+        var connected = false
+        defer {
+            if !connected, generation == callGeneration { resetCallState() }
+        }
+        let allowed = await requestMicPermission()
+        try conversation.checkAccount()
+        guard callGeneration == generation else { throw CancellationError() }
+        guard allowed else { throw VoiceCallError.microphonePermissionDenied }
+        broadcaster.send(.connecting)
+        let chatId = conversation.chat.id
+        let journalId = conversation.chat.journalId
 
         if let interview {
             guard let chats else { throw ConversationHistoryError.incomplete }
             let restored = try await chats.conversationHistory(chatId: chatId, interviewId: interview.interviewId)
-            guard generation == callGeneration else { return }
+            try conversation.checkAccount()
+            guard generation == callGeneration else { throw CancellationError() }
             history = restored
         }
 
         // Context and models load side by side. The context is plaintext built on
         // device (profile, today's entries, user memory, focal entry, retrieval).
-        async let builtContext = try? await ai.voiceCallContext(chatId: chatId, journalId: journalId)
+        async let builtContext = conversation.initialContext {
+            try await self.ai.voiceCallContext(chatId: chatId, journalId: journalId)
+        }
         let engines: LocalVoiceEngineSet
         do {
             engines = try await engineProvider.prepare { [weak self] line in
                 Task { @MainActor [weak self] in
                     // Download progress repeats the same line many times a second.
-                    guard let self, line != self.lastStatusLine else { return }
+                    guard let self, self.isCurrent(callGeneration), line != self.lastStatusLine else { return }
                     self.lastStatusLine = line
                     self.broadcaster.send(.preparing(line))
                 }
             }
         } catch {
+            try conversation.checkAccount()
+            guard generation == callGeneration else { throw CancellationError() }
             Self.logger.error("speech models failed to load: \(error.localizedDescription, privacy: .public)")
             let message = "The on-device speech models couldn't be loaded. Check your connection for the first download, then try again."
             broadcaster.send(.failed(message: message))
             throw VoiceCallError.callConfigFailed(message)
         }
-        context = await builtContext ?? nil
+        let resolvedContext = try await builtContext
+        try conversation.checkAccount()
         // The user may have hung up while the models were loading.
-        guard callGeneration == generation else { return }
+        guard callGeneration == generation else { throw CancellationError() }
+        context = resolvedContext
 
-        let audio = VoiceAudioIO()
+        let audio = makeAudio()
         let recorder = VoiceCallRecorder(callId: chatId)
         let pipeline = VoiceCapturePipeline(
             classifier: engines.classifier,
             config: interview == nil ? .default : Self.interviewTurnConfig
         )
         await pipeline.reset()
+        try conversation.checkAccount()
+        guard generation == callGeneration else { throw CancellationError() }
         let microphone = audio.microphone()
         audio.onInterruption = { [weak self] in
-            Task { @MainActor [weak self] in self?.endForInterruption() }
+            Task { @MainActor [weak self] in
+                guard self?.conversation?.chat.id == chatId else { return }
+                self?.endForInterruption()
+            }
         }
         audio.onUserAudio = { samples in
             recorder.appendUser(samples)
@@ -212,11 +227,12 @@ final class LocalVoiceCallService: VoiceCallService {
         captureTask = Task { [weak self] in
             for await chunk in microphone {
                 let captured = await pipeline.ingest(chunk)
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, (try? conversation.checkAccount()) != nil else { return }
                 for event in captured { self.handle(event) }
             }
         }
 
+        connected = true
         broadcaster.send(.connected)
 
         assistantActive = true
@@ -236,12 +252,23 @@ final class LocalVoiceCallService: VoiceCallService {
         }
     }
 
+    func invalidateAccount() {
+        for task in Self.recordingSaves.values { task.cancel() }
+        resetCallState()
+    }
+
+    private func isCurrent(_ version: Int) -> Bool {
+        guard let conversation, generation == version else { return false }
+        return (try? conversation.checkAccount()) != nil
+    }
+
     func endCall() async {
+        guard let conversation else { return }
+        guard (try? conversation.checkAccount()) != nil else { invalidateAccount(); return }
         commitAssistantMessage()
-        let finishedChatId = chatId
         let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: nil))
-        persistRecording(recorder: finishedRecorder, chatId: finishedChatId)
+        persistRecording(recorder: finishedRecorder, conversation: conversation)
     }
 
     func setMuted(_ muted: Bool) {
@@ -275,7 +302,6 @@ final class LocalVoiceCallService: VoiceCallService {
         Self.logger.log("barge-in, spokenChars=\(self.spokenText.count, privacy: .public)")
         generation += 1
         turnTask?.cancel()
-        turnTask = nil
         audio?.stopPlayback()
         // Record what was actually heard, so the next turn's history matches reality.
         commitAssistantMessage()
@@ -293,14 +319,18 @@ final class LocalVoiceCallService: VoiceCallService {
         isPlaybackActive = false
         spokenText = ""
         broadcaster.send(.assistantSpeaking(partial: nil))
+        let previousTurn = turnTask
         turnTask = Task { [weak self] in
-            await self?.runTurn(audioSamples, generation: turnGeneration)
+            await previousTurn?.value
+            guard let self, isCurrent(turnGeneration) else { return }
+            await runTurn(audioSamples, generation: turnGeneration)
         }
     }
 
     /// Streams a context-aware opening question when a regular voice call connects,
     /// falling back to the local greeting if the model cannot be reached.
     private func runOpeningTurn(generation turnGeneration: Int) async {
+        guard let conversation else { return }
         let turnStart = Date()
         let request = VoiceTurnRequest(
             chatId: chatId,
@@ -321,25 +351,38 @@ final class LocalVoiceCallService: VoiceCallService {
         var chunker = VoiceSentenceChunker()
         var receivedAny = false
         do {
-            for try await payload in api.streamEvents(path: request.endpoint, body: request) {
-                guard turnGeneration == generation else { break }
-                guard let data = payload.data(using: .utf8),
-                      let chunk = try? JSONDecoder().decode(Delta.self, from: data),
-                      let delta = chunk.delta, !delta.isEmpty else { continue }
+            try await conversation.consume(message: nil, history: [], hosted: {
+                api.streamEvents(path: request.endpoint, body: request)
+            }) { chunk in
+                guard isCurrent(turnGeneration), let delta = chunk.delta, !delta.isEmpty else { return }
                 receivedAny = true
                 for sentence in chunker.feed(delta) { sentenceFeed.yield(sentence) }
             }
-            if turnGeneration == generation, let rest = chunker.flush() { sentenceFeed.yield(rest) }
+            if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
-            Self.logger.error("opening voice turn failed, using fallback greeting: \(error.localizedDescription, privacy: .public)")
+            if conversation.chat.localModelID != nil, isCurrent(turnGeneration) {
+                sentenceFeed.finish()
+                playback.cancel()
+                await playback.value
+                guard isCurrent(turnGeneration) else { return }
+                endLocalGenerationFailure()
+                return
+            }
         }
 
-        if !receivedAny && turnGeneration == generation {
+        if !receivedAny && isCurrent(turnGeneration) {
+            if conversation.chat.localModelID != nil {
+                sentenceFeed.finish()
+                await playback.value
+                guard isCurrent(turnGeneration) else { return }
+                endLocalGenerationFailure()
+                return
+            }
             sentenceFeed.yield(VoiceTurnText.firstMessage(name: context?.name ?? ""))
         }
         sentenceFeed.finish()
         await playback.value
-        guard turnGeneration == generation else { return }
+        guard isCurrent(turnGeneration) else { return }
 
         commitAssistantMessage()
         finishTurn(generation: turnGeneration)
@@ -348,11 +391,11 @@ final class LocalVoiceCallService: VoiceCallService {
     // MARK: - One turn
 
     private func runTurn(_ samples: [Float], generation turnGeneration: Int) async {
-        guard let engines else { return }
+        guard let engines, let conversation else { return }
         let turnStart = Date()
 
         let text = (try? await engines.speechToText.transcribe(samples)) ?? ""
-        guard turnGeneration == generation else { return }
+        guard isCurrent(turnGeneration) else { return }
         carriedSamples = []
         let sttMs = Self.milliseconds(since: turnStart)
         guard !text.isEmpty else {
@@ -369,8 +412,13 @@ final class LocalVoiceCallService: VoiceCallService {
         let ragStart = Date()
         // An interview uses no journal context, so it skips the search entirely.
         let skipRetrieval = sitting != nil || VoiceTurnText.isBackchannel(text)
-        let ragContext = skipRetrieval ? "" : await ai.voiceTurnContext(query: text)
-        guard turnGeneration == generation else { return }
+        let ragContext: String
+        do {
+            ragContext = try await conversation.turnContext {
+                skipRetrieval ? "" : await ai.voiceTurnContext(query: text)
+            }
+        } catch { return }
+        guard isCurrent(turnGeneration) else { return }
         let ragMs = Self.milliseconds(since: ragStart)
 
         let request = VoiceTurnRequest(
@@ -397,26 +445,26 @@ final class LocalVoiceCallService: VoiceCallService {
 
         var chunker = VoiceSentenceChunker()
         var receivedAny = false
-        var pendingProgress: InterviewProgress?
+        var pendingProgress: VoiceReplyChunk.InterviewProgress?
         var terminalReason: String?
         let requestStart = Date()
         var firstTokenMs = -1
         do {
-            for try await payload in api.streamEvents(path: request.endpoint, body: request) {
-                guard turnGeneration == generation else { break }
-                guard let data = payload.data(using: .utf8),
-                      let chunk = try? JSONDecoder().decode(Delta.self, from: data) else { continue }
+            try await conversation.consume(message: userMessage, history: priorHistory, hosted: {
+                api.streamEvents(path: request.endpoint, body: request)
+            }) { chunk in
+                guard isCurrent(turnGeneration) else { return }
                 if let progress = chunk.interview {
                     pendingProgress = progress
                 }
-                guard let delta = chunk.delta, !delta.isEmpty else { continue }
+                guard let delta = chunk.delta, !delta.isEmpty else { return }
                 if !receivedAny {
                     receivedAny = true
                     firstTokenMs = Self.milliseconds(since: requestStart)
                 }
                 for sentence in chunker.feed(delta) { sentenceFeed.yield(sentence) }
             }
-            if turnGeneration == generation, let rest = chunker.flush() { sentenceFeed.yield(rest) }
+            if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
             if case ProxyAPIError.httpError(let status, _) = error {
                 if status == 413 {
@@ -425,17 +473,20 @@ final class LocalVoiceCallService: VoiceCallService {
                     terminalReason = "The server cannot process this full conversation yet. Your words are saved. Resume after the server is updated."
                 }
             }
-            Self.logger.error("voice turn failed: \(error.localizedDescription, privacy: .public)")
+            if conversation.chat.localModelID != nil {
+                terminalReason = LocalModelError.generationFailed.localizedDescription
+            }
         }
 
-        let failed = !receivedAny && turnGeneration == generation
-        if failed {
+        let failed = (!receivedAny || terminalReason != nil) && isCurrent(turnGeneration)
+        if failed, conversation.chat.localModelID != nil { terminalReason = LocalModelError.generationFailed.localizedDescription }
+        if failed, conversation.chat.localModelID == nil {
             speakingServiceNotice = true
             sentenceFeed.yield(terminalReason ?? VoiceTurnText.unreachableLine)
         }
         sentenceFeed.finish()
         await playback.value
-        guard turnGeneration == generation else { return }
+        guard isCurrent(turnGeneration) else { return }
 
         // Timings only, never content: this is the latency table for the device spike.
         Self.logger.log(
@@ -443,24 +494,44 @@ final class LocalVoiceCallService: VoiceCallService {
         )
 
         if failed {
-            // This is a transport status, outside the participant dialogue.
+            if conversation.chat.localModelID != nil, let terminalReason {
+                // Finish the generated audio first. Only sentences whose playback
+                // actually started belong to the assistant's transcript.
+                commitAssistantMessage()
+                guard isCurrent(turnGeneration) else { return }
+                speakingServiceNotice = true
+                let notice = AsyncStream<String> { feed in
+                    feed.yield(terminalReason)
+                    feed.finish()
+                }
+                await play(sentences: notice, generation: turnGeneration, timings: timings)
+                guard isCurrent(turnGeneration) else { return }
+            }
+            // The spoken failure notice is outside the participant dialogue.
             spokenText = ""
             speakingServiceNotice = false
             if let terminalReason {
-                let id = chatId
                 let savedRecording = teardown(discardRecording: false)
                 broadcaster.send(.ended(reason: terminalReason))
-                persistRecording(recorder: savedRecording, chatId: id)
+                persistRecording(recorder: savedRecording, conversation: conversation)
                 return
             }
         } else {
             commitAssistantMessage()
-            if turnGeneration == generation, let progress = pendingProgress {
+            if isCurrent(turnGeneration), let progress = pendingProgress {
                 if let item = progress.item { interviewItem = item }
                 broadcaster.send(.interviewProgress(item: progress.item, sectionComplete: progress.sectionComplete))
             }
         }
         finishTurn(generation: turnGeneration)
+    }
+
+    private func endLocalGenerationFailure() {
+        guard let conversation else { return }
+        commitAssistantMessage()
+        let saved = teardown(discardRecording: false)
+        persistRecording(recorder: saved, conversation: conversation)
+        broadcaster.send(.ended(reason: LocalModelError.generationFailed.localizedDescription))
     }
 
     /// Speaks fixed lines (the greeting) outside the request flow.
@@ -470,7 +541,7 @@ final class LocalVoiceCallService: VoiceCallService {
         feed.finish()
         spokenText = ""
         await play(sentences: sentences, generation: turnGeneration, timings: TurnTimings(turnStart: Date()))
-        guard turnGeneration == generation else { return }
+        guard isCurrent(turnGeneration) else { return }
         if addToHistory { commitAssistantMessage() }
         finishTurn(generation: turnGeneration)
     }
@@ -485,8 +556,8 @@ final class LocalVoiceCallService: VoiceCallService {
 
         let synthesis = Task { [weak self] in
             for await sentence in sentences {
-                guard let self, self.generation == turnGeneration else { break }
-                if let samples = await self.synthesize(sentence, voice: replyVoice) {
+                guard let self, self.isCurrent(turnGeneration) else { break }
+                if let samples = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) {
                     clipFeed.yield((sentence, samples))
                 }
             }
@@ -494,7 +565,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
 
         for await clip in clips {
-            guard turnGeneration == generation else { break }
+            guard isCurrent(turnGeneration) else { break }
             if timings.firstAudioMs < 0 { timings.firstAudioMs = Self.milliseconds(since: timings.turnStart) }
             isPlaybackActive = true
             spokenText = spokenText.isEmpty ? clip.text : spokenText + " " + clip.text
@@ -506,7 +577,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     /// Kokoro when it is loaded and the phone is not hot; otherwise the system
     /// voice. Never a cloud voice.
-    private func synthesize(_ text: String, voice choice: CallVoiceChoice) async -> [Float]? {
+    private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> [Float]? {
         guard var engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
         guard !speakable.isEmpty else { return nil }
@@ -519,22 +590,26 @@ final class LocalVoiceCallService: VoiceCallService {
         if choice.isNeural, engines.neuralVoice == nil, cool,
            ProcessInfo.processInfo.physicalMemory >= LocalVoiceEngines.neuralVoiceMinimumMemory,
            let refreshed = try? await engineProvider.prepare(status: { _ in }) {
+            guard isCurrent(turnGeneration) else { return nil }
             self.engines = refreshed
             engines = refreshed
         }
         if choice.isNeural, let neural = engines.neuralVoice as? KokoroTextToSpeech, !neuralVoiceFailed, cool {
             do {
                 let samples = try await neural.synthesize(speakable, voice: choice)
+                guard isCurrent(turnGeneration) else { return nil }
                 consecutiveNeuralFailures = 0
                 CallVoicePreference.shared.reportEffective(choice)
                 return samples
             } catch {
+                guard isCurrent(turnGeneration) else { return nil }
                 consecutiveNeuralFailures += 1
                 Self.logger.error(
                     "Kokoro failed (\(self.consecutiveNeuralFailures, privacy: .public)/\(Self.maxConsecutiveNeuralFailures, privacy: .public)), falling back to system voice for sentence: \(error.localizedDescription, privacy: .public)"
                 )
             }
         }
+        guard isCurrent(turnGeneration) else { return nil }
         let reason: String?
         if !choice.isNeural { reason = nil }
         else if !cool { reason = "The phone is warm, so this call is using the device voice." }
@@ -545,6 +620,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         CallVoicePreference.shared.reportEffective(.device, reason: reason)
         for attempt in 1...2 {
+            guard isCurrent(turnGeneration) else { return nil }
             do {
                 return try await engines.systemVoice.synthesize(speakable)
             } catch {
@@ -571,6 +647,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     /// A finalized turn is recoverable before inference or transcript publication.
     private func finalize(_ message: ChatMessage) -> Bool {
+        guard let conversation, (try? conversation.checkAccount()) != nil else { return false }
         do {
             var message = message
             message.voiceSequence = history.count
@@ -579,28 +656,27 @@ final class LocalVoiceCallService: VoiceCallService {
             broadcaster.send(.transcriptUpdated(message))
             return true
         } catch {
-            let id = chatId
             let endedRecorder = teardown(discardRecording: false)
-            persistRecording(recorder: endedRecorder, chatId: id)
+            persistRecording(recorder: endedRecorder, conversation: conversation)
             broadcaster.send(.failed(message: "The transcript could not be saved on this iPhone. Check your journal key and free storage, then try again."))
             return false
         }
     }
 
     private func finishTurn(generation turnGeneration: Int) {
-        guard turnGeneration == generation else { return }
+        guard isCurrent(turnGeneration) else { return }
         assistantActive = false
         isPlaybackActive = false
         broadcaster.send(.listening)
     }
 
     private func endForInterruption() {
-        guard audio != nil else { return }
+        guard let conversation, audio != nil else { return }
+        guard (try? conversation.checkAccount()) != nil else { invalidateAccount(); return }
         commitAssistantMessage()
-        let finishedChatId = chatId
         let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: "The call was interrupted."))
-        persistRecording(recorder: finishedRecorder, chatId: finishedChatId)
+        persistRecording(recorder: finishedRecorder, conversation: conversation)
     }
 
     @discardableResult
@@ -620,6 +696,13 @@ final class LocalVoiceCallService: VoiceCallService {
         if discardRecording {
             activeRecorder?.discard()
         }
+        conversation = nil
+        history = []
+        context = nil
+        spokenText = ""
+        carriedSamples = []
+        sitting = nil
+        interviewItem = nil
         levelBroadcaster.send(.zero)
         pipeline = nil
         engines = nil
@@ -632,12 +715,14 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Combines the recorded user and assistant tracks into one `.m4a` file,
     /// encrypts and uploads it via `MediaUploader`, seeds the local cache, and
     /// stores `recordingPath` + `recordingDurationSeconds` on the chat.
-    private func persistRecording(recorder: VoiceCallRecorder?, chatId: String) {
-        guard let recorder, !chatId.isEmpty else { return }
+    private func persistRecording(recorder: VoiceCallRecorder?, conversation: VoiceCallConversation) {
+        guard let recorder else { return }
+        let chatId = conversation.chat.id
         let media = self.media
         let chats = self.chats
         Self.recordingSaves[chatId] = Task {
             defer { Self.recordingSaves[chatId] = nil }
+            guard (try? conversation.checkAccount()) != nil else { recorder.discard(); return }
             guard let recording = await recorder.finalize() else { return }
             defer {
                 try? FileManager.default.removeItem(at: recording.fileURL.deletingLastPathComponent())
@@ -647,10 +732,14 @@ final class LocalVoiceCallService: VoiceCallService {
                 return
             }
             do {
+                try conversation.checkAccount()
                 let item = try await media.uploadRecording(fileURL: recording.fileURL, chatId: chatId) { key in
+                    try conversation.checkAccount()
                     try await chats.reserveRecordingKey(chatId: chatId, key: key)
                 }
+                try conversation.checkAccount()
                 await media.cacheLocalOriginal(recording.fileURL, for: item.s3Key)
+                try conversation.checkAccount()
                 let duration = item.durationSec ?? recording.durationSeconds
                 do {
                     try await chats.updateRecording(chatId: chatId, recordingPath: item.s3Key, durationSeconds: duration)
@@ -658,6 +747,7 @@ final class LocalVoiceCallService: VoiceCallService {
                     // Another device can delete the interview during the upload.
                     // Only compensate a definitive rejection. A lost acknowledgement
                     // after a successful attach must not destroy a valid recording.
+                    try conversation.checkAccount()
                     if RecordingSaveError.wasDeleted(error) {
                         try await media.removeRecording(s3Key: item.s3Key)
                     }
@@ -685,16 +775,6 @@ final class LocalVoiceCallService: VoiceCallService {
 
     private static func milliseconds(since start: Date) -> Int {
         Int((Date().timeIntervalSince(start) * 1000).rounded())
-    }
-
-    private struct Delta: Decodable {
-        let delta: String?
-        let interview: InterviewProgress?
-    }
-
-    private struct InterviewProgress: Decodable {
-        let item: String?
-        let sectionComplete: Bool
     }
 
     /// Mutable per-turn timing shared between the request loop and playback

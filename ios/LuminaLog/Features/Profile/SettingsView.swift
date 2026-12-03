@@ -14,6 +14,7 @@ enum SettingsRoute: Hashable {
     case lifeStory
     case recordings
     case speechSettings
+    case localModels
     case aiModels
     case messageHistory
     case appearance
@@ -342,6 +343,8 @@ struct SettingsView: View {
             )
         case .speechSettings:
             ArgoSpeechSettingsView(auth: services.auth)
+        case .localModels:
+            LocalModelsView(manager: services.localModels)
         case .aiModels:
             AIModelSettingsView(auth: services.auth, api: services.api)
         case .messageHistory:
@@ -936,6 +939,19 @@ struct SettingsView: View {
                 speechSettingsRow
                 rowDivider
                 aiModelsRow
+                rowDivider
+                Button { navigationPath.append(SettingsRoute.localModels) } label: {
+                    HStack(spacing: Spacing.m) {
+                        settingsIcon("iphone", tint: .accentWarm)
+                        Text("Local models").font(.uiBody)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .padding(Spacing.m)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.localModels")
                 rowDivider
                 subscriptionRow
                 rowDivider

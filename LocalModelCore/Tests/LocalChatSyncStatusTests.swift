@@ -1,0 +1,1 @@
+../../ios/LuminaLogTests/LocalChatSyncStatusTests.swift

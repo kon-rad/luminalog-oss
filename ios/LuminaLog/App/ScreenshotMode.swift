@@ -55,7 +55,9 @@ struct ScreenshotHost: View {
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
-            content(for: ScreenshotMode.route)
+            if services.localModels.accountID == MockData.userId {
+                content(for: ScreenshotMode.route)
+            }
         }
         .environmentObject(chrome)
         .environmentObject(reminders)
@@ -127,6 +129,8 @@ struct ScreenshotHost: View {
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
+        case "local-models":
+            NavigationStack { LocalModelsView(manager: services.localModels) }
         case "reflection-cards":
             HStack(spacing: Spacing.s) {
                 ReflectionThumbnailCard(report: .init(date: "2026-06-22", findings: "", gem: "", emotionSummary: "", totalWords: 847, streakCount: 14, emotions: [.init(name: "Calm", score: 0.72)]), badge: "NEW")

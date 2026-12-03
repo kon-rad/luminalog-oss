@@ -11,6 +11,7 @@ function baseData(overrides: Record<string, unknown> = {}) {
   return {
     uid: 'user-1',
     chatId: 'chat-1',
+    chatCreatedAt: '1:0',
     dek: Buffer.alloc(32, 7),
     name: 'Ada',
     bio: 'bio',

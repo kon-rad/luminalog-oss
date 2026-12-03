@@ -30,6 +30,10 @@ final class IndexingJournalRepository: JournalRepository {
 
     // MARK: - Reads (pure pass-through)
 
+    func cachedEntries(accountID: String, focalID: String?) async throws -> [JournalEntry] {
+        try await base.cachedEntries(accountID: accountID, focalID: focalID)
+    }
+
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
         base.recentEntries(limit: limit)
     }

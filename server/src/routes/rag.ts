@@ -1,3 +1,4 @@
+import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
@@ -43,6 +44,10 @@ export async function indexHandler(req: Request, res: Response): Promise<void> {
   }
   const dayIndex = typeof body.dayIndex === 'number' ? body.dayIndex : 0
   try {
+    if (body.entryId.startsWith('chat:') && !(await permitsHostedConversation(uid, body.entryId.slice(5)))) {
+      res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
+      return
+    }
     const n = await indexEntryChunks({
       userId: uid, // ownership from the token, NEVER the body
       entryId: body.entryId,

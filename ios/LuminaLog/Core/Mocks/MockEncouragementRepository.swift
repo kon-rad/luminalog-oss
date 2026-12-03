@@ -22,6 +22,11 @@ final class InMemoryEncouragementRepository: EncouragementRepository {
         }
     }
 
+    func cachedMirrorFocalText(accountID: String, id: String) async throws -> String? {
+        guard accountID == MockData.userId, let message = stored.first(where: { $0.id == id }) else { return nil }
+        return MirrorChatContext.focalText(message: message, inputs: storedInputs[EncouragementIds.dateKeyPrefix(id)])
+    }
+
     func message(id: String) async throws -> EncouragementMessage? {
         stored.first { $0.id == id }
     }

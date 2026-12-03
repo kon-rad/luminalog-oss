@@ -424,6 +424,7 @@ enum Model1Requests {
         excludingChatId: String? = nil
     ) -> [JournalEntry] {
         chats.compactMap { chat, messages in
+            guard chat.localModelID == nil else { return nil }
             if let excludingChatId, chat.id == excludingChatId { return nil }
             let hasUserTurn = messages.contains {
                 $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

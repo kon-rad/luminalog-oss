@@ -11,6 +11,7 @@ import type { ProfileFields } from './profileContext'
 export interface VoiceCallSession {
   uid: string
   chatId: string
+  chatCreatedAt: string
   /** The 32-byte data-encryption key. NEVER log this. */
   dek: Buffer
   name: string
@@ -51,6 +52,7 @@ export interface VoiceCallSession {
 export interface CreateSessionData {
   uid: string
   chatId: string
+  chatCreatedAt: string
   dek: Buffer
   name: string
   bio: string

@@ -508,6 +508,9 @@ export const decodeChat = async (
     createdAt: tsToDate(r.createdAt) ?? new Date(),
     lastMessageAt: tsToDate(r.lastMessageAt) ?? new Date(),
   }
+  if (Object.prototype.hasOwnProperty.call(r, 'localModelID')) {
+    chat.localModelID = asString(r.localModelID) ?? ''
+  }
   const journalId = asString(r.journalId)
   if (journalId !== undefined) chat.journalId = journalId
   const journalTitle = asString(r.journalTitle)

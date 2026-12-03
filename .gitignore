@@ -91,3 +91,6 @@ ios/scripts/embedding-parity/reference_vectors.json
 ios/scripts/embedding-parity/node_modules/
 /package.json
 /package-lock.json
+
+# Developer-local build settings
+**/Local.xcconfig

@@ -55,6 +55,7 @@ final class ChatViewModel: ObservableObject {
     /// Nav-bar title; updated locally after the first-message rename.
     @Published private(set) var title: String
     @Published private(set) var dictationState: DictationState = .idle
+    @Published private(set) var dictationErrorMessage = ""
     @Published var showDictationDeniedAlert = false
 
     // MARK: - Dependencies & identity
@@ -63,6 +64,11 @@ final class ChatViewModel: ObservableObject {
     /// Voice-call transcripts open read-only: input hidden, banner shown.
     let isReadOnly: Bool
 
+    @Published private(set) var chat: Chat?
+    @Published private(set) var metadataError: String?
+    private var localConversations: LocalConversationService?
+    private var checkAccount: (@MainActor () throws -> Void)?
+    private var localSend: Task<Void, Never>?
     private let repository: ChatRepository
     private let ai: AIService
     private let speech: SpeechTranscriber
@@ -101,6 +107,7 @@ final class ChatViewModel: ObservableObject {
     deinit {
         liveTask?.cancel()
         dictationTask?.cancel()
+        localSend?.cancel()
     }
 
     // MARK: - Derived state
@@ -111,6 +118,7 @@ final class ChatViewModel: ObservableObject {
 
     var canSend: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && chat != nil
             && !isResponding
             && failedSend == nil
     }
@@ -127,9 +135,11 @@ final class ChatViewModel: ObservableObject {
 
     /// Awaits the first message snapshot, then mirrors live updates.
     /// Idempotent — the view stays mounted across navigation.
-    func start() async {
+    func start(localConversations: LocalConversationService? = nil) async {
         guard !hasStarted else { return }
         hasStarted = true
+        self.localConversations = localConversations
+        await resolveChat()
 
         for await first in repository.messages(chatId: chatId) {
             messages = first
@@ -146,11 +156,28 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    func resolveChat() async {
+        do {
+            let record = try await repository.cachedChat(id: chatId)
+            guard record.id == chatId, (record.kind == .voice) == isReadOnly else {
+                throw LocalConversationError.unavailable
+            }
+            checkAccount = try localConversations?.accountGuard(for: record.userId)
+            chat = record
+            metadataError = nil
+        } catch {
+            chat = nil
+            metadataError = "The conversation could not be opened. Unlock your journal and try again."
+        }
+    }
+
+    func cancelLocalReply() { localSend?.cancel() }
+
     // MARK: - Sending
 
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
+        guard chat != nil, !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
         sentUserMessageInSession = true
         // Fires on send, not on response: this measures the user's action, and a
         // failed request is still an attempt to use the feature. Carries no
@@ -177,21 +204,32 @@ final class ChatViewModel: ObservableObject {
     /// Triggers immediate memory extraction when the user leaves or backgrounds a
     /// text chat session in which they sent new messages.
     func extractIfNeeded(reconciler: UserFactReconciler?) {
-        guard !isReadOnly, sentUserMessageInSession, let reconciler else { return }
-        let chat = Chat(
-            id: chatId,
-            userId: "",
-            kind: .text,
-            title: title,
-            createdAt: messages.first?.createdAt ?? Date(),
-            lastMessageAt: messages.last?.createdAt ?? Date()
-        )
+        guard !isReadOnly, sentUserMessageInSession, let chat, let reconciler else { return }
+        do { try checkAccount?() } catch { return }
         guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
         sentUserMessageInSession = false
-        Task { await reconciler.extractNow(episode: episode) }
+        Task { [checkAccount] in
+            do { try checkAccount?() } catch { return }
+            await reconciler.extractNow(episode: episode)
+        }
     }
 
     private func deliver(_ message: ChatMessage, alreadyPersisted: Bool) async {
+        guard let chat else { return }
+        isAwaitingFirstToken = true
+        defer {
+            isAwaitingFirstToken = false
+            streamingReply = nil
+        }
+        do { try checkAccount?() }
+        catch { return }
+        if chat.localModelID != nil {
+            let task = Task { await deliverLocal(message, chat: chat, alreadyPersisted: alreadyPersisted) }
+            localSend = task
+            await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+            localSend = nil
+            return
+        }
         // When the proxy persists both sides server-side (spec §5.4), the
         // client must not write them too or every message would be stored —
         // and shown — twice. It instead shows the user message optimistically
@@ -252,6 +290,45 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    private func deliverLocal(_ message: ChatMessage, chat: Chat, alreadyPersisted: Bool) async {
+        var persisted = alreadyPersisted
+        do {
+            guard let localConversations else { throw LocalConversationError.unavailable }
+            let session = try await localConversations.prepare(chat: chat, workload: .text)
+            if !persisted {
+                let shouldTitle = !hasUpdatedTitle && !messages.contains { $0.role == .user }
+                try await localConversations.append(message, in: session)
+                persisted = true
+                if shouldTitle {
+                    let newTitle = Self.title(from: message.text)
+                    if (try? await localConversations.updateTitle(newTitle, in: session)) != nil {
+                        try localConversations.validate(session)
+                        hasUpdatedTitle = true
+                        title = newTitle
+                    }
+                }
+            }
+            var reply = ""
+            let stream = try await localConversations.reply(in: session, message: message)
+            for try await delta in stream {
+                try localConversations.validate(session)
+                isAwaitingFirstToken = false
+                reply += delta
+                streamingReply = reply
+            }
+            try localConversations.validate(session)
+            guard !reply.isEmpty else { throw LocalModelError.generationFailed }
+            // The assistant ID, like the user's, survives a retry after an
+            // ambiguous local enqueue (for example, interruption during cache verification).
+            let assistant = ChatMessage(id: message.localReplyID, role: .assistant, text: reply)
+            try await localConversations.append(assistant, in: session)
+        } catch {
+            if (error as? LocalModelError) == .signedOut { return }
+            let reason = Task.isCancelled ? "Reply stopped." : error.localizedDescription
+            failedSend = FailedSend(message: message, isPersisted: persisted, explanation: reason)
+        }
+    }
+
     /// Clears the optimistic user bubble once the server-persisted copy of the
     /// just-sent message has arrived in the live stream (`messages` grew past
     /// the baseline). Safe because only one send is ever in flight (`canSend`).
@@ -292,17 +369,21 @@ final class ChatViewModel: ObservableObject {
     /// segment: we snapshot the draft at session start (`base`) and set
     /// `draft = base + partial`.
     func startDictation() async {
-        guard dictationState == .idle, !isReadOnly else { return }
-        guard await speech.requestAuthorization() else {
+        guard let chat, dictationState == .idle, !isReadOnly else { return }
+        let sessionId = UUID()
+        dictationSessionId = sessionId
+        let authorized = await speech.requestAuthorization()
+        guard dictationSessionId == sessionId else { return }
+        do { try checkAccount?() } catch { return }
+        guard authorized else {
+            dictationErrorMessage = SpeechTranscriberError.notAuthorized.localizedDescription
             showDictationDeniedAlert = true
             return
         }
 
         let base = dictationBase(from: draft)
-        let sessionId = UUID()
-        dictationSessionId = sessionId
         dictationState = .listening
-        let stream = speech.startLiveTranscription()
+        let stream = chat.localModelID == nil ? speech.startLiveTranscription() : speech.startOnDeviceLiveTranscription()
 
         dictationTask = Task { [weak self] in
             do {
@@ -313,8 +394,10 @@ final class ChatViewModel: ObservableObject {
                     else { return }
                     self.draft = base + partial
                 }
-            } catch is SpeechTranscriberError {
-                self?.showDictationDeniedAlert = true
+            } catch let error as SpeechTranscriberError {
+                guard let self, dictationSessionId == sessionId else { return }
+                dictationErrorMessage = error.localizedDescription
+                showDictationDeniedAlert = true
             } catch {
                 Self.logger.error("dictation stream failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -325,6 +408,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func stopDictation() {
+        dictationSessionId = UUID()
         guard dictationState == .listening else { return }
         speech.stopLiveTranscription()
         dictationState = .idle

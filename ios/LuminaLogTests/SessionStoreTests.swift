@@ -22,7 +22,8 @@ final class SessionStoreTests: XCTestCase {
         keys: UserKeyStore? = nil,
         transport: KeyMigrationTransport = MockKeyMigrationTransport(),
         profiles: ProfileRepository? = nil,
-        onboarding: OnboardingStore? = nil
+        onboarding: OnboardingStore? = nil,
+        changeConversationAccount: ((String?) async -> Void)? = nil
     ) -> SessionStore {
         let keys = keys ?? UserKeyStore(provider: MockKeyProvider(), secrets: MemorySecretStore())
         return SessionStore(
@@ -42,7 +43,8 @@ final class SessionStoreTests: XCTestCase {
             consentService: consentService ?? ConsentService(
                 api: SpyPutAPI(),
                 store: ConsentStore(defaults: UserDefaults(suiteName: "test-consent-\(UUID().uuidString)")!)
-            )
+            ),
+            changeConversationAccount: changeConversationAccount
         )
     }
 
@@ -122,6 +124,23 @@ final class SessionStoreTests: XCTestCase {
         await waitUntil("Subscription identity cleared on sign-out") {
             subscriptions.setUserCalls == [nil, MockData.userId, nil]
         }
+    }
+
+    @MainActor
+    func testConversationAccountInvalidatesOnSignOutAndIgnoresTokenRefresh() async throws {
+        let auth = MockAuthService(signedIn: false)
+        var identities: [String?] = []
+        let store = makeStore(auth: auth, subscriptions: MockSubscriptionService(), changeConversationAccount: {
+            identities.append($0)
+        })
+        await waitUntil("Initial identity") { identities.count == 1 }
+        await auth.signInDemo()
+        await waitUntil("New account") { identities.count == 2 }
+        await auth.signInDemo()
+        try auth.signOut()
+        await waitUntil("Sign-out") { identities.count == 3 }
+        XCTAssertEqual(identities, [nil, MockData.userId, nil])
+        withExtendedLifetime(store) {}
     }
 
     @MainActor

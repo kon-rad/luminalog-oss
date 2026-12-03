@@ -8,6 +8,8 @@ enum ChatKind: String, Codable, CaseIterable, Sendable {
 
 /// A conversation — `chats/{chatId}` in Firestore.
 struct Chat: Codable, Equatable, Identifiable, Sendable {
+    /// Present for on-device conversations. Unknown model IDs remain local.
+    let localModelID: String?
     var id: String
     var userId: String
     var kind: ChatKind
@@ -61,8 +63,10 @@ struct Chat: Codable, Equatable, Identifiable, Sendable {
         interviewId: String? = nil,
         interviewSection: String? = nil,
         interviewItem: String? = nil,
-        interviewSectionDone: Bool? = nil
+        interviewSectionDone: Bool? = nil,
+        localModelID: String? = nil
     ) {
+        self.localModelID = localModelID
         self.id = id
         self.userId = userId
         self.kind = kind

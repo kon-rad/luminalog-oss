@@ -3,6 +3,21 @@ import CryptoKit
 @testable import LuminaLog
 
 final class ChatMappingTests: XCTestCase {
+    func testLocalMarkerAndEncryptedFieldsSurviveSync() throws {
+        let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
+        let chat = Chat(userId: "u", title: "Private title", journalTitle: "Private focal", localModelID: "retired")
+        var fields = try chat.firestoreData(cipher: cipher)
+        XCTAssertNil(fields["journalTitle"])
+        XCTAssertNotNil(fields["title"] as? [String: Any])
+        XCTAssertEqual(Chat(documentId: chat.id, data: fields, cipher: cipher)?.localModelID, "retired")
+        for malformed: Any in [NSNull(), false, 1, ""] {
+            fields["localModelID"] = malformed
+            XCTAssertEqual(Chat(documentId: chat.id, data: fields, cipher: cipher)?.localModelID, "")
+        }
+        fields.removeValue(forKey: "localModelID")
+        XCTAssertNil(Chat(documentId: chat.id, data: fields, cipher: cipher)?.localModelID)
+    }
+
     func testDecodesPendingRecordingKey() throws {
         let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
         let data: [String: Any] = [

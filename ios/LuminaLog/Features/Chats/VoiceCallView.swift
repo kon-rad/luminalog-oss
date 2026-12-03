@@ -7,6 +7,7 @@ struct VoiceCallView: View {
 
     @StateObject private var viewModel: VoiceCallViewModel
     @ObservedObject private var voicePreference = CallVoicePreference.shared
+    @State private var showingModels = false
     @State private var showVoicePicker = false
 
     /// "View transcript" after the call: the parent dismisses this cover
@@ -65,6 +66,9 @@ struct VoiceCallView: View {
             }
         }
         .safeAreaInset(edge: .top) {
+            if let chat = viewModel.chat {
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
+            }
             if let warning = viewModel.transcriptSaveWarning {
                 Text(warning).font(.captionText).padding(Spacing.s).foregroundStyle(Color.textPrimary)
                     .background(Color.cardBackground)
@@ -80,7 +84,7 @@ struct VoiceCallView: View {
                 guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
                 Task { await reconciler?.extractNow(episode: episode) }
             }
-            await viewModel.start()
+            await viewModel.start(localConversations: services.localConversations)
         }
         .onDisappear {
             // Safety net: re-enable auto-lock even if the call ended abnormally.
@@ -92,6 +96,7 @@ struct VoiceCallView: View {
                 onInsufficientCredits?()
             }
         }
+        .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .sheet(isPresented: $showVoicePicker) {
             CallVoiceSelectionView(inCall: true)
                 .presentationCornerRadius(CornerRadius.xLarge)
@@ -480,6 +485,10 @@ struct VoiceCallView: View {
                     .multilineTextAlignment(.center)
             }
 
+            if case .local = services.localModels.selection {
+                Button("Manage local models") { showingModels = true }
+            }
+
             Button {
                 dismiss()
             } label: {
@@ -799,6 +808,7 @@ private struct VoiceCallPreview: View {
         viewModel.disableStartForPreviews()
         configure(viewModel)
         return VoiceCallView(previewViewModel: viewModel)
+            .environmentObject(AppServices.mocks())
     }
 }
 

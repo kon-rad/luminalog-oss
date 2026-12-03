@@ -14,14 +14,68 @@ final class FirestoreChatRepository: ChatRepository {
     private let db: Firestore
     private let auth: AuthService
     private let keys: UserKeyStore
+    let syncStatus: LocalChatSyncStatus
+    private var authMonitor: Task<Void, Never>?
+    private var recovery: Task<Void, Never>?
 
     private let media: MediaUploader
 
-    init(auth: AuthService, keys: UserKeyStore, media: MediaUploader, db: Firestore = .firestore()) {
+    init(auth: AuthService, keys: UserKeyStore, media: MediaUploader, db: Firestore = .firestore(), syncStatus: LocalChatSyncStatus? = nil) {
         self.media = media
         self.auth = auth
         self.keys = keys
+        self.syncStatus = syncStatus ?? LocalChatSyncStatus()
         self.db = db
+        authMonitor = Task { [weak self, auth] in
+            for await uid in auth.authStateStream() {
+                guard !Task.isCancelled else { break }
+                self?.resumeSyncRecovery(for: uid)
+            }
+        }
+    }
+
+    deinit {
+        authMonitor?.cancel()
+        recovery?.cancel()
+    }
+
+    private func resumeSyncRecovery(for uid: String?) {
+        recovery?.cancel()
+        guard let uid, auth.currentUserId == uid else { return }
+        recovery = Task { [auth, db, syncStatus] in
+            var delay: UInt64 = 2
+            while !Task.isCancelled && auth.currentUserId == uid {
+                do {
+                    try syncStatus.reload()
+                    let pending = syncStatus.pending(for: uid)
+                    guard !pending.isEmpty else { return }
+                    // Recovered mutations can still be in the SDK's persisted queue.
+                    // A missing remote parent is meaningful only after replay settles.
+                    try await db.waitForPendingWrites()
+                    for receipt in pending {
+                        guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                        do {
+                            let snapshot = try await db.document(receipt.documentPath).getDocument(source: .server)
+                            guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                            guard !snapshot.metadata.hasPendingWrites, !snapshot.metadata.isFromCache else { continue }
+                            let fingerprint = LocalChatWriteReceipt.fingerprint(of: snapshot.data()?[receipt.field])
+                            try syncStatus.resolve(receipt, as: fingerprint == receipt.fingerprint ? .confirmed : .unconfirmed)
+                        } catch let error as NSError where error.domain == FirestoreErrorDomain
+                            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+                            guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                            try syncStatus.resolve(receipt, as: .unconfirmed)
+                        }
+                    }
+                    if syncStatus.pending(for: uid).isEmpty { return }
+                } catch {
+                    // An offline/server/auth transition or protected local storage
+                    // leaves the receipt intact until we can verify it for this owner.
+                }
+                do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) }
+                catch { return }
+                delay = min(delay * 2, 60)
+            }
+        }
     }
 
     private var chatsRef: CollectionReference {
@@ -33,6 +87,118 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     // MARK: - ChatRepository
+
+    private func cipher(for uid: String) throws -> FieldCipher {
+        guard auth.currentUserId == uid, keys.ownerID == uid, let cipher = keys.currentCipher else {
+            throw LocalConversationError.unavailable
+        }
+        return cipher
+    }
+
+    func cachedChat(id: String) async throws -> Chat {
+        guard !id.isEmpty, !id.contains("/") else { throw LocalConversationError.unavailable }
+        guard let uid = auth.currentUserId else { throw LocalModelError.signedOut }
+        let snapshot = try await chatsRef.document(id).getDocument(source: .cache)
+        let cipher = try cipher(for: uid)
+        guard let data = snapshot.data(), data["userId"] as? String == uid,
+              let chat = Chat(documentId: id, data: data, cipher: cipher) else {
+            throw LocalConversationError.unavailable
+        }
+        return chat
+    }
+
+    func cachedMessages(for chat: Chat) async throws -> [ChatMessage] {
+        _ = try await requireLocalChat(chat)
+        let snapshot = try await messagesRef(chatId: chat.id)
+            .order(by: "createdAt", descending: true).limit(to: 64).getDocuments(source: .cache)
+        let cipher = try cipher(for: chat.userId)
+        return try snapshot.documents.reversed().map {
+            guard let message = ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher) else {
+                throw LocalConversationError.unavailable
+            }
+            return message
+        }
+    }
+
+    func createLocalChat(_ chat: Chat) async throws {
+        guard chat.localModelID != nil, chat.interviewId == nil else { throw LocalConversationError.unavailable }
+        let data = try chat.firestoreData(cipher: cipher(for: chat.userId))
+        let parent = chatsRef.document(chat.id)
+        try await acceptLocalWrite(for: chat, document: parent, field: "title", payload: data) { completion in
+            parent.setData(data, completion: completion)
+        }
+    }
+
+    func appendLocalMessage(_ message: ChatMessage, to chat: Chat) async throws {
+        let keyGeneration = keys.generation
+        _ = try await requireLocalChat(chat)
+        guard keys.generation == keyGeneration else { throw CancellationError() }
+        let data = try message.firestoreData(cipher: cipher(for: chat.userId))
+        let target = messagesRef(chatId: chat.id).document(message.id)
+        let batch = db.batch()
+        batch.setData(data, forDocument: target)
+        batch.updateData(["lastMessageAt": Timestamp(date: message.createdAt)], forDocument: chatsRef.document(chat.id))
+        try await acceptLocalWrite(for: chat, document: target, field: "text", payload: data) { completion in
+            batch.commit(completion: completion)
+        }
+        if chat.kind == .voice {
+            // Firestore now owns a durable encrypted mutation and sync receipt.
+            // The staging copy only bridges the gap before local acceptance.
+            let file = try pendingFolder(uid: chat.userId, chatId: chat.id).appendingPathComponent(message.id)
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    func updateLocalTitle(_ title: String, for chat: Chat) async throws {
+        let keyGeneration = keys.generation
+        _ = try await requireLocalChat(chat)
+        guard keys.generation == keyGeneration else { throw CancellationError() }
+        let sealed = try cipher(for: chat.userId).encrypt(title, context: "chats.title").firestoreData
+        let target = chatsRef.document(chat.id)
+        let data: [String: Any] = ["title": sealed]
+        try await acceptLocalWrite(for: chat, document: target, field: "title", payload: data) { completion in
+            target.updateData(data, completion: completion)
+        }
+    }
+
+    // Enqueue before reading the local cache on the same Firestore client. A fresh
+    // ciphertext nonce distinguishes this mutation from an earlier same-text retry.
+    private func acceptLocalWrite(for chat: Chat, document: DocumentReference, field: String,
+                                  payload: [String: Any], enqueue: (@escaping @Sendable (Error?) -> Void) -> Void) async throws {
+        try Task.checkCancellation()
+        let uid = chat.userId
+        let chatID = chat.id
+        guard auth.currentUserId == uid, keys.ownerID == uid,
+              let expected = payload[field] as? NSDictionary else { throw LocalConversationError.unavailable }
+        guard let fingerprint = LocalChatWriteReceipt.fingerprint(of: expected) else {
+            throw LocalConversationError.writeNotAccepted
+        }
+        let receipt = try syncStatus.begin(accountID: uid, chatID: chatID,
+                                          messageID: field == "text" ? document.documentID : nil, fingerprint: fingerprint)
+        enqueue { [weak self] error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Cancellation/temporary shutdown does not prove that a persisted
+                // mutation was rejected. Reconciliation handles ambiguous outcomes.
+                if let error = error as NSError?, error.domain != FirestoreErrorDomain
+                    || ![FirestoreErrorCode.permissionDenied, .invalidArgument, .notFound, .alreadyExists,
+                         .failedPrecondition, .outOfRange].contains(where: { $0.rawValue == error.code }) {
+                    if self.auth.currentUserId == uid { self.resumeSyncRecovery(for: uid) }
+                    return
+                }
+                do {
+                    try self.syncStatus.resolve(receipt, as: error == nil ? .confirmed : .rejected)
+                } catch {
+                    if self.auth.currentUserId == uid { self.resumeSyncRecovery(for: uid) }
+                }
+            }
+        }
+        let observed = try await document.getDocument(source: .cache)
+        _ = try cipher(for: uid)
+        guard let actual = observed.data()?[field] as? NSDictionary, expected.isEqual(actual) else {
+            throw LocalConversationError.writeNotAccepted
+        }
+    }
 
     func chats() -> AsyncStream<[Chat]> {
         AsyncStream { continuation in
@@ -55,7 +221,7 @@ final class FirestoreChatRepository: ChatRepository {
                         """)
                         return
                     }
-                    guard let cipher = self.keys.currentCipher else {
+                    guard let cipher = try? self.cipher(for: uid) else {
                         continuation.yield([]); return
                     }
                     let chats = snapshot.documents.compactMap {
@@ -63,7 +229,7 @@ final class FirestoreChatRepository: ChatRepository {
                     }
                     if !snapshot.metadata.isFromCache {
                         for chat in chats where chat.kind == .voice {
-                            self.retryPendingTranscript(uid: uid, chatId: chat.id, cipher: cipher)
+                            self.retryPendingTranscript(chat: chat, cipher: cipher)
                         }
                     }
                     continuation.yield(chats)
@@ -74,6 +240,11 @@ final class FirestoreChatRepository: ChatRepository {
 
     func messages(chatId: String) -> AsyncStream<[ChatMessage]> {
         AsyncStream { continuation in
+            guard let uid = auth.currentUserId else {
+                continuation.yield([])
+                continuation.finish()
+                return
+            }
             let listener = self.messagesRef(chatId: chatId)
                 .order(by: "createdAt", descending: false)
                 .addSnapshotListener { snapshot, error in
@@ -87,7 +258,7 @@ final class FirestoreChatRepository: ChatRepository {
                         """)
                         return
                     }
-                    guard let cipher = self.keys.currentCipher else {
+                    guard let cipher = try? self.cipher(for: uid) else {
                         continuation.yield([]); return
                     }
                     var messages = snapshot.documents.compactMap {
@@ -107,7 +278,7 @@ final class FirestoreChatRepository: ChatRepository {
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
-        guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
+        let cipher = try cipher(for: uid)
         let chat = Chat(userId: uid, kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
         try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher))
         return chat
@@ -115,7 +286,7 @@ final class FirestoreChatRepository: ChatRepository {
 
     func createInterviewChat(title: String, interviewId: String, section: String, item: String) async throws -> Chat {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
-        guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
+        let cipher = try cipher(for: uid)
         let chat = Chat(
             userId: uid, kind: .voice, title: title,
             interviewId: interviewId, interviewSection: section, interviewItem: item
@@ -161,11 +332,11 @@ final class FirestoreChatRepository: ChatRepository {
 
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
         guard let uid = auth.currentUserId else { return ([], false) }
-        guard let cipher = keys.currentCipher else { return ([], false) }
         let snapshot = try await chatsRef
             .whereField("userId", isEqualTo: uid)
             .order(by: "lastMessageAt", descending: true)
             .getDocuments()
+        let cipher = try cipher(for: uid)
         let decoded = snapshot.documents.compactMap {
             Chat(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
@@ -185,7 +356,8 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
-        guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
+        guard let uid = auth.currentUserId else { throw ConversationHistoryError.incomplete }
+        let cipher = try cipher(for: uid)
         let dir = try pendingFolder(uid: uid, chatId: chatId)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let payload = try JSONEncoder().encode(message)
@@ -210,7 +382,9 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     /// Retry a pending cloud save even if the person only reopens the chat list.
-    private func retryPendingTranscript(uid: String, chatId: String, cipher: FieldCipher) {
+    private func retryPendingTranscript(chat: Chat, cipher: FieldCipher) {
+        let uid = chat.userId
+        let chatId = chat.id
         guard let directory = try? pendingFolder(uid: uid, chatId: chatId),
               FileManager.default.fileExists(atPath: directory.path),
               replayingChats.insert(directory).inserted else { return }
@@ -226,6 +400,8 @@ final class FirestoreChatRepository: ChatRepository {
                     guard FileManager.default.fileExists(atPath: file.path) else { continue }
                     if remote.exists {
                         try FileManager.default.removeItem(at: file)
+                    } else if chat.localModelID != nil {
+                        try await appendLocalMessage(message, to: chat)
                     } else {
                         try await appendMessage(message, to: chatId)
                     }
@@ -242,20 +418,32 @@ final class FirestoreChatRepository: ChatRepository {
         if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
     }
 
+    // A server read can still contain local, unacknowledged changes to a parent.
+    static func permitsHostedHistory(parent: [String: Any], owner: String, hasPendingWrites: Bool) -> Bool {
+        !hasPendingWrites && parent["userId"] as? String == owner && parent["localModelID"] == nil
+    }
+
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
         guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
         let sessionIds: [String]
         if let interviewId {
             let result = try await chatsRef.whereField("userId", isEqualTo: uid)
                 .whereField("interviewId", isEqualTo: interviewId).getDocuments(source: .server)
-            let sessions = try result.documents.map { doc in
-                guard let chat = Chat(documentId: doc.documentID, data: doc.data(), cipher: cipher),
-                      chat.userId == uid, chat.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
+            let sessions = try result.documents.compactMap { doc -> Chat? in
+                let data = doc.data()
+                guard data["localModelID"] == nil else { return nil }
+                guard Self.permitsHostedHistory(parent: data, owner: uid, hasPendingWrites: doc.metadata.hasPendingWrites),
+                      let chat = Chat(documentId: doc.documentID, data: data, cipher: cipher),
+                      chat.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
                 return chat
             }
             guard sessions.contains(where: { $0.id == chatId }) else { throw ConversationHistoryError.incomplete }
             sessionIds = sessions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.map(\.id)
         } else {
+            let parent = try await chatsRef.document(chatId).getDocument(source: .server)
+            guard let data = parent.data(),
+                  Self.permitsHostedHistory(parent: data, owner: uid, hasPendingWrites: parent.metadata.hasPendingWrites)
+            else { throw ConversationHistoryError.incomplete }
             sessionIds = [chatId]
         }
         var history: [ChatMessage] = []
@@ -286,10 +474,11 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
-        guard let cipher = keys.currentCipher else { return [] }
+        guard let uid = auth.currentUserId else { return [] }
         let snapshot = try await messagesRef(chatId: chatId)
             .order(by: "createdAt", descending: false)
             .getDocuments()
+        let cipher = try cipher(for: uid)
         var messages = snapshot.documents.compactMap {
             ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
@@ -302,7 +491,7 @@ final class FirestoreChatRepository: ChatRepository {
 
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
-        guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
+        let cipher = try cipher(for: uid)
         let batch = db.batch()
         batch.setData(try message.firestoreData(cipher: cipher), forDocument: messagesRef(chatId: chatId).document(message.id))
         batch.updateData(
@@ -315,7 +504,8 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     func updateChatTitle(id: String, title: String) async throws {
-        guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        let cipher = try cipher(for: uid)
         let sealed = try cipher.encrypt(title, context: "chats.title").firestoreData
         try await chatsRef.document(id).updateData(["title": sealed])
     }

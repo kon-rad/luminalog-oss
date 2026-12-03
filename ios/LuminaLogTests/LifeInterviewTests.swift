@@ -184,7 +184,7 @@ final class LifeInterviewTests: XCTestCase {
         private let broadcaster = VoiceCallEventBroadcaster()
         private(set) var startedInterview: LifeInterviewSitting?
         var events: AsyncStream<VoiceCallEvent> { broadcaster.makeStream() }
-        func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws {
+        func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws {
             startedInterview = interview
         }
         func endCall() async { broadcaster.send(.ended(reason: nil)) }
@@ -358,16 +358,22 @@ final class LifeInterviewTests: XCTestCase {
         let first = sitting("mine", section: "A", done: true, at: 1)
         let second = sitting("mine", section: "B", at: 2)
         let other = sitting("other", section: "A", done: true, at: 3)
+        let mixed = Chat(userId: "u", kind: .voice, title: "Locally marked sitting",
+                         interviewId: "mine", interviewSection: "A", interviewSectionDone: true,
+                         localModelID: "fixture")
+        let privateTurn = ChatMessage(role: .user, text: "Local-only dialogue")
         let question = ChatMessage(role: .assistant, text: "Where did you go?")
         let answer = ChatMessage(role: .user, text: "I went home.")
         let chats = MockChatRepository(chats: [first, second, other], messages: [
-            first.id: [question, answer], second.id: [answer], other.id: [answer]
+            first.id: [question, answer], second.id: [answer], other.id: [answer], mixed.id: [privateTurn]
         ])
         var calls = 0
         let story = LifeStoryEdition.Section(title: "Going home", paragraphs: ["The first memory.", "The next memory."])
         let vm = LifeStoryViewModel(chats: chats, completedWriter: { interview, messages in
             calls += 1
             XCTAssertEqual(interview.id, "mine")
+            XCTAssertFalse(interview.sittings.contains { $0.id == mixed.id })
+            XCTAssertNil(messages[mixed.id])
             XCTAssertEqual(Set(messages.keys), Set([first.id, second.id]))
             XCTAssertEqual(messages[first.id], [question, answer])
             return story

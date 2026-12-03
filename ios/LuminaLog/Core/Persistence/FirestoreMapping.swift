@@ -479,7 +479,8 @@ extension Chat {
             interviewId: data["interviewId"] as? String,
             interviewSection: data["interviewSection"] as? String,
             interviewItem: data["interviewItem"] as? String,
-            interviewSectionDone: data["interviewSectionDone"] as? Bool
+            interviewSectionDone: data["interviewSectionDone"] as? Bool,
+            localModelID: data["localModelID"].map { $0 as? String ?? "" }
         )
     }
 
@@ -493,7 +494,8 @@ extension Chat {
         ]
         if let vapiCallId { data["vapiCallId"] = vapiCallId }
         if let journalId { data["journalId"] = journalId }
-        if let journalTitle { data["journalTitle"] = journalTitle }
+        if let localModelID { data["localModelID"] = localModelID }
+        if localModelID == nil, let journalTitle { data["journalTitle"] = journalTitle }
         if let mirrorId { data["mirrorId"] = mirrorId }
         // Structure only (ids and question keys): nothing the user said.
         if let interviewId { data["interviewId"] = interviewId }

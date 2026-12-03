@@ -4,7 +4,7 @@ const chatCompletion = vi.fn()
 
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: function firebaseAuth(req: any, _res: any, next: any) { req.uid = 'u'; next() },
-  db: {},
+  db: { collection: () => ({ doc: () => ({}) }), getAll: async () => [{ data: () => ({ userId: 'u' }) }] },
 }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: function requireAiConsent(_r: any, _res: any, next: any) { next() } }))
 vi.mock('../config', () => ({ config: {}, enforceAiConsentEnabled: () => false }))
@@ -78,7 +78,7 @@ describe('voiceTurn route', () => {
   it('streams deltas as SSE and ends with [DONE]', async () => {
     chatCompletion.mockResolvedValue(streamReply(['Hello ', 'there.']))
     const res = mockRes()
-    await voiceTurnHandler({ body: body() } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, res)
 
     expect(res.written).toEqual([
       'data: {"delta":"Hello "}\n\n',
@@ -90,7 +90,7 @@ describe('voiceTurn route', () => {
 
   it('builds the voice prompt from client context and uses the voice provider', async () => {
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await voiceTurnHandler({ body: body() } as any, mockRes())
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, mockRes())
 
     const [messages, opts] = chatCompletion.mock.calls[0]
     expect(messages[0].role).toBe('system')
@@ -109,13 +109,13 @@ describe('voiceTurn route', () => {
 
   it('ignores a dek field: the route never takes the user key', async () => {
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await voiceTurnHandler({ body: body({ dek: 'c2VjcmV0LWtleQ==' }) } as any, mockRes())
+    await voiceTurnHandler({ uid: 'u', body: body({ dek: 'c2VjcmV0LWtleQ==' }) } as any, mockRes())
     expect(JSON.stringify(chatCompletion.mock.calls[0])).not.toContain('c2VjcmV0LWtleQ==')
   })
 
   it('rejects a body without a message', async () => {
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ message: '' }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ message: '' }) } as any, res)
     expect(res.statusCode).toBe(400)
     expect(chatCompletion).not.toHaveBeenCalled()
   })
@@ -124,7 +124,7 @@ describe('voiceTurn route', () => {
     chatCompletion.mockResolvedValue(streamReply(['Hey Konrad, ', 'how did the launch go?']))
     const res = mockRes()
     await voiceTurnHandler({
-      body: body({ message: '', history: [], isOpening: true, recentThreads: '- 2026-12-01: launch prep' }),
+      uid: 'u', body: body({ message: '', history: [], isOpening: true, recentThreads: '- 2026-12-01: launch prep' }),
     } as any, res)
 
     expect(res.statusCode).toBe(200)
@@ -139,7 +139,7 @@ describe('voiceTurn route', () => {
   it('returns 502 when the voice model is unavailable, before any stream starts', async () => {
     chatCompletion.mockResolvedValue({ ok: false, status: 503, body: null, text: async () => 'busy' })
     const res = mockRes()
-    await voiceTurnHandler({ body: body() } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, res)
     expect(res.statusCode).toBe(502)
     expect(res.written).toEqual([])
   })
@@ -149,14 +149,14 @@ describe('voiceTurn route', () => {
       role: i % 3 === 0 ? 'assistant' : 'user', content: i % 6 === 0 ? 'same words' : String(i),
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await chatHandler({ body: body({ history, message: 'same words' }) } as any, mockRes())
+    await chatHandler({ uid: 'u', body: body({ history, message: 'same words' }) } as any, mockRes())
     expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'same words' }])
   })
 
   it('reports full-history capacity errors without sending a shortened retry', async () => {
     chatCompletion.mockResolvedValue({ ok: false, status: 400, body: null, text: async () => 'context_length_exceeded' })
     const res = mockRes()
-    await voiceTurnHandler({ body: body() } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, res)
     expect(res.statusCode).toBe(413)
     expect(chatCompletion).toHaveBeenCalledTimes(1)
   })
@@ -164,7 +164,7 @@ describe('voiceTurn route', () => {
   it('returns 500 when the provider call throws', async () => {
     chatCompletion.mockRejectedValue(new Error('timeout'))
     const res = mockRes()
-    await voiceTurnHandler({ body: body() } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, res)
     expect(res.statusCode).toBe(500)
   })
 })
@@ -175,7 +175,7 @@ describe('complete voice history', () => {
       role: i % 3 === 0 ? 'assistant' : 'user', content: i % 5 === 0 ? 'again' : String(i),
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await voiceTurnHandler({ body: body({ history, interview, message: 'current' }) } as any, mockRes())
+    await voiceTurnHandler({ uid: 'u', body: body({ history, interview, message: 'current' }) } as any, mockRes())
     expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'current' }])
   })
 })
@@ -184,7 +184,7 @@ describe('voiceTurn route, life interview', () => {
   it('ignores progress tags outside the current section while still speaking the reply', async () => {
     chatCompletion.mockResolvedValue(streamReply(['[#C1] Tell me more.']))
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ interview: { section: 'B', item: 'B2' } }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'B', item: 'B2' } }) } as any, res)
     expect(res.written.join('')).not.toContain('"interview"')
     expect(res.written.join('')).toContain('Tell me more.')
   })
@@ -192,7 +192,7 @@ describe('voiceTurn route, life interview', () => {
   it('uses the interviewer prompt and no journal context', async () => {
     chatCompletion.mockResolvedValue(streamReply(['[#B2] ', 'What changed?']))
     await voiceTurnHandler(
-      { body: body({ interview: { section: 'B', item: 'B2', resumed: true } }) } as any,
+      { uid: 'u', body: body({ interview: { section: 'B', item: 'B2', resumed: true } }) } as any,
       mockRes(),
     )
 
@@ -209,7 +209,7 @@ describe('voiceTurn route, life interview', () => {
   it('strips the leading tag from speech and reports it as an interview event', async () => {
     chatCompletion.mockResolvedValue(streamReply(['[#', 'B3', '] Thank you. ', 'A happy early memory?']))
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ interview: { section: 'B', item: 'B2' } }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'B', item: 'B2' } }) } as any, res)
 
     expect(res.written).toEqual([
       'data: {"interview":{"item":"B3","sectionComplete":false}}\n\n',
@@ -222,7 +222,7 @@ describe('voiceTurn route, life interview', () => {
   it('reports the end of the section', async () => {
     chatCompletion.mockResolvedValue(streamReply(['[#DONE] That is the end of this part.']))
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ interview: { section: 'G', item: 'G2' } }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'G', item: 'G2' } }) } as any, res)
     expect(res.written[0]).toBe('data: {"interview":{"item":null,"sectionComplete":true}}\n\n')
     expect(res.written[1]).toBe('data: {"delta":"That is the end of this part."}\n\n')
   })
@@ -230,7 +230,7 @@ describe('voiceTurn route, life interview', () => {
   it('speaks an untagged reply unchanged', async () => {
     chatCompletion.mockResolvedValue(streamReply(['Take ', 'your time.']))
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ interview: { section: 'A' } }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'A' } }) } as any, res)
     expect(res.written).toEqual([
       'data: {"delta":"Take "}\n\n',
       'data: {"delta":"your time."}\n\n',
@@ -240,13 +240,13 @@ describe('voiceTurn route, life interview', () => {
 
   it('falls back to the first question when the item is unknown', async () => {
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await voiceTurnHandler({ body: body({ interview: { section: 'D', item: 'Z9' } }) } as any, mockRes())
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'D', item: 'Z9' } }) } as any, mockRes())
     expect(chatCompletion.mock.calls[0][0][0].content).toContain('the current question is D1')
   })
 
   it('rejects an unknown section', async () => {
     const res = mockRes()
-    await voiceTurnHandler({ body: body({ interview: { section: 'X' } }) } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body({ interview: { section: 'X' } }) } as any, res)
     expect(res.statusCode).toBe(400)
     expect(chatCompletion).not.toHaveBeenCalled()
   })

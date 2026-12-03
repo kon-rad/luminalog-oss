@@ -42,6 +42,16 @@ describe('chat codec: encodeChatCreate / decodeChat round-trip', () => {
     expect(chat.journalTitle).toBeUndefined()
   })
 
+  it('preserves a read-only local route even for malformed markers', async () => {
+    const map = await encodeChatCreate({ userId: 'u', kind: 'text', title: 'Example' }, key)
+    expect((await decodeChat('id', map, key)).localModelID).toBeUndefined()
+    for (const marker of ['removed-model', null, false, '']) {
+      expect((await decodeChat('id', { ...map, localModelID: marker }, key)).localModelID).toBe(
+        typeof marker === 'string' ? marker : '',
+      )
+    }
+  })
+
   it('includes journalId/journalTitle only when provided', async () => {
     const map = await encodeChatCreate(
       {

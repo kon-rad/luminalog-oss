@@ -371,8 +371,10 @@ final class ProxyAIService: AIService {
                     // this path; `ChatViewModel` persists + re-encrypts both sides
                     // client-side because `persistsChatReplies` is false when the
                     // flag is on. Flag flips ON at the 1d cutover.
+                    guard let chats else { throw LocalConversationError.unavailable }
+                    try await chats.requireHostedChat(id: chatId)
                     let body: any Encodable
-                    if DevFlags.aiModel1, let journals, let profiles, let chats {
+                    if DevFlags.aiModel1, let journals, let profiles {
                         body = try await self.buildModel1ChatBody(
                             chatId: chatId, message: message, messageId: messageId,
                             journals: journals, profiles: profiles, chats: chats
@@ -382,6 +384,8 @@ final class ProxyAIService: AIService {
                         body = ChatBody(chatId: chatId, message: message)
                     }
 
+                    try await chats.requireHostedChat(id: chatId)
+                    try Task.checkCancellation()
                     let events = self.api.streamEvents(path: "/v1/ai/chat", body: body)
                     for try await payload in events {
                         try Task.checkCancellation()
@@ -799,7 +803,7 @@ final class ProxyAIService: AIService {
     ) async -> [JournalEntry] {
         guard let chats else { return [] }
         let allChats = (try? await chats.fetchAllChatsWithSource().chats) ?? []
-        let recentChats = allChats.prefix(limit)
+        let recentChats = allChats.lazy.filter { $0.localModelID == nil }.prefix(limit)
         var pairs: [(Chat, [ChatMessage])] = []
         pairs.reserveCapacity(recentChats.count)
         for chat in recentChats {
@@ -826,6 +830,10 @@ final class ProxyAIService: AIService {
     /// raced against a single hard deadline by the caller, so a slow search silently
     /// discarded the focal entry too, along with everything else.
     func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? {
+        if let chatId {
+            guard let chats else { throw LocalConversationError.unavailable }
+            try await chats.requireHostedChat(id: chatId)
+        }
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
         let profile = await firstEmission(profiles.profile()).flatMap { $0 }
         let entries = (try? await journals.fetchAllEntries()) ?? []

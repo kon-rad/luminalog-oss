@@ -11,6 +11,8 @@ protocol EncouragementRepository: AnyObject {
     /// batch never exists without its inputs. The server holds no key, so the
     /// client owns persistence.
     func save(_ messages: [EncouragementMessage], inputs: MirrorInputs?) async throws
+    /// Decrypt the focal echo and any available source excerpts strictly from the owner's device cache.
+    @MainActor func cachedMirrorFocalText(accountID: String, id: String) async throws -> String?
     /// One echo by document id, or nil if it no longer exists.
     func message(id: String) async throws -> EncouragementMessage?
     /// The inputs recorded for `dateKey`'s batch, or nil for batches generated
@@ -28,6 +30,10 @@ protocol EncouragementRepository: AnyObject {
     func recentDelivered(limit: Int, before now: Date, after lastDeliveredAt: Date?) async throws -> [EncouragementMessage]
 }
 
+extension EncouragementRepository {
+    @MainActor func cachedMirrorFocalText(accountID: String, id: String) async throws -> String? { nil }
+}
+
 /// `EncouragementRepository` backed by `dailyEncouragements/{uid}/messages/{id}`.
 ///
 /// Document ids embed the date then the time-of-day slot, so lexical id order
@@ -38,11 +44,12 @@ final class FirestoreEncouragementRepository: EncouragementRepository {
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "encouragement")
 
-    private let db = Firestore.firestore()
+    private let db: Firestore
     private let auth: AuthService
     private let keys: UserKeyStore
 
-    init(auth: AuthService, keys: UserKeyStore) {
+    init(auth: AuthService, keys: UserKeyStore, db: Firestore = .firestore()) {
+        self.db = db
         self.auth = auth
         self.keys = keys
     }
@@ -82,6 +89,22 @@ final class FirestoreEncouragementRepository: EncouragementRepository {
                           forDocument: inputsCollection(uid).document(inputs.dateKey))
         }
         try await batch.commit()
+    }
+
+    func cachedMirrorFocalText(accountID: String, id: String) async throws -> String? {
+        guard auth.currentUserId == accountID, keys.ownerID == accountID else { throw LocalModelError.signedOut }
+        let day = EncouragementIds.dateKeyPrefix(id)
+        guard !day.isEmpty, !id.contains("/") else { return nil }
+        let revision = keys.generation
+        let echo = try? await messagesCollection(accountID).document(id).getDocument(source: .cache)
+        let sources = try? await inputsCollection(accountID).document(day).getDocument(source: .cache)
+        guard auth.currentUserId == accountID, keys.ownerID == accountID, keys.generation == revision,
+              let cipher = keys.currentCipher else { throw LocalModelError.signedOut }
+        guard let data = echo?.data(), let message = try? EncouragementMessage(firestore: data, id: id, cipher: cipher) else {
+            return nil
+        }
+        let inputs = sources?.data().flatMap { try? MirrorInputs(firestore: $0, dateKey: day, cipher: cipher) }
+        return MirrorChatContext.focalText(message: message, inputs: inputs)
     }
 
     func message(id: String) async throws -> EncouragementMessage? {

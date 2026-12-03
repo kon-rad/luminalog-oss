@@ -18,6 +18,12 @@ let package = Package(
     ],
     dependencies: transcribeDependencies,
     targets: [
+        // Reuse the app's Foundation-only model lifecycle and its tests in CI.
+        // Native MLX inference remains an iOS device check. The module name
+        // matches the app so the same XCTest sources run in both environments.
+        .target(name: "LuminaLog", path: "LocalModelCore/Sources"),
+        .testTarget(name: "LocalModelCoreTests", dependencies: ["LuminaLog"],
+                    path: "LocalModelCore/Tests"),
         .target(name: "ArgoSpeech", dependencies: engineDependencies,
                 path: "ArgoSpeech/Sources/ArgoSpeech",
                 swiftSettings: transcribePackagePath == nil ? [] : [.define("ARGOSPEECH_HAS_TRANSCRIBE_CPP")],

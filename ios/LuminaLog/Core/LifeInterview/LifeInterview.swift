@@ -144,7 +144,7 @@ enum LifeInterviewGrouping {
     static func interviews(from chats: [Chat]) -> [LifeInterview] {
         var byId: [String: [Chat]] = [:]
         for chat in chats {
-            guard let id = chat.interviewId, !id.isEmpty else { continue }
+            guard chat.localModelID == nil, let id = chat.interviewId, !id.isEmpty else { continue }
             byId[id, default: []].append(chat)
         }
         let oldestFirst = byId
