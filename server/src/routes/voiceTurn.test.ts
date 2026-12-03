@@ -118,6 +118,22 @@ describe('voiceTurn route', () => {
     expect(chatCompletion).not.toHaveBeenCalled()
   })
 
+  it('allows an empty message when isOpening is true and injects opening prompt + trigger', async () => {
+    chatCompletion.mockResolvedValue(streamReply(['Hey Konrad, ', 'how did the launch go?']))
+    const res = mockRes()
+    await voiceTurnHandler({
+      body: body({ message: '', history: [], isOpening: true, recentThreads: '- 2026-12-01: launch prep' }),
+    } as any, res)
+
+    expect(res.statusCode).toBe(200)
+    const [messages] = chatCompletion.mock.calls[0]
+    expect(messages[0].content).toContain('OPENING TURN:')
+    expect(messages[0].content).toContain('- 2026-12-01: launch prep')
+    expect(messages[1].role).toBe('user')
+    expect(messages[1].content).toContain('opening question')
+    expect(res.written.join('')).toContain('Hey Konrad, ')
+  })
+
   it('returns 502 when the voice model is unavailable, before any stream starts', async () => {
     chatCompletion.mockResolvedValue({ ok: false, status: 503, body: null, text: async () => 'busy' })
     const res = mockRes()

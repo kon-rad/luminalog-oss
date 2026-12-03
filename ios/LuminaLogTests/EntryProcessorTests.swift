@@ -160,7 +160,7 @@ final class EntryProcessorTests: XCTestCase {
             statusHistory.append(entry.processingStatus)
             mediaHistory.append(entry.media)
         }
-        func updateAIFields(id: String, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
+        func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
         func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws {}
         func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {}
         func applyEntryEdit(id: String, title: String, content: String, wordCount: Int, contentEditedAt: Date?, edit: EditRecord) async throws {}

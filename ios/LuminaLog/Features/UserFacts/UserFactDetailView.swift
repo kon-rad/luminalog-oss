@@ -103,8 +103,16 @@ struct UserFactDetailView: View {
                 Text("Argo won't suggest it again.")
             }
         } else {
-            EmptyStateView(systemImage: "questionmark.circle", title: "Not found",
-                           message: "This fact may have been deleted.")
+            ZStack {
+                Color.appBackground
+                    .ignoresSafeArea()
+                EmptyStateView(
+                    systemImage: "questionmark.circle",
+                    title: "Not found",
+                    message: "This fact may have been deleted."
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 

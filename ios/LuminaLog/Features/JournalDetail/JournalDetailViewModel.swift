@@ -377,13 +377,21 @@ final class JournalDetailViewModel: ObservableObject {
     }
 
     /// Zero-knowledge counterpart to `persist(summary:)`: writes the client-generated
-    /// summary + insights + prompts through the repository (client-encrypted) and
-    /// mirrors them onto the local snapshot so all three tabs light up immediately.
+    /// title (when replacing a default date title) + summary + insights + prompts
+    /// through the repository (client-encrypted) and mirrors them onto the local
+    /// snapshot so all tabs light up immediately.
     private func persist(bundle: EntryAIBundle) async throws {
         guard var updated = entry else { return }
+        let resolvedTitle = EntryAIGenerator.resolvedGeneratedTitle(
+            currentTitle: updated.title,
+            createdAt: updated.createdAt,
+            promptText: updated.promptText,
+            generatedTitle: bundle.title
+        )
         do {
             try await journals.updateAIFields(
                 id: entryId,
+                title: resolvedTitle,
                 summary: bundle.summary,
                 insights: bundle.insights,
                 prompts: bundle.prompts
@@ -395,6 +403,7 @@ final class JournalDetailViewModel: ObservableObject {
             """)
             return
         }
+        if let resolvedTitle { updated.title = resolvedTitle }
         updated.summary = bundle.summary
         updated.insights = bundle.insights
         updated.prompts = bundle.prompts

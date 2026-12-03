@@ -9,7 +9,7 @@ let engineDependencies: [Target.Dependency] = transcribePackagePath == nil
 
 let package = Package(
     name: "ArgoSpeech",
-    platforms: [.iOS(.v17), .macOS(.v15)],
+    platforms: [.iOS(.v17), .macOS(.v15), .visionOS(.v2)],
     products: [
         .library(name: "ArgoSpeech", targets: ["ArgoSpeech"]),
         .executable(name: "argo-speech", targets: ["ArgoSpeechHarness"]),

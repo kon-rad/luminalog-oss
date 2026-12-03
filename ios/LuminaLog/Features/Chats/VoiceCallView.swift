@@ -261,7 +261,8 @@ struct VoiceCallView: View {
             VoiceWavelengthView(
                 state: viewModel.speakingState,
                 audioLevel: viewModel.audioLevel,
-                audioLevels: viewModel.audioLevels
+                waveformSamples: viewModel.waveformSamples,
+                activeSource: viewModel.activeWaveformSource
             )
 
             VStack(spacing: Spacing.s) {
@@ -524,134 +525,146 @@ struct VoiceCallView: View {
 
 // MARK: - Voice wavelength
 
-/// Real-time audio-reactive wavelength visualization for active voice calls.
-/// Driven directly by the live microphone and assistant playback audio levels,
-/// radiating newest audio energy symmetrically from the center outward.
-/// Uses `Canvas` inside `TimelineView` for smooth rendering and respects
-/// `accessibilityReduceMotion` by pausing carrier phase motion.
+/// Real-time audio waveform visualization for active voice calls.
+/// Renders the actual picked-up microphone PCM waveform or assistant playback
+/// PCM waveform directly (no synthetic sine-wave carrier), resting flat when
+/// silent so the wave faithfully reflects live audio energy and contour.
 struct VoiceWavelengthView: View {
 
     let state: VoiceCallViewModel.SpeakingState
     var audioLevel: CGFloat = 0
-    var audioLevels: [CGFloat] = []
+    var waveformSamples: [CGFloat] = []
+    var activeSource: VoiceCallViewModel.WaveformSource = .none
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct WaveLayer {
-        let frequency: Double
-        let speed: Double
-        let amplitudeScale: Double
-        let lineWidth: CGFloat
-        let opacity: Double
-        let phaseOffset: Double
-    }
-
-    private static let layers: [WaveLayer] = [
-        WaveLayer(frequency: 1.8, speed: 1.9, amplitudeScale: 1.00, lineWidth: 3.0, opacity: 0.95, phaseOffset: 0.0),
-        WaveLayer(frequency: 2.7, speed: -2.4, amplitudeScale: 0.72, lineWidth: 2.0, opacity: 0.55, phaseOffset: 1.3),
-        WaveLayer(frequency: 3.6, speed: 3.1, amplitudeScale: 0.48, lineWidth: 1.5, opacity: 0.35, phaseOffset: 2.6),
-        WaveLayer(frequency: 1.2, speed: -1.2, amplitudeScale: 0.60, lineWidth: 5.0, opacity: 0.18, phaseOffset: 0.7)
-    ]
-
     var body: some View {
-        let params = Self.params(for: state)
+        let tint = Self.tint(for: state, activeSource: activeSource)
         let clampedLevel = Double(max(0, min(1, audioLevel)))
-        let auraOpacity = 0.12 + clampedLevel * 0.30
+        let auraOpacity = state == .thinking ? 0.20 : (0.06 + clampedLevel * 0.34)
 
         ZStack {
-            // Soft ambient aura behind the wavelength, scaling with live audio energy.
+            // Soft ambient aura behind the waveform, scaling with live audio energy.
             Ellipse()
                 .fill(
                     RadialGradient(
-                        colors: [params.tint.opacity(auraOpacity), params.tint.opacity(0.0)],
+                        colors: [tint.opacity(auraOpacity), tint.opacity(0.0)],
                         center: .center,
                         startRadius: 10,
                         endRadius: 140
                     )
                 )
                 .frame(width: 280, height: 160)
-                .scaleEffect(0.92 + clampedLevel * 0.22)
+                .scaleEffect(0.90 + clampedLevel * 0.28)
                 .blur(radius: 18)
 
-            TimelineView(.animation(paused: reduceMotion)) { timeline in
-                let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                let midY = size.height / 2
+                let width = size.width
+                let maxAmplitude = size.height * 0.44
+                let samples = waveformSamples
+                let count = samples.count
 
-                Canvas { context, size in
-                    let midY = size.height / 2
-                    let width = size.width
-                    let step: CGFloat = 3
-                    let maxDynamicAmplitude = Double(size.height) * 0.42
+                // Subtle resting baseline so silence reads cleanly.
+                var baseline = Path()
+                baseline.move(to: CGPoint(x: 0, y: midY))
+                baseline.addLine(to: CGPoint(x: width, y: midY))
+                context.stroke(
+                    baseline,
+                    with: .color(tint.opacity(0.22)),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
+                )
 
-                    for layer in Self.layers {
-                        var path = Path()
-                        var x: CGFloat = 0
-                        while x <= width {
-                            let progress = Double(x / width)
-                            // Smooth envelope so waves taper cleanly to zero at both edges.
-                            let envelope = pow(sin(progress * .pi), 1.6)
-                            // Map center -> newest audio sample, edges -> recent history ripple.
-                            let distanceFromCenter = abs(progress - 0.5) * 2.0
-                            let realLevel = Self.sampleLevel(
-                                in: audioLevels,
-                                fallback: clampedLevel,
-                                distanceFromCenter: distanceFromCenter
-                            )
-                            let localAmplitude = params.idleAmplitude + realLevel * maxDynamicAmplitude
-                            let angle = progress * .pi * 2 * layer.frequency + time * layer.speed * params.speed + layer.phaseOffset
-                            let y = midY + CGFloat(sin(angle) * envelope * localAmplitude * layer.amplitudeScale)
-                            if x == 0 {
-                                path.move(to: CGPoint(x: x, y: y))
-                            } else {
-                                path.addLine(to: CGPoint(x: x, y: y))
-                            }
-                            x += step
-                        }
+                guard count >= 2 else { return }
 
-                        context.stroke(
-                            path,
-                            with: .color(params.tint.opacity(layer.opacity)),
-                            style: StrokeStyle(lineWidth: layer.lineWidth, lineCap: .round, lineJoin: .round)
-                        )
-                    }
+                let stepX = width / CGFloat(count - 1)
+                var points: [CGPoint] = []
+                var upperPoints: [CGPoint] = []
+                var lowerPoints: [CGPoint] = []
+                points.reserveCapacity(count)
+                upperPoints.reserveCapacity(count)
+                lowerPoints.reserveCapacity(count)
+
+                for index in 0..<count {
+                    let x = CGFloat(index) * stepX
+                    let progress = Double(index) / Double(count - 1)
+                    // Smooth window tapers both ends cleanly to the center line.
+                    let window = CGFloat(pow(sin(progress * .pi), 0.7))
+                    let sample = max(-1, min(1, samples[index]))
+                    let displacement = sample * maxAmplitude * window
+                    points.append(CGPoint(x: x, y: midY - displacement))
+
+                    let absDisp = abs(displacement)
+                    upperPoints.append(CGPoint(x: x, y: midY - absDisp))
+                    lowerPoints.append(CGPoint(x: x, y: midY + absDisp))
                 }
+
+                // Soft mirrored energy ribbon behind the live waveform trace.
+                if clampedLevel > 0.005 {
+                    var ribbon = Path()
+                    ribbon.move(to: upperPoints[0])
+                    for point in upperPoints.dropFirst() {
+                        ribbon.addLine(to: point)
+                    }
+                    for point in lowerPoints.reversed() {
+                        ribbon.addLine(to: point)
+                    }
+                    ribbon.closeSubpath()
+                    context.fill(ribbon, with: .color(tint.opacity(0.14)))
+                }
+
+                // Primary oscilloscope trace smoothed via quadratic midpoints.
+                let wavePath = Self.smoothedPath(through: points)
+                context.stroke(
+                    wavePath,
+                    with: .color(tint.opacity(0.28)),
+                    style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
+                )
+                context.stroke(
+                    wavePath,
+                    with: .color(tint.opacity(0.96)),
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+                )
             }
             .frame(height: 180)
+            .animation(reduceMotion ? nil : .linear(duration: 0.033), value: waveformSamples)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 220)
-        .animation(.easeOut(duration: 0.15), value: state)
+        .animation(.easeOut(duration: 0.15), value: tint)
         .accessibilityHidden(true)
     }
 
-    /// Reads the rolling real-audio level buffer from newest (center, distance 0)
-    /// to older samples (edges, distance 1) using linear interpolation.
-    private static func sampleLevel(
-        in levels: [CGFloat],
-        fallback: Double,
-        distanceFromCenter: Double
-    ) -> Double {
-        guard !levels.isEmpty else { return fallback }
-        if levels.count == 1 { return Double(levels[0]) }
-        let lastIndex = Double(levels.count - 1)
-        let exactIndex = max(0, min(lastIndex, lastIndex * (1.0 - distanceFromCenter)))
-        let low = Int(floor(exactIndex))
-        let high = min(levels.count - 1, low + 1)
-        let fraction = exactIndex - Double(low)
-        let interpolated = Double(levels[low]) * (1.0 - fraction) + Double(levels[high]) * fraction
-        return max(0, min(1, interpolated))
+    private static func smoothedPath(through points: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        guard points.count > 2 else {
+            for point in points.dropFirst() { path.addLine(to: point) }
+            return path
+        }
+        for index in 1..<(points.count - 1) {
+            let current = points[index]
+            let next = points[index + 1]
+            let midpoint = CGPoint(x: (current.x + next.x) / 2, y: (current.y + next.y) / 2)
+            path.addQuadCurve(to: midpoint, control: current)
+        }
+        if let last = points.last {
+            path.addLine(to: last)
+        }
+        return path
     }
 
-    private static func params(
-        for state: VoiceCallViewModel.SpeakingState
-    ) -> (speed: Double, idleAmplitude: Double, tint: Color) {
-        switch state {
-        case .listening:
-            return (0.85, 2.5, .accentWarm)
-        case .thinking:
-            return (1.6, 5.5, .accentWarm)
-        case .assistantSpeaking:
-            return (1.35, 3.0, .accentWarm)
-        case .userSpeaking:
-            return (1.45, 3.0, .tintVoice)
+    private static func tint(
+        for state: VoiceCallViewModel.SpeakingState,
+        activeSource: VoiceCallViewModel.WaveformSource
+    ) -> Color {
+        switch activeSource {
+        case .user:
+            return .tintVoice
+        case .assistant:
+            return .accentWarm
+        case .none:
+            return state == .userSpeaking ? .tintVoice : .accentWarm
         }
     }
 }

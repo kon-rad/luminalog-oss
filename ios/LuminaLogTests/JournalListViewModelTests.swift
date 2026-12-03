@@ -46,6 +46,7 @@ final class JournalListViewModelTests: XCTestCase {
         func save(_ entry: JournalEntry) async throws {}
         func updateAIFields(
             id: String,
+            title: String?,
             summary: AIGeneration?,
             insights: AIGeneration?,
             prompts: AIPrompts?

@@ -44,6 +44,7 @@ struct HomeView: View {
         failedReports: FailedReportStore,
         activity: AppActivityMonitor,
         drafts: DraftStore,
+        chats: ChatRepository? = nil,
         onStartJournaling: @escaping (String?) -> Void,
         onShowMore: @escaping () -> Void,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
@@ -53,7 +54,7 @@ struct HomeView: View {
     ) {
         self.activity = activity
         _viewModel = StateObject(
-            wrappedValue: HomeViewModel(journals: journals, profiles: profiles, ai: ai, dailyReports: dailyReports, activity: activity, drafts: drafts)
+            wrappedValue: HomeViewModel(journals: journals, profiles: profiles, ai: ai, dailyReports: dailyReports, activity: activity, drafts: drafts, chats: chats)
         )
         _soulViewModel = StateObject(wrappedValue: SoulViewModel(service: soul))
         self.journals = journals

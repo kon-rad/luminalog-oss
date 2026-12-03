@@ -1,5 +1,5 @@
 import { auth } from '@/lib/firebase'
-import { ProRequiredError } from '@/lib/api/client'
+import { ProRequiredError, textAIHeaders } from '@/lib/api/client'
 
 // SSE client for the M5 streaming chat route (design §1/§2 M5-T1). Unlike
 // `apiPost`/`apiPostRaw` (JSON-only), this reads a `text/event-stream` body
@@ -21,7 +21,9 @@ export interface StreamChatOptions {
 async function getIdToken(forceRefresh: boolean): Promise<string> {
   const user = auth.currentUser
   if (!user) throw new Error('streamChat: no signed-in user')
-  return user.getIdToken(forceRefresh)
+  const token = await user.getIdToken(forceRefresh)
+  if (auth.currentUser?.uid !== user.uid) throw new Error('Account changed. Please retry.')
+  return token
 }
 
 function doPost(
@@ -36,6 +38,7 @@ function doPost(
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,
+      ...textAIHeaders('/api/ai/chat'),
       'content-type': 'application/json',
       accept: 'text/event-stream',
     },
@@ -97,10 +100,12 @@ export async function streamChat(
 ): Promise<void> {
   const { onDelta, signal, messageId } = opts
 
+  const uid = auth.currentUser?.uid
   let token = await getIdToken(false)
   let res = await doPost(token, chatId, message, journalId, messageId, signal)
 
   if (res.status === 401) {
+    if (auth.currentUser?.uid !== uid) throw new Error('Account changed. Please retry.')
     token = await getIdToken(true)
     res = await doPost(token, chatId, message, journalId, messageId, signal)
   }

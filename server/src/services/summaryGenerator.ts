@@ -23,6 +23,8 @@ export async function generateSummaryText(params: {
 }
 
 export interface EntryAI {
+  /** Concise AI-generated entry title (optional if a model omits it). */
+  title?: string
   /** Plain-text summary (~configured word length). */
   summary: string
   /** Markdown insights (## headings, - bullets). */
@@ -49,6 +51,13 @@ export function parseEntryAI(raw: string): EntryAI | null {
   } catch {
     return null
   }
+  const rawTitle = (parsed?.title ?? '')
+    .toString()
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/\.+$/, '')
+    .trim()
+  const title = rawTitle ? rawTitle.slice(0, 80) : undefined
   const summary = (parsed?.summary ?? '').toString().trim()
   const insights = (parsed?.insights ?? '').toString().trim()
   const prompts = (Array.isArray(parsed?.prompts) ? parsed.prompts : [])
@@ -58,15 +67,14 @@ export function parseEntryAI(raw: string): EntryAI | null {
         .trim()
         // Normalize decorative / full-width question marks (？﹖⁇) and strip a
         // trailing wrapping quote so a well-formed question isn't discarded on a
-        // punctuation quirk — that previously dropped ALL prompts, leaving the
-        // entry's Prompts tab stuck showing a spinner (ADR-0081).
+        // punctuation quirk (ADR-0081).
         .replace(/["'”’]$/, '')
         .replace(/[？﹖⁇]$/, '?'),
     )
     .filter((p: string) => p.endsWith('?'))
     .slice(0, 5)
   if (!summary) return null
-  return { summary, insights, prompts }
+  return title ? { title, summary, insights, prompts } : { summary, insights, prompts }
 }
 
 /**

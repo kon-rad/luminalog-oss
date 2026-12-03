@@ -13,11 +13,12 @@ enum AIServiceError: Error {
     case jobTimedOut
 }
 
-/// The three per-entry AI artifacts produced together in one call. On the legacy
-/// path the server generates + stores these at index time; on the zero-knowledge
-/// (Model-1) path the client generates them via `generateEntryAI` and persists them
-/// itself (client-encrypted) so the server never sees the entry.
+/// The per-entry AI artifacts produced together in one call: an optional
+/// generated title plus summary, insights, and follow-up prompts. On the
+/// zero-knowledge (Model-1) path the client generates them via `generateEntryAI`
+/// and persists them itself (client-encrypted) so the server never sees the entry.
 struct EntryAIBundle: Sendable {
+    var title: String? = nil
     let summary: AIGeneration
     let insights: AIGeneration
     let prompts: AIPrompts
@@ -38,6 +39,8 @@ struct VoiceCallContext: Sendable {
     /// Client memory context (for example, current user facts from "Memory").
     /// Defaulted so existing memberwise call sites keep compiling.
     var memoryContext: String? = nil
+    /// Compact summary of recent open threads (spine/intent/feeling beats from the last 7 days).
+    var recentThreads: String? = nil
 }
 
 /// Today's three Mirror Echoes as returned by the server, one per time-of-day

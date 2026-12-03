@@ -1,0 +1,116 @@
+import Foundation
+
+@MainActor
+final class AIModelSettingsViewModel: ObservableObject {
+    @Published var preference = AIModelPreference()
+    @Published var keyInput = ""
+    @Published private(set) var hasSavedKey = false
+    @Published private(set) var accountID: String?
+    @Published private(set) var models: [AIModelsResponse.Model] = []
+    @Published private(set) var isLoading = false
+    @Published private(set) var message: String?
+    @Published private(set) var errorMessage: String?
+
+    private let store: AIModelSettingsStore?
+    private let api: ProxyAPIClient?
+
+    init(store: AIModelSettingsStore?, api: ProxyAPIClient?) {
+        self.store = store
+        self.api = api
+    }
+
+    func load() {
+        keyInput = ""
+        models = []
+        message = nil
+        errorMessage = nil
+        preference = .init()
+        hasSavedKey = false
+        accountID = store?.accountID
+        do {
+            guard let store else { throw AIModelSettingsError.signedOut }
+            preference = try store.preference(for: accountID)
+            try refreshKeyStatus()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func destinationChanged() {
+        keyInput = ""
+        preference.consent = false
+        models = []
+        message = nil
+        errorMessage = nil
+        do { try refreshKeyStatus() }
+        catch { hasSavedKey = false; errorMessage = error.localizedDescription }
+    }
+
+    private func refreshKeyStatus() throws {
+        hasSavedKey = try store?.hasKey(provider: preference.provider, baseURL: preference.baseURL, account: accountID) ?? false
+    }
+
+    func saveKey() {
+        do {
+            guard let store else { throw AIModelSettingsError.signedOut }
+            try preference.validate(requireModel: false)
+            try store.saveKey(keyInput, provider: preference.provider, baseURL: preference.baseURL, account: accountID)
+            keyInput = ""
+            try refreshKeyStatus()
+            errorMessage = nil
+            message = "API key saved in this device's Keychain for this account."
+        } catch { errorMessage = error.localizedDescription; message = nil }
+    }
+
+    func removeKey() {
+        do {
+            guard let store else { throw AIModelSettingsError.signedOut }
+            try store.removeKey(provider: preference.provider, baseURL: preference.baseURL, account: accountID)
+            keyInput = ""
+            try refreshKeyStatus()
+            errorMessage = nil
+            message = "API key removed. Requests to this provider will fail until you save a key or select Argo managed."
+        } catch { errorMessage = error.localizedDescription; message = nil }
+    }
+
+    @discardableResult
+    func save() -> Bool {
+        do {
+            guard let store else { throw AIModelSettingsError.signedOut }
+            try preference.validate()
+            try refreshKeyStatus()
+            guard preference.provider == .managed || hasSavedKey else { throw AIModelSettingsError.missingKey }
+            try store.save(preference, for: accountID)
+            errorMessage = nil
+            message = "AI model settings saved for this account."
+            return true
+        } catch { errorMessage = error.localizedDescription; message = nil; return false }
+    }
+
+    func loadModels() async {
+        guard !isLoading, let api else { return }
+        let requestedAccount = accountID
+        let requestedPreference = preference
+        models = []
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let result = try await api.loadAIModels(preference: requestedPreference, accountID: requestedAccount)
+            _ = try store?.requireAccount(requestedAccount)
+            guard accountID == requestedAccount, preference == requestedPreference else { return }
+            guard requestedPreference.provider == .managed || result.provider == requestedPreference.provider.rawValue else {
+                throw AIModelSettingsError.providerMismatch
+            }
+            models = result.models.filter { !$0.id.isEmpty }
+                .reduce(into: [AIModelsResponse.Model]()) { list, item in
+                    if !list.contains(where: { $0.id == item.id }) { list.append(item) }
+                }
+                .sorted { $0.id < $1.id }
+            message = "Model catalog accessible (\(result.provider)): \(models.count) models. This checks catalog access only, not inference or support for the selected model."
+            errorMessage = nil
+        } catch {
+            guard accountID == requestedAccount else { return }
+            message = nil
+            // Do not surface upstream bodies which could echo a credential.
+            errorMessage = error.localizedDescription
+        }
+    }
+}
