@@ -7,21 +7,38 @@ final class AIModelSettingsViewModel: ObservableObject {
     @Published private(set) var hasSavedKey = false
     @Published private(set) var accountID: String?
     @Published private(set) var models: [AIModelsResponse.Model] = []
+    @Published private(set) var hasLoadedModels = false
     @Published private(set) var isLoading = false
     @Published private(set) var message: String?
     @Published private(set) var errorMessage: String?
 
     private let store: AIModelSettingsStore?
     private let api: ProxyAPIClient?
+    private let veniceCatalog: VeniceModelCatalog
 
-    init(store: AIModelSettingsStore?, api: ProxyAPIClient?) {
+    init(store: AIModelSettingsStore?, api: ProxyAPIClient?, veniceCatalog: VeniceModelCatalog = .bundled) {
         self.store = store
         self.api = api
+        self.veniceCatalog = veniceCatalog
+    }
+
+    var veniceCatalogDate: String { String(veniceCatalog.updatedAt.prefix(10)) }
+
+    var veniceModels: [VeniceModelCatalog.Model] {
+        guard preference.provider == .venice else { return [] }
+        guard hasLoadedModels else { return veniceCatalog.models }
+        // Authenticated discovery replaces the public snapshot, including an empty result.
+        return models.map { item in
+            let known = veniceCatalog.models.first { $0.id == item.id }
+            return VeniceModelCatalog.Model(id: item.id, name: known?.name ?? item.id,
+                                            privacy: item.privacy ?? known?.privacy)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     func load() {
         keyInput = ""
         models = []
+        hasLoadedModels = false
         message = nil
         errorMessage = nil
         preference = .init()
@@ -38,6 +55,7 @@ final class AIModelSettingsViewModel: ObservableObject {
         keyInput = ""
         preference.consent = false
         models = []
+        hasLoadedModels = false
         message = nil
         errorMessage = nil
         do { try refreshKeyStatus() }
@@ -90,6 +108,7 @@ final class AIModelSettingsViewModel: ObservableObject {
         let requestedAccount = accountID
         let requestedPreference = preference
         models = []
+        hasLoadedModels = false
         isLoading = true
         defer { isLoading = false }
         do {
@@ -104,6 +123,7 @@ final class AIModelSettingsViewModel: ObservableObject {
                     if !list.contains(where: { $0.id == item.id }) { list.append(item) }
                 }
                 .sorted { $0.id < $1.id }
+            hasLoadedModels = true
             message = "Model catalog accessible (\(result.provider)): \(models.count) models. This checks catalog access only, not inference or support for the selected model."
             errorMessage = nil
         } catch {

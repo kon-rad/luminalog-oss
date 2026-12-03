@@ -84,6 +84,14 @@ final class IndexingChatRepository: ChatRepository {
         try await base.fetchAllChatsWithSource()
     }
 
+    func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
+        try base.stageVoiceTurn(message, chatId: chatId)
+    }
+
+    func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
+        try await base.conversationHistory(chatId: chatId, interviewId: interviewId)
+    }
+
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
         try await base.fetchMessages(chatId: chatId)
     }
@@ -109,6 +117,10 @@ final class IndexingChatRepository: ChatRepository {
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
         try await base.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
+    }
+
+    func reserveRecordingKey(chatId: String, key: String) async throws {
+        try await base.reserveRecordingKey(chatId: chatId, key: key)
     }
 
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {

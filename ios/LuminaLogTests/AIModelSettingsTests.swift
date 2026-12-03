@@ -172,7 +172,7 @@ final class AIModelSettingsTests: XCTestCase {
     func testTextAndCatalogRoutesAttachHeadersButUnrelatedRoutesNeverDo() async throws {
         try configure()
         let api = client()
-        let textRoutes = ["/v1/ai/summary", "/v1/ai/chat", "/v1/chat", "/v1/ai/entry-ai",
+        let textRoutes = ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/summary", "/v1/ai/chat", "/v1/chat", "/v1/ai/entry-ai",
                           "/v1/ai/entry-map", "/v1/ai/user-facts", "/v1/ai/info-answer"]
         for route in textRoutes {
             try await api.post(path: route, body: ["text": "hello"])
@@ -330,5 +330,47 @@ final class AIModelSettingsTests: XCTestCase {
         await model.loadModels()
         XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(model.models.isEmpty)
+    }
+
+    @MainActor
+    func testBundledVeniceModelsAreAvailableImmediatelyWithoutKeyOrNetwork() {
+        let model = AIModelSettingsViewModel(store: store, api: nil)
+        model.load()
+        model.preference.provider = .venice
+        model.destinationChanged()
+        XCTAssertFalse(model.hasSavedKey)
+        XCTAssertFalse(model.veniceModels.isEmpty, "Shared Venice JSON must be in the app bundle")
+        XCTAssertEqual(Set(model.veniceModels.map(\.id)).count, model.veniceModels.count)
+        XCTAssertTrue(model.veniceModels.allSatisfy { !$0.name.isEmpty })
+        XCTAssertEqual(model.veniceCatalogDate.count, 10)
+        XCTAssertTrue(AISettingsURLProtocol.requests.isEmpty)
+    }
+
+    @MainActor
+    func testVeniceCatalogDoesNotReplaceAnExistingIDAndSavesChosenID() throws {
+        try configure(model: "previous-model")
+        let model = AIModelSettingsViewModel(store: store, api: client())
+        model.load()
+        XCTAssertEqual(model.preference.modelID, "previous-model")
+        let selected = try XCTUnwrap(model.veniceModels.first?.id)
+        model.preference.modelID = selected
+        XCTAssertTrue(model.save())
+        XCTAssertEqual(try store.headers(for: "alice")["X-Argo-AI-Model"], selected)
+    }
+
+    @MainActor
+    func testAuthenticatedVeniceModelsReplaceSnapshotIncludingEmptyCatalog() async throws {
+        try configure()
+        let model = AIModelSettingsViewModel(store: store, api: client())
+        model.load()
+        AISettingsURLProtocol.handler = { _ in (200, #"{"models":[{"id":"account-model"}],"provider":"venice"}"#) }
+        await model.loadModels()
+        XCTAssertTrue(model.hasLoadedModels)
+        XCTAssertEqual(model.veniceModels.map(\.id), ["account-model"])
+        AISettingsURLProtocol.handler = { _ in (200, #"{"models":[],"provider":"venice"}"#) }
+        await model.loadModels()
+        XCTAssertTrue(model.hasLoadedModels)
+        XCTAssertTrue(model.veniceModels.isEmpty)
+        XCTAssertEqual(model.preference.modelID, "model-a")
     }
 }

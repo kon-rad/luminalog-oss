@@ -38,17 +38,47 @@ protocol ChatRepository: LocalChatStoring {
     /// question unchanged.
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws
 
+    /// Make a minted key recoverable before recording upload begins.
+    func reserveRecordingKey(chatId: String, key: String) async throws
+
     /// Persist the combined encrypted voice-call recording path and duration on the chat.
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws
 
     /// One-shot fetch of all chats plus whether the snapshot was confirmed by the server.
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
 
+    /// Stage a finalized spoken turn on disk before acknowledging it to the caller.
+    func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws
+
+    /// A verified, complete history for inference. An interview includes earlier sittings.
+    func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage]
+
     /// One-shot fetch of all messages for one chat, oldest first.
     func fetchMessages(chatId: String) async throws -> [ChatMessage]
 }
 
+enum ConversationHistoryError: LocalizedError {
+    case incomplete
+    var errorDescription: String? {
+        "The full conversation could not be restored. Unlock your journal and check your connection, then try again."
+    }
+}
+
 extension ChatRepository {
+    func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {}
+
+    func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
+        guard let interviewId else { return try await fetchMessages(chatId: chatId) }
+        let (all, complete) = try await fetchAllChatsWithSource()
+        guard complete else { throw ConversationHistoryError.incomplete }
+        guard let current = all.first(where: { $0.id == chatId && $0.interviewId == interviewId }) else { throw ConversationHistoryError.incomplete }
+        let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        var result: [ChatMessage] = []
+        for session in sessions { result += try await fetchMessages(chatId: session.id) }
+        return result
+    }
+
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
         for await list in chats() {
             return (list, false)
@@ -75,6 +105,8 @@ extension ChatRepository {
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {}
+
+    func reserveRecordingKey(chatId: String, key: String) async throws {}
 
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {}
 

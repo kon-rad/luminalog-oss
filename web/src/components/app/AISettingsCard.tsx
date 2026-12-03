@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { fetchAIModels } from '@/lib/api/ai'
+import { VENICE_CATALOG_DATE, veniceModelOptions } from '@/lib/ai/veniceCatalog'
 import {
   AI_PROVIDERS, getAISettings, saveAISettings, saveAIKey, removeAIKey, hasAIKey,
   type AISettings,
@@ -20,10 +21,13 @@ export function AccountAISettings({ uid }: { uid: string }) {
   const [keyInput, setKeyInput] = useState('')
   const [keySaved, setKeySaved] = useState(() => hasAIKey(uid))
   const [models, setModels] = useState<{ id: string; privacy?: string }[]>([])
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const fieldStyle = { background: 'var(--surfaceAlt)', color: 'var(--text)', border: '1px solid var(--hairline2)' }
+  const veniceModels = veniceModelOptions(catalogLoaded ? models : undefined)
+  const selectedVeniceModel = veniceModels.find(model => model.id === config.model)
 
   function change(next: AISettings) {
     // Clear an old credential immediately when its destination changes.
@@ -34,6 +38,7 @@ export function AccountAISettings({ uid }: { uid: string }) {
     }
     setConfig(next)
     setModels([])
+    setCatalogLoaded(false)
     setStatus('')
     setError('')
   }
@@ -64,12 +69,19 @@ export function AccountAISettings({ uid }: { uid: string }) {
     try {
       const result = await fetchAIModels()
       if (!mounted.current) return
+      if (!Array.isArray(result.models) || (config.provider !== 'default' && result.provider !== config.provider)) {
+        throw new Error('Unexpected provider catalog')
+      }
       setModels(result.models)
+      setCatalogLoaded(true)
       setStatus(`Catalog access succeeded for ${result.provider}. ${result.models.length} models available. This does not test model inference.`)
     } catch {
       if (!mounted.current) return
       setModels([])
-      setError('Catalog access failed. Check your session API key, provider and endpoint. You can still enter a model ID manually. No fallback was attempted.')
+      setCatalogLoaded(false)
+      setError(config.provider === 'venice'
+        ? 'Could not load your account catalog. The bundled model list is still available. Check your session API key. No fallback was attempted.'
+        : 'Catalog access failed. Check your session API key, provider and endpoint. You can still enter a model ID manually. No fallback was attempted.')
     } finally { if (mounted.current) setBusy(false) }
   }
 
@@ -110,13 +122,31 @@ export function AccountAISettings({ uid }: { uid: string }) {
             Argo makes no privacy guarantees for custom providers. Use only an endpoint you trust.
           </p>
         </>}
-        <label className="flex flex-col gap-1 text-sm">
+        {config.provider === 'venice' ? <>
+          <label className="flex flex-col gap-1 text-sm">
+            Model
+            <select aria-label="Model" className="rounded-btn p-2" style={fieldStyle} value={config.model}
+              onChange={event => { setConfig({ ...config, model: event.target.value }); setStatus('') }}>
+              <option value="">Venice default</option>
+              {config.model && !selectedVeniceModel &&
+                <option value={config.model}>{config.model} (saved model, not listed)</option>}
+              {veniceModels.map(model => <option key={model.id} value={model.id}>{model.name} ({model.id})</option>)}
+            </select>
+          </label>
+          <p className="text-sm" style={{ color: 'var(--text2)' }}>
+            {catalogLoaded ? 'Showing the models returned for your API key.'
+              : `Models checked ${VENICE_CATALOG_DATE}. Your API key may have a different model list.`}
+          </p>
+          {selectedVeniceModel?.privacy && <p className="text-sm" style={{ color: 'var(--text2)' }}>
+            Provider-reported privacy: {selectedVeniceModel.privacy}
+          </p>}
+        </> : <label className="flex flex-col gap-1 text-sm">
           Model ID {['openai', 'custom'].includes(config.provider) ? '(required for inference)' : '(optional)'}
           <input className="rounded-btn p-2" style={fieldStyle} value={config.model}
             list="ai-model-options" placeholder="Provider default or enter a model ID" autoComplete="off" spellCheck={false}
             onChange={event => { setConfig({ ...config, model: event.target.value }); setStatus('') }} />
           <datalist id="ai-model-options">{models.map(model => <option key={model.id} value={model.id}>{typeof model.privacy === 'string' ? model.privacy : 'Privacy unspecified'}</option>)}</datalist>
-        </label>
+        </label>}
         {config.provider !== 'default' && <>
           <label className="flex flex-col gap-1 text-sm">
             Your API key

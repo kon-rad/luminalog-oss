@@ -27,6 +27,12 @@ final class LocalVoiceCallService: VoiceCallService {
     private let broadcaster = VoiceCallEventBroadcaster()
     private let levelBroadcaster = VoiceAudioLevelBroadcaster()
 
+    private static var recordingSaves: [String: Task<Void, Never>] = [:]
+
+    static func waitForRecordingSave(chatId: String) async {
+        await recordingSaves[chatId]?.value
+    }
+
     // Per-call state.
     private var audio: VoiceAudioIO?
     private var recorder: VoiceCallRecorder?
@@ -49,6 +55,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private var isPlaybackActive = false
     /// The part of the current reply that has started playing.
     private var spokenText = ""
+    private var speakingServiceNotice = false
     /// Audio of a turn that was cut off before it was transcribed (the user kept
     /// talking). Prepended to the next utterance so nothing they said is lost.
     private var carriedSamples: [Float] = []
@@ -128,6 +135,13 @@ final class LocalVoiceCallService: VoiceCallService {
         interviewItem = interview?.startItem
         generation += 1
         let callGeneration = generation
+
+        if let interview {
+            guard let chats else { throw ConversationHistoryError.incomplete }
+            let restored = try await chats.conversationHistory(chatId: chatId, interviewId: interview.interviewId)
+            guard generation == callGeneration else { return }
+            history = restored
+        }
 
         // Context and models load side by side. The context is plaintext built on
         // device (profile, today's entries, user memory, focal entry, retrieval).
@@ -223,6 +237,7 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     func endCall() async {
+        commitAssistantMessage()
         let finishedChatId = chatId
         let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: nil))
@@ -306,7 +321,7 @@ final class LocalVoiceCallService: VoiceCallService {
         var chunker = VoiceSentenceChunker()
         var receivedAny = false
         do {
-            for try await payload in api.streamEvents(path: "/v1/ai/voice-turn", body: request) {
+            for try await payload in api.streamEvents(path: request.endpoint, body: request) {
                 guard turnGeneration == generation else { break }
                 guard let data = payload.data(using: .utf8),
                       let chunk = try? JSONDecoder().decode(Delta.self, from: data),
@@ -347,8 +362,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
         let priorHistory = history
         let userMessage = ChatMessage(role: .user, text: text)
-        history.append(userMessage)
-        broadcaster.send(.transcriptUpdated(userMessage))
+        guard finalize(userMessage) else { return }
 
         // Retrieval over past entries for THIS turn, on device (the query goes to
         // our search index as text; entries are decrypted only on the phone).
@@ -383,16 +397,17 @@ final class LocalVoiceCallService: VoiceCallService {
 
         var chunker = VoiceSentenceChunker()
         var receivedAny = false
+        var pendingProgress: InterviewProgress?
+        var terminalReason: String?
         let requestStart = Date()
         var firstTokenMs = -1
         do {
-            for try await payload in api.streamEvents(path: "/v1/ai/voice-turn", body: request) {
+            for try await payload in api.streamEvents(path: request.endpoint, body: request) {
                 guard turnGeneration == generation else { break }
                 guard let data = payload.data(using: .utf8),
                       let chunk = try? JSONDecoder().decode(Delta.self, from: data) else { continue }
                 if let progress = chunk.interview {
-                    if let item = progress.item { interviewItem = item }
-                    broadcaster.send(.interviewProgress(item: progress.item, sectionComplete: progress.sectionComplete))
+                    pendingProgress = progress
                 }
                 guard let delta = chunk.delta, !delta.isEmpty else { continue }
                 if !receivedAny {
@@ -403,11 +418,21 @@ final class LocalVoiceCallService: VoiceCallService {
             }
             if turnGeneration == generation, let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
+            if case ProxyAPIError.httpError(let status, _) = error {
+                if status == 413 {
+                    terminalReason = "The full conversation is too long for the model. Your words are saved."
+                } else if status == 404 && request.history.count > 40 {
+                    terminalReason = "The server cannot process this full conversation yet. Your words are saved. Resume after the server is updated."
+                }
+            }
             Self.logger.error("voice turn failed: \(error.localizedDescription, privacy: .public)")
         }
 
         let failed = !receivedAny && turnGeneration == generation
-        if failed { sentenceFeed.yield(VoiceTurnText.unreachableLine) }
+        if failed {
+            speakingServiceNotice = true
+            sentenceFeed.yield(terminalReason ?? VoiceTurnText.unreachableLine)
+        }
         sentenceFeed.finish()
         await playback.value
         guard turnGeneration == generation else { return }
@@ -418,14 +443,22 @@ final class LocalVoiceCallService: VoiceCallService {
         )
 
         if failed {
-            // Shown in the transcript but kept out of the history sent to the model.
-            let spoken = spokenText
+            // This is a transport status, outside the participant dialogue.
             spokenText = ""
-            if !spoken.isEmpty {
-                broadcaster.send(.transcriptUpdated(ChatMessage(role: .assistant, text: spoken)))
+            speakingServiceNotice = false
+            if let terminalReason {
+                let id = chatId
+                let savedRecording = teardown(discardRecording: false)
+                broadcaster.send(.ended(reason: terminalReason))
+                persistRecording(recorder: savedRecording, chatId: id)
+                return
             }
         } else {
             commitAssistantMessage()
+            if turnGeneration == generation, let progress = pendingProgress {
+                if let item = progress.item { interviewItem = item }
+                broadcaster.send(.interviewProgress(item: progress.item, sectionComplete: progress.sectionComplete))
+            }
         }
         finishTurn(generation: turnGeneration)
     }
@@ -527,10 +560,31 @@ final class LocalVoiceCallService: VoiceCallService {
     private func commitAssistantMessage() {
         let spoken = spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
         spokenText = ""
+        if speakingServiceNotice {
+            speakingServiceNotice = false
+            return
+        }
         guard !spoken.isEmpty else { return }
         let message = ChatMessage(role: .assistant, text: spoken)
-        history.append(message)
-        broadcaster.send(.transcriptUpdated(message))
+        _ = finalize(message)
+    }
+
+    /// A finalized turn is recoverable before inference or transcript publication.
+    private func finalize(_ message: ChatMessage) -> Bool {
+        do {
+            var message = message
+            message.voiceSequence = history.count
+            try chats?.stageVoiceTurn(message, chatId: chatId)
+            history.append(message)
+            broadcaster.send(.transcriptUpdated(message))
+            return true
+        } catch {
+            let id = chatId
+            let endedRecorder = teardown(discardRecording: false)
+            persistRecording(recorder: endedRecorder, chatId: id)
+            broadcaster.send(.failed(message: "The transcript could not be saved on this iPhone. Check your journal key and free storage, then try again."))
+            return false
+        }
     }
 
     private func finishTurn(generation turnGeneration: Int) {
@@ -542,6 +596,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     private func endForInterruption() {
         guard audio != nil else { return }
+        commitAssistantMessage()
         let finishedChatId = chatId
         let finishedRecorder = teardown(discardRecording: false)
         broadcaster.send(.ended(reason: "The call was interrupted."))
@@ -581,7 +636,8 @@ final class LocalVoiceCallService: VoiceCallService {
         guard let recorder, !chatId.isEmpty else { return }
         let media = self.media
         let chats = self.chats
-        Task {
+        Self.recordingSaves[chatId] = Task {
+            defer { Self.recordingSaves[chatId] = nil }
             guard let recording = await recorder.finalize() else { return }
             defer {
                 try? FileManager.default.removeItem(at: recording.fileURL.deletingLastPathComponent())
@@ -591,10 +647,22 @@ final class LocalVoiceCallService: VoiceCallService {
                 return
             }
             do {
-                let item = try await media.upload(fileURL: recording.fileURL, kind: .audio, journalId: chatId)
+                let item = try await media.uploadRecording(fileURL: recording.fileURL, chatId: chatId) { key in
+                    try await chats.reserveRecordingKey(chatId: chatId, key: key)
+                }
                 await media.cacheLocalOriginal(recording.fileURL, for: item.s3Key)
                 let duration = item.durationSec ?? recording.durationSeconds
-                try await chats.updateRecording(chatId: chatId, recordingPath: item.s3Key, durationSeconds: duration)
+                do {
+                    try await chats.updateRecording(chatId: chatId, recordingPath: item.s3Key, durationSeconds: duration)
+                } catch {
+                    // Another device can delete the interview during the upload.
+                    // Only compensate a definitive rejection. A lost acknowledgement
+                    // after a successful attach must not destroy a valid recording.
+                    if RecordingSaveError.wasDeleted(error) {
+                        try await media.removeRecording(s3Key: item.s3Key)
+                    }
+                    throw error
+                }
                 Self.logger.log("saved combined call recording (\(duration, format: .fixed(precision: 1), privacy: .public)s)")
             } catch {
                 Self.logger.error("failed to save combined call recording: \(error.localizedDescription, privacy: .public)")
@@ -603,6 +671,7 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     private func resetCallState() {
+        speakingServiceNotice = false
         teardown()
         history = []
         context = nil

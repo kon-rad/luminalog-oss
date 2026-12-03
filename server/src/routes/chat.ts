@@ -68,7 +68,12 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
 
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
-      throw new Error(`Together AI error: ${aiRes.status}`)
+      const detail = await aiRes.text().catch(() => '')
+      if (aiRes.status === 413 || (aiRes.status === 400 && /context_length|context window|maximum context|too many tokens/i.test(detail))) {
+        res.status(413).json({ error: 'Full conversation exceeds model capacity' })
+        return
+      }
+      throw new Error(`Chat model unavailable: ${aiRes.status}`)
     }
 
     // Headers flushed only once we know the upstream stream is good, so any

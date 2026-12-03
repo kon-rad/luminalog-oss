@@ -64,6 +64,12 @@ struct VoiceCallView: View {
                 Color.clear
             }
         }
+        .safeAreaInset(edge: .top) {
+            if let warning = viewModel.transcriptSaveWarning {
+                Text(warning).font(.captionText).padding(Spacing.s).foregroundStyle(Color.textPrimary)
+                    .background(Color.cardBackground)
+            }
+        }
         // Immersive dark treatment in both modes (design §8) — children
         // (bubbles, controls) render their dark variants, and the preferred
         // scheme keeps the status bar legible over the near-black canvas.

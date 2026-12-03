@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // The Life Story Interview: a guided voice interview about the user's whole
@@ -66,8 +67,8 @@ struct LifeInterviewSitting: Equatable, Sendable {
         self.interviewId = interviewId
         self.section = section
         let first = section.items.first?.key ?? ""
-        // Resuming on the first question is the same as starting.
-        if let item, item != first, section.item(item) != nil {
+        // A person can leave and return while still answering the first question.
+        if let item, section.item(item) != nil {
             startItem = item
             resumed = true
         } else {
@@ -152,5 +153,91 @@ enum LifeInterviewGrouping {
         return oldestFirst.enumerated()
             .map { index, group in LifeInterview(id: group.id, number: index + 1, sittings: group.sittings) }
             .reversed()
+    }
+}
+
+/// Preserve each interview's display number across deletions and launches on this
+/// installation. No dates, titles or journal content are written to preferences.
+@MainActor
+final class LifeInterviewLabels {
+    private let defaults: UserDefaults?
+    private let storageKey: String
+    private static let highWater = "lastAssigned"
+    private var labels: [String: Int]
+
+    init(accountId: String? = nil, defaults: UserDefaults? = nil) {
+        self.defaults = accountId == nil ? nil : defaults
+        storageKey = "lifeStory.interviewLabels." + Self.digest(accountId ?? "")
+        labels = self.defaults?.dictionary(forKey: storageKey) as? [String: Int] ?? [:]
+    }
+
+    var next: Int { (labels[Self.highWater] ?? 0) + 1 }
+
+    func applying(to interviews: [LifeInterview]) -> [LifeInterview] {
+        // Several navigation stacks can observe the same signed-in account.
+        labels = defaults?.dictionary(forKey: storageKey) as? [String: Int] ?? labels
+        var changed = false
+        let numbered = interviews.reversed().map { interview in
+            let key = Self.digest(interview.id)
+            let number = labels[key] ?? next
+            if labels[key] == nil {
+                labels[key] = number
+                labels[Self.highWater] = number
+                changed = true
+            }
+            return LifeInterview(id: interview.id, number: number, sittings: interview.sittings)
+        }
+        if changed { defaults?.set(labels, forKey: storageKey) }
+        return numbered.reversed()
+    }
+
+    private static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// An on-device reading edition sourced only from the interviewee's finalized answers.
+/// The encrypted transcript remains the single durable copy. Rebuilding the edition
+/// from surviving sittings also retracts passages when the source is deleted.
+struct LifeStoryPassage: Identifiable, Equatable {
+    struct Source: Equatable {
+        let sittingId: String
+        let messageId: String
+        let text: String
+    }
+
+    let interviewId: String
+    let sectionKey: String
+    var title: String
+    let updatedAt: Date
+    let sources: [Source]
+
+    var id: String { "\(interviewId)/\(sectionKey)" }
+    var editedParagraphs: [String]?
+    var paragraphs: [String] { editedParagraphs ?? sources.map(\.text) }
+
+    static func make(
+        interview: LifeInterview, sectionKey: String, title: String,
+        messagesBySitting: [String: [ChatMessage]]
+    ) -> LifeStoryPassage? {
+        let sittings = interview.sittings(for: sectionKey)
+        guard interview.progress(for: sectionKey) == .done,
+              sittings.allSatisfy({ messagesBySitting[$0.id] != nil }) else { return nil }
+
+        var sources: [Source] = []
+        var updatedAt: Date = .distantPast
+        let controls = ["skip", "pass", "next", "skip this question", "next question", "repeat the question"]
+        for sitting in sittings {
+            for message in messagesBySitting[sitting.id] ?? [] where message.role == .user {
+                let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let command = text.lowercased().trimmingCharacters(in: .punctuationCharacters)
+                guard !text.isEmpty, !controls.contains(command) else { continue }
+                sources.append(Source(sittingId: sitting.id, messageId: message.id, text: text))
+                updatedAt = max(updatedAt, message.createdAt)
+            }
+        }
+        guard !sources.isEmpty else { return nil }
+        return LifeStoryPassage(interviewId: interview.id, sectionKey: sectionKey, title: title,
+                                updatedAt: updatedAt, sources: sources)
     }
 }

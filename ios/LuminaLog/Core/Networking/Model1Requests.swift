@@ -143,22 +143,9 @@ enum Model1Requests {
 
     // MARK: - Assembly helpers
 
-    /// Recent chat turns mapped to `{role, content}`, capped at `limit`.
-    ///
-    /// On the Model-1 chat path the client persists the just-sent user message
-    /// BEFORE calling the AI, so it is already in `messages`. The server appends
-    /// the current `message` itself, so we drop a trailing user turn equal to
-    /// `excludingLatest` to avoid duplicating it in the prompt.
-    static func historyTurns(
-        from messages: [ChatMessage],
-        excludingLatest latest: String?,
-        limit: Int = 10
-    ) -> [ChatBody.Turn] {
-        var msgs = messages
-        if let latest, let last = msgs.last, last.role == .user, last.text == latest {
-            msgs.removeLast()
-        }
-        return msgs.suffix(limit).map { ChatBody.Turn(role: $0.role.rawValue, content: $0.text) }
+    /// Prior turns in order. The server appends the current message separately.
+    static func historyTurns(from messages: [ChatMessage], excluding messageId: String?) -> [ChatBody.Turn] {
+        messages.filter { $0.id != messageId }.map { ChatBody.Turn(role: $0.role.rawValue, content: $0.text) }
     }
 
     /// Daily-prompt entry projections from the user's most-recent decrypted entries.

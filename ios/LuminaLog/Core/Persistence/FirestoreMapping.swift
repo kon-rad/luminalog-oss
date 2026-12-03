@@ -523,7 +523,8 @@ extension ChatMessage {
                 role: role,
                 text: text,
                 createdAt: timestamp(data["createdAt"]) ?? Date(),
-                sources: sources
+                sources: sources,
+                voiceSequence: data["voiceSequence"] as? Int
             )
         } catch {
             return nil
@@ -536,6 +537,7 @@ extension ChatMessage {
             "text": try cipher.sealed(text, "messages.text"),
             "createdAt": Timestamp(date: createdAt),
         ]
+        if let voiceSequence { data["voiceSequence"] = voiceSequence }
         if let sources {
             data["sources"] = try sources.enumerated().map { index, source in
                 try source.firestoreData(cipher: cipher, index: index)

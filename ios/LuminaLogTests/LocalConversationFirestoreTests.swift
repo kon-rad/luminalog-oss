@@ -43,7 +43,7 @@ final class LocalConversationFirestoreTests: XCTestCase {
         _ = try await keys.loadCipher(userId: uid)
         try await db.disableNetwork()
         var original: FirestoreChatRepository? = FirestoreChatRepository(
-            auth: owner, keys: keys, db: db, syncStatus: LocalChatSyncStatus(directory: directory)
+            auth: owner, keys: keys, media: MockMediaUploader(), db: db, syncStatus: LocalChatSyncStatus(directory: directory)
         )
         let accepted = Chat(userId: uid, title: "Restart fixture", localModelID: "fixture-model")
         let denied = Chat(id: occupied, userId: uid, title: "Rollback fixture", localModelID: "fixture-model")
@@ -78,7 +78,7 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let reopened = try await offlineFirestore(for: reopenedApp)
         _ = try await auth.signIn(withEmail: email, password: password)
         let status = LocalChatSyncStatus(directory: directory)
-        let repo = FirestoreChatRepository(auth: owner, keys: keys, db: reopened, syncStatus: status)
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: reopened, syncStatus: status)
         XCTAssertEqual(status.pendingCount(accountID: uid), 3)
         XCTAssertEqual(status.pendingCount(accountID: other), 0)
 
@@ -141,14 +141,14 @@ final class LocalConversationFirestoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
         let cipher = try await keys.loadCipher(userId: uid)
-        let repo = FirestoreChatRepository(auth: owner, keys: keys, db: db, syncStatus: LocalChatSyncStatus(directory: directory))
-        let journals = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db, syncStatus: LocalChatSyncStatus(directory: directory))
+        let journals = FirestoreJournalRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
         let entry = JournalEntry(userId: uid, type: .text, title: "Focal title", content: "Focal excerpt")
         db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
         let cached = try await journals.cachedEntries(accountID: uid, focalID: entry.id)
         XCTAssertEqual(cached.map(\.content), ["Focal excerpt"])
 
-        let encouragements = FirestoreEncouragementRepository(auth: owner, keys: keys, db: db)
+        let encouragements = FirestoreEncouragementRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
         let echo = EncouragementMessage(id: "2026-12-03_morning", timeOfDay: .morning, text: "Local reflection",
                                         createdAt: Date(), deliveredAt: nil)
         let echoRef = db.collection("dailyEncouragements").document(uid).collection("messages").document(echo.id)

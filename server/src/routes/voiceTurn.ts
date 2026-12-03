@@ -42,13 +42,11 @@ const VOICE_FETCH_TIMEOUT_MS = 6_000
 const VOICE_FETCH_ATTEMPTS = 2
 const VOICE_FETCH_BACKOFF_MS = 150
 
-const MAX_HISTORY_MESSAGES = 40
-
 const OPENING_TRIGGER = 'Start the voice call now with a brief, warm, context-aware opening question.'
 
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
-  message: z.string().max(8_000).optional().default(''),
+  message: z.string().optional().default(''),
   isOpening: z.boolean().optional().default(false),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))
@@ -73,27 +71,6 @@ const BODY_SCHEMA = z.object({
 }).refine((data) => data.isOpening || data.message.length > 0, {
   message: 'message is required when isOpening is false',
 })
-
-/**
- * Collapses consecutive same-role messages into one. The client can send two
- * user turns in a row (the user kept talking before the reply started), and
- * some providers reject or mishandle non-alternating roles.
- */
-export function mergeConsecutiveRoles(
-  messages: Array<{ role: string; content: string }>,
-): Array<{ role: string; content: string }> {
-  const out: Array<{ role: string; content: string }> = []
-  for (const m of messages) {
-    if (!m.content.trim()) continue
-    const last = out[out.length - 1]
-    if (last && last.role === m.role) {
-      last.content = `${last.content}\n${m.content}`
-    } else {
-      out.push({ role: m.role, content: m.content })
-    }
-  }
-  return out
-}
 
 export async function voiceTurnHandler(req: Request, res: Response): Promise<void> {
   // Guard the whole handler: Express 4 does not forward async rejections.
@@ -145,11 +122,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       )
     }
     const userMessage = body.isOpening && !body.message.trim() ? OPENING_TRIGGER : body.message
-    const turns = mergeConsecutiveRoles([
-      ...body.history.slice(-MAX_HISTORY_MESSAGES),
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...body.history,
       { role: 'user', content: userMessage },
-    ])
-    const messages = [{ role: 'system', content: systemPrompt }, ...turns]
+    ]
 
     const provider = resolveVoiceProvider()
     const started = Date.now()
@@ -166,8 +143,12 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       const detail = await aiRes.text().catch(() => '<unreadable>')
       console.error(
         `[voice-turn] upstream FAILED provider=${provider.name} model=${provider.chatModel} ` +
-          `status=${aiRes.status} body=${detail.slice(0, 300)}`,
+          `status=${aiRes.status}`,
       )
+      if (aiRes.status === 413 || (aiRes.status === 400 && /context_length|context window|maximum context|too many tokens/i.test(detail))) {
+        res.status(413).json({ error: 'Full conversation exceeds model capacity' })
+        return
+      }
       res.status(502).json({ error: 'Voice model unavailable' })
       return
     }
@@ -243,6 +224,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
 }
 
 voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/full', firebaseAuth, requireAiConsent, voiceTurnHandler)
 
 /** The interview's sections and questions. Static, no user data. */
 voiceTurnRouter.get('/interview-script', firebaseAuth, (_req: Request, res: Response) => {

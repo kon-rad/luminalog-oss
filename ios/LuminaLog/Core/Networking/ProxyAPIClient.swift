@@ -436,7 +436,7 @@ final class ProxyAPIClient {
         guard let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil else { return false }
         if method == "GET" { return parts.path == "/v1/ai/models" }
         guard method == "POST" else { return false }
-        return ["/v1/ai/summary", "/v1/ai/entry-ai", "/v1/ai/entry-map",
+        return ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/life-story-edition", "/v1/ai/summary", "/v1/ai/entry-ai", "/v1/ai/entry-map",
                 "/v1/ai/daily-prompt", "/v1/ai/daily-report", "/v1/ai/daily-mirror",
                 "/v1/ai/daily-encouragements", "/v1/ai/user-facts", "/v1/ai/info-answer",
                 "/v1/ai/chat", "/v1/chat"].contains(parts.path)

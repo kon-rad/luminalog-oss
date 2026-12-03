@@ -145,8 +145,9 @@ struct VoiceTurnRequest: Encodable, Equatable {
         let resumed: Bool
     }
 
-    /// How many prior messages ride along with each turn.
-    static let historyLimit = 20
+    // Older servers silently truncate requests over forty prior messages.
+    // Use the versioned route for those turns so a partial conversation is never sent to inference.
+    var endpoint: String { history.count > 40 ? "/v1/ai/voice-turn/full" : "/v1/ai/voice-turn" }
 
     init(
         chatId: String,
@@ -160,7 +161,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
     ) {
         self.chatId = chatId
         self.message = message
-        self.history = history.suffix(Self.historyLimit).map {
+        self.history = history.map {
             Turn(role: $0.role == .assistant ? "assistant" : "user", content: $0.text)
         }
         self.isOpening = isOpening ? true : nil

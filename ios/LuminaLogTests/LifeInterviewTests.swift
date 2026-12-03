@@ -128,8 +128,8 @@ final class LifeInterviewTests: XCTestCase {
         XCTAssertEqual(sitting.openingLine, "Welcome back. Let's pick up where we left off. An early memory?")
     }
 
-    func testResumingOnTheFirstOrAnUnknownQuestionIsAFreshStart() {
-        XCTAssertFalse(LifeInterviewSitting(interviewId: "i", section: Self.sectionB, resumeAt: "B1").resumed)
+    func testFirstQuestionCanResumeAndUnknownQuestionStartsFresh() {
+        XCTAssertTrue(LifeInterviewSitting(interviewId: "i", section: Self.sectionB, resumeAt: "B1").resumed)
         let unknown = LifeInterviewSitting(interviewId: "i", section: Self.sectionB, resumeAt: "Z9")
         XCTAssertFalse(unknown.resumed)
         XCTAssertEqual(unknown.startItem, "B1")
@@ -297,6 +297,114 @@ final class LifeInterviewTests: XCTestCase {
         XCTAssertNil(vm.deleteError)
         await waitUntil { vm.interviews.isEmpty }
         XCTAssertTrue(vm.interviews.isEmpty)
+    }
+
+    func testPassageIncludesOnlyPersonalAnswersAcrossCompletedSectionSittings() throws {
+        let first = sitting("i", section: "A", at: 1)
+        let second = sitting("i", section: "A", done: true, at: 2)
+        let interview = LifeInterview(id: "i", number: 1, sittings: [first, second])
+        let one = ChatMessage(role: .user, text: "My father showed me the route.")
+        let two = ChatMessage(role: .user, text: "Years later, I showed my daughter.")
+        let earlier = [ChatMessage(role: .assistant, text: "What happened?"), one]
+        let later = [ChatMessage(role: .user, text: "Skip."), two]
+        XCTAssertNil(LifeStoryPassage.make(interview: interview, sectionKey: "A", title: "Life chapters",
+                                           messagesBySitting: [second.id: later]))
+        let passage = try XCTUnwrap(LifeStoryPassage.make(
+            interview: interview, sectionKey: "A", title: "Life chapters",
+            messagesBySitting: [second.id: later, first.id: earlier]
+        ))
+        XCTAssertEqual(passage.paragraphs, [one.text, two.text])
+        XCTAssertEqual(passage.sources.map(\.messageId), [one.id, two.id])
+        XCTAssertEqual(passage.sources.map(\.sittingId), [first.id, second.id])
+    }
+
+    func testReaderEvolvesWithoutLiveScriptAndRetractsDeletedSources() async throws {
+        let first = sitting("first", section: "A", done: true, at: 1)
+        let later = sitting("later", section: "B", at: 2)
+        let one = ChatMessage(role: .user, text: "I first learned the route.")
+        let two = ChatMessage(role: .user, text: "Now I teach it.")
+        let chats = MockChatRepository(chats: [first, later], messages: [first.id: [one], later.id: [two]])
+        let vm = LifeStoryViewModel(chats: chats) { throw LifeStoryError.unavailable }
+        await vm.start()
+        await waitUntil { vm.passages.count == 1 }
+        XCTAssertEqual(vm.passages.map(\.interviewId), ["first"])
+
+        try await chats.updateInterviewProgress(chatId: later.id, item: nil, sectionDone: true)
+        await waitUntil { vm.passages.count == 2 }
+        XCTAssertEqual(vm.passages.map(\.paragraphs), [[one.text], [two.text]])
+
+        let deleted = await vm.delete(vm.interview(id: "first"))
+        XCTAssertTrue(deleted)
+        await waitUntil { vm.passages.count == 1 }
+        XCTAssertEqual(vm.passages.map(\.paragraphs), [[two.text]])
+    }
+
+    func testInterviewLabelsSurviveDeletionRelaunchAndAreScopedPerAccount() throws {
+        let suite = "LifeInterviewLabelsTests." + UUID().uuidString
+        let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        let older = LifeInterview(id: "older", number: 1, sittings: [])
+        let newer = LifeInterview(id: "newer", number: 2, sittings: [])
+        let firstLaunch = LifeInterviewLabels(accountId: "a", defaults: storage)
+        XCTAssertEqual(firstLaunch.applying(to: [newer, older]).map(\.number), [2, 1])
+        let nextLaunch = LifeInterviewLabels(accountId: "a", defaults: storage)
+        XCTAssertEqual(nextLaunch.applying(to: [newer]).map(\.number), [2])
+        XCTAssertEqual(nextLaunch.next, 3)
+        let otherUser = LifeInterviewLabels(accountId: "b", defaults: storage)
+        XCTAssertEqual(otherUser.applying(to: [newer]).map(\.number), [1])
+    }
+
+    func testCompletedInterviewWritesOnlyItsOwnStoryAndDeduplicatesUpdates() async throws {
+        let first = sitting("mine", section: "A", done: true, at: 1)
+        let second = sitting("mine", section: "B", at: 2)
+        let other = sitting("other", section: "A", done: true, at: 3)
+        let question = ChatMessage(role: .assistant, text: "Where did you go?")
+        let answer = ChatMessage(role: .user, text: "I went home.")
+        let chats = MockChatRepository(chats: [first, second, other], messages: [
+            first.id: [question, answer], second.id: [answer], other.id: [answer]
+        ])
+        var calls = 0
+        let story = LifeStoryEdition.Section(title: "Going home", paragraphs: ["The first memory.", "The next memory."])
+        let vm = LifeStoryViewModel(chats: chats, completedWriter: { interview, messages in
+            calls += 1
+            XCTAssertEqual(interview.id, "mine")
+            XCTAssertEqual(Set(messages.keys), Set([first.id, second.id]))
+            XCTAssertEqual(messages[first.id], [question, answer])
+            return story
+        }) { Self.script }
+        await vm.start()
+        await waitUntil { vm.messages(for: second.id) != nil }
+        XCTAssertEqual(calls, 0)
+        try await chats.updateInterviewProgress(chatId: second.id, item: "B3", sectionDone: true)
+        await waitUntil { vm.completedStories["mine"] != nil }
+        XCTAssertEqual(vm.completedStories["mine"], story)
+        try await chats.updateRecording(chatId: first.id, recordingPath: "example", durationSeconds: 5)
+        await waitUntil { vm.interview(id: "mine").sittings.first?.recordingDurationSeconds == 5 }
+        XCTAssertEqual(calls, 1)
+        let deleted = await vm.delete(vm.interview(id: "mine"))
+        XCTAssertTrue(deleted)
+        XCTAssertNil(vm.completedStories["mine"])
+    }
+
+    func testCompletedStoryCanRetryFromRestoredInterview() async {
+        let a = sitting("saved", section: "A", done: true, at: 1)
+        let b = sitting("saved", section: "B", done: true, at: 2)
+        let turns = [ChatMessage(role: .user, text: "A synthetic memory.")]
+        let chats = MockChatRepository(chats: [a, b], messages: [a.id: turns, b.id: turns])
+        var attempts = 0
+        let vm = LifeStoryViewModel(chats: chats, completedWriter: { _, _ in
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return .init(title: "Home", paragraphs: ["First paragraph.", "Second paragraph."])
+        }) { Self.script }
+        await vm.start()
+        await waitUntil { vm.failedStoryIDs.contains("saved") }
+        XCTAssertNil(vm.completedStories["saved"])
+        vm.retryStory(interviewId: "saved")
+        await waitUntil { vm.completedStories["saved"] != nil }
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(vm.completedStories["saved"]?.paragraphs.count, 2)
+        XCTAssertFalse(vm.failedStoryIDs.contains("saved"))
     }
 
     func testDeletionFailureRemainsVisibleForRetry() async {

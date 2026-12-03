@@ -78,6 +78,8 @@ targets:
       Release: LuminaLog/Local.xcconfig
     sources:
       - path: LuminaLog
+      - path: ../web/config/venice-models.json
+        buildPhase: resources
     dependencies:
       - package: ArgoSpeech
         product: ArgoSpeech

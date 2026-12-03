@@ -5,6 +5,30 @@ import XCTest
 /// how a streamed reply is cut into sentences, and what a voice turn sends.
 final class LocalVoiceTurnTests: XCTestCase {
 
+    @MainActor
+    func testRestoreCombinesOnlyThisInterviewsSittingsAcrossParts() async throws {
+        let chats = MockChatRepository(chats: [], messages: [:])
+        let first = try await chats.createInterviewChat(title: "A", interviewId: "mine", section: "A", item: "A1")
+        let other = try await chats.createInterviewChat(title: "Other", interviewId: "other", section: "A", item: "A1")
+        let second = try await chats.createInterviewChat(title: "B", interviewId: "mine", section: "B", item: "B1")
+        try await chats.appendMessage(ChatMessage(role: .user, text: "unrelated"), to: other.id)
+        let fixture = (0..<55).map { ChatMessage(id: String($0), role: $0 % 3 == 0 ? .assistant : .user, text: $0 % 4 == 0 ? "again" : "turn \($0)") }
+        for (i, turn) in fixture.enumerated() {
+            try await chats.appendMessage(turn, to: i < 30 ? first.id : second.id)
+        }
+        let restored = try await chats.conversationHistory(chatId: second.id, interviewId: "mine")
+        XCTAssertEqual(restored, fixture)
+        let new = try await chats.createInterviewChat(title: "Fresh", interviewId: "new", section: "A", item: "A1")
+        let fresh = try await chats.conversationHistory(chatId: new.id, interviewId: "new")
+        XCTAssertTrue(fresh.isEmpty)
+    }
+
+    func testClockCorrectionKeepsSpokenSequence() {
+        let first = ChatMessage(role: .assistant, text: "first", createdAt: .distantFuture, voiceSequence: 0)
+        let second = ChatMessage(role: .user, text: "next", createdAt: .distantPast, voiceSequence: 1)
+        XCTAssertEqual([second, first].sorted(by: ChatMessage.transcriptOrder), [first, second])
+    }
+
     // MARK: - VoiceTurnDetector
 
     private func run(_ probabilities: [Float], config: VoiceTurnDetector.Config = .default) -> [VoiceTurnDetector.Event] {
@@ -227,10 +251,11 @@ final class LocalVoiceTurnTests: XCTestCase {
         XCTAssertEqual(try encoded(request)["ragContext"] as? String, "CALL-START-RAG")
     }
 
-    func testHistoryIsCappedToTheMostRecentMessages() {
+    func testRequestPreservesEveryPriorMessageAndUsesFullHistoryRoute() {
         let history = (0..<50).map { ChatMessage(role: $0 % 2 == 0 ? .user : .assistant, text: "m\($0)") }
         let request = VoiceTurnRequest(chatId: "c1", message: "next", history: history, context: nil, ragContext: "", now: "now")
-        XCTAssertEqual(request.history.count, VoiceTurnRequest.historyLimit)
+        XCTAssertEqual(request.history.map(\.content), history.map(\.text))
+        XCTAssertEqual(request.endpoint, "/v1/ai/voice-turn/full")
         XCTAssertEqual(request.history.last?.content, "m49")
     }
 

@@ -8,6 +8,22 @@ import UIKit
 @MainActor
 final class AppServices: ObservableObject {
 
+    // The authenticated session owns the reader so finishing a call and leaving
+    // the screen cannot tear down its transcript observer mid-generation.
+    private var activeLifeStoryReader: (owner: String?, reader: LifeStoryViewModel)?
+
+    func lifeStoryReader() -> LifeStoryViewModel {
+        let owner = auth.currentUserId
+        if let activeLifeStoryReader, activeLifeStoryReader.owner == owner { return activeLifeStoryReader.reader }
+        let reader = LifeStoryViewModel(services: self)
+        activeLifeStoryReader = (owner, reader)
+        return reader
+    }
+
+    func releaseLifeStoryReader(owner: String) {
+        if activeLifeStoryReader?.owner == owner { activeLifeStoryReader = nil }
+    }
+
     let auth: AuthService
     let keys: UserKeyStore
     let journals: JournalRepository
@@ -304,7 +320,8 @@ final class AppServices: ObservableObject {
         let dailyReports = FirestoreDailyReportRepository(auth: auth, keys: keys)
         let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
-        let baseChats = FirestoreChatRepository(auth: auth, keys: keys)
+        let media = ProxyMediaUploader(api: api, keys: keys)
+        let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -326,7 +343,6 @@ final class AppServices: ObservableObject {
             api: api, journals: journals, profiles: profiles, chats: chats,
             dailyReports: dailyReports, coordinator: coordinator
         )
-        let media = ProxyMediaUploader(api: api, keys: keys)
         let ocr = VisionOCRService()
 
         // Durable upload journal + background-session UploadManager (Tasks 3–5).
