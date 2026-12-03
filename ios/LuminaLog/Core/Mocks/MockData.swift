@@ -54,7 +54,10 @@ enum MockData {
     // MARK: - Profile
 
     static var profile: UserProfile {
-        UserProfile(
+        #if DEBUG
+        if let fixture = imported { return fixture.profile }
+        #endif
+        return UserProfile(
             id: userId,
             displayName: "Demo User",
             email: "demo@luminalog.app",
@@ -86,6 +89,9 @@ enum MockData {
     // MARK: - Memory (user facts)
 
     static var userFacts: [UserFact] {
+        #if DEBUG
+        if let fixture = imported { return fixture.facts.map { $0.value } }
+        #endif
         func fact(_ id: String, _ category: UserFactCategory, _ subject: String, _ statement: String,
                   status: UserFactStatus = .active, kind: UserFactMemoryKind = .semantic,
                   importance: Int = 6, evidence: [String] = ["journal:demo-entry-01", "journal:demo-entry-02"],
@@ -113,7 +119,10 @@ enum MockData {
     // MARK: - Journal entries
 
     static var journalEntries: [JournalEntry] {
-        [
+        #if DEBUG
+        if let fixture = imported { return fixture.journalEntries }
+        #endif
+        return [
             entry(
                 id: "demo-entry-01",
                 type: .text,
@@ -236,7 +245,10 @@ enum MockData {
     // MARK: - Chats
 
     static var chats: [Chat] {
-        [
+        #if DEBUG
+        if let fixture = imported { return fixture.chats }
+        #endif
+        return [
             Chat(
                 id: "demo-chat-01",
                 userId: userId,
@@ -266,7 +278,10 @@ enum MockData {
     }
 
     static var chatMessages: [String: [ChatMessage]] {
-        [
+        #if DEBUG
+        if let fixture = imported { return fixture.chatMessages }
+        #endif
+        return [
             "demo-chat-01": [
                 ChatMessage(id: "m01-1", role: .user, text: "This week felt like a lot. Can you help me make sense of it?", createdAt: daysAgo(1, hour: 20, minute: 2)),
                 ChatMessage(id: "m01-2", role: .assistant, text: "Of course. Looking at your recent entries, two threads stand out: you protected your energy better than usual (saying no to the conference, blocking maker time) and you handled hard feedback without armor, both in the design review and your performance review. What part of the week is still sitting with you?", createdAt: daysAgo(1, hour: 20, minute: 2)),
@@ -328,3 +343,53 @@ enum MockData {
 
     static let cannedChatReply = "That sounds like it's been quietly weighing on you for a while. Reading back through your recent entries, I notice you tend to move forward fastest when you shrink the first step until it's almost embarrassingly small: the two-sentence email, the ten-minute Sunday reset, the list instead of the rewrite. What would the embarrassingly small version of this look like? I'd also gently point out that the last three times you dreaded something, the doing turned out lighter than the anticipating. Maybe this is another dock moment."
 }
+
+#if DEBUG
+extension MockData {
+    struct Fixture: Decodable {
+        let version: Int
+        let profile: UserProfile
+        let journalEntries: [JournalEntry]
+        let chats: [Chat]
+        let chatMessages: [String: [ChatMessage]]
+        let facts: [Fact]
+
+        struct Fact: Decodable {
+            let id, subject, statement: String
+            let category: UserFactCategory
+            let evidence: [String]
+            let observed: Date
+            var value: UserFact {
+                UserFact(id: id, category: category, subject: subject, statement: statement,
+                         status: .active, origin: .extracted, userAuthored: false, evidence: evidence,
+                         firstObservedAt: observed, lastConfirmedAt: observed, validFrom: observed,
+                         validTo: nil, supersededBy: nil, proposal: nil, createdAt: observed,
+                         updatedAt: observed, model: "fixture", promptVersion: 1)
+            }
+        }
+    }
+
+    // The external demo importer installs this file and its media in Documents.
+    // Loading requires explicit opt-in to the mock-only screenshot host.
+    static var requestedFixtureUnavailable: Bool {
+        ScreenshotMode.isEnabled && CommandLine.arguments.contains("-demo-fixture") && imported == nil
+    }
+
+    private static let imported: Fixture? = {
+        guard ScreenshotMode.isEnabled, CommandLine.arguments.contains("-demo-fixture") else { return nil }
+        do {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("ArgoFixture/profile.json")
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let value = try decoder.decode(Fixture.self, from: Data(contentsOf: url))
+            guard value.version == 1, value.profile.id == userId, !value.journalEntries.isEmpty,
+                  !value.facts.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            return value
+        } catch {
+            NSLog("Demo fixture could not be loaded: %@", error.localizedDescription)
+            return nil
+        }
+    }()
+}
+#endif
