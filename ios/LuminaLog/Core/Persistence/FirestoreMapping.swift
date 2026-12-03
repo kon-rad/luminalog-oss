@@ -524,7 +524,8 @@ extension ChatMessage {
                 text: text,
                 createdAt: timestamp(data["createdAt"]) ?? Date(),
                 sources: sources,
-                voiceSequence: data["voiceSequence"] as? Int
+                voiceSequence: data["voiceSequence"] as? Int,
+                modelUsage: Self.openModelUsage(data["modelUsage"], cipher: cipher)
             )
         } catch {
             return nil
@@ -538,12 +539,28 @@ extension ChatMessage {
             "createdAt": Timestamp(date: createdAt),
         ]
         if let voiceSequence { data["voiceSequence"] = voiceSequence }
+        if let modelUsage {
+            let encoded = try JSONEncoder().encode(modelUsage)
+            data["modelUsage"] = try cipher.sealed(String(decoding: encoded, as: UTF8.self), "messages.modelUsage")
+        }
         if let sources {
             data["sources"] = try sources.enumerated().map { index, source in
                 try source.firestoreData(cipher: cipher, index: index)
             }
         }
         return data
+    }
+    /// Metadata is additive: a missing, unreadable or malformed optional field
+    /// must not hide the user's otherwise valid transcript text.
+    private static func openModelUsage(_ value: Any?, cipher: FieldCipher) -> ConversationModelUsage? {
+        guard let encrypted = value as? [String: Any],
+              let plaintext = try? cipher.opened(encrypted, "messages.modelUsage"),
+              plaintext.utf8.count <= 8_192,
+              let usage = try? JSONDecoder().decode(ConversationModelUsage.self, from: Data(plaintext.utf8)),
+              usage.textToSpeechVoiceIDs.count <= 32,
+              [usage.textModelID, usage.speechToTextModelID].compactMap({ $0 }).allSatisfy({ !$0.isEmpty && $0.count <= 256 }),
+              usage.textToSpeechVoiceIDs.allSatisfy({ !$0.isEmpty && $0.count <= 256 }) else { return nil }
+        return usage
     }
 }
 

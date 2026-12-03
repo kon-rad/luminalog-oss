@@ -142,6 +142,7 @@ struct ConversationModelLabel: View {
     let chat: Chat
     let models: LocalModelManager
     let sync: LocalChatSyncStatus
+    var showsManagementAction = true
     @State private var showingModels = false
 
     var body: some View {
@@ -149,8 +150,8 @@ struct ConversationModelLabel: View {
             if let id = chat.localModelID {
                 let model = models.models.first { $0.id == id }
                 Label("On device · " + (model?.title ?? "Unavailable model"), systemImage: "iphone")
-                if model == nil || models.state(for: id) != .installed ||
-                    models.eligibility(for: id, workload: chat.kind == .voice ? .voice : .text).inferenceIssue != nil {
+                if showsManagementAction && (model == nil || models.state(for: id) != .installed ||
+                    models.eligibility(for: id, workload: chat.kind == .voice ? .voice : .text).inferenceIssue != nil) {
                     Button("Manage local models") { showingModels = true }
                 }
                 if let issue = sync.issue(accountID: chat.userId, chatID: chat.id) { Text(issue) }

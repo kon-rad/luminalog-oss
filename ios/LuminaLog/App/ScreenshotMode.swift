@@ -99,6 +99,22 @@ struct ScreenshotHost: View {
         return vm
     }
 
+    private static func callTranscriptPreview() -> VoiceCallViewModel {
+        let vm = VoiceCallViewModel.preview()
+        let messages = [
+            ChatMessage(role: .assistant, text: "What would you like to reflect on today?"),
+            ChatMessage(role: .user, text: "I practised piano at Cedar Park for seventeen minutes."),
+            ChatMessage(role: .assistant, text: "What felt different about practising outside?"),
+            ChatMessage(role: .user, text: "I felt less distracted and found it easier to slow down."),
+            ChatMessage(role: .assistant, text: "Would you like to make that part of your next practice?"),
+        ]
+        vm.setPreviewState(phase: .active, transcript: messages, elapsedSeconds: 83, displayMode: .transcript,
+                           chat: Chat(id: "preview-call", userId: MockData.userId, kind: .voice,
+                                      localModelID: "qwen3-0.6b-4bit"))
+        vm.disableStartForPreviews()
+        return vm
+    }
+
     private static var mockInfoRequest: InfoRequest {
         InfoRequest(
             id: "demo-request",
@@ -174,6 +190,13 @@ struct ScreenshotHost: View {
         case "voice-call":
             VoiceCallView(voice: services.voice, chats: services.chats, credits: services.credits,
                           onViewTranscript: { _ in })
+        case "voice-call-messages":
+            VoiceCallView(previewViewModel: Self.callTranscriptPreview())
+        case "conversation-model-details":
+            ConversationModelDetailsView(details: ConversationModelDetails(
+                chat: Chat(userId: MockData.userId, kind: .voice, localModelID: "qwen3-0.6b-4bit"),
+                liveSpeech: true, effectiveVoice: .heart
+            ))
         case "voice-call-detail":
             NavigationStack {
                 VoiceCallDetailView(chatId: "demo-chat-02", repository: services.chats,

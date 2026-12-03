@@ -6,6 +6,7 @@ struct VoiceCallDetailView: View {
     @StateObject private var audio = AudioPlayerController()
     @State private var selectedTab: DetailTab = Self.initialTab
     @State private var isConfirmingDelete = false
+    @State private var showingModelDetails = false
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -64,6 +65,10 @@ struct VoiceCallDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { showingModelDetails = true } label: {
+                        Label("Models used", systemImage: "cpu")
+                    }
+                    Divider()
                     Button {
                         UIPasteboard.general.string = transcriptText
                     } label: {
@@ -79,8 +84,13 @@ struct VoiceCallDetailView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.accentWarm)
+                        .frame(width: 44, height: 44)
                 }
+                .accessibilityLabel("Call options")
             }
+        }
+        .sheet(isPresented: $showingModelDetails) {
+            ConversationModelDetailsView(details: ConversationModelDetails(chat: viewModel.chat, messages: viewModel.messages))
         }
         .confirmationDialog(
             "Delete this call?",
@@ -384,5 +394,126 @@ private struct SourceChunkRow: View {
         .padding(Spacing.s)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
+    }
+}
+
+
+/// Use the persisted route, never today's settings, to describe a conversation.
+/// Older records do not contain hosted model or speech-engine provenance.
+struct ConversationModelDetails: Equatable {
+    let textModel: String
+    let speechToText: String
+    let textToSpeech: String
+    let explanation: String
+
+    init(chat: Chat?, messages: [ChatMessage] = [], liveSpeech: Bool = false, effectiveVoice: CallVoiceChoice? = nil) {
+        guard let chat else {
+            textModel = "Not available yet"
+            speechToText = "Not available yet"
+            textToSpeech = "Not available yet"
+            explanation = "Conversation details are still loading."
+            return
+        }
+        let recordedUsage = messages.compactMap(\.modelUsage)
+        let replyModels = chat.localModelID == nil ? [] : Set(recordedUsage.compactMap(\.textModelID)).sorted()
+        if !replyModels.isEmpty {
+            textModel = replyModels.map(Self.textModelName).joined(separator: "\n")
+        } else if let id = chat.localModelID {
+            textModel = Self.textModelName(id)
+        } else {
+            textModel = "Provider · model not recorded"
+        }
+        if chat.kind == .text {
+            speechToText = "Not used for text replies"
+            textToSpeech = "Not used for text replies"
+            explanation = chat.localModelID == nil
+                ? "Optional keyboard dictation is separate from the chat reply model. This conversation does not record its provider model ID."
+                : "The text model is pinned to this conversation. Optional keyboard dictation is separate from the chat reply model."
+        } else if liveSpeech {
+            speechToText = "Parakeet TDT 0.6B v3 · on device"
+            if let voice = effectiveVoice {
+                textToSpeech = voice.isNeural ? "Kokoro-82M · \(voice.title) (\(voice.rawValue))" : "Apple system speech · Device voice"
+            } else {
+                textToSpeech = "Waiting for the first spoken reply"
+            }
+            explanation = chat.localModelID == nil
+                ? "New calls save actual speech usage with their messages. Provider model IDs are not reported. The voice can change for later replies; only voices whose playback starts are recorded."
+                : "New local calls save actual reply and speech usage with their messages. The voice can change for later replies; only voices whose playback starts are recorded."
+        } else {
+            let recognition = Set(recordedUsage.compactMap(\.speechToTextModelID)).sorted()
+            let playback = Set(recordedUsage.flatMap(\.textToSpeechVoiceIDs)).sorted()
+            speechToText = recognition.isEmpty ? "Not recorded" : recognition.map(Self.recognitionName).joined(separator: "\n")
+            textToSpeech = playback.isEmpty ? "Not recorded" : playback.map(Self.playbackName).joined(separator: "\n")
+            if recognition.isEmpty && playback.isEmpty {
+                explanation = "This record does not contain speech-engine or voice details. Current settings cannot identify the engines used for an earlier call."
+            } else {
+                explanation = "Speech details come from saved messages. Multiple voices include changes or fallback during the call. Messages without recorded usage remain unknown; current settings are not substituted."
+            }
+        }
+    }
+
+    private static func textModelName(_ id: String) -> String {
+        let title = LocalModelCatalog.curated.models.first { $0.id == id }?.title
+        return title.map { "\($0) · \(id)" } ?? id
+    }
+
+    private static func recognitionName(_ id: String) -> String {
+        id == "parakeet-tdt-0.6b-v3" ? "Parakeet TDT 0.6B v3 · on device" : id
+    }
+
+    private static func playbackName(_ id: String) -> String {
+        if id == "apple-system:device" { return "Apple system speech · Device voice" }
+        let prefix = "kokoro-82m:"
+        guard id.hasPrefix(prefix) else { return id }
+        let voiceID = String(id.dropFirst(prefix.count))
+        let title = CallVoiceChoice(rawValue: voiceID)?.title ?? voiceID
+        return "Kokoro-82M · \(title) (\(voiceID))"
+    }
+}
+
+struct ConversationModelDetailsView: View {
+    let details: ConversationModelDetails
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ThemedScroll {
+                ThemedSection(header: "Models used") {
+                    ThemedRow { modelRow("Text model", value: details.textModel, icon: "cpu") }
+                    ThemedDivider()
+                    ThemedRow { modelRow("Speech to text", value: details.speechToText, icon: "mic") }
+                    ThemedDivider()
+                    ThemedRow { modelRow("Text to speech", value: details.textToSpeech, icon: "speaker.wave.2") }
+                }
+                Text(details.explanation)
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle("Conversation models")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
+    }
+
+    private func modelRow(_ title: String, value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Label(title, systemImage: icon)
+                .font(.captionText)
+                .foregroundStyle(Color.textSecondary)
+            Text(value)
+                .font(.uiBody)
+                .foregroundStyle(Color.textPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

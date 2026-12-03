@@ -13,6 +13,8 @@ final class IntegrationConversationModels: LocalConversationModels, LocalTextGen
     var modelIDs: [String] = []
     var failNext = false
     var holdNext = false
+    var holdNextBeforeFirstToken = false
+    var scriptedReplies: [String] = []
     var heldStream: AsyncThrowingStream<String, Error>.Continuation?
     static let greeting = "What would you like to discuss?"
 
@@ -27,6 +29,12 @@ final class IntegrationConversationModels: LocalConversationModels, LocalTextGen
         prompts.append(messages)
         modelIDs.append(modelID)
         if failNext { failNext = false; throw LocalModelError.generationFailed }
+        if holdNextBeforeFirstToken {
+            holdNextBeforeFirstToken = false
+            let (stream, feed) = AsyncThrowingStream<String, Error>.makeStream()
+            heldStream = feed
+            return stream
+        }
         if holdNext {
             holdNext = false
             let (stream, feed) = AsyncThrowingStream<String, Error>.makeStream()
@@ -34,13 +42,15 @@ final class IntegrationConversationModels: LocalConversationModels, LocalTextGen
             feed.yield(Self.greeting + " ")
             return stream
         }
-        return AsyncThrowingStream { $0.yield("Synthetic reply."); $0.finish() }
+        let reply = scriptedReplies.isEmpty ? "Synthetic reply." : scriptedReplies.removeFirst()
+        return AsyncThrowingStream { $0.yield(reply); $0.finish() }
     }
 
     func cancelAndUnload() async { heldStream?.finish(throwing: CancellationError()) }
 }
 
 private struct SyntheticSpeech: LocalVoiceEngineProviding, VoiceFrameClassifying, VoiceSpeechToText, VoiceTextToSpeech {
+    var modelIdentifier: String? = nil
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
         .init(classifier: self, speechToText: self, neuralVoice: nil, systemVoice: self)
     }
@@ -72,8 +82,8 @@ final class SyntheticCallAudio: VoiceCallAudio, @unchecked Sendable {
     }
     func stopPlayback() {}
 
-    func utterance() {
-        let samples = [Float](repeating: 1, count: 4 * VoiceCapturePipeline.frameSize)
+    func utterance(voicedFrames: Int = 4) {
+        let samples = [Float](repeating: 1, count: voicedFrames * VoiceCapturePipeline.frameSize)
             + [Float](repeating: 0, count: 3 * VoiceCapturePipeline.frameSize)
         onUserAudio?(samples)
         feed.yield(samples)
@@ -109,10 +119,10 @@ private final class NoHostedToken: TokenProvider {
 
 @MainActor
 func syntheticVoiceService(chats: ChatRepository, ai: AIService, audio: SyntheticCallAudio,
-                           media: MediaUploader? = nil) -> LocalVoiceCallService {
+                           media: MediaUploader? = nil, speechModelIdentifier: String? = nil) -> LocalVoiceCallService {
     LocalVoiceCallService(
         api: ProxyAPIClient(baseURL: URL(string: "https://example.invalid")!, tokenProvider: NoHostedToken()),
-        ai: ai, media: media, chats: chats, engineProvider: SyntheticSpeech(),
+        ai: ai, media: media, chats: chats, engineProvider: SyntheticSpeech(modelIdentifier: speechModelIdentifier),
         makeAudio: { audio }, requestMicPermission: { true }
     )
 }
@@ -308,6 +318,105 @@ final class LocalConversationIntegrationTests: XCTestCase {
         XCTAssertEqual(saved.map(\.id), vm.transcript.map(\.id))
         let parent = try await chats.cachedChat(id: chat.id)
         XCTAssertNotNil(parent.recordingPath, "ordinary hang-up retains the recording save")
+    }
+
+    func testConfirmedUserSpeechBeforeOpeningAudioIsNotDroppedAndNextTurnStillWorks() async throws {
+        // A local model may take several seconds before the first sentence. The
+        // microphone must accept the user during that thinking interval.
+        models.holdNextBeforeFirstToken = true
+        models.scriptedReplies = ["Your piano practice lasted seventeen minutes.", "You practised at Cedar Park."]
+        let vm = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService(), journalId: "focal")
+        await vm.start(localConversations: broker)
+        try await waitUntil { self.models.heldStream != nil }
+        let staleOpening = try XCTUnwrap(models.heldStream)
+        // Short intentional speech is confirmed, without the four frames
+        // required to interrupt audible assistant playback.
+        audio.utterance(voicedFrames: 2)
+        try await waitUntil { vm.transcript.count == 2 && vm.speakingState == .listening }
+        XCTAssertEqual(vm.transcript.map(\.text), ["The piano lesson.", "Your piano practice lasted seventeen minutes."])
+        guard models.prompts.count == 2 else {
+            staleOpening.finish()
+            await vm.endCall()
+            return XCTFail("Expected the confirmed microphone turn to reach the model")
+        }
+        XCTAssertTrue(models.prompts[1].last?.content.contains("The piano lesson.") == true)
+        XCTAssertFalse(models.prompts[1].contains { $0.role == .assistant })
+        // Late output from the cancelled opening cannot enter audio/history.
+        staleOpening.yield("A late opening must not be heard.")
+        staleOpening.finish()
+        audio.utterance()
+        try await waitUntil { vm.transcript.count == 4 && vm.speakingState == .listening }
+        XCTAssertEqual(vm.transcript.map(\.text), ["The piano lesson.", "Your piano practice lasted seventeen minutes.",
+                                                  "The piano lesson.", "You practised at Cedar Park."])
+        XCTAssertEqual(vm.transcript.compactMap(\.voiceSequence), [0, 1, 2, 3])
+        XCTAssertTrue(models.prompts[2].contains(.init(role: .assistant, content: "Your piano practice lasted seventeen minutes.")))
+        XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
+        XCTAssertFalse(audio.stopped)
+        await vm.endCall()
+    }
+
+    func testLocalVoiceTurnsRecordActualSpeechEngineAndPinnedModel() async throws {
+        let voice = syntheticVoiceService(chats: chats, ai: ai, audio: audio, speechModelIdentifier: "fixture-speech")
+        let vm = VoiceCallViewModel(voice: voice, chats: chats, credits: MockCreditService())
+        await vm.start(localConversations: broker)
+        try await waitUntil { vm.transcript.count == 1 && vm.speakingState == .listening }
+        audio.utterance()
+        try await waitUntil { vm.transcript.count == 3 && vm.speakingState == .listening }
+        XCTAssertEqual(vm.transcript[1].modelUsage?.speechToTextModelID, "fixture-speech")
+        XCTAssertNil(vm.transcript[1].modelUsage?.textModelID)
+        for message in vm.transcript.filter({ $0.role == .assistant }) {
+            XCTAssertEqual(message.modelUsage?.textModelID, "fixture")
+            XCTAssertEqual(message.modelUsage?.textToSpeechVoiceIDs, ["fixture-speech"])
+            XCTAssertNil(message.modelUsage?.speechToTextModelID)
+        }
+        let chat = try XCTUnwrap(vm.chat)
+        await vm.endCall()
+        let saved = try await chats.cachedMessages(for: chat)
+        XCTAssertEqual(saved.map(\.modelUsage), vm.transcript.map(\.modelUsage))
+    }
+
+    func testHostedInterviewOpeningRecordsKnownSpeechWithoutInventingATextModel() async throws {
+        models.selection = .hosted
+        let voice = syntheticVoiceService(chats: chats, ai: ai, audio: audio, speechModelIdentifier: "fixture-speech")
+        let section = LifeInterviewSection(key: "A", title: "Early life", minutes: 5, sensitive: false,
+                                           opening: "Tell me about where you grew up.", items: [])
+        let vm = VoiceCallViewModel(voice: voice, chats: chats, credits: MockCreditService(),
+                                    interview: .init(interviewId: "fixture-hosted", section: section))
+        await vm.start(localConversations: broker)
+        try await waitUntil { vm.transcript.count == 1 && vm.speakingState == .listening }
+        let message = try XCTUnwrap(vm.transcript.first)
+        XCTAssertEqual(message.text, "Tell me about where you grew up.")
+        XCTAssertNil(message.modelUsage?.textModelID)
+        XCTAssertNil(message.modelUsage?.speechToTextModelID)
+        XCTAssertEqual(message.modelUsage?.textToSpeechVoiceIDs, ["fixture-speech"])
+        XCTAssertTrue(models.prompts.isEmpty, "The interview opening is scripted, not generated by a local text model")
+        await vm.endCall()
+    }
+
+    func testSeveralUserTurnsUseFreshModelOutputsAndHeardConversationHistory() async throws {
+        models.scriptedReplies = ["What would you like to reflect on?", "The first answer is about piano.",
+                                  "The second answer is about your walk.", "The third answer is about tomorrow."]
+        let vm = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService())
+        await vm.start(localConversations: broker)
+        try await waitUntil { vm.transcript.count == 1 && vm.speakingState == .listening }
+        for count in 1...3 {
+            audio.utterance()
+            try await waitUntil { vm.transcript.count == 1 + 2 * count && vm.speakingState == .listening }
+        }
+        XCTAssertEqual(models.prompts.count, 4)
+        XCTAssertEqual(vm.transcript.filter { $0.role == .assistant }.map(\.text),
+                       ["What would you like to reflect on?", "The first answer is about piano.",
+                        "The second answer is about your walk.", "The third answer is about tomorrow."])
+        XCTAssertEqual(models.prompts[3].filter { $0.role == .assistant }.map(\.content),
+                       ["What would you like to reflect on?", "The first answer is about piano.", "The second answer is about your walk."])
+        XCTAssertEqual(vm.transcript.compactMap(\.voiceSequence), Array(0...6))
+        XCTAssertTrue(vm.transcript.filter { $0.role == .user }.allSatisfy { $0.modelUsage == nil })
+        XCTAssertTrue(vm.transcript.filter { $0.role == .assistant }.allSatisfy {
+            $0.modelUsage?.textModelID == "fixture" && $0.modelUsage?.textToSpeechVoiceIDs == []
+        })
+        XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
+        XCTAssertFalse(audio.stopped)
+        await vm.endCall()
     }
 
     func testSignOutDuringRecordingSaveCannotCacheOrAttachToNextAccount() async throws {
