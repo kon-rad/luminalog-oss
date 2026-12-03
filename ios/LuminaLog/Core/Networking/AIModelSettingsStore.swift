@@ -51,7 +51,7 @@ enum AIModelSettingsError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .signedOut: return "Sign in to configure AI models."
-        case .accountChanged: return "Your account changed. Reopen AI models and try again."
+        case .accountChanged: return "Your account changed. Reopen AI settings and try again."
         case .consentRequired: return "Confirm that the selected provider may receive your inference context."
         case .missingKey: return "Save an API key for this provider before continuing."
         case .missingModel: return "Enter a model ID for OpenAI or a custom provider. You can load the catalog first."

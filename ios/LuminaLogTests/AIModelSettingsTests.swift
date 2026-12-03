@@ -79,6 +79,83 @@ final class AIModelSettingsTests: XCTestCase {
                               session: URLSession(configuration: config), modelSettings: store)
     }
 
+    @MainActor
+    func testBrowsingAndSavingProviderLeavesMissingLocalDefaultPinned() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.store.install(modelID: fixture.model.id)
+        let manager = fixture.manager()
+        await manager.setAccount("alice")
+        let local = LocalModelSelection.local(modelID: fixture.model.id)
+        try manager.select(local)
+        try await manager.remove(modelID: fixture.model.id)
+
+        let model = AIModelSettingsViewModel(store: store, api: client(), initialPanel: .local)
+        model.load()
+        model.browse(.provider)
+        XCTAssertEqual(model.panel, .provider)
+        model.preference = preference(.managed, model: "hosted-text")
+        XCTAssertEqual(model.savedPreference, AIModelPreference())
+        XCTAssertEqual(manager.selection, local)
+        XCTAssertTrue(model.save())
+        model.keyInput = "unsaved-test-key"
+        model.browse(.local)
+        XCTAssertTrue(model.keyInput.isEmpty)
+        XCTAssertEqual(model.savedPreference?.modelID, "hosted-text")
+        let restored = fixture.manager()
+        await restored.setAccount("alice")
+        XCTAssertEqual(restored.selection, local)
+        XCTAssertThrowsError(try restored.requirePrepared(modelID: fixture.model.id, workload: .text))
+    }
+
+    @MainActor
+    func testProviderActivationRequiresValidSavedSettingsForTheSameAccount() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.store.install(modelID: fixture.model.id)
+        let manager = fixture.manager()
+        await manager.setAccount("alice")
+        let local = LocalModelSelection.local(modelID: fixture.model.id)
+        try manager.select(local)
+
+        let model = AIModelSettingsViewModel(store: store, api: client())
+        model.load()
+        model.preference = preference(.openai, model: "")
+        model.preference.consent = false
+        XCTAssertFalse(model.activateProvider(using: manager))
+        XCTAssertEqual(model.errorMessage, AIModelSettingsError.consentRequired.localizedDescription)
+        model.preference.consent = true
+        XCTAssertFalse(model.activateProvider(using: manager))
+        XCTAssertEqual(model.errorMessage, AIModelSettingsError.missingModel.localizedDescription)
+        model.preference.modelID = "text-model"
+        XCTAssertFalse(model.activateProvider(using: manager))
+        XCTAssertEqual(model.errorMessage, AIModelSettingsError.missingKey.localizedDescription)
+        XCTAssertEqual(manager.selection, local)
+        XCTAssertEqual(model.savedPreference, AIModelPreference())
+
+        model.keyInput = "test-provider-key"
+        model.saveKey()
+        model.keyInput = "edited-key"
+        XCTAssertFalse(model.activateProvider(using: manager))
+        model.keyInput = ""
+        identity.uid = "bob"
+        XCTAssertFalse(model.activateProvider(using: manager))
+        XCTAssertEqual(manager.selection, local)
+        model.load()
+        XCTAssertFalse(model.activateProvider(using: manager))
+        XCTAssertEqual(manager.selection, local)
+
+        identity.uid = "alice"
+        model.load()
+        model.preference = preference(.openai, model: "text-model")
+        XCTAssertTrue(model.activateProvider(using: manager))
+        XCTAssertEqual(try store.headers(for: "alice")["X-Argo-AI-Model"], "text-model")
+        XCTAssertEqual(manager.selection, .hosted)
+        let restored = fixture.manager()
+        await restored.setAccount("alice")
+        XCTAssertEqual(restored.selection, .hosted)
+    }
+
     func testManagedDefaultHasNoHeaders() throws {
         XCTAssertTrue(try store.headers(for: "alice").isEmpty)
     }

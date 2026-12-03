@@ -129,8 +129,15 @@ struct ScreenshotHost: View {
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
-        case "local-models":
-            NavigationStack { LocalModelsView(manager: services.localModels) }
+        case "local-models", "ai-settings-local", "ai-settings-provider":
+            NavigationStack {
+                AIModelSettingsView(
+                    auth: services.auth, api: nil, manager: services.localModels,
+                    initialPanel: route == "ai-settings-provider" ? .provider : .local,
+                    store: AIModelSettingsStore(defaults: UserDefaults(suiteName: "screenshots.ai-settings")!,
+                                                secrets: ScreenshotSecretStore(), currentUserID: { MockData.userId })
+                )
+            }
         case "reflection-cards":
             HStack(spacing: Spacing.s) {
                 ReflectionThumbnailCard(report: .init(date: "2026-06-22", findings: "", gem: "", emotionSummary: "", totalWords: 847, streakCount: 14, emotions: [.init(name: "Calm", score: 0.72)]), badge: "NEW")
@@ -360,7 +367,7 @@ struct ScreenshotHost: View {
 }
 
 
-/// In-memory secret store for the DEBUG Hermes Bridge route.
+/// In-memory secret store for DEBUG screenshot routes.
 private final class ScreenshotSecretStore: SecretStore {
     private var items: [String: Data] = [:]
     func data(for account: String) -> Data? { items[account] }

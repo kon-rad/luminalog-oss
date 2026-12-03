@@ -7,7 +7,7 @@ enum LocalConversationError: LocalizedError {
         switch self {
         case .unavailable: "This conversation is unavailable on this device."
         case .hostedUnavailable: "This conversation cannot use hosted AI."
-        case .interviewUnavailable: "Life Story Interviews require hosted AI. Choose Hosted in Local Models to start an interview."
+        case .interviewUnavailable: "Life Story Interviews require hosted AI. In AI settings, select Provider and use it for new conversations to start an interview."
         case .mirrorUnavailable: "This Mirror reflection is unavailable on this device. Open the reflection while connected and try again."
         case .writeNotAccepted: "The encrypted change could not be saved on this device. Try again."
         }
