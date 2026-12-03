@@ -201,7 +201,7 @@ struct VoiceCallView: View {
                 Spacer(minLength: Spacing.s)
             case .transcript:
                 transcriptMode
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             }
 
             controls
