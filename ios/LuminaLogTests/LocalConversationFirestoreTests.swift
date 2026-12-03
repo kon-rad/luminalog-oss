@@ -19,27 +19,129 @@ final class LocalConversationFirestoreTests: XCTestCase {
         try await exerciseQueue(reconnect: true)
     }
 
-    private func exerciseQueue(reconnect: Bool) async throws {
+    func testRecreatedFirestoreClientReplaysAndReconcilesDurableOwnerReceipts() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1",
+                          "Requires the local Auth and Firestore emulators")
+        let name = "ReceiptRestart-" + UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let email = UUID().uuidString + "@example.test"
+        let password = "synthetic-only-password"
+        let firstApp = try emulatorApp(named: name)
+        let firstAuth = Auth.auth(app: firstApp)
+        firstAuth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let db = try await offlineFirestore(for: firstApp)
+        let other = try await firstAuth.signInAnonymously().user.uid
+        try await db.enableNetwork()
+        let occupied = UUID().uuidString
+        try await db.collection("chats").document(occupied).setData(["userId": other, "kind": "text"])
+        try firstAuth.signOut()
+        let uid = try await firstAuth.createUser(withEmail: email, password: password).user.uid
+        let owner = EmulatorIdentity()
+        owner.currentUserId = uid
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        _ = try await keys.loadCipher(userId: uid)
+        try await db.disableNetwork()
+        var original: FirestoreChatRepository? = FirestoreChatRepository(
+            auth: owner, keys: keys, db: db, syncStatus: LocalChatSyncStatus(directory: directory)
+        )
+        let accepted = Chat(userId: uid, title: "Restart fixture", localModelID: "fixture-model")
+        let denied = Chat(id: occupied, userId: uid, title: "Rollback fixture", localModelID: "fixture-model")
+        let message = ChatMessage(role: .user, text: "Private restart fixture")
+        try await original!.createLocalChat(accepted)
+        try await original!.appendLocalMessage(message, to: accepted)
+        try await original!.createLocalChat(denied)
+        XCTAssertEqual(original!.syncStatus.pendingCount(accountID: uid), 3)
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        for file in files {
+            let data = try Data(contentsOf: file)
+            let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertTrue(Set(fields.keys).isSubset(of: ["accountID", "chatID", "messageID", "fingerprint", "revision", "state"]))
+            XCTAssertEqual((fields["fingerprint"] as? String)?.count, 64)
+            let metadata = String(decoding: data, as: UTF8.self)
+            XCTAssertFalse(metadata.contains("Restart fixture"))
+            XCTAssertFalse(metadata.contains(message.text))
+            XCTAssertFalse(metadata.contains("Rollback fixture"))
+            XCTAssertFalse(metadata.contains("ciphertext"))
+        }
+        weak var oldRepository = original
+        original = nil
+        XCTAssertNil(oldRepository, "The original process's completion handlers must no longer own the repository")
+        try await db.terminate()
+        _ = await firstApp.delete()
+
+        // Reuse the same named Firebase app and SQLite persistence directory,
+        // with new SDK/repository/status objects and no original write callbacks.
+        let reopenedApp = try emulatorApp(named: name)
+        let auth = Auth.auth(app: reopenedApp)
+        auth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let reopened = try await offlineFirestore(for: reopenedApp)
+        _ = try await auth.signIn(withEmail: email, password: password)
+        let status = LocalChatSyncStatus(directory: directory)
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, db: reopened, syncStatus: status)
+        XCTAssertEqual(status.pendingCount(accountID: uid), 3)
+        XCTAssertEqual(status.pendingCount(accountID: other), 0)
+
+        // Even if the transport finishes Alice's old writes, her receipts cannot
+        // be looked up or reconciled while the active app session belongs to Bob.
+        owner.currentUserId = other
+        try await reopened.enableNetwork()
+        try await reopened.waitForPendingWrites()
+        XCTAssertEqual(status.pendingCount(accountID: uid), 3)
+        XCTAssertEqual(status.issueCount(accountID: other), 0)
+        owner.currentUserId = uid
+        for _ in 0..<600 where status.pendingCount(accountID: uid) != 0 {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(status.pendingCount(accountID: uid), 0)
+        XCTAssertEqual(status.issueCount(accountID: uid), 1)
+        XCTAssertEqual(status.issueCount(accountID: other), 0)
+        XCTAssertNotNil(status.issue(accountID: uid, chatID: denied.id))
+        XCTAssertNil(status.issue(accountID: uid, chatID: accepted.id))
+        let stored = try await repo.cachedMessages(for: accepted)
+        XCTAssertEqual(stored.first?.text, message.text)
+        let again = LocalChatSyncStatus(directory: directory)
+        XCTAssertEqual(again.issueCount(accountID: uid), 1)
+        try again.acknowledgeIssues(accountID: other)
+        XCTAssertEqual(again.issueCount(accountID: uid), 1)
+        try again.acknowledgeIssues(accountID: uid)
+        XCTAssertEqual(LocalChatSyncStatus(directory: directory).issueCount(accountID: uid), 0)
+        try await reopened.terminate()
+        try await reopened.clearPersistence()
+        _ = await reopenedApp.delete()
+    }
+
+    private func emulatorApp(named name: String) throws -> FirebaseApp {
         let options = FirebaseOptions(googleAppID: "1:1234567890:ios:1234567890abcdef", gcmSenderID: "1234567890")
         options.projectID = "demo-argo-local"
         options.apiKey = "test-only-emulator-api-key"
-        let name = "LocalQueue-" + UUID().uuidString
         FirebaseApp.configure(name: name, options: options)
-        let app = try XCTUnwrap(FirebaseApp.app(name: name))
-        let auth = Auth.auth(app: app)
-        auth.useEmulator(withHost: "127.0.0.1", port: 19399)
-        let owner = EmulatorIdentity()
-        if reconnect { owner.currentUserId = try await auth.signInAnonymously().user.uid }
-        let uid = try XCTUnwrap(owner.currentUserId)
+        return try XCTUnwrap(FirebaseApp.app(name: name))
+    }
+
+    private func offlineFirestore(for app: FirebaseApp) async throws -> Firestore {
         let db = Firestore.firestore(app: app)
         let settings = db.settings
         settings.host = "127.0.0.1:19380"
         settings.isSSLEnabled = false
         db.settings = settings
         try await db.disableNetwork()
+        return db
+    }
+
+    private func exerciseQueue(reconnect: Bool) async throws {
+        let app = try emulatorApp(named: "LocalQueue-" + UUID().uuidString)
+        let auth = Auth.auth(app: app)
+        auth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let owner = EmulatorIdentity()
+        if reconnect { owner.currentUserId = try await auth.signInAnonymously().user.uid }
+        let uid = try XCTUnwrap(owner.currentUserId)
+        let db = try await offlineFirestore(for: app)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
         let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
         let cipher = try await keys.loadCipher(userId: uid)
-        let repo = FirestoreChatRepository(auth: owner, keys: keys, db: db)
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, db: db, syncStatus: LocalChatSyncStatus(directory: directory))
         let journals = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
         let entry = JournalEntry(userId: uid, type: .text, title: "Focal title", content: "Focal excerpt")
         db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
@@ -119,9 +221,11 @@ final class LocalConversationFirestoreTests: XCTestCase {
             try await repo.createLocalChat(denied)
             try await db.enableNetwork()
             try await db.waitForPendingWrites()
-            for _ in 0..<100 where repo.syncStatus.issue(accountID: wrongUID, chatID: denied.id) == nil {
+            for _ in 0..<100 where repo.syncStatus.issueCount(accountID: wrongUID) == 0 {
                 try await Task.sleep(nanoseconds: 10_000_000)
             }
+            XCTAssertEqual(repo.syncStatus.issueCount(accountID: wrongUID), 1)
+            XCTAssertEqual(repo.syncStatus.pendingCount(accountID: wrongUID), 0)
             XCTAssertNotNil(repo.syncStatus.issue(accountID: wrongUID, chatID: denied.id))
             XCTAssertNil(repo.syncStatus.issue(accountID: uid, chatID: denied.id))
         }
@@ -139,9 +243,21 @@ private final class EphemeralSecrets: SecretStore {
 }
 
 @MainActor private final class EmulatorIdentity: AuthService {
-    var currentUserId: String? = "offline-fixture"
+    private var observers: [UUID: AsyncStream<String?>.Continuation] = [:]
+    var currentUserId: String? = "offline-fixture" {
+        didSet { for continuation in observers.values { continuation.yield(currentUserId) } }
+    }
     var currentUserInfo: AuthUserInfo? { nil }
-    func authStateStream() -> AsyncStream<String?> { AsyncStream { $0.finish() } }
+    func authStateStream() -> AsyncStream<String?> {
+        AsyncStream { continuation in
+            let id = UUID()
+            observers[id] = continuation
+            continuation.yield(currentUserId)
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor in self?.observers.removeValue(forKey: id) }
+            }
+        }
+    }
     func signInWithApple() async throws { throw AuthServiceError.notImplemented("test") }
     func signInWithGoogle() async throws { throw AuthServiceError.notImplemented("test") }
     func signInWithWallet() async throws { throw AuthServiceError.notImplemented("test") }

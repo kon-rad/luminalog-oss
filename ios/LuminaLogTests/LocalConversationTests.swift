@@ -85,11 +85,16 @@ import XCTest
         let chat = try await broker.createChat(kind: .voice, title: "Call", journalId: "focal")
         let session = try await broker.prepare(chat: chat, workload: .voice)
         _ = try await broker.reply(in: session, message: nil, voiceHistory: [])
-        _ = try await broker.reply(in: session, message: ChatMessage(role: .user, text: "What's next?"),
-                                   voiceHistory: [ChatMessage(role: .assistant, text: "How are you?")])
+        _ = try await broker.reply(in: session, message: ChatMessage(role: .user, text: "The second one."),
+                                   voiceHistory: [ChatMessage(role: .assistant, text: "Would you like to talk about work or family?")])
         XCTAssertEqual(models.fake.workloads, [.voice, .voice])
         XCTAssertTrue(models.fake.prompts[0].last!.content.contains("Focal excerpt"))
-        XCTAssertTrue(models.fake.prompts[1].contains(.init(role: .assistant, content: "How are you?")))
+        XCTAssertTrue(models.fake.prompts[1].contains(.init(role: .assistant, content: "Would you like to talk about work or family?")))
+        let fitted = try await fittedLocalVoicePrompt(models.fake.prompts[1])
+        XCTAssertEqual(fitted.map(\.role), [.system, .user, .assistant, .user])
+        XCTAssertTrue(fitted[1].content.contains("Open this call"))
+        XCTAssertEqual(fitted[2].content, "Would you like to talk about work or family?")
+        XCTAssertTrue(fitted[3].content.contains("The second one."))
         models.selection = .hosted
         XCTAssertNoThrow(try broker.requireHostedInterview())
     }

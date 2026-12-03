@@ -163,6 +163,15 @@ final class LocalModelRuntimeTests: XCTestCase {
     }
 }
 
+/// Drive the real token fitter and capture what its model container receives.
+func fittedLocalVoicePrompt(_ messages: [LocalChatMessage]) async throws -> [LocalChatMessage] {
+    let fixture = RuntimeFixture()
+    let modelID = LocalModelCatalog.curated.models[0].id
+    let stream = try await fixture.engine.generate(modelID: modelID, messages: messages, maximumTokens: 128, workload: .voice)
+    _ = try await stream.collect()
+    return await fixture.container.acceptedMessages
+}
+
 private struct RuntimeFixture {
     let backend: FixtureRuntimeBackend
     let container: FixtureRuntimeContainer

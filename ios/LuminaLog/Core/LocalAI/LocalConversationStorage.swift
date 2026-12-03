@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 
 enum LocalConversationError: LocalizedError {
     case unavailable, hostedUnavailable, interviewUnavailable, mirrorUnavailable, writeNotAccepted
@@ -54,30 +53,5 @@ extension LocalChatStoring {
         guard chat.localModelID != nil, stored.userId == chat.userId, stored.localModelID == chat.localModelID,
               stored.kind == chat.kind, stored.interviewId == nil else { throw LocalConversationError.unavailable }
         return stored
-    }
-}
-
-@MainActor @Observable
-final class LocalChatSyncStatus {
-    private struct Key: Hashable {
-        let owner: String
-        let chat: String
-    }
-    private var failures: [Key: Set<String>] = [:]
-
-    func recordCompletion(accountID: String, chatID: String, documentPath: String, rejected: Bool) {
-        let key = Key(owner: accountID, chat: chatID)
-        if rejected {
-            failures[key, default: []].insert(documentPath)
-        } else {
-            failures[key]?.remove(documentPath)
-            if failures[key]?.isEmpty == true { failures.removeValue(forKey: key) }
-        }
-    }
-
-    func issue(accountID: String, chatID: String) -> String? {
-        failures[Key(owner: accountID, chat: chatID)] != nil
-            ? "An encrypted change could not sync. Check this conversation and retry the missing change."
-            : nil
     }
 }

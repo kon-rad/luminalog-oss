@@ -13,12 +13,64 @@ final class FirestoreChatRepository: ChatRepository {
     private let auth: AuthService
     private let keys: UserKeyStore
     let syncStatus: LocalChatSyncStatus
+    private var authMonitor: Task<Void, Never>?
+    private var recovery: Task<Void, Never>?
 
     init(auth: AuthService, keys: UserKeyStore, db: Firestore = .firestore(), syncStatus: LocalChatSyncStatus? = nil) {
         self.auth = auth
         self.keys = keys
         self.syncStatus = syncStatus ?? LocalChatSyncStatus()
         self.db = db
+        authMonitor = Task { [weak self, auth] in
+            for await uid in auth.authStateStream() {
+                guard !Task.isCancelled else { break }
+                self?.resumeSyncRecovery(for: uid)
+            }
+        }
+    }
+
+    deinit {
+        authMonitor?.cancel()
+        recovery?.cancel()
+    }
+
+    private func resumeSyncRecovery(for uid: String?) {
+        recovery?.cancel()
+        guard let uid, auth.currentUserId == uid else { return }
+        recovery = Task { [auth, db, syncStatus] in
+            var delay: UInt64 = 2
+            while !Task.isCancelled && auth.currentUserId == uid {
+                do {
+                    try syncStatus.reload()
+                    let pending = syncStatus.pending(for: uid)
+                    guard !pending.isEmpty else { return }
+                    // Recovered mutations can still be in the SDK's persisted queue.
+                    // A missing remote parent is meaningful only after replay settles.
+                    try await db.waitForPendingWrites()
+                    for receipt in pending {
+                        guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                        do {
+                            let snapshot = try await db.document(receipt.documentPath).getDocument(source: .server)
+                            guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                            guard !snapshot.metadata.hasPendingWrites, !snapshot.metadata.isFromCache else { continue }
+                            let fingerprint = LocalChatWriteReceipt.fingerprint(of: snapshot.data()?[receipt.field])
+                            try syncStatus.resolve(receipt, as: fingerprint == receipt.fingerprint ? .confirmed : .unconfirmed)
+                        } catch let error as NSError where error.domain == FirestoreErrorDomain
+                            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+                            guard !Task.isCancelled, auth.currentUserId == uid else { return }
+                            try syncStatus.resolve(receipt, as: .unconfirmed)
+                        }
+                    }
+                    if syncStatus.pending(for: uid).isEmpty { return }
+                } catch {
+                    // An offline/server/auth transition or protected local storage
+                    // leaves the receipt intact until we can verify it for this owner.
+                }
+                do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) }
+                catch { return }
+                delay = min(delay * 2, 60)
+            }
+        }
     }
 
     private var chatsRef: CollectionReference {
@@ -107,11 +159,27 @@ final class FirestoreChatRepository: ChatRepository {
         let chatID = chat.id
         guard auth.currentUserId == uid, keys.ownerID == uid,
               let expected = payload[field] as? NSDictionary else { throw LocalConversationError.unavailable }
-        let path = document.path
-        enqueue { [syncStatus] error in
-            let rejected = error != nil
-            Task { @MainActor in
-                syncStatus.recordCompletion(accountID: uid, chatID: chatID, documentPath: path, rejected: rejected)
+        guard let fingerprint = LocalChatWriteReceipt.fingerprint(of: expected) else {
+            throw LocalConversationError.writeNotAccepted
+        }
+        let receipt = try syncStatus.begin(accountID: uid, chatID: chatID,
+                                          messageID: field == "text" ? document.documentID : nil, fingerprint: fingerprint)
+        enqueue { [weak self] error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Cancellation/temporary shutdown does not prove that a persisted
+                // mutation was rejected. Reconciliation handles ambiguous outcomes.
+                if let error = error as NSError?, error.domain != FirestoreErrorDomain
+                    || ![FirestoreErrorCode.permissionDenied, .invalidArgument, .notFound, .alreadyExists,
+                         .failedPrecondition, .outOfRange].contains(where: { $0.rawValue == error.code }) {
+                    if self.auth.currentUserId == uid { self.resumeSyncRecovery(for: uid) }
+                    return
+                }
+                do {
+                    try self.syncStatus.resolve(receipt, as: error == nil ? .confirmed : .rejected)
+                } catch {
+                    if self.auth.currentUserId == uid { self.resumeSyncRecovery(for: uid) }
+                }
             }
         }
         let observed = try await document.getDocument(source: .cache)

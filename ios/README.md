@@ -25,6 +25,12 @@ AI-powered journaling app. Native SwiftUI, iOS 17+.
 - **Paywall** — RevenueCat-backed offerings, purchase + restore flows driven
   by an entitlement stream (demo mock included).
 
+## On-device conversation privacy and client versions
+
+On a supported client, local text and voice read cached journal context on the device. Encrypted conversations still sync to Firestore. Continuing a synced local conversation requires a compatible iPhone client and its selected model.
+
+A mixed-version rollout needs special care. An older client can include an excerpt from a local transcript as context for a different hosted conversation, or send an unlabelled search query for embedding. The server cannot identify the source of that plaintext from these legacy requests. Coordinate client updates, the provenance-aware server routes and Firestore rules before enabling local creation for accounts using multiple clients.
+
 ## Demo mode
 
 Without a `GoogleService-Info.plist`, every service is a local mock: seeded
