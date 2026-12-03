@@ -13,7 +13,8 @@ vi.mock('../services/aiClient', () => ({
   resolveVoiceProvider: () => ({ name: 'venice', chatModel: 'voice-model' }),
 }))
 
-import { voiceTurnRouter, voiceTurnHandler, mergeConsecutiveRoles } from './voiceTurn'
+import { voiceTurnRouter, voiceTurnHandler } from './voiceTurn'
+import { chatHandler } from './chat'
 
 /** A streaming upstream reply made of OpenAI-style SSE chunks. */
 function streamReply(deltas: string[]) {
@@ -98,7 +99,8 @@ describe('voiceTurn route', () => {
     }
     expect(messages.slice(1)).toEqual([
       { role: 'assistant', content: 'Hi, Konrad.' },
-      { role: 'user', content: 'Hey.\nWhat did I write about the launch?' },
+      { role: 'user', content: 'Hey.' },
+      { role: 'user', content: 'What did I write about the launch?' },
     ])
     expect(opts.stream).toBe(true)
     expect(opts.provider).toEqual({ name: 'venice', chatModel: 'voice-model' })
@@ -142,6 +144,23 @@ describe('voiceTurn route', () => {
     expect(res.written).toEqual([])
   })
 
+  it('sends all 55 text-chat turns with their roles and repeated words', async () => {
+    const history = Array.from({ length: 55 }, (_, i) => ({
+      role: i % 3 === 0 ? 'assistant' : 'user', content: i % 6 === 0 ? 'same words' : String(i),
+    }))
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await chatHandler({ body: body({ history, message: 'same words' }) } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'same words' }])
+  })
+
+  it('reports full-history capacity errors without sending a shortened retry', async () => {
+    chatCompletion.mockResolvedValue({ ok: false, status: 400, body: null, text: async () => 'context_length_exceeded' })
+    const res = mockRes()
+    await voiceTurnHandler({ body: body() } as any, res)
+    expect(res.statusCode).toBe(413)
+    expect(chatCompletion).toHaveBeenCalledTimes(1)
+  })
+
   it('returns 500 when the provider call throws', async () => {
     chatCompletion.mockRejectedValue(new Error('timeout'))
     const res = mockRes()
@@ -150,21 +169,14 @@ describe('voiceTurn route', () => {
   })
 })
 
-describe('mergeConsecutiveRoles', () => {
-  it('joins back-to-back turns from the same speaker and drops empty ones', () => {
-    expect(
-      mergeConsecutiveRoles([
-        { role: 'user', content: 'one' },
-        { role: 'user', content: 'two' },
-        { role: 'assistant', content: '  ' },
-        { role: 'assistant', content: 'three' },
-        { role: 'user', content: 'four' },
-      ]),
-    ).toEqual([
-      { role: 'user', content: 'one\ntwo' },
-      { role: 'assistant', content: 'three' },
-      { role: 'user', content: 'four' },
-    ])
+describe('complete voice history', () => {
+  it.each([undefined, { section: 'B', item: 'B1', resumed: true }])('preserves every prior turn including consecutive user turns', async interview => {
+    const history = Array.from({ length: 55 }, (_, i) => ({
+      role: i % 3 === 0 ? 'assistant' : 'user', content: i % 5 === 0 ? 'again' : String(i),
+    }))
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await voiceTurnHandler({ body: body({ history, interview, message: 'current' }) } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'current' }])
   })
 })
 

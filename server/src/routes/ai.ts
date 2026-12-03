@@ -26,7 +26,10 @@ import { parseMirrorEchoes, emptyMirrorEchoes } from '../services/dailyMirror'
 import { dailyReportHandler } from './dailyReport'
 import { userFactsHandler } from './userFacts'
 
+import { lifeStoryEditionHandler } from './lifeStoryEdition'
+
 export const aiRouter = Router()
+aiRouter.post('/life-story-edition', firebaseAuth, requirePro, requireAiConsent, lifeStoryEditionHandler)
 
 /** Canonical word count: matches the iOS `WordCount.of` (whitespace split). */
 function countWords(content: string): number {

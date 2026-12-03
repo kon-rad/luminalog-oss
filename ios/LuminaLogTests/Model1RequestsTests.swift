@@ -113,7 +113,7 @@ final class Model1RequestsTests: XCTestCase {
             ChatMessage(role: .assistant, text: "reply"),
             ChatMessage(role: .user, text: "current"),   // just persisted by the VM
         ]
-        let turns = Model1Requests.historyTurns(from: messages, excludingLatest: "current")
+        let turns = Model1Requests.historyTurns(from: messages, excluding: messages.last?.id)
         XCTAssertEqual(turns.map(\.content), ["earlier", "reply"])
         XCTAssertEqual(turns.map(\.role), ["user", "assistant"])
     }
@@ -123,17 +123,14 @@ final class Model1RequestsTests: XCTestCase {
             ChatMessage(role: .assistant, text: "reply"),
             ChatMessage(role: .user, text: "different"),
         ]
-        let turns = Model1Requests.historyTurns(from: messages, excludingLatest: "current")
+        let turns = Model1Requests.historyTurns(from: messages, excluding: "new-id")
         XCTAssertEqual(turns.map(\.content), ["reply", "different"])
     }
 
-    func testHistoryTurnsCapsAtLimit() {
-        let messages = (0..<20).map { ChatMessage(role: .assistant, text: "m\($0)") }
-        let turns = Model1Requests.historyTurns(from: messages, excludingLatest: nil, limit: 10)
-        XCTAssertEqual(turns.count, 10)
-        // suffix — the last 10.
-        XCTAssertEqual(turns.first?.content, "m10")
-        XCTAssertEqual(turns.last?.content, "m19")
+    func testHistoryPreservesAllPriorMessagesIncludingRepeatedText() {
+        let messages = (0..<55).map { ChatMessage(id: String($0), role: .user, text: "again") }
+        let turns = Model1Requests.historyTurns(from: messages, excluding: nil)
+        XCTAssertEqual(turns.map(\.content), messages.map(\.text))
     }
 
     // MARK: - Journal context (client-side RAG string)

@@ -356,6 +356,10 @@ final class ProxyAIService: AIService {
     }
 
     func streamChatReply(chatId: String, message: String) -> AsyncThrowingStream<String, Error> {
+        streamChatReply(chatId: chatId, message: message, messageId: nil)
+    }
+
+    func streamChatReply(chatId: String, message: String, messageId: String?) -> AsyncThrowingStream<String, Error> {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -369,8 +373,8 @@ final class ProxyAIService: AIService {
                     // flag is on. Flag flips ON at the 1d cutover.
                     let body: any Encodable
                     if DevFlags.aiModel1, let journals, let profiles, let chats {
-                        body = await self.buildModel1ChatBody(
-                            chatId: chatId, message: message,
+                        body = try await self.buildModel1ChatBody(
+                            chatId: chatId, message: message, messageId: messageId,
                             journals: journals, profiles: profiles, chats: chats
                         )
                     } else {
@@ -719,13 +723,14 @@ final class ProxyAIService: AIService {
     private func buildModel1ChatBody(
         chatId: String,
         message: String,
+        messageId: String?,
         journals: JournalRepository,
         profiles: ProfileRepository,
         chats: ChatRepository
-    ) async -> Model1Requests.ChatBody {
+    ) async throws -> Model1Requests.ChatBody {
         let profile = await firstEmission(profiles.profile()).flatMap { $0 }
-        let recentMessages = await firstEmission(chats.messages(chatId: chatId)) ?? []
-        let history = Model1Requests.historyTurns(from: recentMessages, excludingLatest: message)
+        let recentMessages = try await chats.conversationHistory(chatId: chatId, interviewId: nil)
+        let history = Model1Requests.historyTurns(from: recentMessages, excluding: messageId)
 
         // Match the legacy RAG query: current message + last two assistant turns.
         let assistantContext = history

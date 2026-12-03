@@ -109,6 +109,9 @@ struct ChatView: View {
                             if !failed.isPersisted {
                                 MessageBubble(text: failed.message.text, role: .user, isFailed: true)
                             }
+                            if let explanation = failed.explanation {
+                                Text(explanation).font(.captionText).foregroundStyle(Color.textSecondary)
+                            }
                             FailedSendRow(
                                 onRetry: { Task { await viewModel.retry() } },
                                 onDiscard: { viewModel.discardFailedSend() }

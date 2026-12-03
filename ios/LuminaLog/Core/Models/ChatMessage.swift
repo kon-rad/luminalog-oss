@@ -24,20 +24,33 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     var role: MessageRole
     var text: String
     var createdAt: Date
+    /// Order of finalized speech in this sitting, independent of wall-clock changes.
+    var voiceSequence: Int?
     /// Journal entries the assistant drew on for this reply (proxy-written).
     var sources: [MessageSource]?
+
+    static func transcriptOrder(_ lhs: Self, _ rhs: Self) -> Bool {
+        switch (lhs.voiceSequence, rhs.voiceSequence) {
+        case let (left?, right?): return (left, lhs.id) < (right, rhs.id)
+        case (nil, nil): return (lhs.createdAt, lhs.id) < (rhs.createdAt, rhs.id)
+        case (nil, _): return true
+        case (_, nil): return false
+        }
+    }
 
     init(
         id: String = UUID().uuidString,
         role: MessageRole,
         text: String,
         createdAt: Date = Date(),
-        sources: [MessageSource]? = nil
+        sources: [MessageSource]? = nil,
+        voiceSequence: Int? = nil
     ) {
         self.id = id
         self.role = role
         self.text = text
         self.createdAt = createdAt
         self.sources = sources
+        self.voiceSequence = voiceSequence
     }
 }

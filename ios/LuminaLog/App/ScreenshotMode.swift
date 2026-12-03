@@ -182,7 +182,7 @@ struct ScreenshotHost: View {
         case "mirror-detail":
             NavigationStack { MirrorDetailView(id: "demo-mirror", repository: services.encouragements) }
         case "life-story":
-            NavigationStack { LifeStoryView(services: services) }
+            NavigationStack { LifeStoryScreenshot(services: services) }
         case "daily-report":
             NavigationStack {
                 DailyInsightsReportView(ai: services.ai, reports: services.dailyReports, date: nil,

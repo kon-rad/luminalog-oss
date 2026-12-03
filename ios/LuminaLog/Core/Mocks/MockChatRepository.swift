@@ -50,6 +50,10 @@ final class MockChatRepository: ChatRepository {
         }
     }
 
+    func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
+        (chatStore, true)
+    }
+
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         let chat = Chat(userId: MockData.userId, kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
         chatStore.insert(chat, at: 0)

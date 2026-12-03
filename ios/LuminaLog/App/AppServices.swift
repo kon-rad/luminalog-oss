@@ -304,7 +304,8 @@ final class AppServices: ObservableObject {
         let dailyReports = FirestoreDailyReportRepository(auth: auth, keys: keys)
         let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
-        let baseChats = FirestoreChatRepository(auth: auth, keys: keys)
+        let media = ProxyMediaUploader(api: api, keys: keys)
+        let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -326,7 +327,6 @@ final class AppServices: ObservableObject {
             api: api, journals: journals, profiles: profiles, chats: chats,
             dailyReports: dailyReports, coordinator: coordinator
         )
-        let media = ProxyMediaUploader(api: api, keys: keys)
         let ocr = VisionOCRService()
 
         // Durable upload journal + background-session UploadManager (Tasks 3–5).
