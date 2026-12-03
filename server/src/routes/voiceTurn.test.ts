@@ -149,14 +149,14 @@ describe('voiceTurn route', () => {
       role: i % 3 === 0 ? 'assistant' : 'user', content: i % 6 === 0 ? 'same words' : String(i),
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await chatHandler({ body: body({ history, message: 'same words' }) } as any, mockRes())
+    await chatHandler({ uid: 'u', body: body({ history, message: 'same words' }) } as any, mockRes())
     expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'same words' }])
   })
 
   it('reports full-history capacity errors without sending a shortened retry', async () => {
     chatCompletion.mockResolvedValue({ ok: false, status: 400, body: null, text: async () => 'context_length_exceeded' })
     const res = mockRes()
-    await voiceTurnHandler({ body: body() } as any, res)
+    await voiceTurnHandler({ uid: 'u', body: body() } as any, res)
     expect(res.statusCode).toBe(413)
     expect(chatCompletion).toHaveBeenCalledTimes(1)
   })
@@ -175,7 +175,7 @@ describe('complete voice history', () => {
       role: i % 3 === 0 ? 'assistant' : 'user', content: i % 5 === 0 ? 'again' : String(i),
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
-    await voiceTurnHandler({ body: body({ history, interview, message: 'current' }) } as any, mockRes())
+    await voiceTurnHandler({ uid: 'u', body: body({ history, interview, message: 'current' }) } as any, mockRes())
     expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'current' }])
   })
 })
