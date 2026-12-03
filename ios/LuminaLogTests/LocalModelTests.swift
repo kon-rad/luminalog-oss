@@ -199,14 +199,14 @@ final class LocalModelTests: XCTestCase {
     }
 }
 
-private struct ModelFixture {
+struct ModelFixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let suite = "LocalModelTests." + UUID().uuidString
     let data = Data("test model asset".utf8)
     let model: LocalModelDescriptor
     let secondModel: LocalModelDescriptor
     let catalog: LocalModelCatalog
-    let transport: FixtureDownload
+    fileprivate let transport: FixtureDownload
     let store: LocalModelAssetStore
 
     init() throws {

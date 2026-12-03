@@ -1,7 +1,13 @@
 import Foundation
 
+enum AISettingsPanel: String, CaseIterable {
+    case local = "Local"
+    case provider = "Provider"
+}
+
 @MainActor
 final class AIModelSettingsViewModel: ObservableObject {
+    @Published private(set) var panel: AISettingsPanel
     @Published var preference = AIModelPreference()
     @Published var keyInput = ""
     @Published private(set) var hasSavedKey = false
@@ -16,10 +22,43 @@ final class AIModelSettingsViewModel: ObservableObject {
     private let api: ProxyAPIClient?
     private let veniceCatalog: VeniceModelCatalog
 
-    init(store: AIModelSettingsStore?, api: ProxyAPIClient?, veniceCatalog: VeniceModelCatalog = .bundled) {
+    init(store: AIModelSettingsStore?, api: ProxyAPIClient?, veniceCatalog: VeniceModelCatalog = .bundled,
+         initialPanel: AISettingsPanel = .provider) {
+        self.panel = initialPanel
         self.store = store
         self.api = api
         self.veniceCatalog = veniceCatalog
+    }
+
+    var savedPreference: AIModelPreference? { try? store?.preference(for: accountID) }
+
+    func browse(_ panel: AISettingsPanel) {
+        if self.panel != panel { keyInput = "" }
+        self.panel = panel
+    }
+
+    @discardableResult
+    func activateProvider(using manager: LocalModelManager) -> Bool {
+        guard let accountID, manager.accountID == accountID else {
+            errorMessage = AIModelSettingsError.accountChanged.localizedDescription
+            message = nil
+            return false
+        }
+        guard keyInput.isEmpty else {
+            errorMessage = "Save or clear the edited API key before using this provider."
+            message = nil
+            return false
+        }
+        guard save() else { return false }
+        do {
+            try manager.select(.hosted)
+            message = "New conversations will use Provider."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            message = nil
+            return false
+        }
     }
 
     var veniceCatalogDate: String { String(veniceCatalog.updatedAt.prefix(10)) }

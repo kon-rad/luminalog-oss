@@ -27,7 +27,7 @@ AI-powered journaling app. Native SwiftUI, iOS 17+.
 
 ## Local model conversations
 
-Open **Settings > Local models** on a compatible physical iPhone. Download a curated model, then select it for new text chats and regular voice calls. Hosted AI is the initial default. Existing conversations keep their model; a synced local conversation needs its pinned model installed before it can continue. Missing assets or inference errors never switch that conversation to hosted generation.
+Open **Settings > AI settings > Local** on a compatible physical iPhone. Download a curated model, then select it for new text chats and regular voice calls. Hosted AI is the initial default. Existing conversations keep their model; a synced local conversation needs its pinned model installed before it can continue. Missing assets or inference errors never switch that conversation to hosted generation.
 
 | Model | Download | Estimated minimum physical memory, text / voice |
 |---|---:|---|

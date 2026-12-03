@@ -1,47 +1,40 @@
 import SwiftUI
 
-struct LocalModelsView: View {
+struct LocalModelsPanel: View {
     let manager: LocalModelManager
+    let auth: AuthService
     @State private var errorMessage: String?
     @State private var removing: LocalModelDescriptor?
 
     var body: some View {
-        List {
-            Section {
-                if case .local(let id) = manager.selection, !manager.models.contains(where: { $0.id == id }) {
-                    Label("Selected model unavailable in this version", systemImage: "exclamationmark.triangle")
-                }
-                Button {
-                    select(.hosted)
-                } label: {
-                    HStack {
-                        Text("Hosted AI")
-                        Spacer()
-                        if manager.selection == .hosted { Image(systemName: "checkmark") }
+        VStack(alignment: .leading, spacing: Spacing.cardGap) {
+            if case .local(let id) = manager.selection, !manager.models.contains(where: { $0.id == id }) {
+                Label("The selected model is unavailable in this version.", systemImage: "exclamationmark.triangle")
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+            }
+            ForEach(manager.models) { model in
+                ThemedSection {
+                    ThemedRow {
+                        VStack(alignment: .leading, spacing: Spacing.s) {
+                            Text(model.title)
+                                .font(.entryTitle).foregroundStyle(Color.textPrimary)
+                            Text("\(size(model.downloadBytes)) download · \(size(model.requiredFreeBytes)) free space needed")
+                                .font(.captionText).foregroundStyle(Color.textSecondary)
+                            recommendation(for: model)
+                            controls(for: model)
+                        }
                     }
                 }
-            } header: {
-                Text("New text and voice conversations")
-            } footer: {
-                Text("Each conversation keeps its original model. Life Story Interviews require Hosted AI. Other journal AI features use your provider settings.")
             }
 
-            ForEach(manager.models) { model in
-                Section {
-                    Text(model.title).font(.headline)
-                    Text("\(size(model.downloadBytes)) download · \(size(model.requiredFreeBytes)) free space needed")
-                        .font(.caption)
-                    recommendation(for: model)
-                    controls(for: model)
+            ThemedSection {
+                ThemedRow {
+                    Text("Local models generate replies and read available journal context on this iPhone. Your encrypted entries and conversations still sync. Update your other Argo apps before using local conversations across devices.")
+                        .font(.captionText).foregroundStyle(Color.textSecondary)
                 }
             }
-
-            Section {
-                Text("Local models generate replies and read available journal context on this iPhone. Your encrypted entries and conversations still sync. Update your other Argo apps before using local conversations across devices.")
-            }
-            .font(.footnote)
         }
-        .navigationTitle("Local models")
+        .tint(Color.accentText)
         .task { await manager.refreshInstalled() }
         .alert("Local models", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
@@ -60,8 +53,12 @@ struct LocalModelsView: View {
         }
     }
 
-    private func select(_ choice: LocalModelSelection) {
-        do { try manager.select(choice) }
+    private func useModel(_ id: String) {
+        guard let owner = auth.currentUserId, manager.accountID == owner else {
+            errorMessage = AIModelSettingsError.accountChanged.localizedDescription
+            return
+        }
+        do { try manager.select(.local(modelID: id)) }
         catch { errorMessage = error.localizedDescription }
     }
 
@@ -73,15 +70,15 @@ struct LocalModelsView: View {
         let text = manager.eligibility(for: model.id, workload: .text)
         let voice = manager.eligibility(for: model.id, workload: .voice)
         if let issue = text.inferenceIssue {
-            Text(issue.localizedDescription).font(.footnote)
+            Text(issue.localizedDescription).font(.captionText).foregroundStyle(Color.textSecondary)
         } else {
             if manager.recommendedModel(for: .text)?.id == model.id {
-                Label("Recommended for text", systemImage: "text.bubble").font(.footnote)
+                Label("Recommended for text", systemImage: "text.bubble").font(.captionText).foregroundStyle(Color.textSecondary)
             }
             if let issue = voice.inferenceIssue {
-                Text("Voice: " + issue.localizedDescription).font(.footnote)
+                Text("Voice: " + issue.localizedDescription).font(.captionText).foregroundStyle(Color.textSecondary)
             } else if manager.recommendedModel(for: .voice)?.id == model.id {
-                Label("Recommended for voice", systemImage: "waveform").font(.footnote)
+                Label("Recommended for voice", systemImage: "waveform").font(.captionText).foregroundStyle(Color.textSecondary)
             }
         }
     }
@@ -89,45 +86,55 @@ struct LocalModelsView: View {
     @ViewBuilder private func controls(for model: LocalModelDescriptor) -> some View {
         let eligibility = manager.eligibility(for: model.id, workload: .text)
         let selected = manager.selection == .local(modelID: model.id)
-        if selected { Label("Selected for new conversations", systemImage: "checkmark") }
+        if selected {
+            Label("Selected for new conversations", systemImage: "checkmark")
+                .font(.captionText).foregroundStyle(Color.accentText)
+                .accessibilityAddTraits(.isSelected)
+        }
         switch manager.state(for: model.id) {
         case .installed:
-            Text(eligibility.inferenceIssue == nil ? "Downloaded · Ready for text" : "Downloaded").font(.caption)
+            Text(eligibility.inferenceIssue == nil ? "Downloaded · Ready for text" : "Downloaded").font(.captionText).foregroundStyle(Color.textSecondary)
             if eligibility.inferenceIssue == nil, !selected {
-                Button("Use for new conversations") { select(.local(modelID: model.id)) }
+                AISettingsAction("Use for new conversations") { useModel(model.id) }
             }
-            Button("Remove download", role: .destructive) { removing = model }
+            AISettingsAction("Remove download", role: .destructive) { removing = model }
         case .downloading(let received, let total):
             ProgressView(value: Double(received), total: Double(max(1, total))) {
                 Text("Preparing model")
             } currentValueLabel: { Text(size(received) + " / " + size(total)) }
-            Button("Cancel download") { manager.cancelDownload(modelID: model.id) }
+            AISettingsAction("Cancel download") { manager.cancelDownload(modelID: model.id) }
         case .cancelling: ProgressView("Cancelling download")
         case .removing: ProgressView("Removing model")
         case .notInstalled, .failed, .cancelled:
             let state = manager.state(for: model.id)
-            if case .failed(let issue) = state { Text(issue.localizedDescription).font(.footnote) }
-            if case .cancelled = state { Text("Download cancelled").font(.footnote) }
-            if let issue = eligibility.downloadIssue { Text(issue.localizedDescription).font(.footnote) }
-            Button(state == .notInstalled ? "Download model" : "Retry download") {
+            if case .failed(let issue) = state { Text(issue.localizedDescription).font(.captionText).foregroundStyle(Color.danger) }
+            if case .cancelled = state { Text("Download cancelled").font(.captionText).foregroundStyle(Color.textSecondary) }
+            if let issue = eligibility.downloadIssue { Text(issue.localizedDescription).font(.captionText).foregroundStyle(Color.textSecondary) }
+            AISettingsAction(state == .notInstalled ? "Download model" : "Retry download",
+                        enabled: eligibility.downloadIssue == nil && eligibility.inferenceIssue == nil) {
                 if manager.download(modelID: model.id) == nil {
                     errorMessage = "Wait for the current model operation to finish."
                 }
             }
-            .disabled(eligibility.downloadIssue != nil || eligibility.inferenceIssue != nil)
         }
     }
 }
 
 struct LocalModelsSheet: View {
+    @EnvironmentObject private var services: AppServices
     let manager: LocalModelManager
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            LocalModelsView(manager: manager)
+            ThemedScroll { LocalModelsPanel(manager: manager, auth: services.auth) }
+                .navigationTitle("Local models")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
         }
+        .tint(Color.accentText)
+        .presentationCornerRadius(CornerRadius.xLarge)
+        .presentationBackground(Color.appBackground)
     }
 }
 

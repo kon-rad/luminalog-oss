@@ -10,6 +10,8 @@ struct ThemedPillSegmented<Value: Hashable>: View {
     let title: (Value) -> String
     var accessibilityLabel: String = "Section"
 
+    var minimumSegmentHeight: CGFloat = 36
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
@@ -20,7 +22,7 @@ struct ThemedPillSegmented<Value: Hashable>: View {
                     Text(title(option))
                         .font(.captionText.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.textPrimary : Color.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: minimumSegmentHeight)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
                                 .fill(selected ? Color.cardBackground : Color.clear)
