@@ -25,6 +25,19 @@ AI-powered journaling app. Native SwiftUI, iOS 17+.
 - **Paywall** — RevenueCat-backed offerings, purchase + restore flows driven
   by an entitlement stream (demo mock included).
 
+## Local model conversations
+
+Open **Settings > Local models** on a compatible physical iPhone. Download a curated model, then select it for new text chats and regular voice calls. Hosted AI is the initial default. Existing conversations keep their model; a synced local conversation needs its pinned model installed before it can continue. Missing assets or inference errors never switch that conversation to hosted generation.
+
+| Model | Download | Estimated minimum physical memory, text / voice |
+|---|---:|---|
+| Qwen3 0.6B, 4-bit | 328 MB | 4.5 GB / 5 GB |
+| Qwen3 1.7B, 4-bit | 980 MB | 7 GB / 9 GB |
+
+The smaller eligible model is recommended for voice. These memory gates are conservative estimates, not measured peak usage or a guarantee of call performance. The simulator cannot run native inference. Downloads require additional staging space and are verified against pinned sizes and SHA-256 digests. Model binaries stay on the device; encrypted journal and conversation records keep normal cloud sync.
+
+Local context covers entries available in the device cache. Life Story Interviews require Hosted AI, and other journal analysis continues to use provider settings. Chats show pending or unconfirmed sync changes; an issue receipt cannot reconstruct text that the server rejected.
+
 ## On-device conversation privacy and client versions
 
 On a supported client, local text and voice read cached journal context on the device. Encrypted conversations still sync to Firestore. Continuing a synced local conversation requires a compatible iPhone client and its selected model.
