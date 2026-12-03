@@ -200,8 +200,10 @@ final class LocalModelManager {
     }
 
     private func savedSelection(for account: String?) -> LocalModelSelection {
-        guard let account, let modelID = defaults.string(forKey: preferenceKey(for: account)),
-              (try? catalog.model(id: modelID)) != nil else { return .hosted }
+        guard let account, let modelID = defaults.string(forKey: preferenceKey(for: account))
+        else { return .hosted }
+        // Keep an explicit local choice even if this build lacks its model.
+        // Preparation can then report the missing catalog entry.
         return .local(modelID: modelID)
     }
 

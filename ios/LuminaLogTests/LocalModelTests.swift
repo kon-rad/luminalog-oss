@@ -30,6 +30,27 @@ final class LocalModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testRestoresRemovedModelPreferenceWithoutSelectingHosted() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.store.install(modelID: fixture.model.id)
+        let original = fixture.manager()
+        await original.setAccount("alice")
+        try original.select(.local(modelID: fixture.model.id))
+
+        let updated = fixture.manager(catalog: .init(models: [fixture.secondModel]))
+        await updated.setAccount("alice")
+        XCTAssertEqual(updated.selection, .local(modelID: fixture.model.id))
+        XCTAssertThrowsError(try updated.requirePrepared(modelID: fixture.model.id, workload: .text)) {
+            XCTAssertEqual($0 as? LocalModelError, .unknownModel)
+        }
+        try updated.select(.hosted)
+        let reopened = fixture.manager(catalog: .init(models: [fixture.secondModel]))
+        await reopened.setAccount("alice")
+        XCTAssertEqual(reopened.selection, .hosted)
+    }
+
     func testCuratedCatalogAndVoiceEligibility() throws {
         let catalog = LocalModelCatalog.curated
         XCTAssertEqual(catalog.models.map(\.downloadBytes), [328_259_073, 979_513_507])
@@ -81,20 +102,13 @@ final class LocalModelTests: XCTestCase {
         let fixture = try ModelFixture()
         defer { fixture.cleanUp() }
         let previous = try await fixture.store.install(modelID: fixture.model.id)
-        let update = LocalModelDescriptor(
-            id: fixture.model.id, title: fixture.model.title, repository: fixture.model.repository,
-            revision: "updated", artifacts: fixture.model.artifacts,
-            minimumTextMemoryBytes: 10, minimumVoiceMemoryBytes: 20
-        )
-        let updateStore = LocalModelAssetStore(
-            root: fixture.root, catalog: .init(models: [update]),
-            downloader: fixture.transport, freeBytes: { .max }
-        )
+        let other = try await fixture.store.install(modelID: fixture.secondModel.id)
+        let updateStore = fixture.updateStore()
         let abandoned = fixture.root.appendingPathComponent(".staging-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: false)
         await fixture.transport.setData(Data())
         do {
-            _ = try await updateStore.install(modelID: update.id)
+            _ = try await updateStore.install(modelID: fixture.model.id)
             XCTFail("Invalid revision was installed")
         } catch {
             XCTAssertEqual(error as? LocalModelError, .integrityCheckFailed)
@@ -103,6 +117,30 @@ final class LocalModelTests: XCTestCase {
         XCTAssertEqual(ready, previous)
         XCTAssertEqual(try Data(contentsOf: previous.appendingPathComponent("config.json")), fixture.data)
         XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.path))
+
+        try await updateStore.remove(modelID: fixture.model.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+        let otherReady = try await updateStore.installedDirectory(modelID: fixture.secondModel.id)
+        XCTAssertEqual(otherReady, other)
+    }
+
+    func testSuccessfulRevisionUpdateReclaimsOnlySupersededModelFiles() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let previous = try await fixture.store.install(modelID: fixture.model.id)
+        let other = try await fixture.store.install(modelID: fixture.secondModel.id)
+        let updateStore = fixture.updateStore()
+
+        let current = try await updateStore.install(modelID: fixture.model.id)
+        XCTAssertNotEqual(current, previous)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+        let ready = try await updateStore.installedDirectory(modelID: fixture.model.id)
+        XCTAssertEqual(ready, current)
+
+        try await updateStore.remove(modelID: fixture.model.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: current.path))
+        let otherReady = try await updateStore.installedDirectory(modelID: fixture.secondModel.id)
+        XCTAssertEqual(otherReady, other)
     }
 
     @MainActor
@@ -151,7 +189,7 @@ private struct ModelFixture {
             artifacts: [artifact], minimumTextMemoryBytes: 10, minimumVoiceMemoryBytes: 20
         )
         secondModel = .init(
-            id: "large", title: "Large", repository: "owner/large", revision: "second",
+            id: "small-large", title: "Large", repository: "owner/large", revision: "second",
             artifacts: [artifact], minimumTextMemoryBytes: 40, minimumVoiceMemoryBytes: 60
         )
         catalog = LocalModelCatalog(models: [model, secondModel])
@@ -160,12 +198,27 @@ private struct ModelFixture {
     }
 
     @MainActor
-    func manager() -> LocalModelManager {
-        LocalModelManager(
-            catalog: catalog, assets: store, generator: UnusedGenerator(),
+    func manager(catalog: LocalModelCatalog? = nil) -> LocalModelManager {
+        let activeCatalog = catalog ?? self.catalog
+        return LocalModelManager(
+            catalog: activeCatalog, assets: assetStore(catalog: activeCatalog), generator: UnusedGenerator(),
             device: .init(supportsInference: true, memoryBytes: 100),
             defaults: UserDefaults(suiteName: suite)!
         )
+    }
+
+    func updateStore() -> LocalModelAssetStore {
+        let updated = LocalModelDescriptor(
+            id: model.id, title: model.title, repository: model.repository,
+            revision: "updated", artifacts: model.artifacts,
+            minimumTextMemoryBytes: model.minimumTextMemoryBytes,
+            minimumVoiceMemoryBytes: model.minimumVoiceMemoryBytes
+        )
+        return assetStore(catalog: .init(models: [updated, secondModel]))
+    }
+
+    private func assetStore(catalog: LocalModelCatalog) -> LocalModelAssetStore {
+        LocalModelAssetStore(root: root, catalog: catalog, downloader: transport, freeBytes: { .max })
     }
 
     func cleanUp() {

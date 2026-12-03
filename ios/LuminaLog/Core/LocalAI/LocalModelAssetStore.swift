@@ -48,8 +48,7 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
     func installedDirectory(modelID: String) throws -> URL? {
         let model = try catalog.model(id: modelID)
         let directory = revisionDirectory(for: model)
-        let marker = directory.appending(path: ".verified")
-        guard (try? String(contentsOf: marker, encoding: .utf8)) == model.revision else { return nil }
+        guard verifiedRevision(in: directory) == model.revision else { return nil }
 
         // Verify the published installation still has every file. The marker is
         // written only after streaming SHA-256 verification in the staging folder.
@@ -68,7 +67,10 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
         let model = try catalog.model(id: modelID)
         guard !installing else { throw LocalModelError.downloadInProgress }
         try Task.checkCancellation()
-        if let installed = try installedDirectory(modelID: modelID) { return installed }
+        if let installed = try installedDirectory(modelID: modelID) {
+            try? removeRevisions(of: model, keeping: installed)
+            return installed
+        }
         installing = true
         let files = FileManager.default
         let staging = root.appending(path: ".staging-" + UUID().uuidString, directoryHint: .isDirectory)
@@ -124,6 +126,9 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
             } else {
                 try files.moveItem(at: staging, to: destination)
             }
+            // Publishing has succeeded. An old directory that cannot be
+            // deleted can still be reclaimed on a later explicit Remove.
+            try? removeRevisions(of: model, keeping: destination)
             return destination
         } catch is CancellationError {
             throw CancellationError()
@@ -137,17 +142,38 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
     func remove(modelID: String) throws {
         let model = try catalog.model(id: modelID)
         guard !installing else { throw LocalModelError.downloadInProgress }
-        let directory = revisionDirectory(for: model)
-        guard FileManager.default.fileExists(atPath: directory.path) else { return }
         do {
-            try FileManager.default.removeItem(at: directory)
+            try removeRevisions(of: model, keeping: nil)
         } catch {
             throw LocalModelError.fileOperationFailed
         }
     }
 
+    private func removeRevisions(of model: LocalModelDescriptor, keeping destination: URL?) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: root.path) else { return }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let prefix = model.id + "-"
+        let current = revisionDirectory(for: model).lastPathComponent
+        for directory in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys)) {
+            let name = directory.lastPathComponent
+            guard name.hasPrefix(prefix), name != destination?.lastPathComponent else { continue }
+            let properties = try directory.resourceValues(forKeys: keys)
+            guard properties.isDirectory == true, properties.isSymbolicLink == false else { continue }
+            let revision = String(name.dropFirst(prefix.count))
+            // The persisted marker disambiguates old revisions from any
+            // other model whose ID happens to begin with the same prefix.
+            guard name == current || verifiedRevision(in: directory) == revision else { continue }
+            try files.removeItem(at: directory)
+        }
+    }
+
     private func revisionDirectory(for model: LocalModelDescriptor) -> URL {
         root.appending(path: "\(model.id)-\(model.revision)", directoryHint: .isDirectory)
+    }
+
+    private func verifiedRevision(in directory: URL) -> String? {
+        try? String(contentsOf: directory.appending(path: ".verified"), encoding: .utf8)
     }
 
     private static func verify(_ file: URL, artifact: LocalModelArtifact) throws {

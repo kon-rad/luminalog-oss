@@ -197,13 +197,28 @@ actor LocalModelEngine: LocalTextGenerating {
         // turns at user boundaries so an assistant response never starts the history.
         let instructions = Array(messages.prefix { $0.role == .system })
         let conversation = messages.dropFirst(instructions.count)
-        let turnStarts = conversation.indices.filter { conversation[$0].role == .user }
-        for start in turnStarts {
+        let recentTurnStarts = Array(conversation.indices.reversed().lazy
+            .filter { conversation[$0].role == .user }
+            .prefix(64))
+        // Search lengths of recent history. Every accepted candidate has been
+        // measured with the actual template, including its instructions.
+        var lower = 1
+        var upper = recentTurnStarts.count
+        var best: [LocalChatMessage]?
+        while lower <= upper {
             try Task.checkCancellation()
+            let turns = lower + (upper - lower) / 2
+            let start = recentTurnStarts[turns - 1]
             let candidate = instructions + conversation[start...]
-            if try await model.inputTokenCount(for: candidate) <= inputLimit { return candidate }
+            if try await model.inputTokenCount(for: candidate) <= inputLimit {
+                best = candidate
+                lower = turns + 1
+            } else {
+                upper = turns - 1
+            }
         }
-        throw LocalModelError.contextTooLong
+        guard let best else { throw LocalModelError.contextTooLong }
+        return best
     }
 
     private func emit(_ text: String, for id: UUID) {

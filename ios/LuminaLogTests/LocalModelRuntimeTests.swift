@@ -45,6 +45,26 @@ final class LocalModelRuntimeTests: XCTestCase {
         XCTAssertNil(outputBudget)
     }
 
+    func testLongTranscriptTokenizesOnlyABoundedRecentWindow() async throws {
+        let fixture = RuntimeFixture()
+        let instructions = LocalChatMessage(role: .system, content: "Instructions")
+        let older = (0..<2_000).flatMap { turn in
+            [
+                LocalChatMessage(role: .user, content: "Question \(turn)"),
+                .init(role: .assistant, content: "Reply \(turn)")
+            ]
+        }
+        await fixture.container.setTokensPerMessage(350)
+        let stream = try await fixture.engine.generate(
+            modelID: modelID, messages: [instructions] + older + input, maximumTokens: 384
+        )
+        _ = try await stream.collect()
+        let accepted = await fixture.container.acceptedMessages
+        let work = await fixture.container.tokenizedMessages
+        XCTAssertEqual(accepted, [instructions] + Array(older.suffix(8)) + input)
+        XCTAssertLessThan(work, 300)
+    }
+
     func testVoiceUsesItsOwnContextAndOutputBudget() async throws {
         let fixture = RuntimeFixture()
         let generator: any LocalTextGenerating = fixture.engine
@@ -197,18 +217,23 @@ private actor FixtureRuntimeContainer: LocalModelContainer, LocalModelSession {
     private(set) var outputBudget: Int?
     private var overflowMessage: String?
     private var inputTokenCount = 20
+    private var tokensPerMessage: Int?
+    private(set) var tokenizedMessages = 0
     private var blockedStream: XCTestExpectation?
     private var cleanupStart: XCTestExpectation?
     private var cleaner: CheckedContinuation<Void, Never>?
 
     func setOverflowMessage(_ message: String) { overflowMessage = message }
     func setInputTokenCount(_ count: Int) { inputTokenCount = count }
+    func setTokensPerMessage(_ count: Int) { tokensPerMessage = count }
     func blockCleanup(started: XCTestExpectation) { cleanupStart = started }
     func blockStream(started: XCTestExpectation) { blockedStream = started }
     func resumeCleanup() { cleaner?.resume(); cleaner = nil }
 
     func inputTokenCount(for messages: [LocalChatMessage]) async throws -> Int {
-        messages.contains { $0.content == overflowMessage } ? 4_097 : inputTokenCount
+        tokenizedMessages += messages.count
+        if let tokensPerMessage { return messages.count * tokensPerMessage }
+        return messages.contains { $0.content == overflowMessage } ? 4_097 : inputTokenCount
     }
 
     func makeSession(maximumTokens: Int) async throws -> any LocalModelSession {
