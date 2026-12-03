@@ -213,7 +213,7 @@ final class EntryAIGenerator {
     /// Returns a cleaned AI-generated title when the entry still carries a default
     /// date-based (or empty) title, and nil when the user already set a custom or
     /// prompt-based title.
-    static func resolvedGeneratedTitle(
+    nonisolated static func resolvedGeneratedTitle(
         currentTitle: String,
         createdAt: Date,
         promptText: String?,
@@ -234,7 +234,7 @@ final class EntryAIGenerator {
 
     /// True when `title` matches the automatic date title format for `createdAt`
     /// (for example "December 2, 2026" or "December 2, 2026 2").
-    static func isDefaultDateTitle(_ title: String, createdAt: Date) -> Bool {
+    nonisolated static func isDefaultDateTitle(_ title: String, createdAt: Date) -> Bool {
         let longBase = createdAt.formatted(date: .long, time: .omitted)
         if title == longBase { return true }
         if title.hasPrefix(longBase + " ") {

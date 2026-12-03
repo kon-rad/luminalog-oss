@@ -50,7 +50,7 @@ struct JournalListView: View {
                     content
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, AppTabBar.scrollBottomPadding)
+                .padding(.bottom, Spacing.m)
             }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Journal")

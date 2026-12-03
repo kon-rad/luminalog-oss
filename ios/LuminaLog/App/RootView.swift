@@ -259,12 +259,9 @@ struct RootView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         let isSelected = selectedTab == tab
+        let bottomMargin: CGFloat = isTabBarVisible ? AppTabBar.scrollBottomPadding : 0
         content()
-            .contentMargins(
-                .bottom,
-                isTabBarVisible ? AppTabBar.scrollBottomPadding : 0,
-                for: .scrollContent
-            )
+            .contentMargins(.bottom, bottomMargin, for: .scrollContent)
             .opacity(isSelected ? 1 : 0)
             .allowsHitTesting(isSelected)
             .accessibilityHidden(!isSelected)

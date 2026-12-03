@@ -86,7 +86,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.top, Spacing.screenMargin)
-                .padding(.bottom, AppTabBar.scrollBottomPadding)
+                .padding(.bottom, Spacing.m)
             }
             .scrollDisabled(galaxyTouched)
             .background(Color.appBackground.ignoresSafeArea())

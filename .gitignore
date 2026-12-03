@@ -57,7 +57,7 @@ build/
 # ──────────────────────────────────────────────────────────────
 # Node / TypeScript server  (server/) & landing build
 # ──────────────────────────────────────────────────────────────
-node_modules/
+node_modules
 dist/
 out/
 .next/
