@@ -14,6 +14,7 @@ enum SettingsRoute: Hashable {
     case lifeStory
     case recordings
     case speechSettings
+    case aiModels
     case messageHistory
 }
 
@@ -216,7 +217,7 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, Spacing.m)
                 .padding(.top, Spacing.s)
-                .padding(.bottom, AppTabBar.scrollBottomPadding)
+                .padding(.bottom, Spacing.m)
             }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
@@ -333,6 +334,8 @@ struct SettingsView: View {
             )
         case .speechSettings:
             ArgoSpeechSettingsView(auth: services.auth)
+        case .aiModels:
+            AIModelSettingsView(auth: services.auth, api: services.api)
         case .messageHistory:
             DailyMessagesHistoryView(repository: services.encouragements)
         }
@@ -913,6 +916,8 @@ struct SettingsView: View {
                 rowDivider
                 speechSettingsRow
                 rowDivider
+                aiModelsRow
+                rowDivider
                 subscriptionRow
                 rowDivider
                 aiConfigRow
@@ -1397,6 +1402,27 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Recordings, audio and video not yet in the cloud")
+    }
+
+    private var aiModelsRow: some View {
+        Button { navigationPath.append(SettingsRoute.aiModels) } label: {
+            HStack(spacing: Spacing.m) {
+                settingsIcon("cpu", tint: .accentWarm)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI models").font(.uiBody).foregroundStyle(Color.textPrimary)
+                    Text("Text AI provider, model and personal API key")
+                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.6))
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.aiModels")
     }
 
     private var speechSettingsRow: some View {

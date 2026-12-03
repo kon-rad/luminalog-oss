@@ -61,4 +61,18 @@ final class TodayWordsTests: XCTestCase {
         XCTAssertEqual(
             TodayWords.total(from: entries, timezone: tz, now: at(2026, 6, 10, 0, 5)), 0)
     }
+
+    func testChatUserWordsCountsOnlyTodaysUserMessagesAndExcludesAssistant() {
+        let now = at(2026, 6, 10, 15)
+        let messages = [
+            ChatMessage(role: .user, text: "one two three four", createdAt: at(2026, 6, 10, 10)),
+            ChatMessage(role: .assistant, text: "this long assistant reply should never count toward the user goal", createdAt: at(2026, 6, 10, 10, 1)),
+            ChatMessage(role: .user, text: "five six", createdAt: at(2026, 6, 10, 14)),
+            ChatMessage(role: .user, text: "yesterday words excluded", createdAt: at(2026, 6, 9, 23, 59)),
+        ]
+        XCTAssertEqual(TodayWords.chatUserWords(from: messages, timezone: tz, now: now), 6)
+
+        let entries = [entry("a", words: 100, createdAt: at(2026, 6, 10, 9))]
+        XCTAssertEqual(TodayWords.total(from: entries, chatMessages: messages, timezone: tz, now: now), 106)
+    }
 }

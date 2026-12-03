@@ -191,12 +191,14 @@ final class FirestoreJournalRepository: JournalRepository {
 
     func updateAIFields(
         id: String,
+        title: String?,
         summary: AIGeneration?,
         insights: AIGeneration?,
         prompts: AIPrompts?
     ) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
         var payload: [String: Any] = [:]
+        if let title, !title.isEmpty { payload["title"] = try cipher.sealed(title, "journals.title") }
         if let summary { payload["summary"] = try summary.firestoreData(cipher: cipher, context: "journals.summary") }
         if let insights { payload["insights"] = try insights.firestoreData(cipher: cipher, context: "journals.insights") }
         if let prompts { payload["prompts"] = try prompts.firestoreData(cipher: cipher) }

@@ -66,6 +66,10 @@ enum Model1Requests {
         let history: [Turn]
         let journalContext: String
         let focalEntry: String?
+        var now: String? = nil
+        var todayContext: String? = nil
+        var memoryContext: String? = nil
+        var recentThreads: String? = nil
 
         struct Turn: Encodable {
             let role: String
@@ -364,6 +368,94 @@ enum Model1Requests {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         return formatter
+    }
+
+    /// Compact summary of recent open threads and emotional momentum from the last
+    /// `days` days (cognitive-map spine/intent/feeling beats, falling back to entry
+    /// summaries or titles). Used to make both text chats and voice calls engaging
+    /// from the first question.
+    static func recentThreads(
+        from entries: [JournalEntry],
+        now: Date,
+        days: Int = 7,
+        limit: Int = 5,
+        maxChars: Int = 1_000,
+        timeZone: TimeZone = .current
+    ) -> String? {
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+        let recent = entries
+            .filter { $0.createdAt >= cutoff }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(limit)
+        guard !recent.isEmpty else { return nil }
+
+        let dateFmt = DateFormatter()
+        dateFmt.locale = Locale(identifier: "en_US_POSIX")
+        dateFmt.timeZone = timeZone
+        dateFmt.dateFormat = "yyyy-MM-dd"
+
+        var lines: [String] = []
+        var totalChars = 0
+        for entry in recent {
+            let dateStr = dateFmt.string(from: entry.createdAt)
+            let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = title.isEmpty ? "Untitled" : title
+
+            let snippet: String
+            if let beats = entry.cognitiveMap?.map.drawnBeats, !beats.isEmpty {
+                let prioritized = beats.sorted { a, b in
+                    func priority(_ beat: Beat) -> Int {
+                        if beat.isSpine { return 0 }
+                        if beat.kind == .intent { return 1 }
+                        if beat.kind == .feeling { return 2 }
+                        return 3
+                    }
+                    return priority(a) < priority(b)
+                }
+                snippet = prioritized.prefix(3).map(\.text).joined(separator: "; ")
+            } else if let summary = entry.summary?.text.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+                snippet = summary
+            } else {
+                let trimmed = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                snippet = String(trimmed.prefix(120))
+            }
+
+            let line = "- \(dateStr) (\(label)): \(snippet)"
+            if totalChars + line.count + 1 > maxChars, !lines.isEmpty { break }
+            lines.append(line)
+            totalChars += line.count + 1
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// Projects decrypted chats and voice calls into searchable `JournalEntry`
+    /// records keyed by `"chat:<id>"` so semantic chunk retrieval resolves past
+    /// conversations alongside journal entries without duplicating RAG code.
+    static func chatSearchEntries(
+        from chats: [(Chat, [ChatMessage])],
+        excludingChatId: String? = nil
+    ) -> [JournalEntry] {
+        chats.compactMap { chat, messages in
+            if let excludingChatId, chat.id == excludingChatId { return nil }
+            let hasUserTurn = messages.contains {
+                $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            guard hasUserTurn else { return nil }
+            let formatted = IndexingChatRepository.formatForIndexing(messages)
+            guard !formatted.isEmpty else { return nil }
+            let defaultTitle = chat.kind == .voice ? "Voice call" : "Text chat"
+            let title = chat.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultTitle : chat.title
+            return JournalEntry(
+                id: IndexingChatRepository.vectorId(for: chat.id),
+                userId: chat.userId,
+                type: chat.kind == .voice ? .voice : .text,
+                title: title,
+                createdAt: chat.createdAt,
+                content: formatted,
+                wordCount: WordCount.of(formatted)
+            )
+        }
     }
 
     /// `yyyy-MM-dd` in UTC — matches the server's `indexedAt.slice(0, 10)` shape.

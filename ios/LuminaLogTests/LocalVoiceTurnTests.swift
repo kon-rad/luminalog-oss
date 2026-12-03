@@ -239,4 +239,38 @@ final class LocalVoiceTurnTests: XCTestCase {
         let stamp = VoiceCallClock.localNowStamp(date, timeZone: TimeZone(identifier: "UTC")!)
         XCTAssertEqual(stamp, "2026-07-14 03:33 GMT")
     }
+
+    func testOpeningTurnEncodesIsOpeningAndRecentThreads() throws {
+        let context = VoiceCallContext(
+            name: "Konrad", bio: "", profile: [:], todayContext: "TODAY",
+            ragContext: "RAG", focalEntry: nil, memoryContext: "MEM",
+            recentThreads: "- 2026-12-01 (Launch): ship v1.1"
+        )
+        let request = VoiceTurnRequest(
+            chatId: "c1", message: "", history: [], context: context,
+            ragContext: "", now: "2026-12-02 22:00 MYT", isOpening: true
+        )
+        let json = try encoded(request)
+        XCTAssertEqual(json["isOpening"] as? Bool, true)
+        XCTAssertEqual(json["message"] as? String, "")
+        XCTAssertEqual(json["recentThreads"] as? String, "- 2026-12-01 (Launch): ship v1.1")
+    }
+
+    func testChatSearchEntriesProjectsChatsWithPrefixedIdsAndSkipsCurrent() {
+        let now = Date(timeIntervalSince1970: 1_784_000_000)
+        let voiceChat = Chat(id: "v1", userId: "u1", kind: .voice, title: "Morning walk", createdAt: now, lastMessageAt: now)
+        let currentChat = Chat(id: "c2", userId: "u1", kind: .text, title: "Current", createdAt: now, lastMessageAt: now)
+        let msgs = [
+            ChatMessage(role: .assistant, text: "Hey!", createdAt: now),
+            ChatMessage(role: .user, text: "Thinking about Tokyo.", createdAt: now.addingTimeInterval(5)),
+        ]
+        let projected = Model1Requests.chatSearchEntries(
+            from: [(voiceChat, msgs), (currentChat, msgs)],
+            excludingChatId: "c2"
+        )
+        XCTAssertEqual(projected.count, 1)
+        XCTAssertEqual(projected[0].id, "chat:v1")
+        XCTAssertEqual(projected[0].type, .voice)
+        XCTAssertTrue(projected[0].content.contains("User: Thinking about Tokyo."))
+    }
 }

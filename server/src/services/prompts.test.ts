@@ -35,6 +35,21 @@ describe('PROMPTS.chatSystem', () => {
     const p = PROMPTS.chatSystem('Ada', 'bio', {}, '')
     expect(p).not.toContain('USER PROFILE:')
   })
+
+  it('includes memory, today entries, recent threads, and current date/time when provided', () => {
+    const p = PROMPTS.chatSystem(
+      'Ada', 'bio', {}, 'Past entry', 'Focal entry',
+      '2026-12-02 22:00 MYT', 'Today entry', '- goal: Ship Argo', '- 2026-12-01: launch scope',
+    )
+    expect(p).toContain('CURRENT DATE & TIME: 2026-12-02 22:00 MYT')
+    expect(p).toContain('WHAT YOU REMEMBER ABOUT THEIR LIFE')
+    expect(p).toContain('- goal: Ship Argo')
+    expect(p).toContain("TODAY'S JOURNAL ENTRIES")
+    expect(p).toContain('Today entry')
+    expect(p).toContain('RECENT OPEN THREADS & MOMENTUM')
+    expect(p).toContain('- 2026-12-01: launch scope')
+    expect(p).not.toContain('\u2014')
+  })
 })
 
 describe('PROMPTS.voiceChat', () => {
@@ -58,6 +73,17 @@ describe('PROMPTS.voiceChat', () => {
 
   it('omits the memory block when memory is absent', () => {
     expect(PROMPTS.voiceChat('Ada', 'bio', {}, '')).not.toContain('WHAT YOU REMEMBER')
+  })
+
+  it('renders opening turn instructions and recent threads when isOpening is true', () => {
+    const p = PROMPTS.voiceChat(
+      'Ada', 'bio', {}, '', undefined, '2026-12-02 22:00 MYT',
+      undefined, '- goal: Ship Argo', '- 2026-12-01: launch scope', true,
+    )
+    expect(p).toContain('RECENT OPEN THREADS & MOMENTUM')
+    expect(p).toContain('OPENING TURN:')
+    expect(p).toContain('one of the recent open threads above')
+    expect(p).not.toContain('\u2014')
   })
 })
 

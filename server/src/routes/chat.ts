@@ -27,11 +27,12 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       bio?: string; name?: string; profile?: ProfileFields
       history?: Array<{ role?: string; content?: string }>
       journalContext?: string; focalEntry?: string
+      now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
     }
 
     // Zero-knowledge: the client sends every piece of context as PLAINTEXT (bio,
     // profile, chat history, the client-side RAG `journalContext`, and any focal
-    // entry). The server NEVER decrypts — it builds the prompt and streams the reply;
+    // entry). The server NEVER decrypts: it builds the prompt and streams the reply;
     // the client persists + re-encrypts the messages itself.
     if (!Array.isArray(body.history)) {
       res.status(400).json({ error: 'Missing client context (history)' })
@@ -46,8 +47,14 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     }))
     const journalContext = body.journalContext ?? ''
     const focalEntry = body.focalEntry || undefined
+    const now = body.now || undefined
+    const todayContext = body.todayContext || undefined
+    const memoryContext = body.memoryContext || undefined
+    const recentThreads = body.recentThreads || undefined
 
-    const systemPrompt = PROMPTS.chatSystem(name, bio, profile, journalContext, focalEntry)
+    const systemPrompt = PROMPTS.chatSystem(
+      name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
+    )
     const messages = [
       { role: 'system', content: systemPrompt },
       ...history,

@@ -85,8 +85,15 @@ final class EntryAIGenerator {
             // ~30s assertion can't cover is caught by the next launch sweep.
             try await backgroundActivity.run("entry-ai-generation") {
                 let bundle = try await self.ai.generateEntryAI(journalId: entryID)
+                let resolvedTitle = Self.resolvedGeneratedTitle(
+                    currentTitle: entry.title,
+                    createdAt: entry.createdAt,
+                    promptText: entry.promptText,
+                    generatedTitle: bundle.title
+                )
                 try await self.journals.updateAIFields(
                     id: entryID,
+                    title: resolvedTitle,
                     summary: bundle.summary,
                     insights: bundle.insights,
                     prompts: bundle.prompts
@@ -201,6 +208,44 @@ final class EntryAIGenerator {
         entry.summary == nil
             || (entry.insights?.text.isEmpty ?? true)
             || (entry.prompts?.items.isEmpty ?? true)
+    }
+
+    /// Returns a cleaned AI-generated title when the entry still carries a default
+    /// date-based (or empty) title, and nil when the user already set a custom or
+    /// prompt-based title.
+    static func resolvedGeneratedTitle(
+        currentTitle: String,
+        createdAt: Date,
+        promptText: String?,
+        generatedTitle: String?
+    ) -> String? {
+        guard promptText == nil else { return nil }
+        guard let candidate = generatedTitle?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !candidate.isEmpty
+        else { return nil }
+        let trimmedCurrent = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedCurrent.isEmpty || isDefaultDateTitle(trimmedCurrent, createdAt: createdAt) else {
+            return nil
+        }
+        guard candidate.count > 80 else { return candidate }
+        return String(candidate.prefix(79)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// True when `title` matches the automatic date title format for `createdAt`
+    /// (for example "December 2, 2026" or "December 2, 2026 2").
+    static func isDefaultDateTitle(_ title: String, createdAt: Date) -> Bool {
+        let longBase = createdAt.formatted(date: .long, time: .omitted)
+        if title == longBase { return true }
+        if title.hasPrefix(longBase + " ") {
+            let suffix = title.dropFirst(longBase.count + 1)
+            if !suffix.isEmpty, suffix.allSatisfy(\.isNumber) {
+                return true
+            }
+        }
+        let abbrevDateTime = createdAt.formatted(date: .abbreviated, time: .shortened)
+        if title == abbrevDateTime { return true }
+        return false
     }
 
     /// First value emitted by a stream, then let it terminate.

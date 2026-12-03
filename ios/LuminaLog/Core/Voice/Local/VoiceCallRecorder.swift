@@ -2,21 +2,37 @@ import AVFoundation
 import Foundation
 import OSLog
 
-/// Instantaneous normalized audio levels (0...1) from the call's microphone
-/// and assistant playback streams.
+/// Instantaneous normalized audio levels (0...1) and downsampled signed PCM
+/// waveforms (-1...1) from the call's microphone and assistant playback streams.
 struct VoiceAudioLevels: Equatable, Sendable {
     let mic: Float
     let playback: Float
+    let micWaveform: [Float]
+    let playbackWaveform: [Float]
+
+    init(
+        mic: Float,
+        playback: Float,
+        micWaveform: [Float] = [],
+        playbackWaveform: [Float] = []
+    ) {
+        self.mic = mic
+        self.playback = playback
+        self.micWaveform = micWaveform
+        self.playbackWaveform = playbackWaveform
+    }
 
     static let zero = VoiceAudioLevels(mic: 0, playback: 0)
 }
 
-/// Pure perceptual loudness meter for Float32 PCM buffers.
+/// Pure perceptual loudness meter and real-time waveform downsampler for Float32 PCM buffers.
 enum VoiceAudioMeter {
     /// dBFS floor mapped to 0.0 (silence / room noise).
     static let floorDB: Float = -50
     /// dBFS ceiling mapped to 1.0 (loud speech).
     static let ceilingDB: Float = -6
+    /// Default number of waveform points emitted per metering frame.
+    static let defaultWaveformPoints = 64
 
     /// Computes a normalized 0...1 perceptual loudness level from Float32 PCM samples.
     static func normalizedLevel(for samples: UnsafeBufferPointer<Float>) -> Float {
@@ -35,6 +51,52 @@ enum VoiceAudioMeter {
 
     static func normalizedLevel(for samples: [Float]) -> Float {
         samples.withUnsafeBufferPointer { normalizedLevel(for: $0) }
+    }
+
+    /// Downsamples a Float32 PCM buffer into `count` signed waveform points in `-1...1`.
+    /// Uses the signed peak (largest magnitude sample, preserving sign) in each bin
+    /// so speech transients and voice pitch contours stay crisp, with a soft noise
+    /// gate so room silence renders flat.
+    static func downsampleWaveform(
+        for samples: UnsafeBufferPointer<Float>,
+        count: Int = defaultWaveformPoints
+    ) -> [Float] {
+        guard count > 0 else { return [] }
+        guard !samples.isEmpty else { return Array(repeating: 0, count: count) }
+
+        var sumSquares: Float = 0
+        for sample in samples {
+            sumSquares += sample * sample
+        }
+        let rms = sqrt(sumSquares / Float(samples.count))
+        // Noise gate (~-48 dBFS) keeps background hiss from jittering the line.
+        guard rms >= 0.004 else { return Array(repeating: 0, count: count) }
+
+        // Dynamic perceptual gain: boosts quiet speech while soft-limiting loud peaks.
+        let gain: Float = 4.2
+        var result = [Float](repeating: 0, count: count)
+        let total = samples.count
+        for bin in 0..<count {
+            let start = (bin * total) / count
+            let end = max(start + 1, ((bin + 1) * total) / count)
+            let clampedEnd = min(end, total)
+            var peak: Float = 0
+            var peakAbs: Float = 0
+            for idx in start..<clampedEnd {
+                let value = samples[idx]
+                let magnitude = abs(value)
+                if magnitude > peakAbs {
+                    peakAbs = magnitude
+                    peak = value
+                }
+            }
+            result[bin] = tanh(peak * gain)
+        }
+        return result
+    }
+
+    static func downsampleWaveform(for samples: [Float], count: Int = defaultWaveformPoints) -> [Float] {
+        samples.withUnsafeBufferPointer { downsampleWaveform(for: $0, count: count) }
     }
 }
 

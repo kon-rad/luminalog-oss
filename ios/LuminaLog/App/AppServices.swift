@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseAuth
 import ReownAppKit
 import UIKit
 
@@ -170,7 +171,7 @@ final class AppServices: ObservableObject {
         self.eoaKeyEnroller = eoaKeyEnroller
         self.inboxService = inboxService
         self.infoAnswerDrafter = infoAnswerDrafter
-        self.dailyGoalReconciler = DailyGoalReconciler(journals: journals, profiles: profiles)
+        self.dailyGoalReconciler = DailyGoalReconciler(journals: journals, profiles: profiles, chats: chats)
         (ai as? ProxyAIService)?.mirrorFocalProvider = { [encouragements] id in
             guard let message = try? await encouragements.message(id: id) else { return nil }
             let inputs = try? await encouragements.inputs(forDateKey: EncouragementIds.dateKeyPrefix(id))
@@ -232,7 +233,8 @@ final class AppServices: ObservableObject {
     static func live() -> AppServices {
         let api = ProxyAPIClient(
             baseURL: AppConfig.proxyBaseURL,
-            tokenProvider: FirebaseTokenProvider()
+            tokenProvider: FirebaseTokenProvider(),
+            modelSettings: AIModelSettingsStore(currentUserID: { Auth.auth().currentUser?.uid })
         )
         // Reown (WalletConnect) must be configured exactly once, before any
         // `LiveWalletConnectService` instance touches `AppKit.instance` (a
@@ -302,7 +304,7 @@ final class AppServices: ObservableObject {
         let dailyReports = FirestoreDailyReportRepository(auth: auth, keys: keys)
         let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
-        let chats = FirestoreChatRepository(auth: auth, keys: keys)
+        let baseChats = FirestoreChatRepository(auth: auth, keys: keys)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -310,9 +312,10 @@ final class AppServices: ObservableObject {
         // only vectors + metadata persist server-side. No embedding model is ever
         // downloaded to the device.
         let coordinator: SemanticIndexCoordinating = ServerSemanticIndex(rag: RagService(api: api))
-        // Lifecycle hooks: create/edit → index, delete → remove (gated on
+        // Lifecycle hooks: create/edit -> index, delete -> remove (gated on
         // `DevFlags.aiModel1`, fire-and-forget).
         let journals = IndexingJournalRepository(base: baseJournals, coordinator: coordinator)
+        let chats = IndexingChatRepository(base: baseChats, coordinator: coordinator)
 
         // Model-1 (zero-knowledge) collaborators are injected so, when
         // `DevFlags.aiModel1` is ON, the AI service can gather PLAINTEXT context

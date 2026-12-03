@@ -43,9 +43,12 @@ const VOICE_FETCH_BACKOFF_MS = 150
 
 const MAX_HISTORY_MESSAGES = 40
 
+const OPENING_TRIGGER = 'Start the voice call now with a brief, warm, context-aware opening question.'
+
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
-  message: z.string().min(1).max(8_000),
+  message: z.string().max(8_000).optional().default(''),
+  isOpening: z.boolean().optional().default(false),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))
     .optional()
@@ -56,6 +59,7 @@ const BODY_SCHEMA = z.object({
   todayContext: z.string().optional().default(''),
   ragContext: z.string().optional().default(''),
   memoryContext: z.string().optional().default(''),
+  recentThreads: z.string().optional().default(''),
   focalEntry: z.string().optional().default(''),
   now: z.string().optional().default(''),
   interview: z
@@ -65,6 +69,8 @@ const BODY_SCHEMA = z.object({
       resumed: z.boolean().optional().default(false),
     })
     .optional(),
+}).refine((data) => data.isOpening || data.message.length > 0, {
+  message: 'message is required when isOpening is false',
 })
 
 /**
@@ -129,11 +135,14 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         body.now || undefined,
         body.todayContext || undefined,
         body.memoryContext || undefined,
+        body.recentThreads || undefined,
+        body.isOpening,
       )
     }
+    const userMessage = body.isOpening && !body.message.trim() ? OPENING_TRIGGER : body.message
     const turns = mergeConsecutiveRoles([
       ...body.history.slice(-MAX_HISTORY_MESSAGES),
-      { role: 'user', content: body.message },
+      { role: 'user', content: userMessage },
     ])
     const messages = [{ role: 'system', content: systemPrompt }, ...turns]
 

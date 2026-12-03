@@ -164,13 +164,17 @@ struct EntryMemoriesListView: View {
     @EnvironmentObject private var services: AppServices
 
     var body: some View {
-        Group {
+        ZStack {
+            Color.appBackground
+                .ignoresSafeArea()
+
             if items.isEmpty {
                 EmptyStateView(
                     systemImage: title == "Facts" ? "doc.text" : "sparkles",
                     title: "No \(title.lowercased()) yet",
                     message: "No \(title.lowercased()) have been extracted from \"\(entryTitle)\" yet."
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(items) { fact in
@@ -185,10 +189,8 @@ struct EntryMemoriesListView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
             }
         }
-        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: UserFactsRoute.self) { route in

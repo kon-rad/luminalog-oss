@@ -100,6 +100,7 @@ final class ProxyAIService: AIService {
     }
 
     private struct EntryAIResponse: Decodable {
+        let title: String?
         let summary: String
         let insights: String
         let prompts: [String]
@@ -227,6 +228,7 @@ final class ProxyAIService: AIService {
         let at = response.generatedAt ?? Date()
         let model = response.model ?? ""
         return EntryAIBundle(
+            title: response.title,
             summary: AIGeneration(text: response.summary, generatedAt: at, model: model),
             insights: AIGeneration(text: response.insights, generatedAt: at, model: model),
             prompts: AIPrompts(items: response.prompts, generatedAt: at, model: model)
@@ -734,10 +736,29 @@ final class ProxyAIService: AIService {
         let ragQuery = String("\(message) \(assistantContext)".suffix(2000))
 
         let entries = (try? await journals.fetchAllEntries()) ?? []
-        // Server semantic search (chunk-level) with keyword fallback; `coordinator`
-        // is nil only in mocks.
+        let chatCorpus = await loadChatSearchCorpus(chats: chats, excludingChatId: chatId)
+        let searchableCorpus = entries + chatCorpus
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let todays = entries
+            .filter { calendar.isDateInToday($0.createdAt) }
+            .sorted { $0.createdAt > $1.createdAt }
+        let todayContext = Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal)
+        let recentThreads = Model1Requests.recentThreads(from: entries, now: now())
+
+        // Memory context (user facts) with the same fail-soft budget as voice calls.
+        let memoryProvider = memoryContextProvider
+        let memoryContext = await Self.withBudget(
+            seconds: Self.voiceRagBudgetSeconds, fallback: nil
+        ) {
+            await memoryProvider?()
+        }
+
+        // Server semantic search (chunk-level) with keyword fallback over journal entries
+        // and past chats/calls; `coordinator` is nil only in mocks.
         let journalContext = await Model1Requests.journalContext(
-            from: entries, query: ragQuery, now: now(), searcher: coordinator
+            from: searchableCorpus, query: ragQuery, now: now(), searcher: coordinator
         )
 
         // Focal context: the Mirror reflection or the entry this chat was launched from.
@@ -757,8 +778,31 @@ final class ProxyAIService: AIService {
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             history: history,
             journalContext: journalContext,
-            focalEntry: focalEntry
+            focalEntry: focalEntry,
+            now: VoiceCallClock.localNowStamp(now()),
+            todayContext: todayContext.isEmpty ? nil : todayContext,
+            memoryContext: memoryContext,
+            recentThreads: recentThreads
         )
+    }
+
+    /// Loads decrypted past chats and voice calls as searchable RAG records (best-effort).
+    private func loadChatSearchCorpus(
+        chats: ChatRepository?,
+        excludingChatId: String? = nil,
+        limit: Int = 25
+    ) async -> [JournalEntry] {
+        guard let chats else { return [] }
+        let allChats = (try? await chats.fetchAllChatsWithSource().chats) ?? []
+        let recentChats = allChats.prefix(limit)
+        var pairs: [(Chat, [ChatMessage])] = []
+        pairs.reserveCapacity(recentChats.count)
+        for chat in recentChats {
+            if let excludingChatId, chat.id == excludingChatId { continue }
+            let msgs = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
+            pairs.append((chat, msgs))
+        }
+        return Model1Requests.chatSearchEntries(from: pairs, excludingChatId: excludingChatId)
     }
 
     /// Seconds allotted to the PAST-entries semantic search (`coordinator.search`, a
@@ -807,12 +851,16 @@ final class ProxyAIService: AIService {
             .filter { calendar.isDateInToday($0.createdAt) }
             .sorted { $0.createdAt > $1.createdAt }
         let todayContext = Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal)
+        let recentThreads = Model1Requests.recentThreads(from: entries, now: now())
 
-        // RAG retrieves only PAST entries (today's are already included above, so they are
-        // never dropped by top-K ranking) — matched on the focal entry if launched from
-        // one, else the most recent entries.
+        // RAG retrieves only PAST entries + past chats/calls (today's entries are already
+        // included above, so they are never dropped by top-K ranking).
         let todayIds = Set(todays.map(\.id))
         let pastEntries = entries.filter { !todayIds.contains($0.id) }
+        let chatCorpus = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: []) {
+            await self.loadChatSearchCorpus(chats: self.chats, excludingChatId: chatId)
+        }
+        let searchablePast = pastEntries + chatCorpus
         let recentText = entries
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(3)
@@ -821,7 +869,7 @@ final class ProxyAIService: AIService {
         let ragQuery = String((mirrorFocal ?? focal?.content ?? recentText).suffix(2000))
         let ranked = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: []) {
             await Model1Requests.rankedEntries(
-                from: pastEntries, query: ragQuery, now: self.now(), searcher: self.coordinator
+                from: searchablePast, query: ragQuery, now: self.now(), searcher: self.coordinator
             )
         }
         // Local timestamp + type per block so the assistant can reason about when/how each
@@ -835,15 +883,16 @@ final class ProxyAIService: AIService {
             todayContext: todayContext,
             ragContext: ragContext,
             focalEntry: mirrorFocal ?? focal?.content,
-            memoryContext: memoryContext
+            memoryContext: memoryContext,
+            recentThreads: recentThreads
         )
     }
 
     /// Per-turn retrieval for a local voice call. Semantic search over PAST entries
-    /// (today's are already in the call-start context), formatted on device from the
-    /// matched chunks. The whole step, including the local entry fetch, is bounded to
-    /// `voiceRagBudgetSeconds`: a slow or cold search costs the turn its extra context,
-    /// never its reply.
+    /// and past chats/calls (today's are already in the call-start context), formatted
+    /// on device from the matched chunks. The whole step, including the local entry
+    /// fetch, is bounded to `voiceRagBudgetSeconds`: a slow or cold search costs the
+    /// turn its extra context, never its reply.
     func voiceTurnContext(query: String) async -> String {
         guard DevFlags.aiModel1, let journals else { return "" }
         return await Self.withBudget(
@@ -854,8 +903,9 @@ final class ProxyAIService: AIService {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = .current
             let past = entries.filter { !calendar.isDateInToday($0.createdAt) }
+            let chatCorpus = await self.loadChatSearchCorpus(chats: self.chats)
             return await Model1Requests.journalContext(
-                from: past, query: query, now: self.now(), searcher: self.coordinator
+                from: past + chatCorpus, query: query, now: self.now(), searcher: self.coordinator
             )
         }
     }

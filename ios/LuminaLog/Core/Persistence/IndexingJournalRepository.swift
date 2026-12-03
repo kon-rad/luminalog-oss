@@ -104,11 +104,12 @@ final class IndexingJournalRepository: JournalRepository {
     /// AI fields don't change the user's searchable text, so no re-index.
     func updateAIFields(
         id: String,
+        title: String?,
         summary: AIGeneration?,
         insights: AIGeneration?,
         prompts: AIPrompts?
     ) async throws {
-        try await base.updateAIFields(id: id, summary: summary, insights: insights, prompts: prompts)
+        try await base.updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
     }
 
     /// Pass-through: a cognitive map is derived from content already indexed, so

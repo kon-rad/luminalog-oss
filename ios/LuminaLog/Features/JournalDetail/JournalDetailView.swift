@@ -151,10 +151,8 @@ struct JournalDetailView: View {
                         // reader at the bottom of every tab once they scroll to the end.
                         ColophonEndpiece()
                             .padding(.top, Spacing.l)
+                            .padding(.bottom, Spacing.m)
                     }
-                    // Standard clearance so the root tab bar (and its raised "+")
-                    // never overlaps the colophon when scrolled to the end.
-                    .padding(.bottom, AppTabBar.scrollBottomPadding)
                 }
             }
         }
@@ -241,35 +239,22 @@ struct JournalDetailView: View {
     }
 
     private func titleHeader(_ entry: JournalEntry) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(spacing: Spacing.xs) {
-                Text(entry.title)
-                    .font(.journalDetailTitle)
-                    .foregroundStyle(Color.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: Spacing.xs)
-                if let onStartJournalChat {
-                    journalChatButton(
-                        entry: entry, kind: .text, systemImage: "bubble.left",
-                        label: "Chat about this entry", action: onStartJournalChat
-                    )
-                    journalChatButton(
-                        entry: entry, kind: .voice, systemImage: "phone.fill",
-                        label: "Call about this entry", action: onStartJournalChat
-                    )
-                }
-            }
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                Spacer(minLength: Spacing.s)
-                Text(wordCountLabel(entry.wordCount))
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                    .accessibilityLabel("\(entry.wordCount) words")
+        HStack(spacing: Spacing.xs) {
+            Text(entry.title)
+                .font(.journalDetailTitle)
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: Spacing.xs)
+            if let onStartJournalChat {
+                journalChatButton(
+                    entry: entry, kind: .text, systemImage: "bubble.left",
+                    label: "Chat about this entry", action: onStartJournalChat
+                )
+                journalChatButton(
+                    entry: entry, kind: .voice, systemImage: "phone.fill",
+                    label: "Call about this entry", action: onStartJournalChat
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,10 +280,6 @@ struct JournalDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private func wordCountLabel(_ count: Int) -> String {
-        count == 1 ? "1 word" : "\(count) words"
     }
 
     // MARK: - Main tab

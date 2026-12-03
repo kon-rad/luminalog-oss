@@ -1,4 +1,4 @@
-import { apiPost } from '@/lib/api/client'
+import { apiGet, apiPost } from '@/lib/api/client'
 import { JournalType } from '@/lib/firestore/models'
 
 // Typed browser client for the M3 AI/RAG same-origin proxy routes (design §2/§3
@@ -62,4 +62,14 @@ export function searchKeyword(query: string): Promise<{ results: SearchResult[] 
 export function searchSemantic(query: string): Promise<{ results: SearchResult[] }> {
   const trimmed = assertValidQuery(query)
   return apiPost('/api/rag/search/semantic', { query: trimmed })
+}
+
+export type AIModelsResponse = { models: { id: string; privacy?: string }[]; provider: string }
+export async function fetchAIModels(): Promise<AIModelsResponse> {
+  const result = await apiGet<AIModelsResponse>('/api/ai/models')
+  if (!result || typeof result.provider !== 'string' || !Array.isArray(result.models) ||
+      result.models.some(model => !model || typeof model.id !== 'string')) {
+    throw new Error('The provider returned an invalid model list. Enter a model ID manually.')
+  }
+  return result
 }

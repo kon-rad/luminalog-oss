@@ -83,6 +83,24 @@ enum VoiceTurnText {
         "i", "see", "got", "it", "good", "great", "fine", "well", "so", "and",
     ]
 
+    /// Cleans LLM output for on-device TTS: strips markdown markers, replaces
+    /// dashes with natural pauses, collapses whitespace, and returns "" when no
+    /// speakable characters remain (so punctuation-only fragments never crash TTS).
+    static func sanitizeForSpeech(_ text: String) -> String {
+        var s = text
+        s = s.replacingOccurrences(of: "```", with: " ")
+        s = s.replacingOccurrences(of: "**", with: "")
+        s = s.replacingOccurrences(of: "__", with: "")
+        s = s.replacingOccurrences(of: "`", with: "")
+        s = s.replacingOccurrences(of: "*", with: "")
+        s = s.replacingOccurrences(of: "#", with: "")
+        s = s.replacingOccurrences(of: "\u{2014}", with: ", ")
+        s = s.replacingOccurrences(of: "\u{2013}", with: ", ")
+        let collapsed = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard collapsed.contains(where: { $0.isLetter || $0.isNumber }) else { return "" }
+        return collapsed
+    }
+
     /// True when a turn is pure backchannel ("yeah", "mhm", "got it") and so cannot
     /// usefully drive retrieval. Same conservative rule as the server's
     /// `isBackchannel` (ADR-0109): at most 3 words, every one of them filler.
@@ -108,12 +126,14 @@ struct VoiceTurnRequest: Encodable, Equatable {
     let chatId: String
     let message: String
     let history: [Turn]
+    var isOpening: Bool?
     var name: String?
     var bio: String?
     var profile: [String: String]?
     var todayContext: String?
     var ragContext: String?
     var memoryContext: String?
+    var recentThreads: String?
     var focalEntry: String?
     var now: String?
     /// Present when the turn belongs to a Life Story Interview sitting.
@@ -135,6 +155,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
         context: VoiceCallContext?,
         ragContext: String,
         now: String,
+        isOpening: Bool = false,
         interview: Interview? = nil
     ) {
         self.chatId = chatId
@@ -142,6 +163,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.history = history.suffix(Self.historyLimit).map {
             Turn(role: $0.role == .assistant ? "assistant" : "user", content: $0.text)
         }
+        self.isOpening = isOpening ? true : nil
         self.name = context?.name
         self.now = now
         self.interview = interview
@@ -152,6 +174,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.profile = context?.profile
         self.todayContext = context?.todayContext
         self.memoryContext = context?.memoryContext
+        self.recentThreads = context?.recentThreads
         self.focalEntry = context?.focalEntry
         // Per-turn retrieval wins; fall back to the call-start retrieval when the
         // turn has none (backchannel, slow search, empty index).

@@ -1,4 +1,5 @@
 import { auth } from '../firebase'
+import { aiRequestHeaders } from '@/lib/ai/settings'
 
 // Browser fetch wrapper for the same-origin proxy routes (app/api/**/route.ts).
 // Attaches the signed-in user's Firebase ID token as a Bearer header and
@@ -12,7 +13,9 @@ import { auth } from '../firebase'
 async function getIdToken(forceRefresh: boolean): Promise<string> {
   const user = auth.currentUser
   if (!user) throw new Error('apiPost: no signed-in user')
-  return user.getIdToken(forceRefresh)
+  const token = await user.getIdToken(forceRefresh)
+  if (auth.currentUser?.uid !== user.uid) throw new Error('Account changed. Please retry.')
+  return token
 }
 
 /**
@@ -39,12 +42,16 @@ export function isProRequired(e: unknown): e is ProRequiredError {
   return e instanceof ProRequiredError || (e as { name?: string })?.name === 'ProRequiredError'
 }
 
+export function textAIHeaders(path: string): Record<string, string> {
+  return aiRequestHeaders(path, auth.currentUser?.uid ?? null)
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 function doFetch(method: Method, path: string, token: string, body?: unknown): Promise<Response> {
   const init: RequestInit = {
     method,
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, ...textAIHeaders(path) },
   }
   if (body !== undefined) {
     init.headers = { ...init.headers, 'content-type': 'application/json' }
@@ -56,9 +63,11 @@ function doFetch(method: Method, path: string, token: string, body?: unknown): P
 /** Issue an authed request to a same-origin proxy route, retrying once with a
  * force-refreshed token on a 401 (matches iOS ProxyAPIClient). */
 async function requestRaw(method: Method, path: string, body?: unknown): Promise<Response> {
+  const uid = auth.currentUser?.uid
   const token = await getIdToken(false)
   let res = await doFetch(method, path, token, body)
   if (res.status === 401) {
+    if (auth.currentUser?.uid !== uid) throw new Error('Account changed. Please retry.')
     const refreshed = await getIdToken(true)
     res = await doFetch(method, path, refreshed, body)
   }
@@ -70,6 +79,7 @@ async function requestJson<T>(method: Method, path: string, body?: unknown): Pro
   // 402 is never retried: a fresh token cannot fix "you have not paid".
   if (res.status === 402) throw new ProRequiredError(path)
   if (!res.ok) {
+    if (path.startsWith('/api/ai/')) throw new Error(`AI request failed (${res.status}). Check your provider settings.`)
     const text = await res.text()
     throw new Error(`api ${method} ${path} failed: ${res.status} ${text}`)
   }

@@ -67,9 +67,10 @@ protocol JournalRepository: AnyObject {
 
     /// Updates ONLY the provided non-nil AI fields on an existing entry.
     /// Throws `JournalRepositoryError.entryNotFound` if the document does
-    /// not exist — it must NEVER recreate a deleted entry.
+    /// not exist: it must NEVER recreate a deleted entry.
     func updateAIFields(
         id: String,
+        title: String?,
         summary: AIGeneration?,
         insights: AIGeneration?,
         prompts: AIPrompts?
@@ -120,5 +121,14 @@ protocol JournalRepository: AnyObject {
 extension JournalRepository {
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool) {
         (try await fetchAllEntries(), false)
+    }
+
+    func updateAIFields(
+        id: String,
+        summary: AIGeneration?,
+        insights: AIGeneration?,
+        prompts: AIPrompts?
+    ) async throws {
+        try await updateAIFields(id: id, title: nil, summary: summary, insights: insights, prompts: prompts)
     }
 }
