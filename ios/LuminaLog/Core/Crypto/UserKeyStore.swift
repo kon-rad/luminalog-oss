@@ -27,6 +27,9 @@ final class UserKeyStore {
 
     private let provider: KeyProvider
     private let secrets: SecretStore
+    private(set) var generation = UUID()
+    private var loadingUserID: String?
+    private(set) var ownerID: String?
     private var cachedCipher: FieldCipher?
     private var cachedKey: SymmetricKey?
 
@@ -45,18 +48,29 @@ final class UserKeyStore {
     /// already in the Keychain. Idempotent.
     @discardableResult
     func loadCipher(userId: String) async throws -> FieldCipher {
-        if let cachedCipher { return cachedCipher }
+        if ownerID == userId, let cachedCipher { return cachedCipher }
+        if loadingUserID != userId {
+            generation = UUID()
+            ownerID = nil
+            cachedCipher = nil
+            cachedKey = nil
+            loadingUserID = userId
+        }
+        let request = generation
 
         let account = Self.account(for: userId)
         let raw: Data
-        if let stored = secrets.data(for: account) {
+        let stored = secrets.data(for: account)
+        if let stored {
             raw = stored
         } else {
             raw = try await provider.fetchDataKey(userId: userId)
-            secrets.set(raw, for: account)
+            guard generation == request else { throw CancellationError() }
         }
         guard raw.count == 32 else { throw UserKeyStoreError.invalidKeyLength }
 
+        if stored == nil { secrets.set(raw, for: account) }
+        ownerID = userId
         let symmetricKey = SymmetricKey(data: raw)
         let cipher = FieldCipher(key: symmetricKey)
         cachedCipher = cipher
@@ -73,6 +87,9 @@ final class UserKeyStore {
     /// verified — installing first would let the user encrypt data with a key
     /// that has no durable backup.
     func install(dek: SymmetricKey, userId: String) {
+        generation = UUID()
+        loadingUserID = userId
+        ownerID = userId
         secrets.set(dek.rawData, for: Self.account(for: userId))
         cachedKey = dek
         cachedCipher = FieldCipher(key: dek)
@@ -80,8 +97,13 @@ final class UserKeyStore {
 
     /// Clear the in-memory cipher and the stored key for the user.
     func signOut(userId: String) {
-        cachedCipher = nil
-        cachedKey = nil
+        if loadingUserID == userId || ownerID == userId {
+            generation = UUID()
+            loadingUserID = nil
+            ownerID = nil
+            cachedCipher = nil
+            cachedKey = nil
+        }
         secrets.remove(for: Self.account(for: userId))
     }
 

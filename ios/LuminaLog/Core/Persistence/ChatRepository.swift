@@ -2,7 +2,7 @@ import Foundation
 
 /// Read/write access to chats (`chats/{chatId}` + `messages` subcollection).
 @MainActor
-protocol ChatRepository: AnyObject {
+protocol ChatRepository: LocalChatStoring {
 
     /// Live-updating list of the user's chats, most recent activity first.
     ///

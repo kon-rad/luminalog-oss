@@ -72,6 +72,24 @@ final class VoiceCallContextBudgetTests: XCTestCase {
         )
     }
 
+    func testStoredLocalChatRefusesHostedTextAndVoiceContextBeforeRetrieval() async {
+        let chat = Chat(userId: "owner", localModelID: "")
+        let service = ProxyAIService(
+            api: ProxyAPIClient(baseURL: URL(string: "https://example.invalid")!,
+                                tokenProvider: VCCBStubTokenProvider()),
+            journals: MockJournalRepository(entries: []), profiles: MockProfileRepository(),
+            chats: MockChatRepository(chats: [chat], messages: [:]), coordinator: HangingSearcher()
+        )
+        do {
+            for try await _ in service.streamChatReply(chatId: chat.id, message: "private") {}
+            XCTFail("Hosted text stream accepted a local chat")
+        } catch { XCTAssertEqual(error as? LocalConversationError, .hostedUnavailable) }
+        do {
+            _ = try await service.voiceCallContext(chatId: chat.id, journalId: nil)
+            XCTFail("Hosted voice retrieval accepted a local chat")
+        } catch { XCTAssertEqual(error as? LocalConversationError, .hostedUnavailable) }
+    }
+
     func testMirrorChatUsesTheMirrorAsFocalContext() async throws {
         let api = ProxyAPIClient(
             baseURL: URL(string: "https://example.test")!,

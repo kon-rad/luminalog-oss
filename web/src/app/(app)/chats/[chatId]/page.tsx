@@ -57,6 +57,10 @@ function deriveChatTitle(text: string): string {
 
 export default function ChatConversationPage({ params }: { params: Promise<{ chatId: string }> }) {
   const { chatId } = use(params)
+  return <ChatConversation key={chatId} chatId={chatId} />
+}
+
+function ChatConversation({ chatId }: { chatId: string }) {
   const router = useRouter()
 
   const [chat, setChat] = useState<Chat | null>(null)
@@ -82,13 +86,7 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
-  // Best-effort single load of the `chats/{id}` doc, just for the
-  // journal-linked context banner + `journalId` (passed to `streamChat`) +
-  // header title. A failure here never blocks the conversation itself.
-  // `chatLoaded` (FIX C) is set true on EITHER outcome (success or failure) —
-  // Send is gated on it so a fast first send always has the resolved
-  // `journalId` available, and the composer isn't stuck disabled forever if
-  // the load fails.
+  // Only a decoded, owned hosted conversation can send.
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -166,7 +164,12 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
 
   const hasUserMessage = useMemo(() => messages.some((m) => m.role === 'user'), [messages])
 
+  function hostedChatReady() {
+    return chatLoaded && chat?.id === chatId && chat.userId === auth.currentUser?.uid && chat.localModelID === undefined
+  }
+
   async function runStream(text: string, messageId: string) {
+    if (!hostedChatReady()) return
     setResponding(true)
     setAwaitingFirstToken(true)
     setStreamingReply('')
@@ -206,7 +209,7 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
 
   async function handleSend() {
     const text = draft.trim()
-    if (!text || responding || failedSend || !chatLoaded) return
+    if (!text || responding || failedSend || !hostedChatReady()) return
     setDraft('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
 
@@ -229,7 +232,7 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
   }
 
   async function handleRetry() {
-    if (!failedSend) return
+    if (!failedSend || !hostedChatReady()) return
     const text = failedSend.text
     const messageId = failedSend.id
     setFailedSend(null)
@@ -260,10 +263,8 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
     }
   }
 
-  const showGreeting = hasLoaded && messages.length === 0 && !responding && !failedSend
-  // FIX C: gated on `chatLoaded` too, so a fast first send always waits for
-  // the chat doc's `journalId` to resolve (or fail-resolve) before posting.
-  const canSend = draft.trim().length > 0 && !responding && !failedSend && chatLoaded
+  const showGreeting = hostedChatReady() && hasLoaded && messages.length === 0 && !responding && !failedSend
+  const canSend = draft.trim().length > 0 && !responding && !failedSend && hostedChatReady()
 
   if (ownerMismatch) {
     return (
@@ -378,28 +379,35 @@ export default function ChatConversationPage({ params }: { params: Promise<{ cha
           borderTop: '0.5px solid var(--hairline)',
         }}
       >
-        <div className="flex w-full max-w-[560px] items-end gap-2">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(e) => handleDraftChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="What's on your mind?"
-            rows={1}
-            className="serif max-h-40 flex-1 resize-none rounded-2xl bg-transparent px-4 py-2.5 text-[15px] leading-relaxed outline-none placeholder:not-italic"
-            style={{ color: 'var(--text)', background: 'var(--surface)', border: '1px solid var(--hairline)' }}
-          />
-          <button
-            type="button"
-            onClick={() => void handleSend()}
-            disabled={!canSend}
-            aria-label="Send"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ background: 'var(--accent)' }}
-          >
-            <Send size={18} strokeWidth={2} />
-          </button>
-        </div>
+        {chat?.localModelID !== undefined ? (
+          <p>Continue this on-device conversation in Argo on your iPhone.</p>
+        ) : chatLoaded && !chat ? (
+          <p>This conversation could not be opened. Reload to try again.</p>
+        ) : (
+          <div className="flex w-full max-w-[560px] items-end gap-2">
+            <textarea
+              disabled={!hostedChatReady()}
+              ref={textareaRef}
+              value={draft}
+              onChange={(e) => handleDraftChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="What's on your mind?"
+              rows={1}
+              className="serif max-h-40 flex-1 resize-none rounded-2xl bg-transparent px-4 py-2.5 text-[15px] leading-relaxed outline-none placeholder:not-italic"
+              style={{ color: 'var(--text)', background: 'var(--surface)', border: '1px solid var(--hairline)' }}
+            />
+            <button
+              type="button"
+              onClick={() => void handleSend()}
+              disabled={!canSend}
+              aria-label="Send"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+              style={{ background: 'var(--accent)' }}
+            >
+              <Send size={18} strokeWidth={2} />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

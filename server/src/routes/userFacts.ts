@@ -1,3 +1,4 @@
+import { permitsHostedConversation } from '../services/hostedConversation'
 import { Request, Response } from 'express'
 import { chatCompletion, activeChatModel } from '../services/aiClient'
 import { PROMPTS } from '../services/prompts'
@@ -24,7 +25,7 @@ async function complete(systemPrompt: string): Promise<string> {
  * Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
  *
  * Zero-knowledge: the client sends the batch as PLAINTEXT and owns decisions,
- * encryption and storage. No DEK, no Firestore read or write, and the request body
+ * encryption and storage. Conversation ownership and routing metadata are checked in Firestore. The request body
  * is never logged. Synchronous: input is bounded, so it is one model call. No
  * fallback on failure: a made-up fact stored as memory is worse than none.
  */
@@ -34,6 +35,17 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
     res.status(400).json({ error: parsed.error }); return
   }
   try {
+    const chatIds = new Set<string>()
+    for (const entry of parsed.entries) {
+      const ref = /^(?:chat|call|lifeStory):(.*)$/.exec(entry.id)
+      if (ref) chatIds.add(ref[1])
+      else if (entry.sourceKind && entry.sourceKind !== 'journal') chatIds.add(entry.id)
+    }
+    const allowed = await Promise.all(Array.from(chatIds, id => permitsHostedConversation((req as any).uid, id)))
+    if (allowed.includes(false)) {
+      res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
+      return
+    }
     const systemPrompt = PROMPTS.userFacts({
       entriesBlock: buildEntriesBlock(parsed.entries),
       knownFactsBlock: buildKnownFactsBlock(parsed.facts),

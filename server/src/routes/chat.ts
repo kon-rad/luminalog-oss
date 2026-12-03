@@ -1,3 +1,4 @@
+import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
@@ -36,6 +37,10 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     // the client persists + re-encrypts the messages itself.
     if (!Array.isArray(body.history)) {
       res.status(400).json({ error: 'Missing client context (history)' })
+      return
+    }
+    if (!(await permitsHostedConversation(uid, chatId))) {
+      res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
     const name = body.name ?? ''
