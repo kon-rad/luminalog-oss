@@ -2,21 +2,17 @@ name: Journal conversation checks
 on:
   pull_request:
     paths:
-      - server/src/routes/**
-      - server/src/services/hostedConversation*
+      - server/src/**
       - server/package*.json
-      - web/src/lib/firestore/**
-      - web/src/app/(app)/chats/**
+      - web/src/**
       - web/package*.json
       - .github/workflows/local-conversations.yml
   push:
     branches: [main]
     paths:
-      - server/src/routes/**
-      - server/src/services/hostedConversation*
+      - server/src/**
       - server/package*.json
-      - web/src/lib/firestore/**
-      - web/src/app/(app)/chats/**
+      - web/src/**
       - web/package*.json
       - .github/workflows/local-conversations.yml
 permissions:

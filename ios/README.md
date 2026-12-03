@@ -63,7 +63,7 @@ xcodebuild test -project LuminaLog.xcodeproj -scheme LuminaLog \
 
 ## Requirements
 
-- Xcode 16+ (built with Xcode 26.5)
+- Xcode with Swift 6.3 or newer for the pinned MLX Swift LM packages (verified with Xcode 27.2). The app deployment target remains iOS 17; local inference also requires a supported physical device.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 
 ## Generate the project
