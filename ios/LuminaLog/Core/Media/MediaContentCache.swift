@@ -92,6 +92,17 @@ actor MediaContentCache {
         try FileManager.default.moveItem(at: staging, to: dest)
     }
 
+    func remove(s3Key: String) async throws {
+        if let task = inFlight[s3Key] {
+            task.cancel()
+            _ = await task.result
+        }
+        let file = cacheURL(for: s3Key)
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// Remove all cached plaintext. Call on sign-out.
     func purge() {
         try? FileManager.default.removeItem(at: directory)

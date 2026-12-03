@@ -6,12 +6,13 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: vi.fn(async (_client: any, cmd: any) => `https://signed/${cmd.input.Key}`),
 }))
 vi.mock('../config', () => ({ config: { AWS_S3_BUCKET: 'test-bucket' } }))
-vi.mock('../services/s3', () => ({ s3: {} }))
+vi.mock('../services/s3', () => ({ s3: { send: vi.fn() } }))
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (req: any, _res: any, next: any) => next(),
 }))
 
-import { uploadUrlsHandler } from './media'
+import { s3 } from '../services/s3'
+import { removeRecordingHandler, uploadUrlsHandler } from './media'
 
 function mockRes() {
   const res: any = { statusCode: 200 }
@@ -69,4 +70,25 @@ describe('uploadUrlsHandler', () => {
     await uploadUrlsHandler(req, res)
     expect(res.statusCode).toBe(403)
   })
+})
+
+
+describe('removeRecordingHandler', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('removes an owned call recording', async () => {
+    const key = 'users/u1/journals/chat-1/audio-123.m4a'
+    const res = mockRes()
+    await removeRecordingHandler({ uid: 'u1', body: { s3Key: key } } as any, res)
+    expect(s3.send).toHaveBeenCalledWith(expect.objectContaining({ input: { Bucket: 'test-bucket', Key: key } }))
+    expect(res.statusCode).toBe(200)
+  })
+
+  it.each(['users/u12/voice/a.wav', 'users/u1/journals/chat-1/image-123.jpg'])(
+    'rejects invalid recording %s', async key => {
+      const res = mockRes()
+      await removeRecordingHandler({ uid: 'u1', body: { s3Key: key } } as any, res)
+      expect(s3.send).not.toHaveBeenCalled()
+      expect(res.statusCode).toBeGreaterThanOrEqual(400)
+    })
 })

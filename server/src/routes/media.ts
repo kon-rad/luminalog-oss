@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { randomUUID } from 'crypto'
-import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3'
+import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { config } from '../config'
@@ -105,3 +105,29 @@ mediaRouter.post('/view-urls', firebaseAuth, async (req: Request, res: Response)
     res.status(500).json({ error: 'Failed to generate view URLs' })
   }
 })
+
+
+export async function removeRecordingHandler(req: Request, res: Response): Promise<void> {
+  const uid = (req as Request & { uid: string }).uid
+  const key = req.body?.s3Key
+  const prefix = `users/${uid}/`
+  if (typeof key !== 'string' || !key.startsWith(prefix)) {
+    res.status(403).json({ error: 'Invalid recording key' })
+    return
+  }
+  const path = key.substring(prefix.length)
+  const isCallAudio = /^journals\/[a-zA-Z0-9_-]+\/audio-[a-zA-Z0-9_-]+\.m4a$/.test(path)
+  const isLegacyCallAudio = /^voice(?:-staging)?\/[a-zA-Z0-9_-]+\.wav$/.test(path)
+  if (!isCallAudio && !isLegacyCallAudio) {
+    res.status(400).json({ error: 'Invalid recording key' })
+    return
+  }
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: config.AWS_S3_BUCKET, Key: key }))
+    res.status(200).json({ removed: true })
+  } catch {
+    res.status(503).json({ error: 'Recording could not be removed' })
+  }
+}
+
+mediaRouter.post('/remove-recording', firebaseAuth, removeRecordingHandler)

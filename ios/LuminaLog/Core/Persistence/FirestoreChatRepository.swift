@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import OSLog
 import FirebaseFirestore
 
@@ -9,11 +10,15 @@ final class FirestoreChatRepository: ChatRepository {
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "firestore")
 
+    private var replayingChats: Set<URL> = []
     private let db: Firestore
     private let auth: AuthService
     private let keys: UserKeyStore
 
-    init(auth: AuthService, keys: UserKeyStore, db: Firestore = .firestore()) {
+    private let media: MediaUploader
+
+    init(auth: AuthService, keys: UserKeyStore, media: MediaUploader, db: Firestore = .firestore()) {
+        self.media = media
         self.auth = auth
         self.keys = keys
         self.db = db
@@ -56,6 +61,11 @@ final class FirestoreChatRepository: ChatRepository {
                     let chats = snapshot.documents.compactMap {
                         Chat(documentId: $0.documentID, data: $0.data(), cipher: cipher)
                     }
+                    if !snapshot.metadata.isFromCache {
+                        for chat in chats where chat.kind == .voice {
+                            self.retryPendingTranscript(uid: uid, chatId: chat.id, cipher: cipher)
+                        }
+                    }
                     continuation.yield(chats)
                 }
             continuation.onTermination = { _ in listener.remove() }
@@ -80,8 +90,14 @@ final class FirestoreChatRepository: ChatRepository {
                     guard let cipher = self.keys.currentCipher else {
                         continuation.yield([]); return
                     }
-                    let messages = snapshot.documents.compactMap {
+                    var messages = snapshot.documents.compactMap {
                         ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher)
+                    }
+                    if let uid = self.auth.currentUserId,
+                       let pending = try? self.pendingTurns(uid: uid, chatId: chatId, cipher: cipher) {
+                        let saved = Set(messages.map(\.id))
+                        messages += pending.filter { !saved.contains($0.id) }
+                        messages.sort(by: ChatMessage.transcriptOrder)
                     }
                     continuation.yield(messages)
                 }
@@ -116,11 +132,31 @@ final class FirestoreChatRepository: ChatRepository {
         try await chatsRef.document(chatId).updateData(data)
     }
 
+    func reserveRecordingKey(chatId: String, key: String) async throws {
+        try await updateRecordingMetadata(chatId: chatId, fields: ["uploadingRecordingKeys": FieldValue.arrayUnion([key])])
+    }
+
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {
-        try await chatsRef.document(chatId).updateData([
-            "recordingPath": recordingPath,
-            "recordingDurationSeconds": durationSeconds
+        try await updateRecordingMetadata(chatId: chatId, fields: [
+            "recordingPath": recordingPath, "recordingDurationSeconds": durationSeconds,
+            "uploadingRecordingKeys": FieldValue.arrayRemove([recordingPath])
         ])
+    }
+
+    private func updateRecordingMetadata(chatId: String, fields: [String: Any]) async throws {
+        let ref = chatsRef.document(chatId)
+        _ = try await db.runTransaction { transaction, errorPointer in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                guard snapshot.exists, snapshot.data()?["deletingRecording"] as? Bool != true else {
+                    throw RecordingSaveError.sourceDeleted
+                }
+                transaction.updateData(fields, forDocument: ref)
+            } catch {
+                errorPointer?.pointee = error as NSError
+            }
+            return nil
+        }
     }
 
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
@@ -137,17 +173,135 @@ final class FirestoreChatRepository: ChatRepository {
         return (decoded, complete)
     }
 
+    private func pendingFolder(uid: String, chatId: String) throws -> URL {
+        func component(_ id: String) -> String {
+            SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                           appropriateFor: nil, create: true)
+            .appendingPathComponent("PendingVoiceTurns", isDirectory: true)
+            .appendingPathComponent(component(uid), isDirectory: true)
+            .appendingPathComponent(component(chatId), isDirectory: true)
+    }
+
+    func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
+        guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
+        let dir = try pendingFolder(uid: uid, chatId: chatId)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let payload = try JSONEncoder().encode(message)
+        let field = try cipher.encrypt(payload.base64EncodedString(), context: "voice.pending." + chatId)
+        let envelope = try JSONSerialization.data(withJSONObject: field.firestoreData)
+        try envelope.write(to: dir.appendingPathComponent(message.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func pendingTurns(uid: String, chatId: String, cipher: FieldCipher) throws -> [ChatMessage] {
+        let dir = try pendingFolder(uid: uid, chatId: chatId)
+        guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil,
+                                                           options: [.skipsHiddenFiles]).map { file in
+            let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
+            guard let field = EncryptedField(data: json),
+                  let data = Data(base64Encoded: try cipher.decrypt(field, context: "voice.pending." + chatId))
+            else { throw ConversationHistoryError.incomplete }
+            let message = try JSONDecoder().decode(ChatMessage.self, from: data)
+            guard message.id == file.lastPathComponent else { throw ConversationHistoryError.incomplete }
+            return message
+        }
+    }
+
+    /// Retry a pending cloud save even if the person only reopens the chat list.
+    private func retryPendingTranscript(uid: String, chatId: String, cipher: FieldCipher) {
+        guard let directory = try? pendingFolder(uid: uid, chatId: chatId),
+              FileManager.default.fileExists(atPath: directory.path),
+              replayingChats.insert(directory).inserted else { return }
+        Task {
+            defer { replayingChats.remove(directory) }
+            do {
+                for message in try pendingTurns(uid: uid, chatId: chatId, cipher: cipher)
+                    .sorted(by: ChatMessage.transcriptOrder) {
+                    guard auth.currentUserId == uid else { return }
+                    let remote = try await messagesRef(chatId: chatId).document(message.id).getDocument(source: .server)
+                    guard auth.currentUserId == uid else { return }
+                    let file = directory.appendingPathComponent(message.id)
+                    guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                    if remote.exists {
+                        try FileManager.default.removeItem(at: file)
+                    } else {
+                        try await appendMessage(message, to: chatId)
+                    }
+                }
+            } catch {
+                Self.logger.notice("Pending voice transcript will retry after reconnection.")
+            }
+        }
+    }
+
+    func clearPendingTranscript(chatId: String) throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        let dir = try pendingFolder(uid: uid, chatId: chatId)
+        if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
+    }
+
+    func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
+        guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
+        let sessionIds: [String]
+        if let interviewId {
+            let result = try await chatsRef.whereField("userId", isEqualTo: uid)
+                .whereField("interviewId", isEqualTo: interviewId).getDocuments(source: .server)
+            let sessions = try result.documents.map { doc in
+                guard let chat = Chat(documentId: doc.documentID, data: doc.data(), cipher: cipher),
+                      chat.userId == uid, chat.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
+                return chat
+            }
+            guard sessions.contains(where: { $0.id == chatId }) else { throw ConversationHistoryError.incomplete }
+            sessionIds = sessions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.map(\.id)
+        } else {
+            sessionIds = [chatId]
+        }
+        var history: [ChatMessage] = []
+        for id in sessionIds {
+            let snapshot = try await messagesRef(chatId: id).getDocuments(source: .server)
+            var turns = try snapshot.documents.map { doc in
+                guard let message = ChatMessage(documentId: doc.documentID, data: doc.data(), cipher: cipher)
+                else { throw ConversationHistoryError.incomplete }
+                return message
+            }
+            // Replay finalized local turns after a crash or a failed network write.
+            let knownIds = Set(turns.map(\.id))
+            for pending in try pendingTurns(uid: uid, chatId: id, cipher: cipher).sorted(by: { $0.createdAt < $1.createdAt }) {
+                guard auth.currentUserId == uid else { throw ConversationHistoryError.incomplete }
+                if !knownIds.contains(pending.id) {
+                    try await appendMessage(pending, to: id)
+                    turns.append(pending)
+                } else {
+                    let file = try pendingFolder(uid: uid, chatId: id).appendingPathComponent(pending.id)
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+            turns.sort(by: ChatMessage.transcriptOrder)
+            history += turns
+        }
+        guard auth.currentUserId == uid else { throw ConversationHistoryError.incomplete }
+        return history
+    }
+
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
         guard let cipher = keys.currentCipher else { return [] }
         let snapshot = try await messagesRef(chatId: chatId)
             .order(by: "createdAt", descending: false)
             .getDocuments()
-        return snapshot.documents.compactMap {
+        var messages = snapshot.documents.compactMap {
             ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
+        if let uid = auth.currentUserId {
+            let known = Set(messages.map(\.id))
+            messages += try pendingTurns(uid: uid, chatId: chatId, cipher: cipher).filter { !known.contains($0.id) }
+        }
+        return messages.sorted(by: ChatMessage.transcriptOrder)
     }
 
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
         let batch = db.batch()
         batch.setData(try message.firestoreData(cipher: cipher), forDocument: messagesRef(chatId: chatId).document(message.id))
@@ -156,6 +310,8 @@ final class FirestoreChatRepository: ChatRepository {
             forDocument: chatsRef.document(chatId)
         )
         try await batch.commit()
+        let pending = try pendingFolder(uid: uid, chatId: chatId).appendingPathComponent(message.id)
+        if FileManager.default.fileExists(atPath: pending.path) { try FileManager.default.removeItem(at: pending) }
     }
 
     func updateChatTitle(id: String, title: String) async throws {
@@ -165,16 +321,53 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     func deleteChat(id: String) async throws {
-        // Delete messages in pages, then the chat doc. (A proxy-side cascade
-        // can replace this if message counts grow large.)
+        // A sitting can be deleted from the reader as soon as the call ends,
+        // while the recorder is still finalizing and uploading on this phone.
+        await LocalVoiceCallService.waitForRecordingSave(chatId: id)
+        let ref = chatsRef.document(id)
+        let result = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                guard let data = snapshot.data(), data["interviewId"] is String else { return [] as [String] }
+                transaction.updateData(["deletingRecording": true], forDocument: ref)
+                let storedKeys = ["recordingPath", "pendingRecordingKey"].compactMap { data[$0] as? String }
+                return storedKeys + (data["uploadingRecordingKeys"] as? [String] ?? [])
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+        // Keep the document, all its keys and its transcript on media failure.
+        // Deleting an already-removed object succeeds when a retry is required.
+        for key in Set(result as? [String] ?? []) {
+            try await media.removeRecording(s3Key: key)
+        }
         while true {
-            let page = try await messagesRef(chatId: id).limit(to: 250).getDocuments()
+            let page = try await messagesRef(chatId: id).limit(to: 250).getDocuments(source: .server)
             if page.documents.isEmpty { break }
             let batch = db.batch()
             page.documents.forEach { batch.deleteDocument($0.reference) }
             try await batch.commit()
             if page.documents.count < 250 { break }
         }
-        try await chatsRef.document(id).delete()
+        try clearPendingTranscript(chatId: id)
+        try await ref.delete()
+    }
+}
+
+enum RecordingSaveError: Int, CustomNSError {
+    case sourceDeleted = 1
+
+    static var errorDomain: String { "ArgoRecordingSave" }
+    var errorCode: Int { rawValue }
+
+    static func wasDeleted(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == errorDomain { return nsError.code == sourceDeleted.rawValue }
+        // An already-deleted chat has no owner field, so the client rules can
+        // refuse the read before the transaction can report a missing document.
+        return nsError.domain == FirestoreErrorDomain &&
+            (nsError.code == FirestoreErrorCode.notFound.rawValue ||
+             nsError.code == FirestoreErrorCode.permissionDenied.rawValue)
     }
 }

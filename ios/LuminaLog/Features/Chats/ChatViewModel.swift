@@ -22,6 +22,7 @@ final class ChatViewModel: ObservableObject {
         /// True when the user message reached the repository and only the
         /// AI stream failed — retry then skips re-appending it.
         let isPersisted: Bool
+        var explanation: String? = nil
     }
 
     enum DictationState: Equatable {
@@ -221,7 +222,7 @@ final class ChatViewModel: ObservableObject {
         isAwaitingFirstToken = true
         var reply = ""
         do {
-            for try await delta in ai.streamChatReply(chatId: chatId, message: message.text) {
+            for try await delta in ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) {
                 isAwaitingFirstToken = false
                 reply += delta
                 streamingReply = reply
@@ -241,7 +242,13 @@ final class ChatViewModel: ObservableObject {
             streamingReply = nil
             // Drop the optimistic bubble; the Retry row owns the recovery UI.
             pendingUserMessage = nil
-            failedSend = FailedSend(message: message, isPersisted: persisted)
+            var explanation: String?
+            if case ProxyAPIError.httpError(413, _) = error {
+                explanation = "This conversation exceeds the model’s limit. Your message is saved. Start a new chat to continue."
+            } else if error is ConversationHistoryError {
+                explanation = error.localizedDescription
+            }
+            failedSend = FailedSend(message: message, isPersisted: persisted, explanation: explanation)
         }
     }
 

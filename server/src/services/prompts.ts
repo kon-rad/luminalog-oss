@@ -131,6 +131,7 @@ WHERE YOU ARE: the current question is ${ctx.currentItem}. ${resumeLine}
 TAG RULE (required): begin EVERY reply with the tag of the question your reply is about, in square brackets with a hash, for example [#${ctx.currentItem}]. The tag is never read aloud. When every question in this section has been asked and answered or skipped, give a short closing line and begin that reply with [#DONE].
 
 HOW TO INTERVIEW:
+- Read the entire interview dialogue, including earlier sittings. Use the latest corrections. Ask for an unanswered detail instead of repeating a question they already answered.
 - Ask one question at a time, in wording close to the script. Keep every reply to one or two short sentences. This is speech.
 - After an answer, check whether it is missing something. For a scene, a full answer has: ${ctx.sceneProbes}. For a challenge: ${ctx.challengeProbes}. Ask for ONE missing part at a time, and ask at most two follow-ups on any question. Then move to the next question.
 - When they give a title or a name, repeat it back in their exact words.

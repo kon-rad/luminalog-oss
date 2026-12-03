@@ -79,6 +79,15 @@ final class ProxyMediaUploader: MediaUploader {
     // MARK: - MediaUploader
 
     func upload(fileURL: URL, kind: MediaKind, journalId: String) async throws -> MediaItem {
+        try await upload(fileURL: fileURL, kind: kind, journalId: journalId, reserveKey: nil)
+    }
+
+    func uploadRecording(fileURL: URL, chatId: String, reserveKey: @escaping (String) async throws -> Void) async throws -> MediaItem {
+        try await upload(fileURL: fileURL, kind: .audio, journalId: chatId, reserveKey: reserveKey)
+    }
+
+    private func upload(fileURL: URL, kind: MediaKind, journalId: String,
+                        reserveKey: ((String) async throws -> Void)?) async throws -> MediaItem {
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
         let cipher = MediaCipher(key: dek)
 
@@ -129,6 +138,7 @@ final class ProxyMediaUploader: MediaUploader {
             throw MediaUploaderError.noUploadURL
         }
 
+        try await reserveKey?(presigned.s3Key)
         var request = URLRequest(url: presigned.uploadUrl)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -250,6 +260,12 @@ final class ProxyMediaUploader: MediaUploader {
     func localFileURL(for s3Key: String) async throws -> URL {
         let remote = try await viewURL(for: s3Key)
         return try await contentCache.fileURL(for: s3Key, from: remote, key: keys.currentDataKey)
+    }
+
+    func removeRecording(s3Key: String) async throws {
+        try await api.post(path: "/v1/media/remove-recording", body: ["s3Key": s3Key])
+        viewURLCache.removeValue(forKey: s3Key)
+        try await contentCache.remove(s3Key: s3Key)
     }
 
     /// Clears decrypted plaintext from disk (call on sign-out).

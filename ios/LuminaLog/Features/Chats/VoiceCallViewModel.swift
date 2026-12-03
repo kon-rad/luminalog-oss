@@ -66,6 +66,7 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var waveformSamples: [CGFloat] = Array(repeating: 0, count: VoiceAudioMeter.defaultWaveformPoints)
     /// Which audio stream is currently driving `waveformSamples`.
     @Published private(set) var activeWaveformSource: WaveformSource = .none
+    @Published private(set) var transcriptSaveWarning: String?
     @Published private(set) var transcript: [ChatMessage] = []
     /// In-progress assistant caption while it speaks.
     @Published private(set) var assistantPartial: String?
@@ -255,10 +256,11 @@ final class VoiceCallViewModel: ObservableObject {
             }
             // Speech runs on device and the server persists nothing, so persist each
             // finalized transcript message to the chat ourselves (client-encrypted).
-            // Best-effort: a failed write never disrupts the live call.
             if let chatId = chat?.id {
+                let repository = chats
                 Task { [weak self] in
-                    try? await self?.chats.appendMessage(message, to: chatId)
+                    do { try await repository.appendMessage(message, to: chatId) }
+                    catch { self?.transcriptSaveWarning = "Transcript saved on this iPhone. Sync will retry when the conversation is restored." }
                 }
             }
 
@@ -267,8 +269,10 @@ final class VoiceCallViewModel: ObservableObject {
             if sectionComplete { interviewSectionComplete = true }
             // Saved on the chat so the section can be resumed, or shown as done.
             if let chatId = chat?.id {
+                let repository = chats
                 Task { [weak self] in
-                    try? await self?.chats.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionComplete)
+                    do { try await repository.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionComplete) }
+                    catch { self?.transcriptSaveWarning = "Interview progress could not sync. Your transcript is saved on this iPhone." }
                 }
             }
 
