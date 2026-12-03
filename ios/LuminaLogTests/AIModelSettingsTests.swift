@@ -331,4 +331,46 @@ final class AIModelSettingsTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(model.models.isEmpty)
     }
+
+    @MainActor
+    func testBundledVeniceModelsAreAvailableImmediatelyWithoutKeyOrNetwork() {
+        let model = AIModelSettingsViewModel(store: store, api: nil)
+        model.load()
+        model.preference.provider = .venice
+        model.destinationChanged()
+        XCTAssertFalse(model.hasSavedKey)
+        XCTAssertFalse(model.veniceModels.isEmpty, "Shared Venice JSON must be in the app bundle")
+        XCTAssertEqual(Set(model.veniceModels.map(\.id)).count, model.veniceModels.count)
+        XCTAssertTrue(model.veniceModels.allSatisfy { !$0.name.isEmpty })
+        XCTAssertEqual(model.veniceCatalogDate.count, 10)
+        XCTAssertTrue(AISettingsURLProtocol.requests.isEmpty)
+    }
+
+    @MainActor
+    func testVeniceCatalogDoesNotReplaceAnExistingIDAndSavesChosenID() throws {
+        try configure(model: "previous-model")
+        let model = AIModelSettingsViewModel(store: store, api: client())
+        model.load()
+        XCTAssertEqual(model.preference.modelID, "previous-model")
+        let selected = try XCTUnwrap(model.veniceModels.first?.id)
+        model.preference.modelID = selected
+        XCTAssertTrue(model.save())
+        XCTAssertEqual(try store.headers(for: "alice")["X-Argo-AI-Model"], selected)
+    }
+
+    @MainActor
+    func testAuthenticatedVeniceModelsReplaceSnapshotIncludingEmptyCatalog() async throws {
+        try configure()
+        let model = AIModelSettingsViewModel(store: store, api: client())
+        model.load()
+        AISettingsURLProtocol.handler = { _ in (200, #"{"models":[{"id":"account-model"}],"provider":"venice"}"#) }
+        await model.loadModels()
+        XCTAssertTrue(model.hasLoadedModels)
+        XCTAssertEqual(model.veniceModels.map(\.id), ["account-model"])
+        AISettingsURLProtocol.handler = { _ in (200, #"{"models":[],"provider":"venice"}"#) }
+        await model.loadModels()
+        XCTAssertTrue(model.hasLoadedModels)
+        XCTAssertTrue(model.veniceModels.isEmpty)
+        XCTAssertEqual(model.preference.modelID, "model-a")
+    }
 }
