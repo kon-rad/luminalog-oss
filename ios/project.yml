@@ -33,6 +33,17 @@ packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
     exactVersion: 0.18.3
+  # On-device replies. Pin the Swift, model and tokenizer APIs used by the
+  # local loader and keep upgrades paired with a real-device generation check.
+  MLX:
+    url: https://github.com/ml-explore/mlx-swift
+    exactVersion: 0.33.0
+  MLXSwiftLM:
+    url: https://github.com/ml-explore/mlx-swift-lm
+    exactVersion: 3.33.0
+  SwiftTransformers:
+    url: https://github.com/huggingface/swift-transformers
+    exactVersion: 1.4.0
   PostHog:
     url: https://github.com/PostHog/posthog-ios
     from: 3.0.0
@@ -82,6 +93,14 @@ targets:
         product: GoogleSignIn
       - package: FluidAudio
         product: FluidAudio
+      - package: MLX
+        product: MLX
+      - package: MLXSwiftLM
+        product: MLXLLM
+      - package: MLXSwiftLM
+        product: MLXLMCommon
+      - package: SwiftTransformers
+        product: Tokenizers
       - package: PostHog
         product: PostHog
       - package: Reown

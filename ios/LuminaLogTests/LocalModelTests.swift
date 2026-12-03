@@ -1,0 +1,210 @@
+import CryptoKit
+import XCTest
+@testable import LuminaLog
+
+final class LocalModelTests: XCTestCase {
+    @MainActor
+    func testSelectionDefaultsToHostedAndIsAccountScoped() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.store.install(modelID: fixture.model.id)
+        let manager = fixture.manager()
+        await manager.setAccount("alice")
+
+        XCTAssertEqual(manager.selection, .hosted)
+        XCTAssertThrowsError(try manager.select(.local(modelID: "unknown"))) {
+            XCTAssertEqual($0 as? LocalModelError, .unknownModel)
+        }
+        try manager.select(.local(modelID: fixture.model.id))
+        XCTAssertEqual(manager.selection, .local(modelID: fixture.model.id))
+
+        await manager.setAccount("bob")
+        XCTAssertEqual(manager.selection, .hosted)
+        XCTAssertEqual(manager.state(for: fixture.model.id), .installed)
+        await manager.setAccount("alice")
+        XCTAssertEqual(manager.selection, .local(modelID: fixture.model.id))
+        await manager.setAccount(nil)
+        XCTAssertEqual(manager.selection, .hosted)
+        XCTAssertThrowsError(try manager.select(.local(modelID: fixture.model.id))) {
+            XCTAssertEqual($0 as? LocalModelError, .signedOut)
+        }
+    }
+
+    func testCuratedCatalogAndVoiceEligibility() throws {
+        let catalog = LocalModelCatalog.curated
+        XCTAssertEqual(catalog.models.map(\.downloadBytes), [328_259_073, 979_513_507])
+        XCTAssertThrowsError(try catalog.model(id: "another/repo")) {
+            XCTAssertEqual($0 as? LocalModelError, .unknownModel)
+        }
+
+        let phone = LocalModelDevice(supportsInference: true, memoryBytes: 8_000_000_000)
+        let small = try XCTUnwrap(catalog.models.first)
+        let large = try XCTUnwrap(catalog.models.last)
+        XCTAssertEqual(phone.recommendedModel(in: catalog, for: .text), large)
+        XCTAssertEqual(phone.recommendedModel(in: catalog, for: .voice), small)
+        XCTAssertEqual(phone.inferenceIssue(for: large, workload: .voice), .insufficientMemory)
+        let simulator = LocalModelDevice(supportsInference: false, memoryBytes: .max)
+        XCTAssertEqual(simulator.inferenceIssue(for: small, workload: .text), .deviceUnavailable)
+    }
+
+    func testInstallChecksSizeAndHashAndKeepsOtherInstalledModel() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let first = try await fixture.store.install(modelID: fixture.model.id)
+        XCTAssertEqual(try Data(contentsOf: first.appendingPathComponent("config.json")), fixture.data)
+        let downloads = await fixture.transport.requests()
+        XCTAssertEqual(downloads, [fixture.model.assetURL(for: fixture.model.artifacts[0])])
+        XCTAssertEqual(downloads.first?.absoluteString, "https://huggingface.co/owner/small/resolve/first/config.json")
+
+        for badData in [Data("short".utf8), Data(repeating: 1, count: fixture.data.count)] {
+            await fixture.transport.setData(badData)
+            do {
+                _ = try await fixture.store.install(modelID: fixture.secondModel.id)
+                XCTFail("Invalid assets were installed")
+            } catch {
+                XCTAssertEqual(error as? LocalModelError, .integrityCheckFailed)
+            }
+            let second = try await fixture.store.installedDirectory(modelID: fixture.secondModel.id)
+            let preserved = try await fixture.store.installedDirectory(modelID: fixture.model.id)
+            XCTAssertNil(second)
+            XCTAssertEqual(preserved, first)
+            XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path)
+                .contains { $0.hasPrefix(".staging-") })
+        }
+        await fixture.transport.setData(fixture.data)
+        _ = try await fixture.store.install(modelID: fixture.secondModel.id)
+        let ready = try await fixture.store.installedDirectory(modelID: fixture.secondModel.id)
+        XCTAssertNotNil(ready)
+    }
+
+    func testFailedRevisionUpdatePreservesPreviousVerifiedFiles() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let previous = try await fixture.store.install(modelID: fixture.model.id)
+        let update = LocalModelDescriptor(
+            id: fixture.model.id, title: fixture.model.title, repository: fixture.model.repository,
+            revision: "updated", artifacts: fixture.model.artifacts,
+            minimumTextMemoryBytes: 10, minimumVoiceMemoryBytes: 20
+        )
+        let updateStore = LocalModelAssetStore(
+            root: fixture.root, catalog: .init(models: [update]),
+            downloader: fixture.transport, freeBytes: { .max }
+        )
+        let abandoned = fixture.root.appendingPathComponent(".staging-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: false)
+        await fixture.transport.setData(Data())
+        do {
+            _ = try await updateStore.install(modelID: update.id)
+            XCTFail("Invalid revision was installed")
+        } catch {
+            XCTAssertEqual(error as? LocalModelError, .integrityCheckFailed)
+        }
+        let ready = try await fixture.store.installedDirectory(modelID: fixture.model.id)
+        XCTAssertEqual(ready, previous)
+        XCTAssertEqual(try Data(contentsOf: previous.appendingPathComponent("config.json")), fixture.data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.path))
+    }
+
+    @MainActor
+    func testCancelledDownloadCanRetryAndReportsActualInstallation() async throws {
+        let fixture = try ModelFixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager()
+        await manager.setAccount("alice")
+        XCTAssertThrowsError(try manager.requirePrepared(modelID: fixture.model.id, workload: .text)) {
+            XCTAssertEqual($0 as? LocalModelError, .notInstalled)
+        }
+
+        let didStart = expectation(description: "started downloading")
+        await fixture.transport.suspendNextDownload(onStart: didStart)
+        let downloading = manager.download(modelID: fixture.model.id)
+        await fulfillment(of: [didStart], timeout: 2)
+        manager.cancelDownload(modelID: fixture.model.id)
+        await downloading?.value
+        XCTAssertEqual(manager.state(for: fixture.model.id), .cancelled)
+
+        let retry = manager.download(modelID: fixture.model.id)
+        await retry?.value
+        XCTAssertEqual(manager.state(for: fixture.model.id), .installed)
+        XCTAssertNoThrow(try manager.requirePrepared(modelID: fixture.model.id, workload: .text))
+    }
+}
+
+private struct ModelFixture {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let suite = "LocalModelTests." + UUID().uuidString
+    let data = Data("test model asset".utf8)
+    let model: LocalModelDescriptor
+    let secondModel: LocalModelDescriptor
+    let catalog: LocalModelCatalog
+    let transport: FixtureDownload
+    let store: LocalModelAssetStore
+
+    init() throws {
+        let artifact = LocalModelArtifact(
+            filename: "config.json",
+            byteCount: Int64(data.count),
+            sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        )
+        model = .init(
+            id: "small", title: "Small", repository: "owner/small", revision: "first",
+            artifacts: [artifact], minimumTextMemoryBytes: 10, minimumVoiceMemoryBytes: 20
+        )
+        secondModel = .init(
+            id: "large", title: "Large", repository: "owner/large", revision: "second",
+            artifacts: [artifact], minimumTextMemoryBytes: 40, minimumVoiceMemoryBytes: 60
+        )
+        catalog = LocalModelCatalog(models: [model, secondModel])
+        transport = FixtureDownload(data: data)
+        store = LocalModelAssetStore(root: root, catalog: catalog, downloader: transport, freeBytes: { .max })
+    }
+
+    @MainActor
+    func manager() -> LocalModelManager {
+        LocalModelManager(
+            catalog: catalog, assets: store, generator: UnusedGenerator(),
+            device: .init(supportsInference: true, memoryBytes: 100),
+            defaults: UserDefaults(suiteName: suite)!
+        )
+    }
+
+    func cleanUp() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+private actor FixtureDownload: LocalModelAssetDownloading {
+    private var data: Data
+    private var urls: [URL] = []
+    private var didStart: XCTestExpectation?
+
+    init(data: Data) { self.data = data }
+
+    func requests() -> [URL] { urls }
+    func setData(_ data: Data) { self.data = data }
+    func suspendNextDownload(onStart: XCTestExpectation) { didStart = onStart }
+
+    func download(
+        from url: URL, to file: URL, progress: @escaping @Sendable (Int64) -> Void
+    ) async throws {
+        urls.append(url)
+        if let didStart {
+            self.didStart = nil
+            didStart.fulfill()
+            try await Task.sleep(for: .seconds(60))
+        }
+        try data.write(to: file)
+        progress(Int64(data.count))
+    }
+}
+
+private struct UnusedGenerator: LocalTextGenerating {
+    func generate(
+        modelID: String, messages: [LocalChatMessage], maximumTokens: Int
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        throw LocalModelError.deviceUnavailable
+    }
+
+    func cancelAndUnload() async {}
+}
