@@ -24,6 +24,10 @@ final class ArgoSpeechFeatureTranscriber: SpeechTranscriber {
         legacy.startLiveTranscription()
     }
 
+    func startOnDeviceLiveTranscription() -> AsyncThrowingStream<String, Error> {
+        legacy.startOnDeviceLiveTranscription()
+    }
+
     func stopLiveTranscription() {
         legacy.stopLiveTranscription()
     }

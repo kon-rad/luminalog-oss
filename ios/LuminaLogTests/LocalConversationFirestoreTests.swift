@@ -129,6 +129,75 @@ final class LocalConversationFirestoreTests: XCTestCase {
         return db
     }
 
+    func testOfflineTextAndVoiceControllersSyncEncryptedTurnsOnReconnect() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1", "Requires Auth and Firestore emulators")
+        let app = try emulatorApp(named: "ControllerQueue-" + UUID().uuidString)
+        let auth = Auth.auth(app: app)
+        auth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let uid = try await auth.signInAnonymously().user.uid
+        let owner = EmulatorIdentity()
+        owner.currentUserId = uid
+        let db = try await offlineFirestore(for: app)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        let cipher = try await keys.loadCipher(userId: uid)
+        let status = LocalChatSyncStatus(directory: directory)
+        let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db, syncStatus: status)
+        let journals = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
+        let models = IntegrationConversationModels(uid: uid)
+        let broker = LocalConversationService(manager: models, chats: repo, journals: journals, currentAccountID: { owner.currentUserId })
+        let entry = JournalEntry(userId: uid, type: .text, title: "Practice", content: "Piano on Tuesday")
+        db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
+
+        let ai = StubChatAIService()
+        let textChat = try await broker.createChat(kind: .text, title: "New", journalId: entry.id)
+        let text = ChatViewModel(chatId: textChat.id, kind: .text, title: textChat.title, chats: repo, ai: ai, speech: MockSpeechTranscriber())
+        await text.start(localConversations: broker)
+        text.draft = "Text controller fixture"
+        await text.send()
+        XCTAssertNil(text.failedSend)
+        let textMessages = try await repo.cachedMessages(for: textChat)
+        XCTAssertEqual(textMessages.map(\.role), [.user, .assistant])
+
+        let audio = SyntheticCallAudio()
+        let service = syntheticVoiceService(chats: repo, ai: ai, audio: audio)
+        let voice = VoiceCallViewModel(voice: service, chats: repo, credits: MockCreditService(), journalId: entry.id)
+        await voice.start(localConversations: broker)
+        try await waitUntil { voice.transcript.count == 1 && voice.speakingState == .listening }
+        audio.utterance()
+        try await waitUntil { voice.transcript.count == 3 && voice.speakingState == .listening }
+        let voiceChat = try XCTUnwrap(voice.chat)
+        let voiceMessages = voice.transcript
+        await voice.endCall()
+        await LocalVoiceCallService.waitForRecordingSave(chatId: voiceChat.id)
+        // Both parents and all five messages have receipts while fully offline.
+        try await waitUntil { status.pendingCount(accountID: uid) == 7 }
+        XCTAssertTrue(models.prompts.allSatisfy { $0.last?.content.contains("Piano on Tuesday") == true })
+        XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
+
+        try await db.enableNetwork()
+        try await db.waitForPendingWrites()
+        for (chat, expected) in [(textChat, textMessages), (voiceChat, voiceMessages)] {
+            let parent = db.collection("chats").document(chat.id)
+            let metadata = try await parent.getDocument(source: .server)
+            XCTAssertEqual(metadata.data()?["localModelID"] as? String, "fixture")
+            XCTAssertNotNil(metadata.data()?["title"] as? [String: Any])
+            let snapshot = try await parent.collection("messages").getDocuments(source: .server)
+            XCTAssertEqual(Set(snapshot.documents.map(\.documentID)), Set(expected.map(\.id)))
+            for doc in snapshot.documents {
+                XCTAssertNotNil(doc.data()["text"] as? [String: Any])
+                let decoded = try XCTUnwrap(ChatMessage(documentId: doc.documentID, data: doc.data(), cipher: cipher))
+                XCTAssertEqual(decoded.text, expected.first { $0.id == decoded.id }?.text)
+            }
+        }
+        try await waitUntil { status.pendingCount(accountID: uid) == 0 }
+        XCTAssertEqual(status.issueCount(accountID: uid), 0)
+        try await db.terminate()
+        try await db.clearPersistence()
+        _ = await app.delete()
+    }
+
     private func exerciseQueue(reconnect: Bool) async throws {
         let app = try emulatorApp(named: "LocalQueue-" + UUID().uuidString)
         let auth = Auth.auth(app: app)
@@ -142,13 +211,13 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
         let cipher = try await keys.loadCipher(userId: uid)
         let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db, syncStatus: LocalChatSyncStatus(directory: directory))
-        let journals = FirestoreJournalRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
+        let journals = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
         let entry = JournalEntry(userId: uid, type: .text, title: "Focal title", content: "Focal excerpt")
         db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
         let cached = try await journals.cachedEntries(accountID: uid, focalID: entry.id)
         XCTAssertEqual(cached.map(\.content), ["Focal excerpt"])
 
-        let encouragements = FirestoreEncouragementRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
+        let encouragements = FirestoreEncouragementRepository(auth: owner, keys: keys, db: db)
         let echo = EncouragementMessage(id: "2026-12-03_morning", timeOfDay: .morning, text: "Local reflection",
                                         createdAt: Date(), deliveredAt: nil)
         let echoRef = db.collection("dailyEncouragements").document(uid).collection("messages").document(echo.id)

@@ -33,6 +33,7 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
     /// Prefixed onto each new sub-request's partials so the stream is seamlessly
     /// cumulative across recognition-request restarts.
     private var recognitionPrefix = ""
+    private var liveSessionID = UUID()
 
     /// File transcription is abandoned (with `.recognitionFailed`) after this
     /// long so a stuck recognizer can't hang the save pipeline forever.
@@ -59,6 +60,14 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
     // MARK: - Live dictation
 
     func startLiveTranscription() -> AsyncThrowingStream<String, Error> {
+        startLiveTranscription(onDeviceOnly: false)
+    }
+
+    func startOnDeviceLiveTranscription() -> AsyncThrowingStream<String, Error> {
+        startLiveTranscription(onDeviceOnly: true)
+    }
+
+    private func startLiveTranscription(onDeviceOnly: Bool) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
                 continuation.finish(throwing: SpeechTranscriberError.notAuthorized)
@@ -69,8 +78,15 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
                 return
             }
 
+            guard !onDeviceOnly || recognizer.supportsOnDeviceRecognition else {
+                continuation.finish(throwing: SpeechTranscriberError.onDeviceUnavailable)
+                return
+            }
+
             // Tear down any forgotten previous session before starting anew.
             stopLiveTranscription()
+            let sessionID = UUID()
+            liveSessionID = sessionID
             recognitionPrefix = ""
 
             do {
@@ -117,9 +133,13 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
             // If the consumer cancels or abandons the stream, tear the whole
             // session down so the microphone isn't left hot.
             continuation.onTermination = { [weak self] _ in
-                Task { @MainActor in self?.endLiveSession(error: nil) }
+                Task { @MainActor in
+                    guard self?.liveSessionID == sessionID else { return }
+                    self?.endLiveSession(error: nil)
+                }
             }
-            scheduleNextSubRequest(recognizer: recognizer, continuation: continuation)
+            scheduleNextSubRequest(recognizer: recognizer, continuation: continuation,
+                                   sessionID: sessionID, onDeviceOnly: onDeviceOnly)
         }
     }
 
@@ -130,13 +150,14 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
     /// dynamically, so the transition is seamless.
     private func scheduleNextSubRequest(
         recognizer: SFSpeechRecognizer,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
+        continuation: AsyncThrowingStream<String, Error>.Continuation,
+        sessionID: UUID, onDeviceOnly: Bool
     ) {
-        guard liveContinuation != nil else { return }
+        guard liveContinuation != nil, liveSessionID == sessionID else { return }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
+        if onDeviceOnly || recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true
         }
         liveRequest = request // audio tap now feeds this request
@@ -156,15 +177,19 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
                     // The audio engine keeps running — no speech is lost.
                     let nextPrefix = cumulative.isEmpty ? "" : cumulative + " "
                     Task { @MainActor [weak self] in
-                        guard let self, self.liveContinuation != nil else { return }
+                        guard let self, self.liveContinuation != nil, self.liveSessionID == sessionID else { return }
                         self.recognitionPrefix = nextPrefix
                         self.liveTask = nil
                         self.liveRequest = nil
-                        self.scheduleNextSubRequest(recognizer: recognizer, continuation: continuation)
+                        self.scheduleNextSubRequest(recognizer: recognizer, continuation: continuation,
+                                                    sessionID: sessionID, onDeviceOnly: onDeviceOnly)
                     }
                 }
             } else if let error {
-                Task { @MainActor in self?.endLiveSession(error: error) }
+                Task { @MainActor in
+                    guard self?.liveSessionID == sessionID else { return }
+                    self?.endLiveSession(error: error)
+                }
             }
         }
     }

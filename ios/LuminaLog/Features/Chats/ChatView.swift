@@ -8,6 +8,7 @@ struct ChatView: View {
     @EnvironmentObject private var services: AppServices
     @Environment(\.scenePhase) private var scenePhase
 
+    private var isPreview = false
     private let journalTitle: String?
 
     /// True when the user is scrolled near the bottom — only then does new
@@ -43,6 +44,7 @@ struct ChatView: View {
     /// failed-send, and other transient states).
     init(previewViewModel: ChatViewModel) {
         _viewModel = StateObject(wrappedValue: previewViewModel)
+        isPreview = true
         self.journalTitle = nil
     }
     #endif
@@ -51,6 +53,15 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if viewModel.isReadOnly {
                 transcriptBanner
+            }
+            if let chat = viewModel.chat {
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
+                if chat.localModelID != nil, viewModel.isResponding {
+                    Button("Stop reply") { viewModel.cancelLocalReply() }.font(.caption)
+                }
+            } else if let error = viewModel.metadataError {
+                Text(error).font(.caption)
+                Button("Retry") { Task { await viewModel.resolveChat() } }
             }
             contextBanner
             conversation
@@ -70,9 +81,10 @@ struct ChatView: View {
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await viewModel.start()
+            await viewModel.start(localConversations: isPreview ? nil : services.localConversations)
         }
         .onDisappear {
+            viewModel.cancelLocalReply()
             viewModel.stopDictation()
             viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
         }
@@ -81,10 +93,10 @@ struct ChatView: View {
                 viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
             }
         }
-        .alert("Microphone access needed", isPresented: $viewModel.showDictationDeniedAlert) {
+        .alert("Dictation unavailable", isPresented: $viewModel.showDictationDeniedAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Enable microphone and speech recognition for Argo in Settings to dictate messages.")
+            Text(viewModel.dictationErrorMessage)
         }
     }
 
@@ -403,6 +415,7 @@ private struct ChatViewPreview: View {
             ChatView(previewViewModel: makeViewModel())
         }
         .environmentObject(AppChrome())
+        .environmentObject(AppServices.mocks())
     }
 
     private func makeViewModel() -> ChatViewModel {

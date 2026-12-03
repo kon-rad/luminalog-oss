@@ -60,7 +60,7 @@ enum VoiceCallEvent: Equatable, Sendable {
 }
 
 /// Real-time voice conversation with the AI companion (design §8,
-/// architecture §5.5). Speech runs on the device; our proxy is the brain.
+/// architecture §5.5). Speech runs on device and the chat selects the reply model.
 @MainActor
 protocol VoiceCallService: AnyObject {
 
@@ -74,30 +74,32 @@ protocol VoiceCallService: AnyObject {
     var audioLevels: AsyncStream<VoiceAudioLevels> { get }
 
     /// Begin a call whose transcript persists into `chats/{chatId}`.
-    /// Pass `journalId`/`journalTitle` to anchor the AI on a specific entry.
+    /// Its persisted chat identifies the pinned route and any linked journal.
     /// Throws when the call cannot be set up at all; failures after setup
     /// are reported via `events` (`.failed`).
     /// Pass `interview` to run the call as one sitting of the Life Story
     /// Interview instead of an open conversation.
-    func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws
+    func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws
 
     /// Hang up. Emits `.ended` on the event stream.
     func endCall() async
+
+    /// Discard all private state and pending recording saves when identity changes.
+    func invalidateAccount()
 
     /// Mute or unmute the user's microphone.
     func setMuted(_ muted: Bool)
 }
 
 extension VoiceCallService {
+    func invalidateAccount() {}
+
     /// Default empty audio-level stream for mocks/test doubles that do not produce PCM audio.
     var audioLevels: AsyncStream<VoiceAudioLevels> {
         AsyncStream { $0.finish() }
     }
 
-    /// An ordinary call with the companion.
-    func startCall(chatId: String, journalId: String?, journalTitle: String?) async throws {
-        try await startCall(chatId: chatId, journalId: journalId, journalTitle: journalTitle, interview: nil)
-    }
+
 }
 
 /// Shared multicast helper for `VoiceCallService` implementations — same

@@ -45,6 +45,16 @@ final class LocalConversationService {
         return uid
     }
 
+    /// Capture the login revision as well as the UID. Signing out and back in
+    /// to the same account must never revive a previous call or recording save.
+    func accountGuard(for uid: String) throws -> @MainActor () throws -> Void {
+        guard try owner() == uid else { throw LocalModelError.signedOut }
+        let captured = revision
+        return {
+            guard try self.owner() == uid, self.revision == captured else { throw LocalModelError.signedOut }
+        }
+    }
+
     func requireHostedInterview() throws {
         _ = try owner()
         guard manager.selection == .hosted else { throw LocalConversationError.interviewUnavailable }
@@ -126,6 +136,8 @@ final class LocalConversationService {
         _ = try await chats.requireLocalChat(chat)
         try validate(session)
         try manager.requirePrepared(modelID: session.modelID, workload: session.workload)
+        await manager.generator.waitForCancelledGeneration()
+        try validate(session)
         let stream = try await manager.generator.generate(
             modelID: session.modelID, messages: prompt, maximumTokens: session.workload.maximumOutputTokens,
             workload: session.workload
@@ -174,7 +186,7 @@ final class LocalConversationService {
         let reference = String(decoding: json, as: UTF8.self)
             .replacingOccurrences(of: "<", with: "\\u003c").replacingOccurrences(of: ">", with: "\\u003e")
         var prompt = [LocalChatMessage(role: .system, content: system)]
-        let prior = history.filter { $0.id != message?.id }
+        let prior = history.filter { $0.id != message?.id && $0.id != message?.localReplyID }
         // The spoken opening question is an assistant turn responding to an
         // implicit user trigger. Retain that pair when fitting a voice follow-up.
         if voice, prior.count <= 12, prior.first?.role == .assistant {

@@ -18,10 +18,13 @@ protocol LocalTextGenerating: Sendable {
         modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload
     ) async throws -> AsyncThrowingStream<String, Error>
 
+    func waitForCancelledGeneration() async
     func cancelAndUnload() async
 }
 
 extension LocalTextGenerating {
+    func waitForCancelledGeneration() async {}
+
     func generate(
         modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload
     ) async throws -> AsyncThrowingStream<String, Error> {
@@ -107,6 +110,12 @@ actor LocalModelEngine: LocalTextGenerating {
         active = (id, task)
         let lease = LocalGenerationLease(engine: self, id: id)
         return AsyncThrowingStream(unfolding: { try await lease.next() })
+    }
+
+    /// A consumer may finish cancelling before MLX has drained its GPU work.
+    /// Never wait on (or preempt) a different, live conversation.
+    func waitForCancelledGeneration() async {
+        if let task = active?.task, task.isCancelled { await task.value }
     }
 
     func cancelAndUnload() async {

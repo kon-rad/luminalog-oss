@@ -60,21 +60,18 @@ final class ChatListViewModel: ObservableObject {
 
     /// Creates a fresh text chat; the caller navigates into it. The chat is
     /// titled from its first user message later (`ChatViewModel`).
-    func startTextChat() async -> Chat? {
-        do {
-            return try await repository.createChat(kind: .text, title: "New chat")
-        } catch {
-            Self.logger.error("create chat failed: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-    }
+    @Published var creationError: String?
 
-    /// Creates a journal-linked text chat; the caller navigates into it.
-    func startTextChat(journalId: String, journalTitle: String) async -> Chat? {
+    func startTextChat(journalId: String? = nil, journalTitle: String? = nil,
+                       localConversations: LocalConversationService? = nil) async -> Chat? {
         do {
+            if let localConversations {
+                return try await localConversations.createChat(kind: .text, title: "New chat", journalId: journalId,
+                                                               journalTitle: journalTitle)
+            }
             return try await repository.createChat(kind: .text, title: "New chat", journalId: journalId, journalTitle: journalTitle)
         } catch {
-            Self.logger.error("create journal chat failed: \(error.localizedDescription, privacy: .public)")
+            creationError = error.localizedDescription
             return nil
         }
     }

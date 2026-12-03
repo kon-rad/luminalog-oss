@@ -74,6 +74,7 @@ extension ChatRepository {
         guard let current = all.first(where: { $0.id == chatId && $0.interviewId == interviewId }) else { throw ConversationHistoryError.incomplete }
         let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        guard sessions.allSatisfy({ $0.localModelID == nil }) else { throw LocalConversationError.hostedUnavailable }
         var result: [ChatMessage] = []
         for session in sessions { result += try await fetchMessages(chatId: session.id) }
         return result

@@ -184,7 +184,7 @@ final class LifeInterviewTests: XCTestCase {
         private let broadcaster = VoiceCallEventBroadcaster()
         private(set) var startedInterview: LifeInterviewSitting?
         var events: AsyncStream<VoiceCallEvent> { broadcaster.makeStream() }
-        func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws {
+        func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws {
             startedInterview = interview
         }
         func endCall() async { broadcaster.send(.ended(reason: nil)) }

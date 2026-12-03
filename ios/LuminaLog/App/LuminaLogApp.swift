@@ -66,7 +66,7 @@ struct LuminaLogApp: App {
         // Built after Firebase is configured; SessionStore shares the same
         // service instances so auth state, profile, and subscription identity
         // stay consistent across the app.
-        let services = screenshotMode ? AppServices.mocks() : AppServices.live()
+        let services = screenshotMode ? AppServices.mocks(signedIn: true) : AppServices.live()
         let onboarding = onboardingStore
         _services = StateObject(wrappedValue: services)
         _session = StateObject(wrappedValue: SessionStore(
@@ -76,7 +76,13 @@ struct LuminaLogApp: App {
             profiles: services.profiles,
             subscriptions: services.subscriptions,
             onboarding: onboarding,
-            consentService: services.consentService
+            consentService: services.consentService,
+            changeConversationAccount: { uid in
+                services.localConversations.invalidate()
+                services.voice.invalidateAccount()
+                services.speech.stopLiveTranscription()
+                await services.localModels.setAccount(uid)
+            }
         ))
     }
 

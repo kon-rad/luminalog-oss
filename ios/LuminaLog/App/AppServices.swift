@@ -38,6 +38,9 @@ final class AppServices: ObservableObject {
     let credits: CreditService
     let speech: SpeechTranscriber
     let ocr: OCRService
+    let localModels: LocalModelManager
+    let localConversations: LocalConversationService
+    let localChatSync: LocalChatSyncStatus
     let voice: VoiceCallService
     let leaderboard: LeaderboardService
     let soul: SoulService
@@ -152,7 +155,8 @@ final class AppServices: ObservableObject {
         eoaKeyEnroller: EOAKeyEnroller? = nil,
         inboxService: InboxService,
         infoAnswerDrafter: InfoAnswerDrafting? = nil,
-        userFacts: UserFactRepository? = nil
+        userFacts: UserFactRepository? = nil,
+        localChatSync: LocalChatSyncStatus? = nil
     ) {
         self.auth = auth
         self.keys = keys
@@ -168,6 +172,16 @@ final class AppServices: ObservableObject {
         self.credits = credits
         self.speech = speech
         self.ocr = ocr
+        let assets = LocalModelAssetStore.live()
+        let engine = LocalModelEngine(assets: assets, backend: MLXLocalModelBackend())
+        let models = LocalModelManager(assets: assets, generator: engine)
+        localModels = models
+        localConversations = LocalConversationService(
+            manager: models, chats: chats, journals: journals,
+            cachedMirror: { uid, id in try await encouragements.cachedMirrorFocalText(accountID: uid, id: id) },
+            currentAccountID: { auth.currentUserId }
+        )
+        self.localChatSync = localChatSync ?? LocalChatSyncStatus()
         self.voice = voice
         self.leaderboard = leaderboard
         self.soul = soul
@@ -215,6 +229,10 @@ final class AppServices: ObservableObject {
                     var pairs: [(Chat, [ChatMessage])] = []
                     pairs.reserveCapacity(allChats.count)
                     for chat in allChats {
+                        guard chat.localModelID == nil else {
+                            pairs.append((chat, []))
+                            continue
+                        }
                         let msgs = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
                         pairs.append((chat, msgs))
                     }
@@ -321,7 +339,8 @@ final class AppServices: ObservableObject {
         let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
         let media = ProxyMediaUploader(api: api, keys: keys)
-        let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media)
+        let syncStatus = LocalChatSyncStatus()
+        let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media, syncStatus: syncStatus)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -462,7 +481,8 @@ final class AppServices: ObservableObject {
             infoAnswerDrafter: InfoAnswerDrafter(
                 api: api, journals: journals, profiles: profiles, searcher: coordinator
             ),
-            userFacts: FirestoreUserFactRepository(auth: auth, keys: keys)
+            userFacts: FirestoreUserFactRepository(auth: auth, keys: keys),
+            localChatSync: syncStatus
         )
     }
 
@@ -475,8 +495,8 @@ final class AppServices: ObservableObject {
     }
 
     /// All-mock wiring: previews and unit tests only.
-    static func mocks() -> AppServices {
-        let auth = MockAuthService(signedIn: false)
+    static func mocks(signedIn: Bool = false) -> AppServices {
+        let auth = MockAuthService(signedIn: signedIn)
         let chats = MockChatRepository()
         let keys = UserKeyStore(provider: MockKeyProvider(), secrets: KeychainStore())
         let journals = MockJournalRepository()

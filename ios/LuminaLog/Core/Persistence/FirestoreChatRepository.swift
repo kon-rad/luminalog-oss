@@ -141,6 +141,12 @@ final class FirestoreChatRepository: ChatRepository {
         try await acceptLocalWrite(for: chat, document: target, field: "text", payload: data) { completion in
             batch.commit(completion: completion)
         }
+        if chat.kind == .voice {
+            // Firestore now owns a durable encrypted mutation and sync receipt.
+            // The staging copy only bridges the gap before local acceptance.
+            let file = try pendingFolder(uid: chat.userId, chatId: chat.id).appendingPathComponent(message.id)
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        }
     }
 
     func updateLocalTitle(_ title: String, for chat: Chat) async throws {
@@ -223,7 +229,7 @@ final class FirestoreChatRepository: ChatRepository {
                     }
                     if !snapshot.metadata.isFromCache {
                         for chat in chats where chat.kind == .voice {
-                            self.retryPendingTranscript(uid: uid, chatId: chat.id, cipher: cipher)
+                            self.retryPendingTranscript(chat: chat, cipher: cipher)
                         }
                     }
                     continuation.yield(chats)
@@ -350,7 +356,8 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
-        guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { throw ConversationHistoryError.incomplete }
+        guard let uid = auth.currentUserId else { throw ConversationHistoryError.incomplete }
+        let cipher = try cipher(for: uid)
         let dir = try pendingFolder(uid: uid, chatId: chatId)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let payload = try JSONEncoder().encode(message)
@@ -375,7 +382,9 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     /// Retry a pending cloud save even if the person only reopens the chat list.
-    private func retryPendingTranscript(uid: String, chatId: String, cipher: FieldCipher) {
+    private func retryPendingTranscript(chat: Chat, cipher: FieldCipher) {
+        let uid = chat.userId
+        let chatId = chat.id
         guard let directory = try? pendingFolder(uid: uid, chatId: chatId),
               FileManager.default.fileExists(atPath: directory.path),
               replayingChats.insert(directory).inserted else { return }
@@ -391,6 +400,8 @@ final class FirestoreChatRepository: ChatRepository {
                     guard FileManager.default.fileExists(atPath: file.path) else { continue }
                     if remote.exists {
                         try FileManager.default.removeItem(at: file)
+                    } else if chat.localModelID != nil {
+                        try await appendLocalMessage(message, to: chat)
                     } else {
                         try await appendMessage(message, to: chatId)
                     }
@@ -415,7 +426,7 @@ final class FirestoreChatRepository: ChatRepository {
                 .whereField("interviewId", isEqualTo: interviewId).getDocuments(source: .server)
             let sessions = try result.documents.map { doc in
                 guard let chat = Chat(documentId: doc.documentID, data: doc.data(), cipher: cipher),
-                      chat.userId == uid, chat.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
+                      chat.userId == uid, chat.interviewId == interviewId, chat.localModelID == nil else { throw ConversationHistoryError.incomplete }
                 return chat
             }
             guard sessions.contains(where: { $0.id == chatId }) else { throw ConversationHistoryError.incomplete }

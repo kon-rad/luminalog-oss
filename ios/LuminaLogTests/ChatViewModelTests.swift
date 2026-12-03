@@ -28,6 +28,8 @@ final class SpyChatRepository: ChatRepository {
         backing = MockChatRepository(chats: chats, messages: messages)
     }
 
+    func cachedChat(id: String) async throws -> Chat { try await backing.cachedChat(id: id) }
+
     func chats() -> AsyncStream<[Chat]> { backing.chats() }
 
     func messages(chatId: String) -> AsyncStream<[ChatMessage]> {
@@ -79,6 +81,19 @@ final class StubChatAIService: AIService {
     /// sole persister, so the view model must not append messages itself.
     var persistsChatReplies = false
     private(set) var streamCalls = 0
+    private(set) var voiceContextCalls = 0
+    private(set) var voiceTurnContextCalls = 0
+
+    func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? {
+        voiceContextCalls += 1
+        return nil
+    }
+
+    func voiceTurnContext(query: String) async -> String {
+        voiceTurnContextCalls += 1
+        return ""
+    }
+
     /// Captured continuation when `manualStreaming` is true — the test
     /// drives the stream by hand to observe partial accumulation.
     var manualStreaming = false

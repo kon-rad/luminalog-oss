@@ -6,6 +6,7 @@ enum SpeechTranscriberError: LocalizedError {
     case notAuthorized
     /// No recognizer for the current locale, or the recognizer is offline.
     case unavailable
+    case onDeviceUnavailable
     /// The audio engine / session could not be started.
     case audioEngineFailed
     /// Recognition started but failed before producing a transcript.
@@ -17,6 +18,8 @@ enum SpeechTranscriberError: LocalizedError {
             return "Speech recognition permission was denied. You can enable it in Settings."
         case .unavailable:
             return "Speech recognition isn't available right now."
+        case .onDeviceUnavailable:
+            return "On-device dictation is unavailable for this language on this iPhone. Type your message to continue."
         case .audioEngineFailed:
             return "The microphone couldn't be started."
         case .recognitionFailed:
@@ -45,9 +48,18 @@ protocol SpeechTranscriber: AnyObject {
     /// occurs; it throws on authorization/engine/recognition failure.
     func startLiveTranscription() -> AsyncThrowingStream<String, Error>
 
+    /// Fail closed if this locale cannot be recognized on the device.
+    func startOnDeviceLiveTranscription() -> AsyncThrowingStream<String, Error>
+
     /// Stop the current live dictation session (finishes the stream).
     func stopLiveTranscription()
 
     /// Transcribe a recorded audio file (m4a etc.) and return the full text.
     func transcribeFile(url: URL) async throws -> String
+}
+
+extension SpeechTranscriber {
+    func startOnDeviceLiveTranscription() -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { $0.finish(throwing: SpeechTranscriberError.onDeviceUnavailable) }
+    }
 }

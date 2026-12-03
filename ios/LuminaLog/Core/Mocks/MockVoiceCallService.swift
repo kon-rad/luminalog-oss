@@ -50,13 +50,17 @@ final class MockVoiceCallService: VoiceCallService {
         broadcaster.makeStream()
     }
 
-    func startCall(chatId: String, journalId: String?, journalTitle: String?, interview: LifeInterviewSitting?) async throws {
+    func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws {
+        guard conversation.chat.localModelID == nil else { throw LocalConversationError.unavailable }
+        let chatId = conversation.chat.id
         scriptTask?.cancel()
         broadcaster.send(.connecting)
         scriptTask = Task { [weak self] in
             await self?.runScript(chatId: chatId)
         }
     }
+
+    func invalidateAccount() { scriptTask?.cancel(); scriptTask = nil }
 
     func endCall() async {
         guard let task = scriptTask else { return }

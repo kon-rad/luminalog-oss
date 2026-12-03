@@ -7,6 +7,7 @@ struct VoiceCallDetailView: View {
     @State private var selectedTab: DetailTab = Self.initialTab
     @State private var isConfirmingDelete = false
 
+    @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
 
     enum DetailTab: String, CaseIterable {
@@ -38,6 +39,9 @@ struct VoiceCallDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let chat = viewModel.chat {
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
+            }
             ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
                                 title: { $0.rawValue }, accessibilityLabel: "Tab")
                 .padding(.horizontal, Spacing.screenMargin)

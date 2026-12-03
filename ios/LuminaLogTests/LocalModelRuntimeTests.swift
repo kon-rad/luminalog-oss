@@ -144,8 +144,9 @@ final class LocalModelRuntimeTests: XCTestCase {
         await assertError(.engineBusy) {
             try await fixture.engine.generate(modelID: modelID, messages: input, maximumTokens: 16)
         }
+        let drained = Task { await fixture.engine.waitForCancelledGeneration() }
         await fixture.container.resumeCleanup()
-        await fixture.engine.cancelAndUnload()
+        await drained.value
         let next = try await fixture.engine.generate(modelID: modelID, messages: input, maximumTokens: 16)
         let result = try await next.collect()
         XCTAssertEqual(result, "new")

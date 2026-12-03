@@ -22,6 +22,7 @@ struct ChatListView: View {
     @StateObject private var viewModel: ChatListViewModel
 
     /// Controls the root tab bar — hidden while any conversation is open.
+    @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
 
     // Retained for navigation destinations and the voice call screen.
@@ -38,6 +39,7 @@ struct ChatListView: View {
     private let media: MediaUploader
     private let voiceRecordingImporter: VoiceRecordingImporter?
 
+    @State private var showingModels = false
     @State private var path = NavigationPath()
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
@@ -80,6 +82,19 @@ struct ChatListView: View {
                     }
                 }
                 .background(Color.appBackground.ignoresSafeArea())
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if let uid = services.auth.currentUserId {
+                        LocalSyncSummary(status: services.localChatSync, accountID: uid)
+                    }
+                }
+                .alert("Couldn’t start chat", isPresented: Binding(
+                    get: { viewModel.creationError != nil }, set: { if !$0 { viewModel.creationError = nil } }
+                )) {
+                    if case .local = services.localModels.selection {
+                        Button("Manage local models") { showingModels = true }
+                    }
+                    Button("OK") {}
+                } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ChatRoute.self) { route in
@@ -112,7 +127,7 @@ struct ChatListView: View {
                                 isVoiceCallPresented = true
                             } else {
                                 Task {
-                                    guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle) else { return }
+                                    guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle, localConversations: services.localConversations) else { return }
                                     path.append(ChatRoute(chat: chat))
                                 }
                             }
@@ -131,6 +146,7 @@ struct ChatListView: View {
         .onDisappear {
             chrome.tabBarHidden = false
         }
+        .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .fullScreenCover(isPresented: $isVoiceCallPresented, onDismiss: {
             pendingVoiceJournalId = nil
             pendingVoiceJournalTitle = nil
@@ -315,7 +331,7 @@ struct ChatListView: View {
     }
 
     private func startTextChat() async {
-        guard let chat = await viewModel.startTextChat() else { return }
+        guard let chat = await viewModel.startTextChat(localConversations: services.localConversations) else { return }
         path.append(ChatRoute(chat: chat))
     }
 }
@@ -417,5 +433,6 @@ private struct ChatListPreview: View {
             media: MockMediaUploader()
         )
         .environmentObject(AppChrome())
+        .environmentObject(AppServices.mocks())
     }
 }

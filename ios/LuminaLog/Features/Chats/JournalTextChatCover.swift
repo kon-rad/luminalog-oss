@@ -21,7 +21,9 @@ struct JournalTextChatCover: View {
     let speech: SpeechTranscriber
 
     @State private var chat: Chat?
-    @State private var hasFailed = false
+    @State private var showingModels = false
+    @State private var failure: String?
+    @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,19 +45,24 @@ struct JournalTextChatCover: View {
                     }
                 }
             }
-        } else if hasFailed {
+        } else if let failure {
             VStack(spacing: Spacing.m) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 32))
                     .foregroundStyle(Color.textSecondary)
-                Text("Couldn't start chat")
+                Text(failure)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
+                if case .local = services.localModels.selection {
+                    Button("Manage local models") { showingModels = true }
+                }
+                Button("Retry") { self.failure = nil }
                 Button("Dismiss") { dismiss() }
                     .foregroundStyle(Color.accentWarm)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appBackground.ignoresSafeArea())
+            .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         } else {
             ProgressView()
                 .tint(Color.accentWarm)
@@ -63,7 +70,7 @@ struct JournalTextChatCover: View {
                 .background(Color.appBackground.ignoresSafeArea())
                 .task {
                     do {
-                        chat = try await chats.createChat(
+                        chat = try await services.localConversations.createChat(
                             kind: .text,
                             title: "New chat",
                             journalId: request.journalId,
@@ -71,7 +78,7 @@ struct JournalTextChatCover: View {
                             mirrorId: request.mirrorId
                         )
                     } catch {
-                        hasFailed = true
+                        failure = error.localizedDescription
                     }
                 }
         }

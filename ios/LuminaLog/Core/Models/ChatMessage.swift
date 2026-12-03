@@ -38,6 +38,9 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// A stable assistant document for retrying this local user turn.
+    var localReplyID: String { id + "-reply" }
+
     init(
         id: String = UUID().uuidString,
         role: MessageRole,
