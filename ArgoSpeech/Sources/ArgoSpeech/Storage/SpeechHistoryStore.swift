@@ -85,7 +85,7 @@ public actor SpeechHistoryStore {
         defer { sqlite3_close(db) }
         try Self.execute(db, "CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, created_at REAL NOT NULL, payload BLOB NOT NULL)")
         try Self.execute(db, "CREATE INDEX IF NOT EXISTS history_created_at ON history(created_at DESC)")
-        #if os(iOS)
+        #if os(iOS) || os(visionOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directory.path)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
                                               ofItemAtPath: directory.appendingPathComponent("history.sqlite").path)
@@ -186,7 +186,7 @@ public actor SpeechHistoryStore {
         let hash = Self.sha256(data)
         let destination = audioURL(id: id)
         try data.write(to: destination, options: .atomic)
-        #if os(iOS)
+        #if os(iOS) || os(visionOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
         #endif
         return SpeechAudioReference(id: id, format: format, durationSeconds: durationSeconds, sha256: hash)
@@ -210,7 +210,7 @@ public actor SpeechHistoryStore {
               Self.sha256(data) == reference.sha256 else { throw SpeechHistoryError.audioHashMismatch(reference.id) }
         let destination = audioURL(id: reference.id)
         try data.write(to: destination, options: .atomic)
-        #if os(iOS)
+        #if os(iOS) || os(visionOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
         #endif
     }
@@ -246,7 +246,7 @@ public actor SpeechHistoryStore {
                 let destination = audioURL(id: id)
                 try bytes.write(to: destination, options: .atomic)
                 created.append(destination)
-                #if os(iOS)
+                #if os(iOS) || os(visionOS)
                 try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
                 #endif
             }

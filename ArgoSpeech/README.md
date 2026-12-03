@@ -13,3 +13,9 @@ On a physical iPhone, the targeted `LuminaLogTests/ArgoSpeechDeviceSmokeTests` t
 The `TranscribeCppEngine` source is compiled only when `ARGOSPEECH_TRANSCRIBE_CPP_PACKAGE` points to the upstream `bindings/swift` package and its `TranscribeCpp.xcframework` has been built. Run `bash ArgoSpeech/scripts/build-transcribe-cpp.sh` to build a pinned native checkout; set the printed environment variable for `swift test` or `swift run`. Set `TRANSCRIBE_XCFRAMEWORK_SLICES=macos` for a Mac-only local check. The engine downloads the pinned Parakeet Unified Q4 model on first use and checks its 477,274,496-byte size and SHA-256. Word timings are returned when the native run exposes them; the buffered stream may return text without word timings. The upstream Swift binding's standalone package is not yet published. Do not add a model or XCFramework to this public repository.
 
 Profile JSON is readable and contains personal terminology. Export it only at the user's request. Full archives require a caller-supplied 32-byte recovery key and use AES-GCM authentication. The host must store or present that key separately. History is disabled when no `SpeechHistoryStore` is supplied; audio is retained only through an explicit `saveAudio` call.
+
+## Swift Package Manager consumers
+
+The repository-root `Package.swift` exposes the same `ArgoSpeech` product for revision-pinned remote dependencies. The standalone `ArgoSpeech/Package.swift` remains the local iOS host integration. Both manifests support iOS 17, macOS 15 and visionOS 2; Apple Dictation requires a compatible operating-system version.
+
+External clients can depend on `https://github.com/kon-rad/luminalog-oss.git` at an immutable revision and select `.product(name: "ArgoSpeech", package: "luminalog-oss")`. No journal app, server, credentials or microphone capture is included in the speech target. Run `swift test` from the repository root to verify the remote-consumer entry point.
