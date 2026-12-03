@@ -1,0 +1,30 @@
+name: ArgoSpeech
+on:
+  pull_request:
+    paths:
+      - Package.swift
+      - ArgoSpeech/**
+      - .github/workflows/argospeech.yml
+  push:
+    branches: [main]
+    paths:
+      - Package.swift
+      - ArgoSpeech/**
+      - .github/workflows/argospeech.yml
+permissions:
+  contents: read
+jobs:
+  speech-package:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test repository-root Swift package
+        run: swift test
+      - name: Test standalone package
+        run: swift test --package-path ArgoSpeech
+      - name: Build visionOS library
+        run: >-
+          xcodebuild -scheme ArgoSpeech
+          -destination 'generic/platform=visionOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/ArgoSpeech-visionOS"
+          CODE_SIGNING_ALLOWED=NO build
