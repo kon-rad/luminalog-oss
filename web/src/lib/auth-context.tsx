@@ -5,6 +5,7 @@ import { User, onAuthStateChanged, signInWithPopup, signInWithCustomToken, signO
 import { useWallet } from '@solana/wallet-adapter-react'
 import bs58 from 'bs58'
 import { auth, googleProvider, appleProvider } from './firebase'
+import { setAIAccount } from './ai/settings'
 import { buildSiwsMessage } from './wallet/siwsMessage'
 
 interface AuthContextType {
@@ -32,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setAIAccount(u?.uid ?? null)
       setUser(u)
       setLoading(false)
     })
@@ -83,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const handleSignOut = async () => {
+    setAIAccount(null)
     await signOut(auth)
   }
 

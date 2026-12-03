@@ -34,8 +34,11 @@ final class VoiceAudioIO: @unchecked Sendable {
     private var running = false
     private var attached = false
     private var muted = false
+    private var playbackConfigGeneration = 0
     private var latestMicLevel: Float = 0
     private var latestPlaybackLevel: Float = 0
+    private var latestMicWaveform: [Float] = []
+    private var latestPlaybackWaveform: [Float] = []
     private var lastMeterEmitTime: CFAbsoluteTime = 0
 
     /// Called (on an arbitrary queue) when the system takes the audio session
@@ -87,6 +90,9 @@ final class VoiceAudioIO: @unchecked Sendable {
             // the input format: rebuild the tap and converter, then restart.
             guard let self, self.running else { return }
             Self.logger.log("audio configuration changed, restarting engine")
+            self.lock.lock()
+            self.playbackConfigGeneration += 1
+            self.lock.unlock()
             do { try self.installTapAndStart() } catch {
                 Self.logger.error("engine restart failed: \(error.localizedDescription, privacy: .public)")
                 self.onInterruption?()
@@ -116,6 +122,8 @@ final class VoiceAudioIO: @unchecked Sendable {
         playbackConverter = nil
         latestMicLevel = 0
         latestPlaybackLevel = 0
+        latestMicWaveform = []
+        latestPlaybackWaveform = []
         lock.unlock()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -123,25 +131,55 @@ final class VoiceAudioIO: @unchecked Sendable {
     func setMuted(_ muted: Bool) {
         lock.lock()
         self.muted = muted
-        if muted { latestMicLevel = 0 }
-        let levels = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: latestPlaybackLevel)
+        if muted {
+            latestMicLevel = 0
+            latestMicWaveform = []
+        }
+        let levels = VoiceAudioLevels(
+            mic: muted ? 0 : latestMicLevel,
+            playback: latestPlaybackLevel,
+            micWaveform: muted ? [] : latestMicWaveform,
+            playbackWaveform: latestPlaybackWaveform
+        )
         lock.unlock()
         engine.inputNode.isVoiceProcessingInputMuted = muted
         onAudioLevels?(levels)
     }
 
+    private func currentPlaybackConfigGeneration() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return playbackConfigGeneration
+    }
+
     /// Plays 24 kHz mono samples and returns when they have been heard, or as
-    /// soon as `stopPlayback()` cuts them off.
+    /// soon as `stopPlayback()` cuts them off. If an early audio-route
+    /// configuration change restarts the engine while scheduling, replays once.
     func play(_ samples: [Float]) async {
-        guard running, !samples.isEmpty,
-              let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else { return }
-        samples.withUnsafeBufferPointer { source in
-            channel.update(from: source.baseAddress!, count: samples.count)
+        guard running, !samples.isEmpty else { return }
+        for attempt in 0..<2 {
+            guard running,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(samples.count)),
+                  let channel = buffer.floatChannelData?[0] else { return }
+            samples.withUnsafeBufferPointer { source in
+                channel.update(from: source.baseAddress!, count: samples.count)
+            }
+            buffer.frameLength = AVAudioFrameCount(samples.count)
+
+            let genBefore = currentPlaybackConfigGeneration()
+
+            if !engine.isRunning {
+                try? engine.start()
+            }
+            if !player.isPlaying { player.play() }
+            _ = await player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack)
+
+            let genAfter = currentPlaybackConfigGeneration()
+
+            if genAfter == genBefore || attempt == 1 || !running {
+                return
+            }
         }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        if !player.isPlaying { player.play() }
-        _ = await player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack)
     }
 
     /// Cuts the assistant off mid-sentence. Pending `play` calls return at once.
@@ -151,7 +189,13 @@ final class VoiceAudioIO: @unchecked Sendable {
         player.play()
         lock.lock()
         latestPlaybackLevel = 0
-        let levels = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: 0)
+        latestPlaybackWaveform = []
+        let levels = VoiceAudioLevels(
+            mic: muted ? 0 : latestMicLevel,
+            playback: 0,
+            micWaveform: muted ? [] : latestMicWaveform,
+            playbackWaveform: []
+        )
         lock.unlock()
         onAudioLevels?(levels)
     }
@@ -223,9 +267,10 @@ final class VoiceAudioIO: @unchecked Sendable {
         let pointer = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
         let samples = Array(pointer)
         let micLevel = isMuted ? 0 : VoiceAudioMeter.normalizedLevel(for: pointer)
+        let micWaveform = isMuted ? [] : VoiceAudioMeter.downsampleWaveform(for: pointer)
         continuation.yield(samples)
         onUserAudio?(samples)
-        updateMeter(mic: micLevel, playback: nil)
+        updateMeter(mic: micLevel, micWaveform: micWaveform, playback: nil, playbackWaveform: nil)
     }
 
     private func deliverPlayback(_ buffer: AVAudioPCMBuffer) {
@@ -253,19 +298,32 @@ final class VoiceAudioIO: @unchecked Sendable {
         let pointer = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
         let samples = Array(pointer)
         let playbackLevel = VoiceAudioMeter.normalizedLevel(for: pointer)
+        let playbackWaveform = VoiceAudioMeter.downsampleWaveform(for: pointer)
         onAssistantAudio?(samples)
-        updateMeter(mic: nil, playback: playbackLevel)
+        updateMeter(mic: nil, micWaveform: nil, playback: playbackLevel, playbackWaveform: playbackWaveform)
     }
 
-    private func updateMeter(mic: Float?, playback: Float?) {
+    private func updateMeter(
+        mic: Float?,
+        micWaveform: [Float]?,
+        playback: Float?,
+        playbackWaveform: [Float]?
+    ) {
         let now = CFAbsoluteTimeGetCurrent()
         var toEmit: VoiceAudioLevels?
         lock.lock()
         if let mic { latestMicLevel = muted ? 0 : mic }
+        if let micWaveform { latestMicWaveform = muted ? [] : micWaveform }
         if let playback { latestPlaybackLevel = playback }
+        if let playbackWaveform { latestPlaybackWaveform = playbackWaveform }
         if now - lastMeterEmitTime >= 0.033 {
             lastMeterEmitTime = now
-            toEmit = VoiceAudioLevels(mic: muted ? 0 : latestMicLevel, playback: latestPlaybackLevel)
+            toEmit = VoiceAudioLevels(
+                mic: muted ? 0 : latestMicLevel,
+                playback: latestPlaybackLevel,
+                micWaveform: muted ? [] : latestMicWaveform,
+                playbackWaveform: latestPlaybackWaveform
+            )
         }
         lock.unlock()
         if let toEmit {

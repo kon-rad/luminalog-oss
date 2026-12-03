@@ -22,18 +22,20 @@ final class DailyGoalReconciler {
 
     private let journals: JournalRepository
     private let profiles: ProfileRepository
+    private let chats: ChatRepository?
 
-    init(journals: JournalRepository, profiles: ProfileRepository) {
+    init(journals: JournalRepository, profiles: ProfileRepository, chats: ChatRepository? = nil) {
         self.journals = journals
         self.profiles = profiles
+        self.chats = chats
     }
 
     /// Learns the user's timezone from the first non-nil profile emission (which
     /// also guarantees the decryption key is loaded, so `entriesToday` won't
     /// spuriously yield an empty snapshot), then reconciles today's goal total on
-    /// every change to today's entries. Awaiting this keeps it alive; cancelling
-    /// the enclosing task (sign-out / uid change) stops it and tears down the
-    /// listeners.
+    /// every change to today's entries or today's chats/voice calls. Awaiting this
+    /// keeps it alive; cancelling the enclosing task (sign-out / uid change) stops
+    /// it and tears down the listeners.
     func run() async {
         var timezone = TimeZone.current
         for await profile in profiles.profile() {
@@ -44,14 +46,52 @@ final class DailyGoalReconciler {
         }
         guard !Task.isCancelled else { return }
 
-        for await entries in journals.entriesToday(timezone: timezone) {
-            if Task.isCancelled { return }
+        var latestEntries: [JournalEntry] = []
+        var latestChatMessages: [ChatMessage] = []
+
+        func reconcileNow() async {
             let now = Date()
-            let total = TodayWords.total(from: entries, timezone: timezone, now: now)
+            let total = TodayWords.total(
+                from: latestEntries,
+                chatMessages: latestChatMessages,
+                timezone: timezone,
+                now: now
+            )
             do {
                 try await profiles.reconcileDailyGoal(todayTotal: total, now: now)
             } catch {
                 Self.logger.error("reconcileDailyGoal failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        guard let chats else {
+            for await entries in journals.entriesToday(timezone: timezone) {
+                if Task.isCancelled { return }
+                latestEntries = entries
+                await reconcileNow()
+            }
+            return
+        }
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                for await entries in self.journals.entriesToday(timezone: timezone) {
+                    if Task.isCancelled { return }
+                    latestEntries = entries
+                    await reconcileNow()
+                }
+            }
+            group.addTask { @MainActor in
+                for await allChats in chats.chats() {
+                    if Task.isCancelled { return }
+                    latestChatMessages = await TodayWords.loadTodaysChatMessages(
+                        from: allChats,
+                        repository: chats,
+                        timezone: timezone
+                    )
+                    if Task.isCancelled { return }
+                    await reconcileNow()
+                }
             }
         }
     }

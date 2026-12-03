@@ -1,5 +1,7 @@
 import { config } from '../config'
 import { Readable } from 'stream'
+import { aiSelection, hasAiSelection, AiSelectionError } from './aiSelection'
+import { customAiFetch } from './customAiTransport'
 
 // Together's REST base, used by `transcribeAudioTogether()` and the Together chat
 // path. STT falls back here whenever the active provider is not Venice, since
@@ -30,7 +32,7 @@ const DEFAULT_VOICE_TOGETHER_MODEL = 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
 const DEFAULT_VOICE_MORPHEUS_MODEL = 'deepseek-v4-flash'
 const DEFAULT_VOICE_VENICE_MODEL = 'gemini-3-5-flash-lite'
 
-export type AiProviderName = 'together' | 'morpheus' | 'venice'
+export type AiProviderName = 'together' | 'morpheus' | 'venice' | 'openai' | 'custom'
 export interface AiProvider {
   name: AiProviderName
   baseUrl: string
@@ -74,13 +76,35 @@ function veniceProvider(): AiProvider {
  * fallback — a failed call is retried against the SAME provider (`fetchWithRetry`)
  * and then surfaced. Returns a `{ primary }` shape so existing callers keep working.
  */
-export function resolveProviders(): { primary: AiProvider } {
+export function resolveDefaultProviders(): { primary: AiProvider } {
   const name: AiProviderName =
     config.AI_PROVIDER === 'morpheus' ? 'morpheus' :
     config.AI_PROVIDER === 'venice' ? 'venice' : 'together'
   const primary =
     name === 'morpheus' ? morpheusProvider() :
     name === 'venice' ? veniceProvider() : togetherProvider()
+  return { primary }
+}
+
+/** Request selection only affects chat. Embeddings and STT explicitly resolve defaults. */
+export function resolveProviders(): { primary: AiProvider } {
+  const selected = aiSelection.getStore()
+  if (!hasAiSelection() || !selected) return resolveDefaultProviders()
+  const name = selected.provider ?? resolveDefaultProviders().primary.name
+  let primary: AiProvider
+  switch (name) {
+    case 'venice': primary = veniceProvider(); break
+    case 'morpheus': primary = morpheusProvider(); break
+    case 'together': primary = togetherProvider(); break
+    case 'openai':
+    case 'custom':
+      primary = {
+        name, baseUrl: name === 'openai' ? 'https://api.openai.com/v1' : selected.baseUrl!,
+        apiKey: '', chatModel: '', embeddingModel: '',
+      }
+  }
+  primary = { ...primary, apiKey: selected.key ?? primary.apiKey, chatModel: selected.model ?? primary.chatModel }
+  if (!primary.apiKey) throw new AiSelectionError('No API key available for selected provider')
   return { primary }
 }
 
@@ -102,7 +126,7 @@ export function activeChatModel(): string {
  */
 export function chatModelChain(): string[] {
   const primary = resolveProviders().primary
-  if (primary.name !== 'morpheus') return [primary.chatModel]
+  if (hasAiSelection() || primary.name !== 'morpheus') return [primary.chatModel]
   const fallbacks = (config.MORPHEUS_CHAT_MODEL_FALLBACKS ?? '')
     .split(',')
     .map(s => s.trim())
@@ -158,6 +182,7 @@ const defaultSleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
  * On give-up it returns the last transient Response (or rethrows the last error).
  */
 export interface RetryOpts {
+  transport?: (url: string, init: RequestInit) => Promise<Response>
   attempts?: number
   baseBackoffMs?: number
   timeoutMs?: number
@@ -183,7 +208,7 @@ export async function fetchWithRetry(
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-      const res = await fetch(url, { ...resolveInit(), signal: controller.signal })
+      const res = await (opts.transport ?? fetch)(url, { ...resolveInit(), signal: controller.signal })
       if (TRANSIENT_STATUSES.has(res.status) && attempt < attempts) {
         // Drain the discarded body so the connection can be reused/freed.
         await res.body?.cancel().catch(() => {})
@@ -249,7 +274,7 @@ async function transcribeAudioTogether(
     ...opts,
   })
   if (!res.ok) {
-    throw new Error(`Together AI transcribe error ${res.status}: ${await res.text()}`)
+    throw new Error(`Together AI transcribe error ${res.status}: [upstream response omitted]`)
   }
   const data = (await res.json()) as WhisperResponse
   // Prefer the top-level text (verbose_json concatenates all segments into it);
@@ -302,7 +327,7 @@ async function transcribeAudioVenice(
     { timeoutMs: TRANSCRIBE_TIMEOUT_MS, ...opts },
   )
   if (!res.ok) {
-    throw new Error(`Venice transcribe error ${res.status}: ${await res.text()}`)
+    throw new Error(`Venice transcribe error ${res.status}: [upstream response omitted]`)
   }
   const data = (await res.json()) as VeniceTranscriptionResponse
   const transcript = (data.text ?? '').trim()
@@ -321,7 +346,7 @@ export async function transcribeAudio(
   filename: string,
   opts: RetryOpts = {},
 ): Promise<string> {
-  if (resolveProviders().primary.name === 'venice') {
+  if (resolveDefaultProviders().primary.name === 'venice') {
     return transcribeAudioVenice(buffer, filename, opts)
   }
   return transcribeAudioTogether(buffer, filename, opts)
@@ -342,7 +367,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
   // legacy multilingual-e5-large-instruct (if someone sets AI_PROVIDER=together
   // with the matching .env model) is a DIFFERENT 1024-dim space and NOT
   // cross-compatible — re-indexing is required to leave or join it. See ADR-0139.
-  const p = resolveProviders().primary
+  const p = resolveDefaultProviders().primary
   if (!p.embeddingModel) {
     throw new Error(
       `${p.name} embed: no embedding model configured for provider=${p.name}. ` +
@@ -358,7 +383,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
     body: JSON.stringify({ model: p.embeddingModel, input: texts }),
   })
   if (!res.ok) {
-    throw new Error(`${p.name} embed error ${res.status}: ${await res.text()}`)
+    throw new Error(`${p.name} embed error ${res.status}: [upstream response omitted]`)
   }
   const data = (await res.json()) as { data: Array<{ embedding: number[]; index: number }> }
   return data.data.sort((a, b) => a.index - b.index).map(d => d.embedding)
@@ -373,7 +398,7 @@ const E5_QUERY_TASK = 'Given a journal search query, retrieve the relevant past 
  * models. Query and passage embeddings must come from the same model to compare.
  */
 export async function embedQuery(text: string): Promise<number[]> {
-  const isE5Instruct = /e5.*instruct/i.test(resolveProviders().primary.embeddingModel)
+  const isE5Instruct = /e5.*instruct/i.test(resolveDefaultProviders().primary.embeddingModel)
   const input = isE5Instruct ? `Instruct: ${E5_QUERY_TASK}\nQuery: ${text}` : text
   const [vector] = await embed([input])
   return vector
@@ -405,14 +430,18 @@ export async function chatCompletion(
     retry?: RetryOpts
   } = {},
 ): Promise<Response> {
-  const p = opts.provider ?? resolveProviders().primary
+  const p = hasAiSelection() ? resolveProviders().primary : (opts.provider ?? resolveProviders().primary)
   if (!p.apiKey) {
     throw new Error(`chatCompletion: no API key for provider=${p.name}`)
   }
-  const model = opts.model ?? p.chatModel
+  const model = hasAiSelection() ? (aiSelection.getStore()?.model ?? p.chatModel) : (opts.model ?? p.chatModel)
+  if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }
   if (opts.response_format) body.response_format = opts.response_format
-  return fetchWithRetry(`${p.baseUrl}/chat/completions`, {
+  if (p.name === 'venice' && hasAiSelection()) {
+    body.venice_parameters = { enable_web_search: 'off', enable_web_scraping: false }
+  }
+  return selectedAiRequest(p, 'chat/completions', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${p.apiKey}`,
@@ -420,4 +449,67 @@ export async function chatCompletion(
     },
     body: JSON.stringify(body),
   }, opts.retry)
+}
+
+/** Errors contain neither credentials, endpoint URLs nor raw upstream bodies. */
+async function selectedAiRequest(p: AiProvider, path: string, init: RequestInit, retry?: RetryOpts): Promise<Response> {
+  const selected = hasAiSelection()
+  try {
+    const res = await fetchWithRetry(`${p.baseUrl.replace(/\/+$/, '')}/${path}`, {
+      ...init, ...(selected ? { redirect: 'manual' as const } : {}),
+    }, { ...retry, ...(p.name === 'custom' ? { transport: customAiFetch } : {}) })
+    if (selected && !res.ok) {
+      await res.body?.cancel().catch(() => {})
+      return new Response(JSON.stringify({ error: 'Selected AI provider request failed' }), {
+        status: res.status >= 400 ? res.status : 502,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (selected) {
+      const json = res.json.bind(res)
+      Object.defineProperty(res, 'json', { value: async () => {
+        try { return await json() }
+        catch { throw new Error('Invalid selected AI provider response') }
+      } })
+    }
+    return res
+  } catch (error) {
+    if (!selected) throw error
+    throw new Error('Selected AI provider request failed')
+  }
+}
+
+export interface AiModelInfo {
+  id: string
+  privacy?: string
+  availableContextTokens?: number
+  capabilities?: { e2ee?: boolean; tee?: boolean }
+}
+
+export async function listAiModels(): Promise<{ models: AiModelInfo[]; provider: string }> {
+  const p = resolveProviders().primary
+  if (!p.apiKey) throw new AiSelectionError('No API key available for selected provider')
+  const res = await selectedAiRequest(p, 'models', {
+    headers: { Authorization: `Bearer ${p.apiKey}` }, redirect: 'manual',
+  })
+  if (!res.ok) throw new Error('AI model discovery failed')
+  try {
+    const data = await res.json() as { data?: Array<{ id?: unknown; model_spec?: { privacy?: unknown; availableContextTokens?: unknown; capabilities?: { supportsE2EE?: unknown; supportsTeeAttestation?: unknown } } }> }
+    if (!Array.isArray(data.data)) throw new Error()
+    const models: AiModelInfo[] = data.data.filter(item => item && typeof item.id === 'string').map(item => {
+      const model: AiModelInfo = { id: item.id as string }
+      const spec = item.model_spec
+      if (typeof spec?.privacy === 'string') model.privacy = spec.privacy
+      if (typeof spec?.availableContextTokens === 'number' && Number.isFinite(spec.availableContextTokens)) model.availableContextTokens = spec.availableContextTokens
+      const caps = spec?.capabilities
+      if (typeof caps?.supportsE2EE === 'boolean' || typeof caps?.supportsTeeAttestation === 'boolean') {
+        model.capabilities = {
+          ...(typeof caps.supportsE2EE === 'boolean' ? { e2ee: caps.supportsE2EE } : {}),
+          ...(typeof caps.supportsTeeAttestation === 'boolean' ? { tee: caps.supportsTeeAttestation } : {}),
+        }
+      }
+      return model
+    })
+    return { models, provider: p.name }
+  } catch { throw new Error('Invalid AI model discovery response') }
 }

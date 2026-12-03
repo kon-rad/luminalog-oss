@@ -26,15 +26,21 @@ import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
 
+import { aiSettingsRouter } from './routes/aiSettings'
+import { aiCors } from './middleware/aiCors'
+
 const app = express()
 
 app.set('trust proxy', 1) // nginx is the single proxy hop; needed so req.ip is the client, not 127.0.0.1 (info-request IP rate limit)
 
+app.use('/v1/ai', aiCors)
+
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)
-app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
+app.use('/v1/ai', aiSettingsRouter)
+app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
 app.use('/v1/ai', aiRouter)
 app.use('/v1/vapi', vapiRouter)

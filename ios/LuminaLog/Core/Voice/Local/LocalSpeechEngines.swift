@@ -126,57 +126,91 @@ actor KokoroTextToSpeech: VoiceTextToSpeech {
 /// `AVSpeechSynthesizer` rendered to buffers instead of played directly, so it
 /// goes through the same player as Kokoro: echo cancellation sees it and an
 /// interruption can cut it off.
+///
+/// Uses a dedicated `AVSpeechSynthesizer` per call with cancellation + watchdog
+/// timeout protection so a barge-in or an iOS audio-session hiccup cannot wedge
+/// subsequent turns behind a stalled `write` callback.
 final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable {
 
-    private let synthesizer = AVSpeechSynthesizer()
     private let target = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: VoiceAudioIO.playbackSampleRate, channels: 1, interleaved: false
     )!
 
+    /// Maximum time to wait for `AVSpeechSynthesizer.write` before aborting a stalled utterance.
+    private static let synthesisTimeout: TimeInterval = 8.0
+
     func synthesize(_ text: String) async throws -> [Float] {
-        let utterance = AVSpeechUtterance(string: text)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw LocalSpeechError.synthesisFailed }
+
+        let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+            ?? AVSpeechSynthesisVoice(language: "en-US")
         let target = self.target
+        let synthesizer = AVSpeechSynthesizer()
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let lock = NSLock()
-            var samples: [Float] = []
-            var converter: AVAudioConverter?
-            var finished = false
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let lock = NSLock()
+                var samples: [Float] = []
+                var converter: AVAudioConverter?
+                var finished = false
 
-            synthesizer.write(utterance) { buffer in
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
-                    // A zero-length buffer marks the end of the utterance.
+                let watchdog = DispatchWorkItem {
+                    lock.lock()
+                    guard !finished else { lock.unlock(); return }
                     finished = true
-                    if samples.isEmpty {
+                    let partial = samples
+                    lock.unlock()
+                    synthesizer.stopSpeaking(at: .immediate)
+                    if partial.isEmpty {
                         continuation.resume(throwing: LocalSpeechError.synthesisFailed)
                     } else {
-                        continuation.resume(returning: samples)
+                        continuation.resume(returning: partial)
                     }
-                    return
                 }
-                if converter == nil { converter = AVAudioConverter(from: pcm.format, to: target) }
-                guard let converter else { return }
-                let capacity = AVAudioFrameCount(Double(pcm.frameLength) * target.sampleRate / pcm.format.sampleRate) + 32
-                guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
-                var consumed = false
-                var conversionError: NSError?
-                converter.convert(to: output, error: &conversionError) { _, status in
-                    if consumed {
-                        status.pointee = .noDataNow
-                        return nil
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                    deadline: .now() + Self.synthesisTimeout,
+                    execute: watchdog
+                )
+
+                synthesizer.write(utterance) { buffer in
+                    lock.lock()
+                    defer { lock.unlock() }
+                    guard !finished else { return }
+                    guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
+                        // A zero-length buffer marks the end of the utterance.
+                        finished = true
+                        watchdog.cancel()
+                        if samples.isEmpty {
+                            continuation.resume(throwing: LocalSpeechError.synthesisFailed)
+                        } else {
+                            continuation.resume(returning: samples)
+                        }
+                        return
                     }
-                    consumed = true
-                    status.pointee = .haveData
-                    return pcm
-                }
-                if conversionError == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] {
-                    samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
+                    if converter == nil { converter = AVAudioConverter(from: pcm.format, to: target) }
+                    guard let converter else { return }
+                    let capacity = AVAudioFrameCount(Double(pcm.frameLength) * target.sampleRate / pcm.format.sampleRate) + 32
+                    guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+                    var consumed = false
+                    var conversionError: NSError?
+                    converter.convert(to: output, error: &conversionError) { _, status in
+                        if consumed {
+                            status.pointee = .noDataNow
+                            return nil
+                        }
+                        consumed = true
+                        status.pointee = .haveData
+                        return pcm
+                    }
+                    if conversionError == nil, output.frameLength > 0, let channel = output.floatChannelData?[0] {
+                        samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
+                    }
                 }
             }
+        } onCancel: {
+            synthesizer.stopSpeaking(at: .immediate)
         }
     }
 }

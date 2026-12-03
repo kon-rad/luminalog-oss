@@ -113,8 +113,8 @@ private final class UnconfirmedJournalRepository: JournalRepository {
     func applyEntryEdit(id: String, title: String, content: String, wordCount: Int, contentEditedAt: Date?, edit: EditRecord) async throws {
         try await base.applyEntryEdit(id: id, title: title, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, edit: edit)
     }
-    func updateAIFields(id: String, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {
-        try await base.updateAIFields(id: id, summary: summary, insights: insights, prompts: prompts)
+    func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {
+        try await base.updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
     }
     func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws { try await base.updateCognitiveMap(id: id, map: map) }
     func setExcludeFromShare(entryId: String, value: Bool) async throws { try await base.setExcludeFromShare(entryId: entryId, value: value) }

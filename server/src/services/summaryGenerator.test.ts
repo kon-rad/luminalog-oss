@@ -78,6 +78,16 @@ describe('parseEntryAI', () => {
   it('coerces missing insights/prompts to safe defaults', () => {
     expect(parseEntryAI('{"summary":"s"}')).toEqual({ summary: 's', insights: '', prompts: [] })
   })
+
+  it('parses and cleans an optional title field', () => {
+    const out = parseEntryAI('{"title":"  \\"Morning Clarity in the Park.\\" ","summary":"s","insights":"i","prompts":["a?"]}')
+    expect(out).toEqual({
+      title: 'Morning Clarity in the Park',
+      summary: 's',
+      insights: 'i',
+      prompts: ['a?'],
+    })
+  })
 })
 
 describe('generateEntryAI', () => {

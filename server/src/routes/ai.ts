@@ -110,6 +110,7 @@ export async function entryAiHandler(req: Request, res: Response): Promise<void>
     const userConfig = await fetchUserSummaryConfig(uid)
     const ai = await generateEntryAI({ type: type ?? 'text', content, userConfig })
     res.json({
+      ...(ai.title ? { title: ai.title } : {}),
       summary: ai.summary,
       insights: ai.insights,
       prompts: ai.prompts,

@@ -43,10 +43,13 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var recentEntries: [JournalEntry]?
     @Published private(set) var profile: UserProfile?
     @Published private(set) var promptState: PromptState = .loading
-    /// All entries created today (user timezone) — the source of truth for the
+    /// All entries created today (user timezone): the source of truth for the
     /// self-healing "words journaled today" recompute. Empty until the stream
     /// first emits (subscribed once the profile timezone is known).
     @Published private(set) var todaysEntries: [JournalEntry] = []
+    /// Messages from chats and voice calls active today (only user messages count
+    /// toward the daily 700-word goal).
+    @Published private(set) var todaysChatMessages: [ChatMessage] = []
 
     @Published var showMilestone = false
     /// The "yyyy-MM-dd" the goal was reached, for popup copy. Set when the
@@ -59,6 +62,7 @@ final class HomeViewModel: ObservableObject {
 
     private let journals: JournalRepository
     private let profiles: ProfileRepository
+    private let chats: ChatRepository?
     private let promptNow: () -> Date
     private let ai: AIService
     private let dailyReports: DailyReportRepository
@@ -75,6 +79,7 @@ final class HomeViewModel: ObservableObject {
     /// Live stream of today's entries, subscribed once the profile timezone is
     /// known (so the query's day boundary matches the user's timezone).
     private var todayTask: Task<Void, Never>?
+    private var todayChatsTask: Task<Void, Never>?
     private var todaySubscribed = false
     /// The latest per-emission daily-prompt resolution, tracked so deinit
     /// cancels an in-flight AI fetch instead of leaking it.
@@ -91,11 +96,12 @@ final class HomeViewModel: ObservableObject {
     /// emission is in flight (skeleton state).
     @Published private(set) var listItems: [HomeListItem]?
 
-    init(journals: JournalRepository, profiles: ProfileRepository, ai: AIService, dailyReports: DailyReportRepository, activity: AppActivityMonitor, drafts: DraftStore, promptNow: @escaping () -> Date = Date.init) {
+    init(journals: JournalRepository, profiles: ProfileRepository, ai: AIService, dailyReports: DailyReportRepository, activity: AppActivityMonitor, drafts: DraftStore, chats: ChatRepository? = nil, promptNow: @escaping () -> Date = Date.init) {
         self.promptNow = promptNow
         self.activity = activity
         self.journals = journals
         self.profiles = profiles
+        self.chats = chats
         self.ai = ai
         self.dailyReports = dailyReports
         self.drafts = drafts
@@ -105,6 +111,7 @@ final class HomeViewModel: ObservableObject {
         entriesTask?.cancel()
         profileTask?.cancel()
         todayTask?.cancel()
+        todayChatsTask?.cancel()
         promptResolutionTask?.cancel()
         recordingCancellable = nil
         activityCancellable = nil
@@ -174,6 +181,21 @@ final class HomeViewModel: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 self.todaysEntries = entries
                 self.coordinator?.update(goalWords: self.goalProgressWords, canPresent: self.activity.canPresentInterruption)
+            }
+        }
+        if let chats {
+            todayChatsTask = Task { [weak self] in
+                for await allChats in chats.chats() {
+                    guard let self, !Task.isCancelled else { return }
+                    let msgs = await TodayWords.loadTodaysChatMessages(
+                        from: allChats,
+                        repository: chats,
+                        timezone: timezone
+                    )
+                    guard !Task.isCancelled else { return }
+                    self.todaysChatMessages = msgs
+                    self.coordinator?.update(goalWords: self.goalProgressWords, canPresent: self.activity.canPresentInterruption)
+                }
             }
         }
     }
@@ -277,7 +299,12 @@ final class HomeViewModel: ObservableObject {
     /// resets correctly at midnight without any cached goal-day state.
     var goalProgressWords: Int {
         let timezone = TimeZone(identifier: profile?.timezone ?? "") ?? .current
-        return TodayWords.total(from: todaysEntries, timezone: timezone, now: Date())
+        return TodayWords.total(
+            from: todaysEntries,
+            chatMessages: todaysChatMessages,
+            timezone: timezone,
+            now: Date()
+        )
     }
 
     var goalMet: Bool { goalProgressWords >= goalTarget }

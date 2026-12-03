@@ -114,6 +114,7 @@ final class MockJournalRepository: JournalRepository {
 
     func updateAIFields(
         id: String,
+        title: String?,
         summary: AIGeneration?,
         insights: AIGeneration?,
         prompts: AIPrompts?
@@ -124,6 +125,7 @@ final class MockJournalRepository: JournalRepository {
         guard let index = store.firstIndex(where: { $0.id == id }) else {
             throw JournalRepositoryError.entryNotFound(id: id)
         }
+        if let title, !title.isEmpty { store[index].title = title }
         if let summary { store[index].summary = summary }
         if let insights { store[index].insights = insights }
         if let prompts { store[index].prompts = prompts }

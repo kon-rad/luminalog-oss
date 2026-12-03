@@ -123,8 +123,71 @@ final class VoiceCallRecorderTests: XCTestCase {
         XCTAssertEqual(vm.audioLevel, 0, accuracy: 0.01)
 
         // Assistant playback still visualizes even when mic is muted.
-        vm.ingestAudioLevels(VoiceAudioLevels(mic: 0.9, playback: 0.85))
+        let assistantWave = Array(repeating: Float(0.6), count: VoiceAudioMeter.defaultWaveformPoints)
+        vm.ingestAudioLevels(VoiceAudioLevels(mic: 0.9, playback: 0.85, playbackWaveform: assistantWave))
         XCTAssertGreaterThan(vm.audioLevel, 0.4)
+        XCTAssertEqual(vm.activeWaveformSource, .assistant)
+        XCTAssertGreaterThan(vm.waveformSamples[0], 0.3)
+    }
+
+    func testDownsampleWaveformSilenceIsFlatAndSpeechPreservesSign() {
+        let silence = [Float](repeating: 0.0005, count: 1024)
+        let flat = VoiceAudioMeter.downsampleWaveform(for: silence)
+        XCTAssertEqual(flat.count, VoiceAudioMeter.defaultWaveformPoints)
+        XCTAssertTrue(flat.allSatisfy { $0 == 0 })
+
+        let tone = Self.sineWave(frequency: 220, sampleRate: 16_000, count: 2048, amplitude: 0.3)
+        let wave = VoiceAudioMeter.downsampleWaveform(for: tone)
+        XCTAssertEqual(wave.count, VoiceAudioMeter.defaultWaveformPoints)
+        XCTAssertTrue(wave.contains(where: { $0 > 0.3 }))
+        XCTAssertTrue(wave.contains(where: { $0 < -0.3 }))
+    }
+
+    func testSanitizeForSpeechStripsMarkdownAndRejectsPunctuationOnly() {
+        XCTAssertEqual(VoiceTurnText.sanitizeForSpeech("**Hello** _world_ `code`"), "Hello _world_ code")
+        XCTAssertEqual(VoiceTurnText.sanitizeForSpeech("... ???"), "")
+        XCTAssertEqual(VoiceTurnText.sanitizeForSpeech("### Heading\nNext line"), "Heading Next line")
+    }
+
+    @MainActor
+    func testResolvedGeneratedTitleReplacesDateTitleOnly() {
+        let date = Date(timeIntervalSince1970: 1_796_200_000)
+        let defaultTitle = date.formatted(date: .long, time: .omitted)
+
+        XCTAssertEqual(
+            EntryAIGenerator.resolvedGeneratedTitle(
+                currentTitle: defaultTitle,
+                createdAt: date,
+                promptText: nil,
+                generatedTitle: "Morning Clarity"
+            ),
+            "Morning Clarity"
+        )
+        XCTAssertEqual(
+            EntryAIGenerator.resolvedGeneratedTitle(
+                currentTitle: "\(defaultTitle) 2",
+                createdAt: date,
+                promptText: nil,
+                generatedTitle: "Afternoon Walk"
+            ),
+            "Afternoon Walk"
+        )
+        XCTAssertNil(
+            EntryAIGenerator.resolvedGeneratedTitle(
+                currentTitle: "My Custom Title",
+                createdAt: date,
+                promptText: nil,
+                generatedTitle: "Should Not Replace"
+            )
+        )
+        XCTAssertNil(
+            EntryAIGenerator.resolvedGeneratedTitle(
+                currentTitle: defaultTitle,
+                createdAt: date,
+                promptText: "What gave you energy today?",
+                generatedTitle: "Should Not Replace Prompt"
+            )
+        )
     }
 
     // MARK: - Detail view picks up recording after async save

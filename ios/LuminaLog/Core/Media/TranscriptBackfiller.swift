@@ -30,21 +30,32 @@ struct TranscriptBackfiller {
         Self.logger.notice("Backfilling \(needing.count, privacy: .public) transcript(s)")
         for entry in needing {
             guard let recovered = await recover(entry) else { continue }
-            await regenerateDerivedAI(id: recovered.id)
+            await regenerateDerivedAI(for: recovered)
         }
     }
 
     /// Regenerate the summary/insights/prompts derived from the now-corrected
     /// transcript. Best-effort: on failure the entry keeps its corrected content
     /// and simply shows the normal stale/Regenerate affordance.
-    private func regenerateDerivedAI(id: String) async {
+    private func regenerateDerivedAI(for entry: JournalEntry) async {
         guard DevFlags.aiModel1 else { return }
         do {
-            let bundle = try await ai.generateEntryAI(journalId: id)
+            let bundle = try await ai.generateEntryAI(journalId: entry.id)
+            let resolvedTitle = EntryAIGenerator.resolvedGeneratedTitle(
+                currentTitle: entry.title,
+                createdAt: entry.createdAt,
+                promptText: entry.promptText,
+                generatedTitle: bundle.title
+            )
             try await journals.updateAIFields(
-                id: id, summary: bundle.summary, insights: bundle.insights, prompts: bundle.prompts)
+                id: entry.id,
+                title: resolvedTitle,
+                summary: bundle.summary,
+                insights: bundle.insights,
+                prompts: bundle.prompts
+            )
         } catch {
-            Self.logger.error("derived AI regen failed for \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("derived AI regen failed for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -7,6 +7,7 @@ import { ChevronRight, Sparkles } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { useSession } from '@/lib/session/session-context'
 import { ThemeToggle } from '@/lib/theme'
+import AISettingsCard from '@/components/app/AISettingsCard'
 import SubscriptionCard from '@/components/app/SubscriptionCard'
 
 // Settings tab root: Appearance, Subscription, Encryption, and Sign Out. The
@@ -77,6 +78,8 @@ export default function SettingsPage() {
       </Link>
 
       <SubscriptionCard />
+
+      <AISettingsCard />
 
       {/* Later milestones: Profile, Leaderboard, User Information, Daily
           Reminder, AI Summary Config, Delete Account, Legal

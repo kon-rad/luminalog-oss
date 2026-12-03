@@ -82,6 +82,7 @@ struct RootView: View {
                     failedReports: services.failedReports,
                     activity: services.activity,
                     drafts: services.drafts,
+                    chats: services.chats,
                     onStartJournaling: { prompt in
                         createRequest = CreateEntryRequest(promptText: prompt)
                     },
@@ -243,15 +244,24 @@ struct RootView: View {
         }
     }
 
+    /// True whenever the custom bottom navigation bar is shown over tab content.
+    private var isTabBarVisible: Bool {
+        !isKeyboardVisible && !chrome.tabBarHidden
+    }
+
     /// Keeps a tab's view in the hierarchy while hiding it when unselected,
-    /// preserving per-tab state (scroll offsets, navigation paths).
+    /// preserving per-tab state (scroll offsets, navigation paths), and applies
+    /// a systematized bottom scroll margin so the bottom navigation bar and its
+    /// raised "+" button never cover scrolled content in root or pushed views.
     @ViewBuilder
     private func tabContent<Content: View>(
         for tab: AppTab,
         @ViewBuilder content: () -> Content
     ) -> some View {
         let isSelected = selectedTab == tab
+        let bottomMargin: CGFloat = isTabBarVisible ? AppTabBar.scrollBottomPadding : 0
         content()
+            .contentMargins(.bottom, bottomMargin, for: .scrollContent)
             .opacity(isSelected ? 1 : 0)
             .allowsHitTesting(isSelected)
             .accessibilityHidden(!isSelected)

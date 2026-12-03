@@ -43,6 +43,12 @@ final class VoiceCallViewModel: ObservableObject {
         case transcript
     }
 
+    enum WaveformSource: Equatable {
+        case none
+        case user
+        case assistant
+    }
+
     // MARK: - Published state
 
     @Published private(set) var phase: Phase = .connecting
@@ -55,6 +61,11 @@ final class VoiceCallViewModel: ObservableObject {
     /// Rolling buffer of recent normalized audio levels (0...1), oldest first, newest last.
     @Published private(set) var audioLevels: [CGFloat] = Array(repeating: 0, count: VoiceCallViewModel.audioLevelSampleCount)
     static let audioLevelSampleCount = 48
+    /// Live downsampled signed PCM waveform (-1...1) of whichever audio stream
+    /// (microphone or assistant playback) is currently active.
+    @Published private(set) var waveformSamples: [CGFloat] = Array(repeating: 0, count: VoiceAudioMeter.defaultWaveformPoints)
+    /// Which audio stream is currently driving `waveformSamples`.
+    @Published private(set) var activeWaveformSource: WaveformSource = .none
     @Published private(set) var transcript: [ChatMessage] = []
     /// In-progress assistant caption while it speaks.
     @Published private(set) var assistantPartial: String?
@@ -286,18 +297,29 @@ final class VoiceCallViewModel: ObservableObject {
 
     // MARK: - Live audio metering
 
-    /// Updates `audioLevel` and the rolling `audioLevels` waveform buffer from
-    /// real-time microphone and assistant playback metering samples.
+    /// Updates `audioLevel`, `audioLevels`, and `waveformSamples` from real-time
+    /// microphone and assistant playback audio buffers.
     func ingestAudioLevels(_ levels: VoiceAudioLevels) {
         let mic = isMuted ? 0 : levels.mic
+        let playback = levels.playback
+        let noiseFloor: Float = 0.015
+
         let raw: Float
-        switch speakingState {
-        case .assistantSpeaking:
-            raw = max(levels.playback, mic)
-        case .thinking:
+        let targetWave: [Float]
+        let source: WaveformSource
+
+        if playback > noiseFloor && (speakingState == .assistantSpeaking || playback >= mic) {
+            raw = playback
+            targetWave = levels.playbackWaveform
+            source = .assistant
+        } else if mic > noiseFloor {
             raw = mic
-        case .listening, .userSpeaking:
-            raw = max(mic, levels.playback)
+            targetWave = levels.micWaveform
+            source = .user
+        } else {
+            raw = 0
+            targetWave = []
+            source = .none
         }
 
         let clamped = CGFloat(max(0, min(1, raw)))
@@ -307,17 +329,40 @@ final class VoiceCallViewModel: ObservableObject {
         let settled = smoothed < 0.004 ? 0 : smoothed
 
         audioLevel = settled
+        activeWaveformSource = settled > 0 ? source : .none
         audioLevels.append(settled)
         if audioLevels.count > Self.audioLevelSampleCount {
             audioLevels.removeFirst(audioLevels.count - Self.audioLevelSampleCount)
         }
+
+        let pointCount = VoiceAudioMeter.defaultWaveformPoints
+        var nextWave = waveformSamples.count == pointCount
+            ? waveformSamples
+            : Array(repeating: CGFloat(0), count: pointCount)
+        if targetWave.count == pointCount {
+            for idx in 0..<pointCount {
+                let target = CGFloat(max(-1, min(1, targetWave[idx])))
+                let current = nextWave[idx]
+                let step: CGFloat = abs(target) >= abs(current) ? 0.72 : 0.35
+                let updated = current + (target - current) * step
+                nextWave[idx] = abs(updated) < 0.004 ? 0 : updated
+            }
+        } else {
+            for idx in 0..<pointCount {
+                let decayed = nextWave[idx] * 0.62
+                nextWave[idx] = abs(decayed) < 0.004 ? 0 : decayed
+            }
+        }
+        waveformSamples = nextWave
     }
 
     private func stopAudioLevels() {
         levelsTask?.cancel()
         levelsTask = nil
         audioLevel = 0
+        activeWaveformSource = .none
         audioLevels = Array(repeating: 0, count: Self.audioLevelSampleCount)
+        waveformSamples = Array(repeating: 0, count: VoiceAudioMeter.defaultWaveformPoints)
     }
 
     // MARK: - Credit budget (live metering)

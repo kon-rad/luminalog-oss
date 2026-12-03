@@ -55,7 +55,7 @@ public enum SpeechArchive {
         let sealed = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key))
         guard let combined = sealed.combined else { throw SpeechArchiveError.invalidArchive }
         try (header + combined).write(to: destination, options: .atomic)
-        #if os(iOS)
+        #if os(iOS) || os(visionOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
         #endif
     }

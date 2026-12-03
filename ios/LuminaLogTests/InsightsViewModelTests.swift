@@ -64,7 +64,7 @@ final class InsightsViewModelTests: XCTestCase {
         func fetchAllEntries() async throws -> [JournalEntry] { throw Boom() }
         func entry(id: String) -> AsyncStream<JournalEntry?> { AsyncStream { $0.finish() } }
         func save(_ entry: JournalEntry) async throws {}
-        func updateAIFields(id: String, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
+        func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
         func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws {}
         func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {}
         func applyEntryEdit(id: String, title: String, content: String, wordCount: Int, contentEditedAt: Date?, edit: EditRecord) async throws {}
