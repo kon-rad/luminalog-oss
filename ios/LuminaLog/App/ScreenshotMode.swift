@@ -56,7 +56,12 @@ struct ScreenshotHost: View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
             if services.localModels.accountID == MockData.userId {
+                if MockData.requestedFixtureUnavailable {
+                ContentUnavailableView("Demo fixture unavailable", systemImage: "doc.badge.ellipsis",
+                                       description: Text("Import a compatible fixture into this simulator and relaunch."))
+            } else {
                 content(for: ScreenshotMode.route)
+            }
             }
         }
         .environmentObject(chrome)
