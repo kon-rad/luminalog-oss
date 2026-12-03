@@ -57,6 +57,7 @@ final class SyntheticCallAudio: VoiceCallAudio, @unchecked Sendable {
     var onUserAudio: (@Sendable ([Float]) -> Void)?
     var onAssistantAudio: (@Sendable ([Float]) -> Void)?
     var onAudioLevels: (@Sendable (VoiceAudioLevels) -> Void)?
+    var didPlay: (@Sendable () -> Void)?
     let (input, feed) = AsyncStream<[Float]>.makeStream()
     var muted = false
     var stopped = false
@@ -65,7 +66,10 @@ final class SyntheticCallAudio: VoiceCallAudio, @unchecked Sendable {
     func start() throws {}
     func stop() { stopped = true; feed.finish() }
     func setMuted(_ muted: Bool) { self.muted = muted }
-    func play(_ samples: [Float]) async { onAssistantAudio?(samples) }
+    func play(_ samples: [Float]) async {
+        onAssistantAudio?(samples)
+        didPlay?()
+    }
     func stopPlayback() {}
 
     func utterance() {
@@ -209,6 +213,34 @@ final class LocalConversationIntegrationTests: XCTestCase {
         XCTAssertEqual(ai.voiceContextCalls, 0)
         XCTAssertEqual(ai.voiceTurnContextCalls, 0)
         XCTAssertTrue(audio.stopped)
+    }
+
+    func testLaterVoiceFailureKeepsPlayedSentenceAndExcludesNotice() async throws {
+        let vm = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService())
+        await vm.start(localConversations: broker)
+        try await waitUntil { vm.transcript.count == 1 && vm.speakingState == .listening }
+        let chat = try XCTUnwrap(vm.chat)
+        let played = expectation(description: "Follow-up sentence reached audio output")
+        let noticePlayed = expectation(description: "Failure notice reached audio output")
+        audio.didPlay = { played.fulfill() }
+        models.holdNext = true
+        audio.utterance()
+        await fulfillment(of: [played], timeout: 3)
+        audio.didPlay = { noticePlayed.fulfill() }
+        let feed = try XCTUnwrap(models.heldStream)
+        feed.yield("Unspoken trailing fragment")
+        feed.finish(throwing: LocalModelError.generationFailed)
+        await fulfillment(of: [noticePlayed], timeout: 3)
+        try await waitUntil { vm.phase == .ended(reason: LocalModelError.generationFailed.localizedDescription) }
+        await LocalVoiceCallService.waitForRecordingSave(chatId: chat.id)
+
+        let expected = ["Synthetic reply.", "The piano lesson.", IntegrationConversationModels.greeting]
+        XCTAssertEqual(vm.transcript.map(\.text), expected)
+        XCTAssertEqual(vm.transcript.compactMap(\.voiceSequence), [0, 1, 2])
+        let saved = try await chats.cachedMessages(for: chat)
+        XCTAssertEqual(saved.map(\.text), expected)
+        XCTAssertEqual(saved.map(\.id), vm.transcript.map(\.id))
+        XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
     }
 
     func testExistingHostedChatKeepsHostedRouteWithLocalDefault() async throws {

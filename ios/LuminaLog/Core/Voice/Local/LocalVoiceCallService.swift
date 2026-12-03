@@ -480,7 +480,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
         let failed = (!receivedAny || terminalReason != nil) && isCurrent(turnGeneration)
         if failed, conversation.chat.localModelID != nil { terminalReason = LocalModelError.generationFailed.localizedDescription }
-        if failed {
+        if failed, conversation.chat.localModelID == nil {
             speakingServiceNotice = true
             sentenceFeed.yield(terminalReason ?? VoiceTurnText.unreachableLine)
         }
@@ -494,7 +494,20 @@ final class LocalVoiceCallService: VoiceCallService {
         )
 
         if failed {
-            // This is a transport status, outside the participant dialogue.
+            if conversation.chat.localModelID != nil, let terminalReason {
+                // Finish the generated audio first. Only sentences whose playback
+                // actually started belong to the assistant's transcript.
+                commitAssistantMessage()
+                guard isCurrent(turnGeneration) else { return }
+                speakingServiceNotice = true
+                let notice = AsyncStream<String> { feed in
+                    feed.yield(terminalReason)
+                    feed.finish()
+                }
+                await play(sentences: notice, generation: turnGeneration, timings: timings)
+                guard isCurrent(turnGeneration) else { return }
+            }
+            // The spoken failure notice is outside the participant dialogue.
             spokenText = ""
             speakingServiceNotice = false
             if let terminalReason {
