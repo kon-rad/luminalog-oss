@@ -1,14 +1,13 @@
 import SwiftUI
 
-/// Voice call screen (design §8). Leans into a dark, immersive treatment in
-/// BOTH appearance modes: a near-black backdrop with the breathing orb (or
-/// live transcript), duration up top, and call controls along the bottom.
+/// Voice call screen with a compact transcript layout and shared appearance tokens.
 struct VoiceCallView: View {
 
     @StateObject private var viewModel: VoiceCallViewModel
     @ObservedObject private var voicePreference = CallVoicePreference.shared
     @State private var showingModels = false
     @State private var showVoicePicker = false
+    @State private var showingModelDetails = false
 
     /// "View transcript" after the call: the parent dismisses this cover
     /// and pushes the saved `.voice` chat.
@@ -19,8 +18,8 @@ struct VoiceCallView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var services: AppServices
 
-    /// Deep near-black canvas used regardless of system appearance.
-    private static let canvas = Color(red: 0.05, green: 0.045, blue: 0.04) // fixed: voice call is always dark
+    /// Use the same theme as text and controls, including explicit light themes.
+    private static var canvas: Color { Color.appBackground }
 
     init(
         voice: VoiceCallService,
@@ -67,18 +66,13 @@ struct VoiceCallView: View {
         }
         .safeAreaInset(edge: .top) {
             if let chat = viewModel.chat {
-                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync, showsManagementAction: false)
             }
             if let warning = viewModel.transcriptSaveWarning {
                 Text(warning).font(.captionText).padding(Spacing.s).foregroundStyle(Color.textPrimary)
                     .background(Color.cardBackground)
             }
         }
-        // Immersive dark treatment in both modes (design §8) — children
-        // (bubbles, controls) render their dark variants, and the preferred
-        // scheme keeps the status bar legible over the near-black canvas.
-        .environment(\.colorScheme, .dark)
-        .preferredColorScheme(.dark)
         .task {
             viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
                 guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
@@ -95,6 +89,13 @@ struct VoiceCallView: View {
                 dismiss()
                 onInsufficientCredits?()
             }
+        }
+        .sheet(isPresented: $showingModelDetails) {
+            ConversationModelDetailsView(details: ConversationModelDetails(
+                chat: viewModel.chat,
+                liveSpeech: viewModel.phase == .active && viewModel.usesOnDeviceSpeech,
+                effectiveVoice: voicePreference.effective
+            ))
         }
         .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .sheet(isPresented: $showVoicePicker) {
@@ -155,40 +156,27 @@ struct VoiceCallView: View {
 
     private var activeContent: some View {
         VStack(spacing: 0) {
-            HStack {
-                voiceButton
-                Spacer()
-            }
-            .padding(.top, Spacing.s)
-
-            // Phone-call style header: caller identity, duration, and audio route.
-            VStack(spacing: Spacing.xs) {
-                Text(viewModel.journalTitle ?? "Argo Journal")
-                    .font(.journalTitle)
-                    .foregroundStyle(Color.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                HStack(spacing: Spacing.s) {
-                    Text(viewModel.durationText)
-                        .font(.uiBody.monospacedDigit())
-                        .foregroundStyle(Color.textSecondary)
-                        .accessibilityLabel("Call duration \(viewModel.durationText)")
-
-                    Text("·")
-                        .foregroundStyle(Color.textSecondary.opacity(0.6))
-
-                    Label(
-                        viewModel.isSpeakerOn ? "Speaker" : "Earpiece",
-                        systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "ear.fill"
-                    )
+            HStack(alignment: .center, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.journalTitle ?? "Argo Journal")
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(spacing: Spacing.s) {
+                        Text(viewModel.durationText)
+                            .monospacedDigit()
+                            .accessibilityLabel("Call duration \(viewModel.durationText)")
+                        Text("·")
+                        Text(viewModel.speakingState.caption)
+                    }
                     .font(.captionText)
-                    .foregroundStyle(viewModel.isSpeakerOn ? Color.textSecondary : Color.accentWarm)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.2), value: viewModel.isSpeakerOn)
+                    .foregroundStyle(Color.textSecondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                callMenu
             }
-            .padding(.top, Spacing.s)
+            .padding(.vertical, Spacing.xs)
 
             if let interview = viewModel.interview {
                 interviewHeader(interview)
@@ -201,24 +189,24 @@ struct VoiceCallView: View {
                     .foregroundStyle(Color.tintVoice)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.xs)
-                    .background(Capsule().fill(Color.white.opacity(0.08))) // fixed: voice call is always dark
+                    .background(Capsule().fill(Color.cardBackground))
                     .padding(.top, Spacing.s)
                     .transition(.opacity)
             }
 
-            Spacer(minLength: Spacing.m)
-
             switch viewModel.displayMode {
             case .animation:
+                Spacer(minLength: Spacing.s)
                 animationMode
+                Spacer(minLength: Spacing.s)
             case .transcript:
                 transcriptMode
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             }
 
-            Spacer(minLength: Spacing.m)
-
             controls
-                .padding(.bottom, Spacing.l)
+                .padding(.top, Spacing.s)
+                .padding(.bottom, Spacing.xs)
         }
         .padding(.horizontal, Spacing.m)
     }
@@ -258,7 +246,7 @@ struct VoiceCallView: View {
                 .frame(maxWidth: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                        .fill(Color.white.opacity(0.06)) // fixed: voice call is always dark
+                        .fill(Color.cardBackground)
                 )
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Current question: \(item.question)")
@@ -322,50 +310,65 @@ struct VoiceCallView: View {
         }
     }
 
-    /// Phone-call style bottom controls: mute, speaker, transcript toggle, and prominent end call.
-    private var controls: some View {
-        VStack(spacing: Spacing.l) {
-            HStack(spacing: Spacing.xl) {
-                controlButton(
-                    systemImage: viewModel.isMuted ? "mic.slash.fill" : "mic.fill",
-                    label: viewModel.isMuted ? "Unmute" : "Mute",
-                    isActive: viewModel.isMuted
-                ) {
-                    viewModel.toggleMute()
-                }
-
-                controlButton(
-                    systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "speaker.fill",
-                    label: viewModel.isSpeakerOn ? "Switch to earpiece" : "Switch to speaker",
-                    isActive: viewModel.isSpeakerOn
-                ) {
-                    viewModel.toggleSpeaker()
-                }
-
-                controlButton(
-                    systemImage: viewModel.displayMode == .animation ? "text.bubble" : "waveform",
-                    label: viewModel.displayMode == .animation ? "Show transcript" : "Show wavelength",
-                    isActive: viewModel.displayMode == .transcript
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        viewModel.toggleDisplayMode()
-                    }
+    private var callMenu: some View {
+        Menu {
+            Button { showingModelDetails = true } label: {
+                Label("Models used", systemImage: "cpu")
+            }
+            Button { showVoicePicker = true } label: {
+                Label("Call voice", systemImage: "waveform")
+            }
+            if viewModel.chat?.localModelID != nil {
+                Button { showingModels = true } label: {
+                    Label("Manage local models", systemImage: "iphone")
                 }
             }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.uiBody.weight(.semibold))
+                .foregroundStyle(Color.textPrimary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Call options")
+    }
 
-            // End call — prominent, red, centered below like iOS Phone.
+    /// One row leaves the transcript the remaining height of the screen.
+    private var controls: some View {
+        HStack(spacing: Spacing.m) {
+            controlButton(
+                systemImage: viewModel.isMuted ? "mic.slash.fill" : "mic.fill",
+                label: viewModel.isMuted ? "Unmute" : "Mute",
+                isActive: viewModel.isMuted
+            ) { viewModel.toggleMute() }
+
+            controlButton(
+                systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "speaker.fill",
+                label: viewModel.isSpeakerOn ? "Switch to earpiece" : "Switch to speaker",
+                isActive: viewModel.isSpeakerOn
+            ) { viewModel.toggleSpeaker() }
+
+            controlButton(
+                systemImage: viewModel.displayMode == .animation ? "text.bubble" : "waveform",
+                label: viewModel.displayMode == .animation ? "Show transcript" : "Show wavelength",
+                isActive: viewModel.displayMode == .transcript
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) { viewModel.toggleDisplayMode() }
+            }
+
             Button {
                 Task { await viewModel.endCall() }
             } label: {
                 Image(systemName: "phone.down.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white) // fixed: voice call is always dark
-                    .frame(width: 72, height: 72)
-                    .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22))) // fixed: voice call is always dark
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22)))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("End call")
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func controlButton(
@@ -377,10 +380,10 @@ struct VoiceCallView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(isActive ? Self.canvas : Color.textPrimary)
-                .frame(width: 56, height: 56)
+                .foregroundStyle(isActive ? Color.onAccent : Color.textPrimary)
+                .frame(width: 48, height: 48)
                 .background(
-                    Circle().fill(isActive ? Color.textPrimary : Color.white.opacity(0.1)) // fixed: voice call is always dark
+                    Circle().fill(isActive ? Color.accentWarm : Color.cardBackground)
                 )
         }
         .buttonStyle(.plain)
@@ -457,7 +460,7 @@ struct VoiceCallView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                .fill(Color.white.opacity(0.1)) // fixed: voice call is always dark
+                                .fill(Color.cardBackground)
                         )
                 }
                 .buttonStyle(.plain)
@@ -498,7 +501,7 @@ struct VoiceCallView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                            .fill(Color.white.opacity(0.1)) // fixed: voice call is always dark
+                            .fill(Color.cardBackground)
                     )
             }
             .buttonStyle(.plain)
@@ -516,7 +519,7 @@ struct VoiceCallView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.textSecondary)
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.white.opacity(0.08))) // fixed: voice call is always dark
+                .background(Circle().fill(Color.cardBackground))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cancel call")
@@ -530,7 +533,7 @@ struct VoiceCallView: View {
                 .font(.captionText.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
                 .frame(minWidth: 76, minHeight: 44)
-                .background(Capsule().fill(Color.white.opacity(0.1))) // fixed: voice call is always dark
+                .background(Capsule().fill(Color.cardBackground))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")

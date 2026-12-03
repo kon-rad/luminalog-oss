@@ -18,6 +18,20 @@ struct MessageSource: Codable, Equatable, Sendable {
     var score: Double = 0
 }
 
+/// Known engine usage for one voice message. Stored as one encrypted field.
+/// Nil/empty values mean unrecorded, not today's preference or an assumed engine.
+struct ConversationModelUsage: Codable, Equatable, Sendable {
+    var textModelID: String?
+    var speechToTextModelID: String?
+    var textToSpeechVoiceIDs: [String]
+
+    init(textModelID: String? = nil, speechToTextModelID: String? = nil, textToSpeechVoiceIDs: [String] = []) {
+        self.textModelID = textModelID
+        self.speechToTextModelID = speechToTextModelID
+        self.textToSpeechVoiceIDs = textToSpeechVoiceIDs
+    }
+}
+
 /// One message — `chats/{chatId}/messages/{messageId}` in Firestore.
 struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     var id: String
@@ -26,6 +40,8 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     var createdAt: Date
     /// Order of finalized speech in this sitting, independent of wall-clock changes.
     var voiceSequence: Int?
+    /// Added for new calls; older clients/records omit this encrypted metadata.
+    var modelUsage: ConversationModelUsage?
     /// Journal entries the assistant drew on for this reply (proxy-written).
     var sources: [MessageSource]?
 
@@ -47,7 +63,8 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         text: String,
         createdAt: Date = Date(),
         sources: [MessageSource]? = nil,
-        voiceSequence: Int? = nil
+        voiceSequence: Int? = nil,
+        modelUsage: ConversationModelUsage? = nil
     ) {
         self.id = id
         self.role = role
@@ -55,5 +72,6 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.sources = sources
         self.voiceSequence = voiceSequence
+        self.modelUsage = modelUsage
     }
 }

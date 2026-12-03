@@ -89,6 +89,8 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var interviewSectionComplete = false
 
     private var conversation: VoiceCallConversation?
+    var usesOnDeviceSpeech: Bool { voice is LocalVoiceCallService }
+
     private let voice: VoiceCallService
     private let chats: ChatRepository
     private let credits: CreditService
@@ -539,8 +541,10 @@ extension VoiceCallViewModel {
         transcript: [ChatMessage] = [],
         assistantPartial: String? = nil,
         elapsedSeconds: Int = 0,
-        displayMode: DisplayMode = .animation
+        displayMode: DisplayMode = .animation,
+        chat: Chat? = nil
     ) {
+        self.chat = chat
         self.phase = phase
         self.speakingState = speakingState
         self.transcript = transcript

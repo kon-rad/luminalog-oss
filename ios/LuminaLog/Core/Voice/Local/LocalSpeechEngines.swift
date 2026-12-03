@@ -3,13 +3,22 @@ import FluidAudio
 import Foundation
 import OSLog
 
+/// Optional provenance for speech engines, stored only with encrypted dialogue.
+protocol VoiceSpeechModelIdentifying: Sendable {
+    var modelIdentifier: String? { get }
+}
+
+extension VoiceSpeechModelIdentifying {
+    var modelIdentifier: String? { nil }
+}
+
 /// Transcribes one finished utterance of 16 kHz mono audio, on device.
-protocol VoiceSpeechToText: Sendable {
+protocol VoiceSpeechToText: VoiceSpeechModelIdentifying {
     func transcribe(_ samples: [Float]) async throws -> String
 }
 
 /// Synthesizes one sentence to 24 kHz mono Float32 samples, on device.
-protocol VoiceTextToSpeech: Sendable {
+protocol VoiceTextToSpeech: VoiceSpeechModelIdentifying {
     func synthesize(_ text: String) async throws -> [Float]
 }
 
@@ -51,6 +60,7 @@ actor SileroFrameClassifier: VoiceFrameClassifying {
 // MARK: - Speech to text (Parakeet TDT 0.6B v3, Core ML on the Neural Engine)
 
 actor ParakeetSpeechToText: VoiceSpeechToText {
+    nonisolated var modelIdentifier: String? { "parakeet-tdt-0.6b-v3" }
     private let manager: AsrManager
 
     init(progress: ProgressHandler? = nil) async throws {
@@ -77,6 +87,7 @@ actor ParakeetSpeechToText: VoiceSpeechToText {
 // MARK: - Text to speech (Kokoro-82M, Core ML)
 
 actor KokoroTextToSpeech: VoiceTextToSpeech {
+    nonisolated var modelIdentifier: String? { "kokoro-82m" }
     private let manager: KokoroAneManager
     private var prepared: Set<CallVoiceChoice> = []
     private var preparing: [CallVoiceChoice: Task<Void, Error>] = [:]
@@ -131,6 +142,8 @@ actor KokoroTextToSpeech: VoiceTextToSpeech {
 /// timeout protection so a barge-in or an iOS audio-session hiccup cannot wedge
 /// subsequent turns behind a stalled `write` callback.
 final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable {
+
+    var modelIdentifier: String? { "apple-system:device" }
 
     private let target = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: VoiceAudioIO.playbackSampleRate, channels: 1, interleaved: false
