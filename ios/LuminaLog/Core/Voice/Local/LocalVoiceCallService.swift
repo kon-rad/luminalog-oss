@@ -37,7 +37,8 @@ final class LocalVoiceCallService: VoiceCallService {
     private var turnTask: Task<Void, Never>?
     private var conversation: VoiceCallConversation?
     private var chatId: String { conversation?.chat.id ?? "" }
-    private var context: VoiceCallContext?
+    private var initialContext: Task<VoiceCallContext?, Error>?
+    private var voiceWarmup: Task<Void, Never>?
     /// What both sides actually said and heard, in order. Sent as history.
     private var history: [ChatMessage] = []
     /// Bumped whenever the current reply is superseded (interruption, new turn,
@@ -152,8 +153,10 @@ final class LocalVoiceCallService: VoiceCallService {
 
         // Context and models load side by side. The context is plaintext built on
         // device (profile, today's entries, user memory, focal entry, retrieval).
-        async let builtContext = conversation.initialContext {
-            try await self.ai.voiceCallContext(chatId: chatId, journalId: journalId)
+        initialContext = Task { [ai] in
+            try await conversation.initialContext {
+                try await ai.voiceCallContext(chatId: chatId, journalId: journalId)
+            }
         }
         let engines: LocalVoiceEngineSet
         do {
@@ -172,11 +175,9 @@ final class LocalVoiceCallService: VoiceCallService {
             broadcaster.send(.failed(message: message))
             throw VoiceCallError.callConfigFailed(message)
         }
-        let resolvedContext = try await builtContext
         try conversation.checkAccount()
         // The user may have hung up while the models were loading.
         guard callGeneration == generation else { throw CancellationError() }
-        context = resolvedContext
 
         let audio = makeAudio()
         let recorder = VoiceCallRecorder(callId: chatId)
@@ -222,6 +223,14 @@ final class LocalVoiceCallService: VoiceCallService {
             CallVoicePreference.shared.reportEffective(.device)
         } else if engines.neuralVoice == nil {
             CallVoicePreference.shared.reportEffective(.device, reason: "This iPhone is using the device voice.")
+        } else if let neural = engines.neuralVoice as? KokoroTextToSpeech {
+            let choice = CallVoicePreference.shared.selected
+            let thermal = ProcessInfo.processInfo.thermalState
+            if thermal != .serious && thermal != .critical {
+                // Recognition is resident now. Warm playback alongside retrieval
+                // and the opening reply; the first sentence joins this same load.
+                voiceWarmup = Task { _ = try? await neural.prepareVoice(choice) }
+            }
         }
 
         captureTask = Task { [weak self] in
@@ -342,6 +351,8 @@ final class LocalVoiceCallService: VoiceCallService {
     private func runOpeningTurn(generation turnGeneration: Int) async {
         guard let conversation else { return }
         let turnStart = Date()
+        let context = try? await initialContext?.value
+        guard isCurrent(turnGeneration) else { return }
         let request = VoiceTurnRequest(
             chatId: chatId,
             message: "",
@@ -437,6 +448,8 @@ final class LocalVoiceCallService: VoiceCallService {
         guard isCurrent(turnGeneration) else { return }
         let ragMs = Self.milliseconds(since: ragStart)
 
+        let context = try? await initialContext?.value
+        guard isCurrent(turnGeneration) else { return }
         let request = VoiceTurnRequest(
             chatId: chatId,
             message: text,
@@ -575,22 +588,6 @@ final class LocalVoiceCallService: VoiceCallService {
         let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
 
         let synthesis = Task { [weak self] in
-            // Warm the selected voice alongside the model's reply generation.
-            // Keeping this after capture setup avoids two large cold loads at once.
-            if let self, self.isCurrent(turnGeneration), replyVoice.isNeural,
-               self.consecutiveNeuralFailures < Self.maxConsecutiveNeuralFailures,
-               let neural = self.engines?.neuralVoice as? KokoroTextToSpeech,
-               ProcessInfo.processInfo.thermalState != .serious,
-               ProcessInfo.processInfo.thermalState != .critical {
-                do {
-                    try await neural.prepareVoice(replyVoice)
-                } catch {
-                    if self.isCurrent(turnGeneration) {
-                        // Use the established device-voice fallback for this call.
-                        self.consecutiveNeuralFailures = Self.maxConsecutiveNeuralFailures
-                    }
-                }
-            }
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 if let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) {
@@ -734,7 +731,10 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         conversation = nil
         history = []
-        context = nil
+        initialContext?.cancel()
+        initialContext = nil
+        voiceWarmup?.cancel()
+        voiceWarmup = nil
         spokenText = ""
         turnPromptDetails = nil
         spokenVoiceIDs = []
@@ -802,7 +802,6 @@ final class LocalVoiceCallService: VoiceCallService {
         speakingServiceNotice = false
         teardown()
         history = []
-        context = nil
         sitting = nil
         interviewItem = nil
         spokenText = ""

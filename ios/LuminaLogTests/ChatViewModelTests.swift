@@ -81,11 +81,13 @@ final class StubChatAIService: AIService {
     /// sole persister, so the view model must not append messages itself.
     var persistsChatReplies = false
     private(set) var streamCalls = 0
+    var beforeVoiceContext: (() async -> Void)?
     private(set) var voiceContextCalls = 0
     private(set) var voiceTurnContextCalls = 0
 
     func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? {
         voiceContextCalls += 1
+        await beforeVoiceContext?()
         return nil
     }
 

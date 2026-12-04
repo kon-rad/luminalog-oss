@@ -560,9 +560,9 @@ extension ChatMessage {
             // Reserve space for document name, field names and envelope metadata.
             var existing = data
             existing.removeValue(forKey: "createdAt")
-            let existingBytes = try JSONSerialization.data(withJSONObject: existing).count
+            let existingBytes = try? JSONSerialization.data(withJSONObject: existing).count
             let ciphertextLength = ((bytes.count + 2) / 3) * 4
-            if existingBytes + ciphertextLength < 1_000_000 {
+            if let existingBytes, existingBytes + ciphertextLength < 1_000_000 {
                 data["promptDetails"] = try cipher.sealed(String(decoding: bytes, as: UTF8.self), "messages.promptDetails")
             } else {
                 data["promptDetailsExceededStorageLimit"] = true

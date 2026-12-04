@@ -297,6 +297,20 @@ final class LocalConversationIntegrationTests: XCTestCase {
         XCTAssertTrue(models.prompts.isEmpty)
     }
 
+    func testMicrophoneConnectsWhileHostedJournalContextIsStillLoading() async throws {
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        ai.beforeVoiceContext = { for await _ in gate {} }
+        defer { release.finish() }
+        let vm = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService())
+        let start = Task { await vm.start() }
+        try await waitUntil { self.ai.voiceContextCalls == 1 && vm.phase == .active }
+        // The hosted opening must still be waiting for the exact request context.
+        // NoHostedToken fails this test if a request runs before the gate opens.
+        await vm.endCall()
+        release.finish()
+        await start.value
+    }
+
     func testVoiceOpeningBargeInAndFollowUpUseOnlyCachedContextAndHeardHistory() async throws {
         models.holdNext = true
         let vm = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService(), journalId: "focal")
