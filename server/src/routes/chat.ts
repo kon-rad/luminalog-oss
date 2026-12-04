@@ -1,11 +1,10 @@
 import { promptDetails } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
-import admin from 'firebase-admin'
-import { firebaseAuth, db } from '../middleware/firebaseAuth'
+import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
-import { chatCompletion } from '../services/aiClient'
+import { activeChatModel, chatCompletion } from '../services/aiClient'
 import { PROMPTS } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
 
@@ -13,10 +12,11 @@ export const chatRouter = Router()
 
 export async function chatHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
-  const { chatId, message, journalId, messageId } = req.body as { chatId?: string; message?: string; journalId?: string; messageId?: string }
+  const { chatId, message, opening = false } = req.body ?? {}
 
-  if (!chatId || !message) {
-    res.status(400).json({ error: 'Missing chatId or message' })
+  if (typeof chatId !== 'string' || !chatId || typeof opening !== 'boolean' ||
+      (opening ? message !== undefined : typeof message !== 'string' || !message.trim())) {
+    res.status(400).json({ error: 'Invalid chat turn' })
     return
   }
 
@@ -37,7 +37,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     // profile, chat history, the client-side RAG `journalContext`, and any focal
     // entry). The server NEVER decrypts: it builds the prompt and streams the reply;
     // the client persists + re-encrypts the messages itself.
-    if (!Array.isArray(body.history)) {
+    if (!Array.isArray(body.history) || (opening && body.history.length !== 0)) {
       res.status(400).json({ error: 'Missing client context (history)' })
       return
     }
@@ -65,7 +65,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     const messages = [
       { role: 'system', content: systemPrompt },
       ...history,
-      { role: 'user', content: message },
+      { role: 'user', content: opening ? PROMPTS.openConversation : message },
     ]
 
     const aiRes = await chatCompletion(messages, { stream: true })
@@ -88,7 +88,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       const details = promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
       })
-      res.write(`data: ${JSON.stringify({ promptDetails: details })}\n\n`)
+      res.write(`data: ${JSON.stringify({ promptDetails: { ...details, textModelID: activeChatModel() } })}\n\n`)
     }
 
     let fullReply = ''

@@ -126,6 +126,9 @@ final class LocalVoiceCallService: VoiceCallService {
         try conversation.checkAccount()
         guard self.conversation == nil else { throw VoiceCallError.callConfigFailed("A call is already active.") }
         guard interview == nil || conversation.chat.localModelID == nil else { throw LocalConversationError.interviewUnavailable }
+        if conversation.chat.localModelID == nil {
+            _ = try api.modelSettings?.headers(for: conversation.chat.userId, voiceTurn: true)
+        }
         resetCallState()
         self.conversation = conversation
         sitting = interview
@@ -253,7 +256,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
         } else {
             // Standard voice call: generate an engaging, context-aware opening question
-            // from the LLM and stream it straight into local TTS (with static fallback).
+            // from the selected model and stream it straight into local TTS.
             broadcaster.send(.assistantSpeaking(partial: nil))
             turnTask = Task { [weak self] in
                 await self?.runOpeningTurn(generation: callGeneration)
@@ -346,8 +349,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
     }
 
-    /// Streams a context-aware opening question when a regular voice call connects,
-    /// falling back to the local greeting if the model cannot be reached.
+    /// Streams the first question when a regular voice call connects.
     private func runOpeningTurn(generation turnGeneration: Int) async {
         guard let conversation else { return }
         let turnStart = Date()
@@ -371,6 +373,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
         var chunker = VoiceSentenceChunker()
         var receivedAny = false
+        var terminalReason: String?
         do {
             try await conversation.consume(message: nil, history: [], hosted: {
                 api.streamEvents(path: request.endpoint, body: request)
@@ -383,30 +386,30 @@ final class LocalVoiceCallService: VoiceCallService {
             }
             if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
-            if conversation.chat.localModelID != nil, isCurrent(turnGeneration) {
-                sentenceFeed.finish()
-                playback.cancel()
-                await playback.value
-                guard isCurrent(turnGeneration) else { return }
-                endLocalGenerationFailure()
-                return
+            terminalReason = selectedModelFailure(error)
+            if conversation.chat.localModelID != nil {
+                terminalReason = LocalModelError.generationFailed.localizedDescription
             }
         }
 
         if !receivedAny && isCurrent(turnGeneration) {
             if conversation.chat.localModelID != nil {
-                sentenceFeed.finish()
-                await playback.value
-                guard isCurrent(turnGeneration) else { return }
-                endLocalGenerationFailure()
-                return
+                terminalReason = LocalModelError.generationFailed.localizedDescription
+            } else if terminalReason == nil {
+                // A temporary connection failure is a service notice, never the
+                // model's opening question or an assistant turn in its history.
+                speakingServiceNotice = true
+                turnPromptDetails = nil
+                sentenceFeed.yield(VoiceTurnText.unreachableLine)
             }
-            turnPromptDetails = nil
-            sentenceFeed.yield(VoiceTurnText.firstMessage(name: context?.name ?? ""))
         }
         sentenceFeed.finish()
         await playback.value
         guard isCurrent(turnGeneration) else { return }
+        if let terminalReason {
+            endGenerationFailure(reason: terminalReason)
+            return
+        }
 
         commitAssistantMessage()
         finishTurn(generation: turnGeneration)
@@ -496,6 +499,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
             if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
+            terminalReason = selectedModelFailure(error)
             if case ProxyAPIError.httpError(let status, _) = error {
                 if status == 413 {
                     terminalReason = "The full conversation is too long for the model. Your words are saved."
@@ -557,12 +561,18 @@ final class LocalVoiceCallService: VoiceCallService {
         finishTurn(generation: turnGeneration)
     }
 
-    private func endLocalGenerationFailure() {
+    private func selectedModelFailure(_ error: Error) -> String? {
+        if let error = error as? AIModelSettingsError { return error.localizedDescription }
+        if case ProxyAPIError.selectedVoiceUnavailable = error { return error.localizedDescription }
+        return nil
+    }
+
+    private func endGenerationFailure(reason: String = LocalModelError.generationFailed.localizedDescription) {
         guard let conversation else { return }
         commitAssistantMessage()
         let saved = teardown(discardRecording: false)
         persistRecording(recorder: saved, conversation: conversation)
-        broadcaster.send(.ended(reason: LocalModelError.generationFailed.localizedDescription))
+        broadcaster.send(.ended(reason: reason))
     }
 
     /// Speaks fixed lines (the greeting) outside the request flow.
@@ -671,7 +681,7 @@ final class LocalVoiceCallService: VoiceCallService {
             return
         }
         guard !spoken.isEmpty else { return }
-        let textModelID = conversation?.chat.localModelID
+        let textModelID = conversation?.chat.localModelID ?? details?.textModelID
         let usage = textModelID != nil || !voiceIDs.isEmpty
             ? ConversationModelUsage(textModelID: textModelID, textToSpeechVoiceIDs: voiceIDs) : nil
         let message = ChatMessage(role: .assistant, text: spoken, modelUsage: usage, promptDetails: details)

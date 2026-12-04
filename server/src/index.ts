@@ -38,8 +38,8 @@ app.use('/v1/ai', aiCors)
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)
-app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
 app.use('/v1/ai', aiSettingsRouter)
+app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
 app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
 app.use('/v1/ai', aiRouter)

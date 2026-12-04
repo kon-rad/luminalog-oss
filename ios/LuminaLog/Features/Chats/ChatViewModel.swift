@@ -68,6 +68,9 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var metadataError: String?
     private var localConversations: LocalConversationService?
     private var checkAccount: (@MainActor () throws -> Void)?
+    @Published private(set) var openingFailed = false
+    @Published private(set) var isOpening = false
+    private var openingTask: Task<Void, Never>?
     private var localSend: Task<Void, Never>?
     private let repository: ChatRepository
     private let ai: AIService
@@ -107,6 +110,7 @@ final class ChatViewModel: ObservableObject {
     deinit {
         liveTask?.cancel()
         dictationTask?.cancel()
+        openingTask?.cancel()
         localSend?.cancel()
     }
 
@@ -118,24 +122,16 @@ final class ChatViewModel: ObservableObject {
 
     var canSend: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && chat != nil
+            && hasLoaded && chat != nil
             && !isResponding
             && failedSend == nil
     }
-
-    /// Fresh text conversations greet the user with a static, client-side
-    /// bubble (never persisted — design §7 "fresh conversation" state).
-    var showsGreeting: Bool {
-        hasLoaded && messages.isEmpty && !isReadOnly && !isResponding && failedSend == nil
-    }
-
-    static let greetingText = "I've been reading along in your journal. What's on your mind today?"
 
     // MARK: - Lifecycle
 
     /// Awaits the first message snapshot, then mirrors live updates.
     /// Idempotent — the view stays mounted across navigation.
-    func start(localConversations: LocalConversationService? = nil) async {
+    func start(localConversations: LocalConversationService? = nil, generateOpening: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
         self.localConversations = localConversations
@@ -154,8 +150,65 @@ final class ChatViewModel: ObservableObject {
                 self.messages = messages
             }
         }
+        if generateOpening { await openConversation() }
     }
 
+    /// Only called for a chat this screen just created, or an explicit retry.
+    /// A history link may first observe an empty offline snapshot of an older chat.
+    func openConversation() async {
+        guard let chat, !isReadOnly, hasLoaded, messages.isEmpty, !isResponding,
+              !sentUserMessageInSession, !Task.isCancelled else { return }
+        openingFailed = false
+        isOpening = true
+        isAwaitingFirstToken = true
+        let task = Task { @MainActor in
+            do {
+                try checkAccount?()
+                var details: PromptDetails?
+                let capture: @MainActor @Sendable (PromptDetails) -> Void = { details = $0 }
+                let stream: AsyncThrowingStream<String, Error>
+                var localSession: LocalConversationSession?
+                if chat.localModelID != nil {
+                    guard let localConversations else { throw LocalConversationError.unavailable }
+                    let session = try await localConversations.prepare(chat: chat, workload: .text)
+                    localSession = session
+                    stream = try await localConversations.reply(in: session, message: nil, onPromptDetails: capture)
+                } else {
+                    stream = ai.streamChatOpening(chatId: chat.id, onPromptDetails: capture)
+                }
+                var reply = ""
+                for try await delta in stream {
+                    try Task.checkCancellation()
+                    try checkAccount?()
+                    guard messages.isEmpty else { return }
+                    reply += delta
+                }
+                try Task.checkCancellation()
+                try checkAccount?()
+                guard messages.isEmpty else { return }
+                let question = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !question.isEmpty else { throw AIServiceError.unavailable }
+                let opener = ChatMessage(id: "opening", role: .assistant, text: question,
+                                         createdAt: chat.createdAt, promptDetails: details)
+                if let localSession, let localConversations {
+                    try await localConversations.append(opener, in: localSession)
+                } else {
+                    try await repository.appendMessage(opener, to: chat.id)
+                }
+            } catch {
+                if !Task.isCancelled && (error as? LocalModelError) != .signedOut && messages.isEmpty {
+                    openingFailed = true
+                }
+            }
+        }
+        openingTask = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        openingTask = nil
+        isOpening = false
+        isAwaitingFirstToken = false
+    }
+
+    func skipOpening() { openingTask?.cancel() }
     func resolveChat() async {
         do {
             let record = try await repository.cachedChat(id: chatId)
@@ -177,7 +230,8 @@ final class ChatViewModel: ObservableObject {
 
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard chat != nil, !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
+        guard hasLoaded, chat != nil, !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
+        openingFailed = false
         sentUserMessageInSession = true
         // Fires on send, not on response: this measures the user's action, and a
         // failed request is still an attempt to use the feature. Carries no

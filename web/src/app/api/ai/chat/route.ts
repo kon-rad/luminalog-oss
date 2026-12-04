@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 // CORS). Forwards the caller's Firebase ID token + JSON body to the backend's
 // authed streaming `/v1/ai/chat` (design §1) and passes the `text/event-stream`
 // response body straight through, unbuffered, the chat doc must already
-// exist client-side; the server persists both messages + streams deltas.
+// exist client-side. The browser persists the encrypted messages.
 export async function POST(req: NextRequest) {
   const auth = req.headers.get('authorization')
   if (!auth) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

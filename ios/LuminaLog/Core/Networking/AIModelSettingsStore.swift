@@ -20,6 +20,13 @@ struct AIModelPreference: Codable, Equatable {
     var modelID = ""
     var baseURL = ""
     var consent = false
+    // Absent in settings saved when the consent screen explicitly excluded calls.
+    var voiceContextConsent: Bool? = nil
+
+    var conversationLabel: String {
+        let title = provider == .managed ? "Argo managed" : provider.title
+        return modelID.isEmpty ? title : "\(title) · \(modelID)"
+    }
 
     var hasOverride: Bool { provider != .managed || !modelID.isEmpty }
 
@@ -46,13 +53,14 @@ struct AIModelPreference: Codable, Equatable {
 }
 
 enum AIModelSettingsError: LocalizedError {
-    case signedOut, accountChanged, consentRequired, missingKey, missingModel, invalidKey, invalidModel, invalidEndpoint, keychain, providerMismatch
+    case signedOut, accountChanged, consentRequired, voiceConsentRequired, missingKey, missingModel, invalidKey, invalidModel, invalidEndpoint, keychain, providerMismatch
 
     var errorDescription: String? {
         switch self {
         case .signedOut: return "Sign in to configure AI models."
         case .accountChanged: return "Your account changed. Reopen AI settings and try again."
         case .consentRequired: return "Confirm that the selected provider may receive your inference context."
+        case .voiceConsentRequired: return "Open AI settings and save your provider with permission to use voice conversation context."
         case .missingKey: return "Save an API key for this provider before continuing."
         case .missingModel: return "Enter a model ID for OpenAI or a custom provider. You can load the catalog first."
         case .invalidKey: return "Enter an API key without spaces or control characters."
@@ -121,6 +129,7 @@ final class AIModelSettingsStore {
         value.modelID = value.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         value.baseURL = value.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         try value.validate()
+        value.voiceContextConsent = value.hasOverride ? value.consent : nil
         defaults.set(try JSONEncoder().encode(value), forKey: preferenceKey(account))
     }
 
@@ -147,7 +156,7 @@ final class AIModelSettingsStore {
         guard secrets.data(for: name) == nil else { throw AIModelSettingsError.keychain }
     }
 
-    func headers(for account: String?, preference draft: AIModelPreference? = nil, catalogOnly: Bool = false) throws -> [String: String] {
+    func headers(for account: String?, preference draft: AIModelPreference? = nil, catalogOnly: Bool = false, voiceTurn: Bool = false) throws -> [String: String] {
         // Signing out excludes every previous account's preferences and keys.
         guard account != nil else {
             guard accountID == nil else { throw AIModelSettingsError.accountChanged }
@@ -157,6 +166,7 @@ final class AIModelSettingsStore {
         let preference = try draft ?? preference(for: account)
         try preference.validate(requireModel: !catalogOnly)
         guard preference.hasOverride else { return [:] }
+        if voiceTurn, preference.voiceContextConsent != true { throw AIModelSettingsError.voiceConsentRequired }
         var headers: [String: String] = [:]
         if preference.provider != .managed { headers["X-Argo-AI-Provider"] = preference.provider.rawValue }
         if !preference.modelID.isEmpty { headers["X-Argo-AI-Model"] = preference.modelID }

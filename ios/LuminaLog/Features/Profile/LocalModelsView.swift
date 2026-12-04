@@ -142,6 +142,7 @@ struct ConversationModelLabel: View {
     let chat: Chat
     let models: LocalModelManager
     let sync: LocalChatSyncStatus
+    var hostedPreference: AIModelPreference? = nil
     var showsManagementAction = true
     @State private var showingModels = false
 
@@ -156,7 +157,7 @@ struct ConversationModelLabel: View {
                 }
                 if let issue = sync.issue(accountID: chat.userId, chatID: chat.id) { Text(issue) }
             } else {
-                Label("Hosted AI", systemImage: "cloud")
+                Label(hostedPreference?.conversationLabel ?? "Hosted AI", systemImage: "cloud")
             }
         }
         .font(.caption)

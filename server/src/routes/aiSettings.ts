@@ -7,10 +7,7 @@ import { listAiModels } from '../services/aiClient'
 // Mount before /v1/ai subrouters so streaming text chat and entry AI
 // share the same request-local context. Existing route entitlement gates remain.
 export const aiSettingsRouter = Router()
-aiSettingsRouter.use((req, res, next) => {
-  if (/^\/voice-turn(?:\/|$)/i.test(req.path)) { next(); return }
-  aiSelectionMiddleware(req, res, next)
-})
+aiSettingsRouter.use(aiSelectionMiddleware)
 aiSettingsRouter.get('/models', firebaseAuth, requireAiConsent, async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   try { res.json(await listAiModels()) }

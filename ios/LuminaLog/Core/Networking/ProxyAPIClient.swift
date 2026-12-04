@@ -13,6 +13,7 @@ enum ProxyAPIError: LocalizedError {
     case invalidURL(String)
     case httpError(statusCode: Int, body: String)
     case emptyResponse
+    case selectedVoiceUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +21,8 @@ enum ProxyAPIError: LocalizedError {
             return "Invalid API path: \(path)"
         case .httpError(let statusCode, _):
             return "The server returned an error (\(statusCode))."
+        case .selectedVoiceUnavailable:
+            return "The server does not yet support your selected voice conversation model."
         case .emptyResponse:
             return "The server returned an empty response."
         }
@@ -339,6 +342,9 @@ final class ProxyAPIClient {
 
                     if let http = response as? HTTPURLResponse,
                        !(200..<300).contains(http.statusCode) {
+                        if http.statusCode == 404, http.url?.path.hasSuffix("/voice-turn/selected") == true {
+                            throw ProxyAPIError.selectedVoiceUnavailable
+                        }
                         throw ProxyAPIError.httpError(statusCode: http.statusCode, body: "")
                     }
 
@@ -439,14 +445,20 @@ final class ProxyAPIClient {
         return ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/life-story-edition", "/v1/ai/summary", "/v1/ai/entry-ai", "/v1/ai/entry-map",
                 "/v1/ai/daily-prompt", "/v1/ai/daily-report", "/v1/ai/daily-mirror",
                 "/v1/ai/daily-encouragements", "/v1/ai/user-facts", "/v1/ai/info-answer",
-                "/v1/ai/chat", "/v1/chat"].contains(parts.path)
+                "/v1/ai/voice-turn", "/v1/ai/voice-turn/full", "/v1/ai/chat", "/v1/chat"].contains(parts.path)
     }
 
     private func attachModelHeaders(to request: inout URLRequest, path: String, accountID: String?, preference: AIModelPreference? = nil) throws {
         guard Self.isModelSettingsRoute(path: path, method: request.httpMethod ?? "GET"),
               let modelSettings else { return }
-        for (name, value) in try modelSettings.headers(for: accountID, preference: preference,
-                                                     catalogOnly: request.httpMethod == "GET") {
+        let route = URLComponents(string: path)?.path
+        let voiceTurn = route == "/v1/ai/voice-turn" || route == "/v1/ai/voice-turn/full"
+        let headers = try modelSettings.headers(for: accountID, preference: preference,
+                                               catalogOnly: request.httpMethod == "GET", voiceTurn: voiceTurn)
+        if voiceTurn, !headers.isEmpty {
+            request.url = try proxyURL(path: "/v1/ai/voice-turn/selected")
+        }
+        for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }
     }

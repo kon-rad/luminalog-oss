@@ -86,6 +86,10 @@ final class AIModelSettingsViewModel: ObservableObject {
         do {
             guard let store else { throw AIModelSettingsError.signedOut }
             preference = try store.preference(for: accountID)
+            if preference.hasOverride, preference.voiceContextConsent != true {
+                preference.consent = false
+                message = "To use this model in calls, confirm voice context sharing and save your provider settings."
+            }
             try refreshKeyStatus()
         } catch { errorMessage = error.localizedDescription }
     }

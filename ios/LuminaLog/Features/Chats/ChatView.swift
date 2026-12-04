@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var isPreview = false
+    private var isNew = false
     private let journalTitle: String?
 
     /// True when the user is scrolled near the bottom — only then does new
@@ -26,6 +27,7 @@ struct ChatView: View {
         kind: ChatKind,
         title: String,
         journalTitle: String? = nil,
+        isNew: Bool = false,
         chats: ChatRepository,
         ai: AIService,
         speech: SpeechTranscriber
@@ -40,6 +42,7 @@ struct ChatView: View {
                 speech: speech
             )
         )
+        self.isNew = isNew
         self.journalTitle = journalTitle
     }
 
@@ -59,13 +62,19 @@ struct ChatView: View {
                 transcriptBanner
             }
             if let chat = viewModel.chat {
-                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
-                if chat.localModelID != nil, viewModel.isResponding {
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync,
+                                       hostedPreference: viewModel.isReadOnly ? nil : try? services.api?.modelSettings?.preference(for: chat.userId))
+                if chat.localModelID != nil, viewModel.isResponding, !viewModel.isOpening {
                     Button("Stop reply") { viewModel.cancelLocalReply() }.font(.caption)
                 }
             } else if let error = viewModel.metadataError {
                 Text(error).font(.caption)
-                Button("Retry") { Task { await viewModel.resolveChat() } }
+                Button("Retry") {
+                    Task {
+                        await viewModel.resolveChat()
+                        if isNew { await viewModel.openConversation() }
+                    }
+                }
             }
             ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
                                 accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
@@ -109,9 +118,10 @@ struct ChatView: View {
             ConversationModelDetailsView(details: ConversationModelDetails(chat: viewModel.chat, messages: viewModel.messages))
         }
         .task {
-            await viewModel.start(localConversations: isPreview ? nil : services.localConversations)
+            await viewModel.start(localConversations: isPreview ? nil : services.localConversations, generateOpening: isNew)
         }
         .onDisappear {
+            viewModel.skipOpening()
             viewModel.cancelLocalReply()
             viewModel.stopDictation()
             viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
@@ -135,10 +145,11 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: Spacing.s) {
-                        if viewModel.showsGreeting {
-                            MessageBubble(text: ChatViewModel.greetingText, role: .assistant)
+                        if viewModel.isOpening {
+                            Button("Skip opening question") { viewModel.skipOpening() }
+                        } else if viewModel.openingFailed && viewModel.messages.isEmpty {
+                            Button("Retry opening question") { Task { await viewModel.openConversation() } }
                         }
-
                         messageRows
 
                         if let pending = viewModel.pendingUserMessage {

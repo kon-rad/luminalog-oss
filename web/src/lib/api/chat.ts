@@ -6,15 +6,13 @@ import { ProRequiredError, textAIHeaders } from '@/lib/api/client'
 // token-by-token via the Streams API, so it's a bespoke fetch rather than a
 // reuse of the JSON client. Same auth story: Bearer ID token, force-refresh +
 // retry once on a 401. The chat doc must already exist server-side — the
-// server never creates it, only persists messages + streams deltas into it.
+// server streams deltas while the client persists encrypted messages.
 
 export interface StreamChatOptions {
   onDelta: (delta: string) => void
   signal?: AbortSignal
-  // Stable client-generated id for the logical user message (design §2 M5
-  // FIX A): a retry of a failed send reuses the SAME id as the original
-  // attempt, so the (soon-to-be-updated) server can use it as an idempotency
-  // key and avoid persisting a duplicate user message on retry.
+  history?: { role: string; content: string }[]
+  context?: { recentThreads?: string; memoryContext?: string; focalEntry?: string }
   messageId?: string
 }
 
@@ -29,10 +27,9 @@ async function getIdToken(forceRefresh: boolean): Promise<string> {
 function doPost(
   token: string,
   chatId: string,
-  message: string,
+  message: string | undefined,
   journalId: string | undefined,
-  messageId: string | undefined,
-  signal: AbortSignal | undefined,
+  opts: StreamChatOptions,
 ): Promise<Response> {
   return fetch('/api/ai/chat', {
     method: 'POST',
@@ -44,11 +41,13 @@ function doPost(
     },
     body: JSON.stringify({
       chatId,
-      message,
-      ...(messageId ? { messageId } : {}),
+      ...(message === undefined ? { opening: true } : { message }),
+      history: opts.history ?? [],
+      ...opts.context,
+      ...(opts.messageId ? { messageId: opts.messageId } : {}),
       ...(journalId ? { journalId } : {}),
     }),
-    signal,
+    signal: opts.signal,
   })
 }
 
@@ -88,26 +87,26 @@ function handleLine(line: string, onDelta: (delta: string) => void): boolean {
 /**
  * POST a user message to the streaming `/api/ai/chat` forwarder and invoke
  * `onDelta` for each token as it arrives. The chat doc (`chatId`) must already
- * exist. Resolves once the server sends `[DONE]` or the stream ends; rejects
+ * exist. Resolves once the server sends `[DONE]`; rejects
  * on a non-2xx response (after one 401 retry) or an in-band `{"error":...}`
  * frame. Pass `signal` to cancel the underlying fetch/read on unmount.
  */
 export async function streamChat(
   chatId: string,
-  message: string,
+  message: string | undefined,
   journalId: string | undefined,
   opts: StreamChatOptions,
 ): Promise<void> {
-  const { onDelta, signal, messageId } = opts
+  const { onDelta } = opts
 
   const uid = auth.currentUser?.uid
   let token = await getIdToken(false)
-  let res = await doPost(token, chatId, message, journalId, messageId, signal)
+  let res = await doPost(token, chatId, message, journalId, opts)
 
   if (res.status === 401) {
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed. Please retry.')
     token = await getIdToken(true)
-    res = await doPost(token, chatId, message, journalId, messageId, signal)
+    res = await doPost(token, chatId, message, journalId, opts)
   }
 
   // Mirrors apiPost: 402 from the server's requirePro guard is surfaced as a
@@ -116,7 +115,7 @@ export async function streamChat(
   if (res.status === 402) throw new ProRequiredError('/api/ai/chat')
 
   if (!res.ok) throw new Error(`chat ${res.status}`)
-  if (!res.body) return
+  if (!res.body) throw new Error('Missing response stream')
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -125,7 +124,7 @@ export async function streamChat(
   try {
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) throw new Error('Reply interrupted before completion')
       buf += decoder.decode(value, { stream: true })
 
       const lines = buf.split('\n')

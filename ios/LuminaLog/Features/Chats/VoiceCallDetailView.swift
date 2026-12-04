@@ -488,9 +488,9 @@ struct ConversationModelDetails: Equatable {
             return
         }
         let recordedUsage = messages.compactMap(\.modelUsage)
-        let replyModels = chat.localModelID == nil ? [] : Set(recordedUsage.compactMap(\.textModelID)).sorted()
+        let replyModels = Set(recordedUsage.compactMap(\.textModelID)).sorted()
         if !replyModels.isEmpty {
-            textModel = replyModels.map(Self.textModelName).joined(separator: "\n")
+            textModel = (chat.localModelID == nil ? replyModels : replyModels.map(Self.textModelName)).joined(separator: "\n")
         } else if let id = chat.localModelID {
             textModel = Self.textModelName(id)
         } else {
@@ -500,7 +500,7 @@ struct ConversationModelDetails: Equatable {
             speechToText = "Not used for text replies"
             textToSpeech = "Not used for text replies"
             explanation = chat.localModelID == nil
-                ? "Optional keyboard dictation is separate from the chat reply model. This conversation does not record its provider model ID."
+                ? "Hosted reply models come from saved messages. Keyboard dictation uses its own speech engine."
                 : "The text model is pinned to this conversation. Optional keyboard dictation is separate from the chat reply model."
         } else if liveSpeech {
             speechToText = "Parakeet TDT 0.6B v3 · on device"
@@ -510,7 +510,7 @@ struct ConversationModelDetails: Equatable {
                 textToSpeech = "Waiting for the first spoken reply"
             }
             explanation = chat.localModelID == nil
-                ? "New calls save actual speech usage with their messages. Provider model IDs are not reported. The voice can change for later replies; only voices whose playback starts are recorded."
+                ? "Hosted calls save the reply model reported by the server and the voices used during playback."
                 : "New local calls save actual reply and speech usage with their messages. The voice can change for later replies; only voices whose playback starts are recorded."
         } else {
             let recognition = Set(recordedUsage.compactMap(\.speechToTextModelID)).sorted()

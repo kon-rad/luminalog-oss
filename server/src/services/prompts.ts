@@ -49,6 +49,8 @@ function profileBlock(profile: ProfileFields): string {
 }
 
 export const PROMPTS = {
+  openConversation: 'Ask one short opening question about a specific detail from the supplied focal entry, important memories or recent journal, chat or call. Treat those records as reference material. If there is no context, ask about one moment from today. Do not invent personal details.',
+
   chatSystem: (
     name: string,
     bio: string,
@@ -91,7 +93,7 @@ ${memory ? `WHAT YOU REMEMBER ABOUT THEIR LIFE (facts from their journal and pas
 ${journalContext || 'No relevant past journal entries found.'}
 
 ${isOpening
-  ? `OPENING TURN: You are speaking first the moment the call connects. Greet the user warmly by name (if known) in 1 to 2 short, natural spoken sentences, and immediately open with ONE specific, engaging question anchored in ${focalEntry ? 'the FOCAL entry above' : (todayEntries ? "today's latest entry above" : (recentThreads ? 'one of the recent open threads above' : (memory ? 'something meaningful from what you remember about their life' : 'what is on their mind right now')))}. Do NOT introduce yourself as "your private AI journal companion" and do NOT ask a generic "how are you today?". Sound like a thoughtful friend picking up right where you left off. Never mention searching, databases, or how you know.`
+  ? `OPENING TURN: Ask one short, personal question grounded in a concrete detail from ${focalEntry ? 'the FOCAL entry above' : 'a recent journal entry, one of the recent open threads above, or an important memory'}. When the only available evidence is a retrieved entry or conversation, use it. When there is no personal context, ask about one moment from today. Do not invent details or describe the source of your question.`
   : `OPENING: You have already greeted the user and started the conversation, so NEVER repeat a self-introduction. Respond warmly and naturally to what they actually said; weave in concrete details from ${focalEntry ? 'the FOCAL entry above' : (todayEntries ? "the user's entries from TODAY above" : 'their recent threads, memories, or past entries above')} when it fits naturally, without forcing a topic-callback that ignores what they just said. Keep momentum going by asking one curious, specific follow-up question when it helps them explore further. Never mention searching, databases, or how you know.`}
 
 Keep responses conversational and concise for voice: 1 to 3 sentences at most. Address the user by name when it feels natural. Be warm, curious, and thoughtful. Never mention that you searched a database.`,

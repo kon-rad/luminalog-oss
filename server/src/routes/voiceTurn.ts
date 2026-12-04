@@ -4,7 +4,8 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { chatCompletion, resolveVoiceProvider } from '../services/aiClient'
+import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
+import { hasAiSelection } from '../services/aiSelection'
 import { PROMPTS } from '../services/prompts'
 import {
   CHALLENGE_PROBES,
@@ -43,12 +44,13 @@ const VOICE_FETCH_TIMEOUT_MS = 6_000
 const VOICE_FETCH_ATTEMPTS = 2
 const VOICE_FETCH_BACKOFF_MS = 150
 
-const OPENING_TRIGGER = 'Start the voice call now with a brief, warm, context-aware opening question.'
+const OPENING_TRIGGER = 'Ask one brief opening question about a concrete detail from my journal, recent conversations, or important memories. If there are no details, ask about a moment from my day.'
 
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
   message: z.string().optional().default(''),
   includePromptDetails: z.boolean().optional(),
+  useConversationModel: z.boolean().optional(),
   isOpening: z.boolean().optional().default(false),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))
@@ -77,6 +79,10 @@ const BODY_SCHEMA = z.object({
 export async function voiceTurnHandler(req: Request, res: Response): Promise<void> {
   // Guard the whole handler: Express 4 does not forward async rejections.
   try {
+    if (req.path === '/selected' && !hasAiSelection()) {
+      res.status(400).json({ error: 'A saved provider or model is required' })
+      return
+    }
     const parsed = BODY_SCHEMA.safeParse(req.body)
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid voice turn body' })
@@ -130,7 +136,9 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       { role: 'user', content: userMessage },
     ]
 
-    const provider = resolveVoiceProvider()
+    // Current clients use the same managed model as text. Released clients
+    // without an explicit choice retain their latency-tuned voice default.
+    const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
     const started = Date.now()
     const aiRes = await chatCompletion(messages, {
       stream: true,
@@ -164,7 +172,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
       })
-      res.write(`data: ${JSON.stringify({ promptDetails: details })}\n\n`)
+      res.write(`data: ${JSON.stringify({ promptDetails: { ...details, textModelID: provider.chatModel } })}\n\n`)
     }
 
     // SSE lines can split across read() chunks: buffer until a full line arrives.
@@ -233,6 +241,8 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
 }
 
 voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
+// Clients with a saved override use this route so older servers cannot silently ignore it.
+voiceTurnRouter.post('/selected', firebaseAuth, requireAiConsent, voiceTurnHandler)
 voiceTurnRouter.post('/full', firebaseAuth, requireAiConsent, voiceTurnHandler)
 
 /** The interview's sections and questions. Static, no user data. */

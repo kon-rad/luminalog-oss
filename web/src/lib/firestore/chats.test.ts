@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { Timestamp } from 'firebase/firestore'
+import { Timestamp, where } from 'firebase/firestore'
 import { isEncryptedField, encryptField } from '@/lib/crypto/envelope'
 import { AAD } from '@/lib/crypto/aad'
 import {
@@ -204,6 +204,7 @@ const mocks = vi.hoisted(() => ({
   updateDoc: vi.fn(),
   deleteDoc: vi.fn(),
   getDocs: vi.fn(),
+  runTransaction: vi.fn(),
   writeBatchDelete: vi.fn(),
   writeBatchCommit: vi.fn(),
   dek: null as CryptoKey | null,
@@ -233,6 +234,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     where: vi.fn(),
     orderBy: vi.fn(),
     onSnapshot: vi.fn(),
+    runTransaction: mocks.runTransaction,
     getDocs: (...args: unknown[]) => mocks.getDocs(...args),
     setDoc: (...args: unknown[]) => mocks.setDoc(...args),
     updateDoc: (...args: unknown[]) => mocks.updateDoc(...args),
@@ -346,5 +348,68 @@ describe('deleteChat', () => {
 
     expect(mocks.writeBatchDelete).not.toHaveBeenCalled()
     expect(mocks.deleteDoc).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('client-encrypted chat turns', () => {
+  const chat = { id: 'new', userId: 'user-abc', kind: 'text' as const, title: '', createdAt: new Date(), lastMessageAt: new Date() }
+
+  it('writes a decryptable opener and does not overwrite it on retry or insert it after a user turn', async () => {
+    const { saveMessage } = await import('./chatOpening')
+    const createdAt = Timestamp.now()
+    const parent = { userId: chat.userId, createdAt, lastMessageAt: createdAt }
+    let existing = false
+    const tx = {
+      get: async (ref: { __ref: string }) => ref.__ref.startsWith('chats/')
+        ? { exists: () => true, data: () => parent }
+        : { exists: () => existing },
+      set: vi.fn(), update: vi.fn(),
+    }
+    mocks.runTransaction.mockImplementation(async (_db, body) => body(tx))
+    await saveMessage(chat, key, 'opening', 'assistant', 'How was rehearsal?')
+    const [ref, payload] = tx.set.mock.calls[0]
+    expect(ref.__ref).toBe('messages/opening')
+    expect(isEncryptedField(payload.text)).toBe(true)
+    expect((await decodeMessage('opening', payload, key))?.text).toBe('How was rehearsal?')
+    existing = true
+    await saveMessage(chat, key, 'opening', 'assistant', 'Duplicate question?')
+    existing = false
+    parent.lastMessageAt = Timestamp.fromMillis(createdAt.toMillis() + 1000)
+    await saveMessage(chat, key, 'opening', 'assistant', 'Late question?')
+    expect(tx.set).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps only active important fact statements and guards the unlocked key', async () => {
+    const { openingContext } = await import('./chatOpening')
+    async function fact(importance: number, statement: string) {
+      const data = {
+        meta: await encryptField(key, JSON.stringify({ importance }), 'userFacts.meta'),
+        statement: await encryptField(key, statement, 'userFacts.statement'),
+      }
+      return { data: () => data }
+    }
+    const timestamp = Timestamp.now()
+    const parent = {
+      userId: chat.userId, kind: 'voice', title: await encryptField(key, 'Practice session', AAD.chatsTitle),
+      createdAt: timestamp, lastMessageAt: timestamp,
+    }
+    const previous = [
+      { id: chat.id, data: () => parent },
+      { id: 'local-call', data: () => ({ ...parent, localModelID: 'qwen' }) },
+      { id: 'other-account', data: () => ({ ...parent, userId: 'another-account' }) },
+      { id: 'hosted-call', ref: {}, data: () => parent },
+    ]
+    const voiceText = await encryptField(key, 'Played at a recital', AAD.messagesText)
+    const voiceTurn = { id: 'spoken', data: () => ({ role: 'user', text: voiceText, createdAt: timestamp }) }
+    mocks.getDocs.mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: previous })
+      .mockResolvedValueOnce({ docs: await Promise.all([fact(3, 'Minor'), fact(7, 'Practice matters')]) })
+      .mockResolvedValueOnce({ docs: [voiceTurn] })
+    const context = await openingContext(chat, key)
+    expect(context.memoryContext).toBe('Practice matters')
+    expect(where).toHaveBeenCalledWith('status', '==', 'active')
+    expect(context.recentThreads).toBe('voice: Played at a recital')
+    expect(mocks.getDocs).toHaveBeenCalledTimes(4)
+    await expect(openingContext({ ...chat, userId: 'other' }, key)).rejects.toThrow('owner')
+    await expect(openingContext({ ...chat, localModelID: 'local' }, key)).rejects.toThrow('owner')
   })
 })

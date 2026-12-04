@@ -4,6 +4,7 @@ import XCTest
 @MainActor private final class ConversationGenerator: LocalTextGenerating {
     var prompts: [[LocalChatMessage]] = []
     var workloads: [LocalModelWorkload] = []
+    var scriptedReplies: [String] = []
     var duringGenerate: (() -> Void)?
 
     func generate(modelID: String, messages: [LocalChatMessage], maximumTokens: Int)
@@ -16,7 +17,9 @@ import XCTest
         prompts.append(messages)
         workloads.append(workload)
         duringGenerate?()
-        return AsyncThrowingStream { $0.yield("local reply"); $0.finish() }
+        let opening = messages.last?.content.contains("Ask ") == true
+        let reply = scriptedReplies.isEmpty ? (opening ? "How did it go?" : "local reply") : scriptedReplies.removeFirst()
+        return AsyncThrowingStream { $0.yield(reply); $0.finish() }
     }
 
     func cancelAndUnload() async {}
@@ -92,11 +95,33 @@ import XCTest
         XCTAssertTrue(models.fake.prompts[1].contains(.init(role: .assistant, content: "Would you like to talk about work or family?")))
         let fitted = try await fittedLocalVoicePrompt(models.fake.prompts[1])
         XCTAssertEqual(fitted.map(\.role), [.system, .user, .assistant, .user])
-        XCTAssertTrue(fitted[1].content.contains("Open this call"))
+        XCTAssertTrue(fitted[1].content.contains("Focal excerpt"))
+        XCTAssertFalse(fitted.contains { $0.content.contains("Ask one short question") })
         XCTAssertEqual(fitted[2].content, "Would you like to talk about work or family?")
-        XCTAssertTrue(fitted[3].content.contains("The second one."))
+        XCTAssertEqual(fitted[3].content, "The second one.")
         models.selection = .hosted
         XCTAssertNoThrow(try broker.requireHostedInterview())
+    }
+
+    func testDeclarativeOpeningRetriesSameModelBeforeDeliveringAnyWords() async throws {
+        let broker = broker()
+        let chat = try await broker.createChat(kind: .voice, title: "Call", journalId: "focal")
+        let session = try await broker.prepare(chat: chat, workload: .voice)
+        models.fake.scriptedReplies = ["I practised violin.", "What did you play?"]
+        let stream = try await broker.reply(in: session, message: nil)
+        var output = ""
+        for try await delta in stream { output += delta }
+        XCTAssertEqual(output, "What did you play?")
+        XCTAssertEqual(models.fake.workloads, [.voice, .voice])
+        XCTAssertTrue(models.fake.prompts[1].last!.content.contains("Focal excerpt"))
+        models.fake.scriptedReplies = ["Missing question.", "Still declarative."]
+        do {
+            _ = try await broker.reply(in: session, message: nil)
+            XCTFail("Expected two unsuccessful attempts to fail")
+        } catch {
+            XCTAssertEqual(error as? LocalModelError, .generationFailed)
+        }
+        XCTAssertEqual(models.fake.workloads.count, 4)
     }
 
     func testVoiceFollowUpTargetsLatestUtteranceWithoutRepeatingAGreeting() throws {
@@ -108,12 +133,26 @@ import XCTest
         let prompt = try LocalConversationService.prompt(chat: chat, entries: [], history: history,
                                                         message: current, now: Date())
         let system = try XCTUnwrap(prompt.first?.content)
-        XCTAssertTrue(system.contains("Answer the latest spoken message directly"))
-        XCTAssertTrue(system.contains("Do not greet again"))
-        XCTAssertTrue(system.contains("no emoji"))
-        XCTAssertTrue(system.contains("Do not invent journal facts"))
-        XCTAssertTrue(prompt.last?.content.hasSuffix("User message:\nHow can I make tomorrow's practice easier?") == true)
+        XCTAssertTrue(system.contains("plain spoken sentences"))
+        XCTAssertEqual(prompt.last?.content, current.text)
+        XCTAssertFalse(prompt.contains { $0.content.contains("Open this call") })
         XCTAssertEqual(prompt.filter { $0.role == .assistant }.map(\.content), history.filter { $0.role == .assistant }.map(\.text))
+    }
+
+    func testVoiceOpeningBoundsMultilingualJournalDataAndKeepsValidJSON() throws {
+        let entries = (0..<3).map { id in
+            JournalEntry(id: String(id), userId: "alice", type: .text, title: String(repeating: "日", count: 96),
+                         content: String(repeating: "練習🎻", count: 220))
+        }
+        let chat = Chat(userId: "alice", kind: .voice, localModelID: "test")
+        let prompt = try LocalConversationService.prompt(chat: chat, entries: entries, history: [], message: nil, now: Date())
+        let opening = try XCTUnwrap(prompt.last?.content)
+        let reference = try XCTUnwrap(opening.components(separatedBy: "\n").dropFirst().first)
+        XCTAssertLessThanOrEqual(reference.utf8.count, 1_400)
+        let decoded = try JSONDecoder().decode([[String: String]].self, from: Data(reference.utf8))
+        XCTAssertEqual(decoded.count, 3)
+        XCTAssertTrue(decoded.allSatisfy { $0["excerpt"]?.hasPrefix("練習") == true })
+        XCTAssertTrue(opening.contains("Ask one short question"))
     }
 
     func testVoiceStyleInstructionsDoNotChangeTextChatPrompt() throws {
@@ -137,9 +176,9 @@ import XCTest
             let session = try await service.prepare(chat: chat, workload: kind == .voice ? .voice : .text)
             _ = try await service.reply(in: session, message: .init(role: .user, text: "Tell me more"))
             let prompt = try XCTUnwrap(models.fake.prompts.last)
-            XCTAssertTrue(prompt.last!.content.contains("Cached reflection"))
-            XCTAssertFalse(prompt.last!.content.contains("OMITTED"))
-            XCTAssertFalse(prompt.last!.content.contains("<|im_start|>"))
+            XCTAssertTrue(prompt.dropFirst().contains { $0.content.contains("Cached reflection") })
+            XCTAssertFalse(prompt.contains { $0.content.contains("OMITTED") })
+            XCTAssertFalse(prompt.contains { $0.content.contains("<|im_start|>") })
             XCTAssertFalse(prompt[0].content.contains("Cached reflection"))
         }
     }

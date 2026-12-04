@@ -176,8 +176,13 @@ final class AppServices: ObservableObject {
         let engine = LocalModelEngine(assets: assets, backend: MLXLocalModelBackend())
         let models = LocalModelManager(assets: assets, generator: engine)
         localModels = models
+        let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()
         localConversations = LocalConversationService(
             manager: models, chats: chats, journals: journals,
+            cachedFacts: { uid in
+                guard DevFlags.userFacts else { return [] }
+                return try await resolvedUserFacts.cached(accountID: uid)
+            },
             cachedMirror: { uid, id in try await encouragements.cachedMirrorFocalText(accountID: uid, id: id) },
             currentAccountID: { auth.currentUserId }
         )
@@ -217,7 +222,6 @@ final class AppServices: ObservableObject {
         self.voiceRecordingImporter = api.map {
             VoiceRecordingImporter(api: $0, media: media, keys: keys, repository: chats)
         }
-        let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()
         self.userFacts = resolvedUserFacts
         if let extractor = ai as? UserFactExtracting {
             let reconciler = UserFactReconciler(
@@ -256,6 +260,10 @@ final class AppServices: ObservableObject {
         // not use of facts already learned.
         if let proxy = ai as? ProxyAIService {
             let facts = resolvedUserFacts
+            proxy.openingMemoryContextProvider = {
+                guard DevFlags.userFacts else { return nil }
+                return UserFactsMemory.openingBlock(facts: (try? await facts.all()) ?? [], limit: 5)
+            }
             proxy.memoryContextProvider = {
                 guard DevFlags.userFacts else { return nil }
                 return UserFactsMemory.block(facts: (try? await facts.all()) ?? [])
