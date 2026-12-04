@@ -116,6 +116,17 @@ struct ScreenshotHost: View {
         vm.setPreviewState(phase: .active, transcript: messages, elapsedSeconds: 83, displayMode: .transcript,
                            chat: Chat(id: "preview-call", userId: MockData.userId, kind: .voice,
                                       localModelID: "qwen3-0.6b-4bit"))
+        // Reuse the synthetic call route for contrast checks of every phase.
+        let args = CommandLine.arguments
+        if let index = args.firstIndex(of: "-shot-call-state"), index + 1 < args.count {
+            switch args[index + 1] {
+            case "connecting": vm.setPreviewState(phase: .connecting)
+            case "failed": vm.setPreviewState(phase: .failed(message: "Unable to connect. Please try again."))
+            case "ended": vm.setPreviewState(phase: .ended(reason: nil), chat: vm.chat)
+            case "muted": vm.toggleMute()
+            default: break
+            }
+        }
         vm.disableStartForPreviews()
         return vm
     }

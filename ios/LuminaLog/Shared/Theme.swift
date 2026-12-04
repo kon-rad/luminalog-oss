@@ -60,6 +60,10 @@ extension Color {
     /// Glyph or text on a `record` fill.
     static var onRecord: Color { tokens.onRecord.color }
 
+    static var callControlOutline: Color { tokens.callControlOutline.color }
+    static var callActionText: Color { tokens.callActionText.color }
+    static var callErrorText: Color { tokens.callErrorText.color }
+
     // MARK: Journal-type tints
     //
     // Derived from the accent hue unless the theme overrides them.

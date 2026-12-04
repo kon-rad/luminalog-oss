@@ -40,4 +40,37 @@ final class AppearanceContrastTests: XCTestCase {
             XCTAssertNotEqual(c.record, c.accent, "\(theme.id): record must differ from accent")
         }
     }
+    func testCallControlsAcrossEveryTheme() {
+        XCTAssertEqual(ThemeCatalog.shared.all.count, 10)
+        for theme in ThemeCatalog.shared.all {
+            let c = theme.colors
+            let textPairs: [(String, HexColor, HexColor)] = [
+                ("inactive control", c.textPrimary, c.card),
+                ("cancel and picker caption", c.textSecondary, c.card),
+                ("selected control", c.onAccent, c.accent),
+                ("hang up", c.onRecord, c.record),
+                ("voice picker action", c.callActionText, c.card),
+                ("voice picker Done", c.callActionText, c.background),
+                ("voice picker error", c.callErrorText, c.card),
+                ("call error", c.callErrorText, c.background),
+                ("assistant transcript", c.textPrimary, c.card),
+                ("user transcript", c.textPrimary, c.accentTint),
+            ]
+            for (name, foreground, background) in textPairs {
+                XCTAssertGreaterThanOrEqual(HexColor.contrast(foreground, background), 4.5,
+                                            "\(theme.id): \(name)")
+            }
+            let boundaries: [(String, HexColor, HexColor)] = [
+                ("outline on canvas", c.callControlOutline, c.background),
+                ("outline on fill", c.callControlOutline, c.card),
+                ("selected fill", c.accent, c.background),
+                ("hang-up fill", c.record, c.background),
+            ]
+            for (name, foreground, background) in boundaries {
+                XCTAssertGreaterThanOrEqual(HexColor.contrast(foreground, background), 3,
+                                            "\(theme.id): \(name)")
+            }
+        }
+    }
+
 }
