@@ -109,7 +109,8 @@ struct ScreenshotHost: View {
         let messages = [
             ChatMessage(role: .assistant, text: "What would you like to reflect on today?"),
             ChatMessage(role: .user, text: "I practised piano at Cedar Park for seventeen minutes."),
-            ChatMessage(role: .assistant, text: "What felt different about practising outside?"),
+            ChatMessage(role: .assistant, text: "What felt different about practising outside?", promptDetails:
+                MockData.demoPrompt("I practised piano at Cedar Park for seventeen minutes.", excerpt: "I enjoy practising outdoors.")),
             ChatMessage(role: .user, text: "I felt less distracted and found it easier to slow down."),
             ChatMessage(role: .assistant, text: "Would you like to make that part of your next practice?"),
         ]

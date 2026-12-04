@@ -116,6 +116,10 @@ protocol AIService: AnyObject {
     /// Streaming assistant reply — yields token/word deltas as they arrive.
     func streamChatReply(chatId: String, message: String) -> AsyncThrowingStream<String, Error>
     func streamChatReply(chatId: String, message: String, messageId: String?) -> AsyncThrowingStream<String, Error>
+    func streamChatReply(
+        chatId: String, message: String, messageId: String?,
+        onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error>
 
     /// True when `streamChatReply` ALSO persists both the user message and the
     /// assistant reply to the chat store server-side (the production proxy,
@@ -172,6 +176,13 @@ protocol AIService: AnyObject {
 }
 
 extension AIService {
+    func streamChatReply(
+        chatId: String, message: String, messageId: String?,
+        onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        streamChatReply(chatId: chatId, message: message, messageId: messageId)
+    }
+
     func streamChatReply(chatId: String, message: String, messageId: String?) -> AsyncThrowingStream<String, Error> {
         streamChatReply(chatId: chatId, message: message)
     }

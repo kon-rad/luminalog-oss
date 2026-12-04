@@ -260,8 +260,10 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     /// speech-to-text model, so those phones use the system voice.
     static let neuralVoiceMinimumMemory: UInt64 = 5_500_000_000
 
-    private var loaded: LocalVoiceEngineSet?
-    private let kokoro = KokoroTextToSpeech()
+    // Cache the task as well as its result: a second call can join a cold load
+    // that is still finishing after the first call was dismissed.
+    private var captureLoad: Task<LocalVoiceEngineSet, Error>?
+    private var kokoro = KokoroTextToSpeech()
 
     func prepareVoice(_ choice: CallVoiceChoice) async throws {
         guard choice.isNeural else { return }
@@ -269,14 +271,6 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
             throw CallVoicePreparationError.unsupportedDevice
         }
         try await kokoro.prepareVoice(choice)
-        if let set = loaded, set.neuralVoice == nil {
-            loaded = LocalVoiceEngineSet(
-                classifier: set.classifier,
-                speechToText: set.speechToText,
-                neuralVoice: kokoro,
-                systemVoice: set.systemVoice
-            )
-        }
     }
 
     func sample(_ choice: CallVoiceChoice) async throws -> [Float] {
@@ -287,49 +281,54 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     }
 
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
-        if let loaded { return loaded }
-        let started = Date()
-
-        status("Preparing on-device speech…")
-        let classifier = try await SileroFrameClassifier()
-
-        let speechToText = try await ParakeetSpeechToText(progress: { progress in
-            // Only meaningful on the first call, when the model (about 480 MB) downloads.
-            let percent = Int((progress.fractionCompleted * 100).rounded())
-            if percent > 0 && percent < 100 {
-                status("Downloading the speech model… \(percent)%")
-            }
-        })
-
-        var neuralVoice: VoiceTextToSpeech?
-        let preferred = await CallVoicePreference.shared.selected
-        if preferred.isNeural && ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory {
-            status("Preparing the voice…")
-            do {
-                try await kokoro.prepareVoice(preferred)
-                neuralVoice = kokoro
-            } catch {
-                // Fail down to the system voice, never to a cloud voice.
-                Self.logger.error("Kokoro load failed, using the system voice: \(error.localizedDescription, privacy: .public)")
-            }
+        if let captureLoad {
+            return try await captureLoad.value
         }
+        status(Self.loadingSpeech)
+        let voice = kokoro
+        let task = Task {
+            let started = Date()
+            async let classifier = SileroFrameClassifier()
+            async let recognition = ParakeetSpeechToText(progress: { progress in
+                status(Self.recognitionStatus(progress))
+            })
+            // Playback prepares Kokoro while waiting for the opening reply.
+            // Microphone readiness depends only on detection and recognition.
+            let engines = try await LocalVoiceEngineSet(
+                classifier: classifier,
+                speechToText: recognition,
+                neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
+                systemVoice: SystemTextToSpeech()
+            )
+            let seconds = Date().timeIntervalSince(started)
+            Self.logger.log("capture models ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+            return engines
+        }
+        captureLoad = task
+        do {
+            return try await task.value
+        } catch {
+            if captureLoad == task { captureLoad = nil }
+            throw error
+        }
+    }
 
-        let set = LocalVoiceEngineSet(
-            classifier: classifier,
-            speechToText: speechToText,
-            neuralVoice: neuralVoice,
-            systemVoice: SystemTextToSpeech()
-        )
-        loaded = set
-        let seconds = Date().timeIntervalSince(started)
-        Self.logger.log(
-            "engines ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s neuralVoice=\(neuralVoice != nil, privacy: .public)"
-        )
-        return set
+    private static let loadingSpeech = "Loading on-device speech into memory…"
+
+    static func recognitionStatus(_ progress: DownloadProgress) -> String {
+        // FluidAudio reports cached files as a download event with zero files.
+        // Its fractions also cover compilation and restart for each component.
+        if case let .downloading(_, totalFiles) = progress.phase, totalFiles > 0 {
+            return "Downloading speech files for this iPhone…"
+        }
+        return loadingSpeech
     }
 
     func unload() async {
-        loaded = nil
-        await kokoro.cleanup()
+        captureLoad?.cancel()
+        captureLoad = nil
+        let oldVoice = kokoro
+        kokoro = KokoroTextToSpeech()
+        await oldVoice.cleanup()
     }
 }

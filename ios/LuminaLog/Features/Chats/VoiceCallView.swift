@@ -5,6 +5,8 @@ struct VoiceCallView: View {
 
     @StateObject private var viewModel: VoiceCallViewModel
     @ObservedObject private var voicePreference = CallVoicePreference.shared
+    private enum TranscriptTab: String, CaseIterable { case transcript = "Transcript", details = "Details" }
+    @State private var transcriptTab: TranscriptTab = .transcript
     @State private var showingModels = false
     @State private var showVoicePicker = false
     @State private var showingModelDetails = false
@@ -200,8 +202,16 @@ struct VoiceCallView: View {
                 animationMode
                 Spacer(minLength: Spacing.s)
             case .transcript:
-                transcriptMode
-                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                ThemedPillSegmented(options: TranscriptTab.allCases, selection: $transcriptTab,
+                                    title: { $0.rawValue }, accessibilityLabel: "Call tab", minimumSegmentHeight: 44)
+                Group {
+                    if transcriptTab == .details {
+                        ConversationPromptDetailsView(messages: viewModel.transcript)
+                    } else {
+                        transcriptMode
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             controls
@@ -312,6 +322,12 @@ struct VoiceCallView: View {
 
     private var callMenu: some View {
         Menu {
+            Button {
+                transcriptTab = .details
+                viewModel.displayMode = .transcript
+            } label: {
+                Label("Prompt details", systemImage: "list.bullet")
+            }
             Button { showingModelDetails = true } label: {
                 Label("Models used", systemImage: "cpu")
             }

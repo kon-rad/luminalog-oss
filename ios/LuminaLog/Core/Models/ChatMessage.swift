@@ -32,6 +32,24 @@ struct ConversationModelUsage: Codable, Equatable, Sendable {
     }
 }
 
+/// The input captured at inference time for one reply. Context contains the
+/// individual excerpts already incorporated in the system prompt.
+struct PromptDetails: Codable, Equatable, Sendable {
+    struct Message: Codable, Equatable, Sendable {
+        let role: String
+        let content: String
+    }
+
+    struct Section: Codable, Equatable, Sendable {
+        let title: String
+        let content: String
+    }
+
+    let systemPrompt: String
+    let messages: [Message]
+    let context: [Section]
+}
+
 /// One message — `chats/{chatId}/messages/{messageId}` in Firestore.
 struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     var id: String
@@ -44,6 +62,8 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     var modelUsage: ConversationModelUsage?
     /// Journal entries the assistant drew on for this reply (proxy-written).
     var sources: [MessageSource]?
+    var promptDetails: PromptDetails?
+    var promptDetailsExceededStorageLimit: Bool?
 
     static func transcriptOrder(_ lhs: Self, _ rhs: Self) -> Bool {
         switch (lhs.voiceSequence, rhs.voiceSequence) {
@@ -64,7 +84,8 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         createdAt: Date = Date(),
         sources: [MessageSource]? = nil,
         voiceSequence: Int? = nil,
-        modelUsage: ConversationModelUsage? = nil
+        modelUsage: ConversationModelUsage? = nil,
+        promptDetails: PromptDetails? = nil
     ) {
         self.id = id
         self.role = role
@@ -73,5 +94,6 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         self.sources = sources
         self.voiceSequence = voiceSequence
         self.modelUsage = modelUsage
+        self.promptDetails = promptDetails
     }
 }

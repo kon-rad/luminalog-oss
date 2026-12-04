@@ -24,14 +24,19 @@ final class LocalModelRuntimeTests: XCTestCase {
             .init(role: .assistant, content: "Old reply"),
             .init(role: .user, content: "Latest")
         ]
+        let receipt = expectation(description: "Prompt details match the fitted request")
         await fixture.container.setOverflowMessage("Old question")
         let stream = try await fixture.engine.generate(
-            modelID: modelID, messages: prompt, maximumTokens: .max
-        )
+            modelID: modelID, messages: prompt, maximumTokens: .max, workload: .text
+        ) { fitted in
+            XCTAssertEqual(fitted, [prompt[0], prompt[3]])
+            receipt.fulfill()
+        }
         let result = try await stream.collect()
         let accepted = await fixture.container.acceptedMessages
         let outputBudget = await fixture.container.outputBudget
         XCTAssertEqual(result, "new")
+        await fulfillment(of: [receipt], timeout: 1)
         XCTAssertEqual(accepted, [prompt[0], prompt[3]])
         XCTAssertEqual(outputBudget, LocalModelWorkload.text.maximumOutputTokens)
     }

@@ -108,7 +108,8 @@ final class LocalConversationService {
         try validate(session)
     }
 
-    func reply(in session: LocalConversationSession, message: ChatMessage?, voiceHistory: [ChatMessage]? = nil)
+    func reply(in session: LocalConversationSession, message: ChatMessage?, voiceHistory: [ChatMessage]? = nil,
+               onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void = { _ in })
         async throws -> AsyncThrowingStream<String, Error> {
         try validate(session)
         guard message?.role == .user || (session.workload == .voice && message == nil),
@@ -132,16 +133,18 @@ final class LocalConversationService {
                 throw LocalConversationError.mirrorUnavailable
             }
         }
-        let prompt = try Self.prompt(chat: chat, entries: entries, history: history, message: message, now: Date(), mirror: mirror)
+        let prompt = try Self.promptParts(chat: chat, entries: entries, history: history, message: message, now: Date(), mirror: mirror)
         _ = try await chats.requireLocalChat(chat)
         try validate(session)
         try manager.requirePrepared(modelID: session.modelID, workload: session.workload)
         await manager.generator.waitForCancelledGeneration()
         try validate(session)
         let stream = try await manager.generator.generate(
-            modelID: session.modelID, messages: prompt, maximumTokens: session.workload.maximumOutputTokens,
+            modelID: session.modelID, messages: prompt.messages, maximumTokens: session.workload.maximumOutputTokens,
             workload: session.workload
-        )
+        ) { fitted in
+            try await self.deliverPrompt(fitted, context: prompt.context, in: session, receive: onPromptDetails)
+        }
         try validate(session)
         let reader = LocalConversationDeltas(stream: stream)
         // Pull one delta at a time. A buffered wrapper could deliver old plaintext
@@ -154,8 +157,23 @@ final class LocalConversationService {
         })
     }
 
+    private func deliverPrompt(_ fitted: [LocalChatMessage], context: [PromptDetails.Section],
+                               in session: LocalConversationSession,
+                               receive: @MainActor (PromptDetails) -> Void) throws {
+        try validate(session)
+        receive(PromptDetails(systemPrompt: fitted.first?.content ?? "",
+                              messages: fitted.dropFirst().map { .init(role: $0.role.rawValue, content: $0.content) },
+                              context: context))
+    }
+
     static func prompt(chat: Chat, entries: [JournalEntry], history: [ChatMessage], message: ChatMessage?,
                        now: Date, mirror: String? = nil) throws -> [LocalChatMessage] {
+        try promptParts(chat: chat, entries: entries, history: history, message: message, now: now, mirror: mirror).messages
+    }
+
+    private static func promptParts(chat: Chat, entries: [JournalEntry], history: [ChatMessage],
+                                    message: ChatMessage?, now: Date, mirror: String?)
+        throws -> (messages: [LocalChatMessage], context: [PromptDetails.Section]) {
         let voice = chat.kind == .voice
         let voiceOpening = "Open this call with a brief, warm question."
         let query = message?.text ?? voiceOpening
@@ -203,7 +221,10 @@ final class LocalConversationService {
                                 content: String(item.text.prefix(voice ? 600 : 1400))))
         }
         prompt.append(.init(role: .user, content: "Journal excerpts (JSON):\n\(reference)\n\nUser message:\n\(query)"))
-        return prompt
+        let context: [PromptDetails.Section] = records.isEmpty ? [] : [
+            .init(title: "Journal excerpts", content: reference)
+        ]
+        return (prompt, context)
     }
 }
 

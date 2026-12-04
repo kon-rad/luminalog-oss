@@ -260,7 +260,10 @@ final class ChatViewModel: ObservableObject {
         isAwaitingFirstToken = true
         var reply = ""
         do {
-            for try await delta in ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) {
+            var details: PromptDetails?
+            let stream = ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
+            for try await delta in stream {
+                try checkAccount?()
                 isAwaitingFirstToken = false
                 reply += delta
                 streamingReply = reply
@@ -268,9 +271,10 @@ final class ChatViewModel: ObservableObject {
             isAwaitingFirstToken = false
             streamingReply = nil
             // Demo mode persists the reply itself; the proxy already has.
+            try checkAccount?()
             if !reply.isEmpty && !serverPersists {
                 try await repository.appendMessage(
-                    ChatMessage(role: .assistant, text: reply),
+                    ChatMessage(role: .assistant, text: reply, promptDetails: details),
                     to: chatId
                 )
             }
@@ -309,7 +313,8 @@ final class ChatViewModel: ObservableObject {
                 }
             }
             var reply = ""
-            let stream = try await localConversations.reply(in: session, message: message)
+            var details: PromptDetails?
+            let stream = try await localConversations.reply(in: session, message: message) { details = $0 }
             for try await delta in stream {
                 try localConversations.validate(session)
                 isAwaitingFirstToken = false
@@ -320,7 +325,7 @@ final class ChatViewModel: ObservableObject {
             guard !reply.isEmpty else { throw LocalModelError.generationFailed }
             // The assistant ID, like the user's, survives a retry after an
             // ambiguous local enqueue (for example, interruption during cache verification).
-            let assistant = ChatMessage(id: message.localReplyID, role: .assistant, text: reply)
+            let assistant = ChatMessage(id: message.localReplyID, role: .assistant, text: reply, promptDetails: details)
             try await localConversations.append(assistant, in: session)
         } catch {
             if (error as? LocalModelError) == .signedOut { return }
