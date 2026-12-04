@@ -145,3 +145,22 @@ struct ThemeDefinition: Codable, Equatable, Identifiable {
         return theme
     }
 }
+
+// MARK: - Call controls
+
+extension ThemeColors {
+    /// A visible control boundary on both its card fill and the screen canvas.
+    /// Decorative `line` is intentionally too subtle for interactive controls.
+    var callControlOutline: HexColor { textSecondary }
+
+    /// Voice-picker actions sit on cards, not only on the screen background.
+    var callActionText: HexColor {
+        HexColor.contrast(accentText, card) >= 4.5 && HexColor.contrast(accentText, background) >= 4.5
+            ? accentText : textPrimary
+    }
+
+    var callErrorText: HexColor {
+        HexColor.contrast(danger, card) >= 4.5 && HexColor.contrast(danger, background) >= 4.5
+            ? danger : textPrimary
+    }
+}

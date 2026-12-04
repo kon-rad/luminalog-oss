@@ -118,7 +118,7 @@ struct VoiceCallView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .foregroundStyle(Color.accentWarm)
+            .foregroundStyle(Color.accentText)
             .padding(.bottom, Spacing.xs)
         }
     }
@@ -186,7 +186,7 @@ struct VoiceCallView: View {
             if VoiceCreditPolicy.isEnabled && viewModel.lowCreditWarning {
                 Label("Low on credits, call will end soon", systemImage: "exclamationmark.circle.fill")
                     .font(.captionText.weight(.medium))
-                    .foregroundStyle(Color.tintVoice)
+                    .foregroundStyle(Color.callErrorText)
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, Spacing.xs)
                     .background(Capsule().fill(Color.cardBackground))
@@ -219,7 +219,7 @@ struct VoiceCallView: View {
         VStack(spacing: Spacing.s) {
             Text("Life story · \(interview.section.title)")
                 .font(.captionText.weight(.medium))
-                .foregroundStyle(Color.accentWarm)
+                .foregroundStyle(Color.accentText)
 
             if viewModel.interviewSectionComplete {
                 Text("That's the end of this part. You can end the call when you're ready.")
@@ -361,9 +361,9 @@ struct VoiceCallView: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onRecord)
                     .frame(width: 52, height: 52)
-                    .background(Circle().fill(Color(red: 0.85, green: 0.25, blue: 0.22)))
+                    .background(Circle().fill(Color.record))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("End call")
@@ -384,10 +384,12 @@ struct VoiceCallView: View {
                 .frame(width: 48, height: 48)
                 .background(
                     Circle().fill(isActive ? Color.accentWarm : Color.cardBackground)
+                        .overlay(Circle().strokeBorder(isActive ? Color.accentWarm : Color.callControlOutline, lineWidth: 1.5))
                 )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     // MARK: - Ended
@@ -396,7 +398,7 @@ struct VoiceCallView: View {
         VStack(spacing: Spacing.l) {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Color.accentWarm)
+                .foregroundStyle(Color.accentText)
 
             VStack(spacing: Spacing.s) {
                 Text(viewModel.interview == nil ? "Call ended" : (viewModel.interviewSectionComplete ? "Section complete" : "Saved"))
@@ -461,6 +463,8 @@ struct VoiceCallView: View {
                         .background(
                             RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                                 .fill(Color.cardBackground)
+                                .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                                    .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                         )
                 }
                 .buttonStyle(.plain)
@@ -476,7 +480,7 @@ struct VoiceCallView: View {
         VStack(spacing: Spacing.l) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Color.tintVoice)
+                .foregroundStyle(Color.callErrorText)
 
             VStack(spacing: Spacing.s) {
                 Text("Call failed")
@@ -502,6 +506,8 @@ struct VoiceCallView: View {
                     .background(
                         RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
                             .fill(Color.cardBackground)
+                            .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                                .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                     )
             }
             .buttonStyle(.plain)
@@ -518,8 +524,9 @@ struct VoiceCallView: View {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.textSecondary)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.cardBackground))
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.cardBackground)
+                    .overlay(Circle().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cancel call")
@@ -533,7 +540,8 @@ struct VoiceCallView: View {
                 .font(.captionText.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
                 .frame(minWidth: 76, minHeight: 44)
-                .background(Capsule().fill(Color.cardBackground))
+                .background(Capsule().fill(Color.cardBackground)
+                    .overlay(Capsule().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")

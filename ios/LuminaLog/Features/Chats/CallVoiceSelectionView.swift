@@ -61,14 +61,14 @@ struct CallVoiceSelectionView: View {
                             VStack(alignment: .leading, spacing: Spacing.s) {
                                 Text(error)
                                     .font(.uiBody)
-                                    .foregroundStyle(Color.danger)
+                                    .foregroundStyle(Color.callErrorText)
                                     .accessibilityAddTraits(.updatesFrequently)
                                 if let failed = preference.failedChoice {
                                     Button("Retry \(failed.title)") {
                                         Task { await preference.select(failed) }
                                     }
                                     .font(.uiBody.weight(.semibold))
-                                    .foregroundStyle(Color.accentText)
+                                    .foregroundStyle(Color.callActionText)
                                 }
                             }
                         }
@@ -80,7 +80,7 @@ struct CallVoiceSelectionView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(Color.accentText)
+                        .foregroundStyle(Color.callActionText)
                 }
             }
         }
@@ -107,7 +107,7 @@ struct CallVoiceSelectionView: View {
                         ProgressView().accessibilityLabel("Preparing \(choice.title)")
                     } else if preference.selected == choice {
                         Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentText)
+                            .foregroundStyle(Color.callActionText)
                     }
                 }
                 .contentShape(Rectangle())
@@ -136,7 +136,7 @@ struct CallVoiceSelectionView: View {
                     }
                 } label: {
                     if previewing == choice { ProgressView() }
-                    else { Image(systemName: "play.circle").foregroundStyle(Color.accentText) }
+                    else { Image(systemName: "play.circle").foregroundStyle(Color.callActionText) }
                 }
                 .disabled(previewing != nil)
                 .accessibilityLabel("Play \(choice.title) sample")
