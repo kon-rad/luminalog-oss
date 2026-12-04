@@ -6,6 +6,7 @@ protocol UserFactRepository: AnyObject {
     /// Every fact, tombstones included. [] when signed out or the key is unavailable.
     /// Undecodable docs are skipped.
     func all() async throws -> [UserFact]
+    @MainActor func cached(accountID: String) async throws -> [UserFact]
     /// Writes (replaces) the doc at `fact.id`.
     func save(_ fact: UserFact) async throws
     /// Hard delete. Used for a fact whose every source entry was deleted.
@@ -22,6 +23,10 @@ protocol UserFactRepository: AnyObject {
     func saveExtractionProgress(_ state: UserFactExtractionState) async throws
 }
 
+extension UserFactRepository {
+    @MainActor func cached(accountID: String) async throws -> [UserFact] { [] }
+}
+
 enum UserFactRepositoryError: Error {
     case signedOut
     case keyUnavailable
@@ -34,11 +39,12 @@ final class FirestoreUserFactRepository: UserFactRepository {
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "user-facts")
 
-    private let db = Firestore.firestore()
+    private let db: Firestore
     private let auth: AuthService
     private let keys: UserKeyStore
 
-    init(auth: AuthService, keys: UserKeyStore) {
+    init(auth: AuthService, keys: UserKeyStore, db: Firestore = Firestore.firestore()) {
+        self.db = db
         self.auth = auth
         self.keys = keys
     }
@@ -49,6 +55,15 @@ final class FirestoreUserFactRepository: UserFactRepository {
 
     private func stateDoc(_ uid: String) -> DocumentReference {
         db.collection("userFacts").document(uid).collection("state").document("extraction")
+    }
+
+    func cached(accountID: String) async throws -> [UserFact] {
+        guard auth.currentUserId == accountID else { throw UserFactRepositoryError.signedOut }
+        let snap = try await facts(accountID).getDocuments(source: .cache)
+        guard auth.currentUserId == accountID, keys.ownerID == accountID, let cipher = keys.currentCipher else {
+            throw UserFactRepositoryError.keyUnavailable
+        }
+        return snap.documents.compactMap { try? UserFact(firestore: $0.data(), id: $0.documentID, cipher: cipher) }
     }
 
     func all() async throws -> [UserFact] {

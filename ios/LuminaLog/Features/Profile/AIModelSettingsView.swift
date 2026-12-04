@@ -63,9 +63,14 @@ struct AIModelSettingsView: View {
                     let provider = saved.provider == .managed ? "Argo managed" : saved.provider.title
                     Label("Provider · " + provider, systemImage: "cloud")
                         .font(.entryTitle).foregroundStyle(Color.textPrimary)
-                    Text(saved.modelID.isEmpty ? "Text uses the provider’s default model. Voice uses Argo hosted voice."
-                         : "Text uses \(saved.modelID). Voice uses Argo hosted voice.")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                    if saved.hasOverride, saved.voiceContextConsent != true {
+                        Text("Text uses \(saved.conversationLabel). Confirm voice context sharing below to use this model in calls.")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    } else {
+                        Text(saved.modelID.isEmpty ? "Text and voice replies use the provider’s default conversation model."
+                             : "Text and voice replies use \(saved.modelID).")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
                 } else {
                     Label("Provider · Settings unavailable", systemImage: "cloud")
                         .font(.entryTitle).foregroundStyle(Color.textPrimary)
@@ -76,8 +81,8 @@ struct AIModelSettingsView: View {
 
     private var providerPanel: some View {
         VStack(alignment: .leading, spacing: Spacing.cardGap) {
-            card("Text AI") {
-                Text("Choose the text provider for hosted chats, journal analysis and prompts. Hosted voice calls use Argo’s voice service.")
+            card("Conversation model") {
+                Text("Use this provider for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
                     .font(.captionText).foregroundStyle(Color.textSecondary)
                 selectionMenu("Provider", value: model.preference.provider.title) {
                     Picker("Provider", selection: Binding(get: { model.preference.provider }, set: {
@@ -106,11 +111,11 @@ struct AIModelSettingsView: View {
             }
 
             card("Your data and consent", font: .captionText) {
-                Text("Argo’s proxy sends your text AI context and any personal API key to the selected provider. Context can include journal text, chats, profile information and recalled memories.")
+                Text("Argo’s proxy sends your text AI context and any personal API key to the selected provider. Context can include call transcripts, journal text, chats, profile information and recalled memories.")
                 Text("Privacy and retention vary by provider and model. Review their terms. An E2EE model name alone does not establish client-to-enclave encryption.")
                 Text("Keys stay in this device’s Keychain for the signed-in account. Signing out stops their use.")
                 if model.preference.hasOverride {
-                    Toggle("Allow this provider to receive my text AI context", isOn: $model.preference.consent)
+                    Toggle("Allow this provider to receive my text and voice conversation context", isOn: $model.preference.consent)
                         .frame(minHeight: 44)
                         .tint(Color.accentText)
                 }
@@ -132,7 +137,7 @@ struct AIModelSettingsView: View {
             }
 
             card("Provider settings") {
-                AISettingsAction("Save text provider settings") { model.save() }
+                AISettingsAction("Save provider settings") { model.save() }
                 if manager.selection != .hosted {
                     AISettingsAction("Use Provider for new conversations", enabled: manager.accountID == model.accountID) {
                         model.activateProvider(using: manager)

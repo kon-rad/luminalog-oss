@@ -28,6 +28,23 @@ describe('stored local conversation provenance', () => {
     }
   })
 
+  it('builds the first question from caller-supplied context without a real user turn', async () => {
+    get.mockResolvedValue({ data: () => ({ userId: 'owner' }) })
+    completion.mockResolvedValue(new Response('', { status: 503 }))
+    const res: any = { status: vi.fn().mockReturnThis(), json: vi.fn() }
+    const body = { chatId: 'chat1', opening: true, history: [], memoryContext: 'Learning violin', recentThreads: 'First rehearsal' }
+    await chatHandler({ uid: 'owner', body } as any, res)
+    const [messages] = completion.mock.lastCall!
+    expect(messages).toHaveLength(2)
+    expect(messages[0].content).toContain('Learning violin')
+    expect(messages[0].content).toContain('First rehearsal')
+    expect(messages[1].content).toContain('opening question')
+    completion.mockClear()
+    await chatHandler({ uid: 'owner', body: { ...body, history: [{ role: 'user', content: 'already started' }] } } as any, res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(completion).not.toHaveBeenCalled()
+  })
+
   for (const marker of ['qwen', null, false, '']) {
     it('blocks hosted text, voice and indexing for marker ' + JSON.stringify(marker), async () => {
       get.mockResolvedValue({ data: () => ({ userId: 'owner', localModelID: marker }) })

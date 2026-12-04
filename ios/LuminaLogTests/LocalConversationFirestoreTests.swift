@@ -306,6 +306,26 @@ final class LocalConversationFirestoreTests: XCTestCase {
         XCTAssertEqual(messages.map(\.id), [message.id])
         XCTAssertEqual(messages.first?.text, message.text)
 
+        if !reconnect {
+            let voiceChat = Chat(userId: uid, kind: .voice, title: "Prior call", localModelID: "fixture-model")
+            try await repo.createLocalChat(voiceChat)
+            try await repo.appendLocalMessage(ChatMessage(role: .user, text: "Practice at noon"), to: voiceChat)
+            try await repo.appendLocalMessage(ChatMessage(role: .assistant, text: "Assistant suggestion"), to: voiceChat)
+            let nextChat = Chat(userId: uid, title: "New chat", localModelID: "fixture-model")
+            let excerpts = try await repo.cachedSessionExcerpts(for: nextChat)
+            XCTAssertEqual(Set(excerpts), Set(["Text chat: Private turn", "Voice call: Practice at noon"]))
+            let ownExcerpts = try await repo.cachedSessionExcerpts(for: voiceChat)
+            XCTAssertEqual(ownExcerpts, ["Text chat: Private turn"])
+
+            var fact = UserFactFixtures.fact("concert", statement: "Preparing for a concert.")
+            fact.importance = 8
+            let facts = FirestoreUserFactRepository(auth: owner, keys: keys, db: db)
+            db.collection("userFacts").document(uid).collection("facts").document(fact.id)
+                .setData(try fact.firestoreData(cipher: cipher), completion: { _ in })
+            let cachedFacts = try await facts.cached(accountID: uid)
+            XCTAssertEqual(cachedFacts.map(\.statement), [fact.statement])
+        }
+
         if reconnect {
             var hostedCompleted = false
             let hosted = Task {

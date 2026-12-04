@@ -203,6 +203,23 @@ final class AIModelSettingsTests: XCTestCase {
         XCTAssertThrowsError(try store.headers(for: "alice"))
     }
 
+    @MainActor
+    func testUpgradingATextOnlySelectionRequiresVoiceConsentBeforeFirstVoiceRequest() async throws {
+        let old = preference()
+        let storedKey = "ai-models." + Data("alice".utf8).base64EncodedString()
+        defaults.set(try JSONEncoder().encode(old), forKey: storedKey)
+        try store.saveKey("test-key", provider: .venice, account: "alice")
+        XCTAssertEqual(try store.headers(for: "alice")["X-Argo-AI-Model"], old.modelID)
+        XCTAssertThrowsError(try store.headers(for: "alice", voiceTurn: true))
+        let viewModel = AIModelSettingsViewModel(store: store, api: client())
+        viewModel.load()
+        XCTAssertFalse(viewModel.preference.consent)
+        XCTAssertFalse(viewModel.save())
+        viewModel.preference.consent = true
+        XCTAssertTrue(viewModel.save())
+        XCTAssertEqual(try store.headers(for: "alice", voiceTurn: true)["X-Argo-AI-Model"], old.modelID)
+    }
+
     func testMissingOrRemovedKeyFailsWithoutFallback() throws {
         try configure()
         try store.removeKey(provider: .venice, account: "alice")
@@ -250,7 +267,7 @@ final class AIModelSettingsTests: XCTestCase {
         try configure()
         let api = client()
         let textRoutes = ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/summary", "/v1/ai/chat", "/v1/chat", "/v1/ai/entry-ai",
-                          "/v1/ai/entry-map", "/v1/ai/user-facts", "/v1/ai/info-answer"]
+                          "/v1/ai/entry-map", "/v1/ai/user-facts", "/v1/ai/info-answer", "/v1/ai/voice-turn", "/v1/ai/voice-turn/full"]
         for route in textRoutes {
             try await api.post(path: route, body: ["text": "hello"])
             let request = try XCTUnwrap(AISettingsURLProtocol.requests.last)
@@ -258,9 +275,10 @@ final class AIModelSettingsTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Argo-AI-Key"), "personal-test-key")
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Argo-AI-Model"), "model-a")
             XCTAssertEqual(request.url?.host, "proxy.test")
+            if route.contains("/voice-turn") { XCTAssertEqual(request.url?.path, "/prefix/v1/ai/voice-turn/selected") }
         }
         for route in ["/v1/ai/transcribe", "/v1/ai/transcribe-clip", "/v1/rag/index", "/v1/rag/search/semantic",
-                      "/v1/uploads", "/v1/ai/voice-turn", "/v1/ai/chat/other", "/v1/ai/models/other"] {
+                      "/v1/uploads", "/v1/ai/voice-turn/interview-script", "/v1/ai/chat/other", "/v1/ai/models/other"] {
             try await api.post(path: route, body: ["text": "hello"])
             XCTAssertFalse(AISettingsURLProtocol.requests.last!.allHTTPHeaderFields!.keys.contains { $0.lowercased().hasPrefix("x-argo-ai-") }, route)
         }
@@ -327,6 +345,16 @@ final class AIModelSettingsTests: XCTestCase {
             #"{"models":[{"id":"a","privacy":"private"},{"id":"b"}],"provider":"venice"}"#.utf8))
         XCTAssertEqual(response.models[0].privacy, "private")
         XCTAssertNil(response.models[1].privacy)
+    }
+
+    func testOlderVoiceServerRejectsSelectedRouteWithoutRetryingManaged() async throws {
+        try configure()
+        AISettingsURLProtocol.handler = { _ in (404, "") }
+        do {
+            for try await _ in client().streamEvents(path: "/v1/ai/voice-turn", body: ["message": "hello"]) {}
+            XCTFail("Expected selected voice to require an updated server")
+        } catch ProxyAPIError.selectedVoiceUnavailable {}
+        XCTAssertEqual(AISettingsURLProtocol.requests.map { $0.url?.path }, ["/prefix/v1/ai/voice-turn/selected"])
     }
 
     func testStreamingChatAttachesKeyAndSurfacesInBandError() async throws {

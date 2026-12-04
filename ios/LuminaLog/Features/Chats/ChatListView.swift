@@ -7,7 +7,10 @@ struct ChatRoute: Hashable {
     let title: String
     let journalTitle: String?
 
-    init(chat: Chat) {
+    let isNew: Bool
+
+    init(chat: Chat, isNew: Bool = false) {
+        self.isNew = isNew
         chatId = chat.id
         kind = chat.kind
         title = chat.title.isEmpty ? "New chat" : chat.title
@@ -106,6 +109,7 @@ struct ChatListView: View {
                             kind: route.kind,
                             title: route.title,
                             journalTitle: route.journalTitle,
+                            isNew: route.isNew,
                             chats: chats,
                             ai: ai,
                             speech: speech
@@ -128,7 +132,7 @@ struct ChatListView: View {
                             } else {
                                 Task {
                                     guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle, localConversations: services.localConversations) else { return }
-                                    path.append(ChatRoute(chat: chat))
+                                    path.append(ChatRoute(chat: chat, isNew: true))
                                 }
                             }
                         }
@@ -332,7 +336,7 @@ struct ChatListView: View {
 
     private func startTextChat() async {
         guard let chat = await viewModel.startTextChat(localConversations: services.localConversations) else { return }
-        path.append(ChatRoute(chat: chat))
+        path.append(ChatRoute(chat: chat, isNew: true))
     }
 }
 

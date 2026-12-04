@@ -34,6 +34,7 @@ struct JournalTextChatCover: View {
                     kind: .text,
                     title: chat.title,
                     journalTitle: request.journalTitle,
+                    isNew: true,
                     chats: chats,
                     ai: ai,
                     speech: speech

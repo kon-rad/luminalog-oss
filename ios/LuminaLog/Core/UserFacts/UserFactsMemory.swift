@@ -9,6 +9,11 @@ enum UserFactsMemory {
 
     static let defaultLimit = 30
 
+    /// The Memory screen marks scores of seven and above as high importance.
+    static func openingBlock(facts: [UserFact], limit: Int) -> String? {
+        block(facts: facts.filter { $0.importance >= 7 }, limit: limit)
+    }
+
     static func block(facts: [UserFact], limit: Int = defaultLimit, now: Date = Date()) -> String? {
         let current = facts
             .filter { $0.status == .active }

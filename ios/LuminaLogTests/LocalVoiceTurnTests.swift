@@ -194,11 +194,6 @@ final class LocalVoiceTurnTests: XCTestCase {
 
     // MARK: - VoiceTurnText
 
-    func testFirstMessageUsesTheNameWhenThereIsOne() {
-        XCTAssertEqual(VoiceTurnText.firstMessage(name: " Konrad "), "Hi, Konrad. I'm your private AI journal companion. What's on your mind?")
-        XCTAssertEqual(VoiceTurnText.firstMessage(name: ""), "Hi. I'm your private AI journal companion. What's on your mind?")
-    }
-
     func testBackchannelMatchesTheServerRule() {
         for text in ["yeah", "Mm-hm.", "ok got it", "", "I see"] {
             XCTAssertTrue(VoiceTurnText.isBackchannel(text), text)
@@ -230,6 +225,7 @@ final class LocalVoiceTurnTests: XCTestCase {
         )
         let json = try encoded(request)
 
+        XCTAssertEqual(json["useConversationModel"] as? Bool, true)
         XCTAssertEqual(json["message"] as? String, "What did I write?")
         XCTAssertEqual(json["ragContext"] as? String, "TURN-RAG")
         XCTAssertEqual(json["todayContext"] as? String, "TODAY")
@@ -297,5 +293,9 @@ final class LocalVoiceTurnTests: XCTestCase {
         XCTAssertEqual(projected[0].id, "chat:v1")
         XCTAssertEqual(projected[0].type, .voice)
         XCTAssertTrue(projected[0].content.contains("User: Thinking about Tokyo."))
+        let recent = Model1Requests.chatSearchEntries(from: [(voiceChat, msgs)], recentUserTurnOnly: true)
+        XCTAssertEqual(recent.first?.content, "Thinking about Tokyo.")
+        XCTAssertEqual(recent.first?.createdAt, msgs.last?.createdAt)
+
     }
 }

@@ -11,13 +11,14 @@ vi.mock('../config', () => ({ config: {
 vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: (req: any, res: any, next: any) => {
   if (req.headers.authorization !== 'Bearer user') { res.sendStatus(401); return }
   req.uid = 'user'; next()
-} }))
+}, db: { collection: () => ({ doc: () => ({}) }), getAll: async () => [{ data: () => ({ userId: 'user' }) }] } }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: (req: any, res: any, next: any) => {
   if (req.headers['x-consent'] === 'no') { res.sendStatus(403); return }
   next()
 } }))
 import { aiSelection, aiSelectionMiddleware } from './aiSelection'
 import { activeChatModel, chatCompletion, chatModelChain, embed, listAiModels, resolveProviders, resolveVoiceProvider, transcribeAudio } from './aiClient'
+import { voiceTurnRouter } from '../routes/voiceTurn'
 import { aiSettingsRouter } from '../routes/aiSettings'
 import { aiCors } from '../middleware/aiCors'
 import { config } from '../config'
@@ -142,12 +143,54 @@ describe('mounted settings routes and streaming isolation', () => {
     expect(response.status).toBe(204)
     for (const name of ['Provider', 'Model', 'Key', 'Base-URL']) expect(response.headers.get('access-control-allow-headers')).toContain(`X-Argo-AI-${name}`)
   })
-  it('excludes live voice even with invalid selection headers', async () => {
-    const app = express().use('/v1/ai', aiSettingsRouter)
-    app.post('/v1/ai/voice-turn', (_req, res) => res.json({ selected: aiSelection.getStore() ?? null }))
+  it('uses the managed text model on current calls and preserves the legacy call default', async () => {
+    const upstream = vi.fn(async (_url: string, _init: RequestInit) => new Response('data: [DONE]\n\n'))
+    vi.stubGlobal('fetch', upstream)
+    const app = express().use(express.json()).use('/v1/ai', aiSettingsRouter).use('/v1/ai/voice-turn', voiceTurnRouter)
     const base = await serve(app)
-    const response = await realFetch(`${base}/v1/ai/voice-turn`, { method: 'POST', headers: { 'X-Argo-AI-Provider': 'invalid' } })
-    expect(await response.json()).toEqual({ selected: null })
+    for (const flags of [{ useConversationModel: true }, {}]) {
+      const response = await realFetch(`${base}/v1/ai/voice-turn`, {
+        method: 'POST', headers: { Authorization: 'Bearer user', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId: 'chat', isOpening: true, includePromptDetails: true, ...flags }),
+      })
+      expect(response.ok).toBe(true)
+      const model = flags.useConversationModel ? activeChatModel() : resolveVoiceProvider().chatModel
+      expect(await response.text()).toContain(`"textModelID":"${model}"`)
+    }
+    expect(upstream.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body)).model])).toEqual([
+      ['https://api.mor.org/api/v1/chat/completions', 'managed-model'],
+      ['https://api.together.xyz/v1/chat/completions', resolveVoiceProvider().chatModel],
+    ])
+  })
+
+  it('routes the opening and follow-up to the selected Venice model and reports it', async () => {
+    const upstream = vi.fn(async (_url: string, _init: RequestInit) => new Response(
+      'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+    ))
+    vi.stubGlobal('fetch', upstream)
+    const app = express().use(express.json()).use('/v1/ai', aiSettingsRouter).use('/v1/ai/voice-turn', voiceTurnRouter)
+    const base = await serve(app)
+    const headers = { Authorization: 'Bearer user', 'Content-Type': 'application/json',
+      'X-Argo-AI-Provider': 'venice', 'X-Argo-AI-Key': 'personal-key', 'X-Argo-AI-Model': 'selected-model' }
+    for (const turn of [{ isOpening: true }, { message: 'Follow-up', history: [{ role: 'assistant', content: 'Opening?' }] }]) {
+      const response = await realFetch(`${base}/v1/ai/voice-turn/selected`, {
+        method: 'POST', headers, body: JSON.stringify({ chatId: 'chat', includePromptDetails: true, useConversationModel: true, ...turn }),
+      })
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('"textModelID":"selected-model"')
+    }
+    expect(upstream).toHaveBeenCalledTimes(2)
+    for (const [url, init] of upstream.mock.calls) {
+      expect(url).toBe('https://api.venice.ai/api/v1/chat/completions')
+      expect(JSON.parse(String(init.body)).model).toBe('selected-model')
+      expect(init.headers).toMatchObject({ Authorization: 'Bearer personal-key' })
+    }
+    const noSelection = await realFetch(`${base}/v1/ai/voice-turn/selected`, {
+      method: 'POST', headers: { Authorization: 'Bearer user', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatId: 'chat', isOpening: true }),
+    })
+    expect(noSelection.status).toBe(400)
+    expect(upstream).toHaveBeenCalledTimes(2)
   })
   it.each([
     { 'X-Argo-AI-Provider': 'invalid' },

@@ -1,7 +1,6 @@
 // The `chats/{id}` + `chats/{id}/messages/{id}` repository — web port of the
-// M5 chat data layer (design §1/§2 M5-T1). The client only ever creates the
-// chat doc + renames its title; every message is server-written (via the SSE
-// `/v1/ai/chat` route) and the client only decodes+streams them. Every op
+// M5 chat data layer (design §1/§2 M5-T1). The client owns encrypted chat
+// and message persistence. Every op
 // filters on the caller's own `uid` (via `auth.currentUser`) — no cross-tenant
 // access.
 
@@ -59,6 +58,14 @@ export interface CreateChatInput {
   journalTitle?: string
 }
 
+// Only the tab that created this chat may start its opening turn.
+let freshTextChat: { id: string; uid: string } | undefined
+export function takeFreshTextChat(id: string, uid: string) {
+  if (freshTextChat?.id !== id || freshTextChat.uid !== uid) return false
+  freshTextChat = undefined
+  return true
+}
+
 /**
  * Create a `chats/{id}` document with the EXACT create mapping (design §1):
  * `id` is a fresh `crypto.randomUUID()`, `kind` defaults to `'text'`, `title`
@@ -83,6 +90,7 @@ export const createChat = async (input: CreateChatInput = {}): Promise<string> =
   )
 
   await setDoc(doc(db, COLLECTION, id), map)
+  if (kind === 'text' && auth.currentUser?.uid === user.uid) freshTextChat = { id, uid: user.uid }
   return id
 }
 

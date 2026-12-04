@@ -7,6 +7,7 @@ enum LocalChatRole: String, Sendable {
 struct LocalChatMessage: Equatable, Sendable {
     let role: LocalChatRole
     let content: String
+    var isBackground = false
 }
 
 typealias FittedPromptHandler = @Sendable ([LocalChatMessage]) async throws -> Void
@@ -246,7 +247,13 @@ actor LocalModelEngine: LocalTextGenerating {
             try Task.checkCancellation()
             let turns = lower + (upper - lower) / 2
             let start = recentTurnStarts[turns - 1]
-            let candidate = instructions + conversation[start...]
+            // Keep the current retrieval as user-level reference data when older
+            // turns are trimmed. The last user message stays the actual utterance.
+            var candidate = instructions
+            if start != conversation.startIndex, let reference = conversation.first, reference.isBackground {
+                candidate.append(reference)
+            }
+            candidate += conversation[start...]
             if try await model.inputTokenCount(for: candidate) <= inputLimit {
                 best = candidate
                 lower = turns + 1

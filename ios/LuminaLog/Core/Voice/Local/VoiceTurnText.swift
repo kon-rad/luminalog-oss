@@ -64,14 +64,6 @@ struct VoiceSentenceChunker {
 /// Text rules shared by the local voice call.
 enum VoiceTurnText {
 
-    /// Spoken locally the instant the call connects. Mirrors the server's
-    /// `buildFirstMessage` (vapi.ts), which `PROMPTS.voiceChat` assumes was said.
-    static func firstMessage(name: String) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let who = trimmed.isEmpty ? "" : ", \(trimmed)"
-        return "Hi\(who). I'm your private AI journal companion. What's on your mind?"
-    }
-
     /// Spoken when the reply cannot be fetched. The call stays up and stays local:
     /// there is no fallback to another provider or to a cloud voice service.
     static let unreachableLine = "I can't reach the model right now. Give me a moment and try again."
@@ -119,6 +111,7 @@ enum VoiceTurnText {
 /// there is deliberately no audio and no key field.
 struct VoiceTurnRequest: Encodable, Equatable {
     let includePromptDetails = true
+    let useConversationModel = true
 
     struct Turn: Encodable, Equatable {
         let role: String

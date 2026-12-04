@@ -31,6 +31,15 @@ final class MockAIService: AIService {
         return MockData.cannedMirrorEchoes
     }
 
+    func streamChatOpening(
+        chatId: String, onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream {
+            $0.yield("What is one moment from today you would like to remember?")
+            $0.finish()
+        }
+    }
+
     func streamChatReply(chatId: String, message: String) -> AsyncThrowingStream<String, Error> {
         let reply = MockData.cannedChatReply
         let delay = wordDelay

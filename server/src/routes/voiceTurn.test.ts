@@ -10,6 +10,7 @@ vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: function re
 vi.mock('../config', () => ({ config: {}, enforceAiConsentEnabled: () => false }))
 vi.mock('../services/aiClient', () => ({
   chatCompletion: (...args: any[]) => chatCompletion(...args),
+  activeChatModel: () => 'text-model',
   resolveVoiceProvider: () => ({ name: 'venice', chatModel: 'voice-model' }),
 }))
 
@@ -94,6 +95,7 @@ describe('voiceTurn route', () => {
     await handler({ uid: 'u', body: body({ includePromptDetails: true, journalContext: 'PAST-ENTRY' }) } as any, res)
     const details = JSON.parse(res.written[0].slice(6)).promptDetails
     const [messages] = chatCompletion.mock.calls[0]
+    expect(details.textModelID).toBe(handler === chatHandler ? 'text-model' : 'voice-model')
     expect(details.systemPrompt).toBe(messages[0].content)
     expect(details.messages).toEqual(messages.slice(1))
     expect(details.context.map((s: { content: string }) => s.content)).toEqual([

@@ -60,7 +60,7 @@ enum Model1Requests {
     struct ChatBody: Encodable {
         let includePromptDetails = true
         let chatId: String
-        let message: String
+        let message: String?
         let name: String
         let bio: String
         let profile: [String: String]
@@ -71,6 +71,7 @@ enum Model1Requests {
         var todayContext: String? = nil
         var memoryContext: String? = nil
         var recentThreads: String? = nil
+        var opening: Bool? = nil
 
         struct Turn: Encodable {
             let role: String
@@ -422,16 +423,17 @@ enum Model1Requests {
     /// conversations alongside journal entries without duplicating RAG code.
     static func chatSearchEntries(
         from chats: [(Chat, [ChatMessage])],
-        excludingChatId: String? = nil
+        excludingChatId: String? = nil,
+        recentUserTurnOnly: Bool = false
     ) -> [JournalEntry] {
         chats.compactMap { chat, messages in
             guard chat.localModelID == nil else { return nil }
             if let excludingChatId, chat.id == excludingChatId { return nil }
-            let hasUserTurn = messages.contains {
+            let userTurns = messages.filter {
                 $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
-            guard hasUserTurn else { return nil }
-            let formatted = IndexingChatRepository.formatForIndexing(messages)
+            guard let latest = userTurns.max(by: { $0.createdAt < $1.createdAt }) else { return nil }
+            let formatted = recentUserTurnOnly ? latest.text : IndexingChatRepository.formatForIndexing(messages)
             guard !formatted.isEmpty else { return nil }
             let defaultTitle = chat.kind == .voice ? "Voice call" : "Text chat"
             let title = chat.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultTitle : chat.title
@@ -440,7 +442,7 @@ enum Model1Requests {
                 userId: chat.userId,
                 type: chat.kind == .voice ? .voice : .text,
                 title: title,
-                createdAt: chat.createdAt,
+                createdAt: recentUserTurnOnly ? latest.createdAt : chat.createdAt,
                 content: formatted,
                 wordCount: WordCount.of(formatted)
             )

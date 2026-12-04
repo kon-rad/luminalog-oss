@@ -43,6 +43,19 @@ final class UserFactsMemoryTests: XCTestCase {
         XCTAssertTrue(lines[3].contains("Had coffee at a cafe."))
     }
 
+    func testOpeningUsesOnlyActiveHighImportanceFacts() {
+        var low = F.fact("low", statement: "Low signal.")
+        low.importance = 6
+        var high = F.fact("high", statement: "A current priority.")
+        high.importance = 7
+        var retired = F.fact("retired", statement: "Old priority.", status: .invalidated)
+        retired.importance = 10
+        let block = UserFactsMemory.openingBlock(facts: [retired, low, high], limit: 3)
+        XCTAssertTrue(block?.contains("A current priority.") == true)
+        XCTAssertFalse(block?.contains("Low signal.") == true)
+        XCTAssertFalse(block?.contains("Old priority.") == true)
+    }
+
     func testCapsTheNumberOfLines() {
         let facts = (1...40).map { F.fact("f\($0)") }
         let lines = UserFactsMemory.block(facts: facts, limit: 30)?.split(separator: "\n") ?? []

@@ -68,7 +68,9 @@ struct VoiceCallView: View {
         }
         .safeAreaInset(edge: .top) {
             if let chat = viewModel.chat {
-                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync, showsManagementAction: false)
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync,
+                                       hostedPreference: try? services.api?.modelSettings?.preference(for: chat.userId),
+                                       showsManagementAction: false)
             }
             if let warning = viewModel.transcriptSaveWarning {
                 Text(warning).font(.captionText).padding(Spacing.s).foregroundStyle(Color.textPrimary)
@@ -94,7 +96,7 @@ struct VoiceCallView: View {
         }
         .sheet(isPresented: $showingModelDetails) {
             ConversationModelDetailsView(details: ConversationModelDetails(
-                chat: viewModel.chat,
+                chat: viewModel.chat, messages: viewModel.transcript,
                 liveSpeech: viewModel.phase == .active && viewModel.usesOnDeviceSpeech,
                 effectiveVoice: voicePreference.effective
             ))

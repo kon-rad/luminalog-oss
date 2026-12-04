@@ -48,6 +48,7 @@ struct PromptDetails: Codable, Equatable, Sendable {
     let systemPrompt: String
     let messages: [Message]
     let context: [Section]
+    var textModelID: String? = nil
 }
 
 /// One message — `chats/{chatId}/messages/{messageId}` in Firestore.
@@ -93,7 +94,7 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.sources = sources
         self.voiceSequence = voiceSequence
-        self.modelUsage = modelUsage
+        self.modelUsage = modelUsage ?? promptDetails?.textModelID.map { ConversationModelUsage(textModelID: $0) }
         self.promptDetails = promptDetails
     }
 }

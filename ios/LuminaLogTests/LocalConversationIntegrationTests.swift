@@ -42,7 +42,8 @@ final class IntegrationConversationModels: LocalConversationModels, LocalTextGen
             feed.yield(Self.greeting + " ")
             return stream
         }
-        let reply = scriptedReplies.isEmpty ? "Synthetic reply." : scriptedReplies.removeFirst()
+        let opening = messages.last?.content.contains("Ask ") == true
+        let reply = scriptedReplies.isEmpty ? (opening ? Self.greeting : "Synthetic reply.") : scriptedReplies.removeFirst()
         return AsyncThrowingStream { $0.yield(reply); $0.finish() }
     }
 
@@ -244,7 +245,7 @@ final class LocalConversationIntegrationTests: XCTestCase {
         try await waitUntil { vm.phase == .ended(reason: LocalModelError.generationFailed.localizedDescription) }
         await LocalVoiceCallService.waitForRecordingSave(chatId: chat.id)
 
-        let expected = ["Synthetic reply.", "The piano lesson.", IntegrationConversationModels.greeting]
+        let expected = [IntegrationConversationModels.greeting, "The piano lesson.", IntegrationConversationModels.greeting]
         XCTAssertEqual(vm.transcript.map(\.text), expected)
         XCTAssertEqual(vm.transcript.compactMap(\.voiceSequence), [0, 1, 2])
         let saved = try await chats.cachedMessages(for: chat)
@@ -326,7 +327,8 @@ final class LocalConversationIntegrationTests: XCTestCase {
         XCTAssertEqual(vm.transcript.map(\.text), [IntegrationConversationModels.greeting, "The piano lesson.", "Synthetic reply."])
         XCTAssertEqual(vm.transcript.compactMap(\.voiceSequence), [0, 1, 2])
         XCTAssertEqual(models.modelIDs, ["fixture", "fixture"])
-        XCTAssertTrue(models.prompts.allSatisfy { $0.last?.content.contains("Practiced piano") == true })
+        XCTAssertTrue(models.prompts.allSatisfy { prompt in prompt.contains { $0.content.contains("Practiced piano") } })
+        XCTAssertEqual(models.prompts[1].last?.content, "The piano lesson.")
         XCTAssertTrue(models.prompts[1].contains(.init(role: .assistant, content: IntegrationConversationModels.greeting)))
         XCTAssertEqual(ai.voiceContextCalls, 0)
         XCTAssertEqual(ai.voiceTurnContextCalls, 0)

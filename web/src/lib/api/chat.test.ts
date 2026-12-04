@@ -62,7 +62,7 @@ describe('streamChat SSE parsing', () => {
     expect(url).toBe('/api/ai/chat')
     expect(init.headers.authorization).toBe('Bearer token')
     expect(init.headers.accept).toBe('text/event-stream')
-    expect(JSON.parse(init.body)).toEqual({ chatId: 'chat-1', message: 'hi' })
+    expect(JSON.parse(init.body)).toEqual({ chatId: 'chat-1', history: [], message: 'hi' })
   })
 
   it('includes journalId in the body only when provided', async () => {
@@ -75,7 +75,19 @@ describe('streamChat SSE parsing', () => {
     await streamChat('chat-1', 'hi', 'journal-9', { onDelta: vi.fn() })
 
     const [, init] = fetchMock.mock.calls[0]
-    expect(JSON.parse(init.body)).toEqual({ chatId: 'chat-1', message: 'hi', journalId: 'journal-9' })
+    expect(JSON.parse(init.body)).toEqual({ chatId: 'chat-1', history: [], message: 'hi', journalId: 'journal-9' })
+  })
+
+  it('sends a context-only opening and rejects interrupted replies', async () => {
+    getIdToken.mockResolvedValue('token')
+    const fetchMock = vi.fn().mockResolvedValue(new Response(sseStream('data: {"delta":"Partial"}\n\n')))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(streamChat('new', undefined, undefined, {
+      context: { memoryContext: 'Synthetic detail' }, history: [], onDelta: vi.fn(),
+    })).rejects.toThrow('interrupted')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      chatId: 'new', opening: true, history: [], memoryContext: 'Synthetic detail',
+    })
   })
 
   it('rejects when an in-band {"error":...} frame arrives', async () => {

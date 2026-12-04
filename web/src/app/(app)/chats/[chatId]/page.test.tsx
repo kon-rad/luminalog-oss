@@ -4,35 +4,77 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Suspense } from 'react'
 import ChatConversationPage from './page'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), send: vi.fn(), title: vi.fn() }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const mocks = vi.hoisted(() => ({
+  id: 'c1', get: vi.fn(), send: vi.fn(), title: vi.fn(), history: vi.fn(), focal: vi.fn(), context: vi.fn(), save: vi.fn(), fresh: vi.fn(),
+  rows: [{ id: 'turn', role: 'user', text: 'Synced turn', createdAt: new Date() }],
+}))
+vi.mock('next/navigation', () => ({ useParams: () => ({ chatId: mocks.id }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDoc: mocks.get }))
 vi.mock('@/lib/firebase', () => ({ db: {}, auth: { currentUser: { uid: 'owner' } } }))
 vi.mock('@/lib/crypto/dek', () => ({ getCachedDEK: () => ({}) }))
 vi.mock('@/lib/firestore/codec', () => ({ decodeChat: async (id: string, data: object) => ({ id, ...data }) }))
 vi.mock('@/lib/api/chat', () => ({ streamChat: mocks.send }))
+vi.mock('@/lib/firestore/chatOpening', () => ({
+  checkOwner: vi.fn(), focalEntryContext: mocks.focal, readHistory: mocks.history, openingContext: mocks.context, saveMessage: mocks.save,
+}))
 vi.mock('@/lib/firestore/chats', () => ({
+  takeFreshTextChat: mocks.fresh,
   updateChatTitle: mocks.title,
   streamMessages: (_id: string, callback: Function) => {
-    callback([{ id: 'turn', role: 'user', text: 'Synced turn', createdAt: new Date() }])
+    callback(mocks.rows)
     return () => {}
   },
 }))
 
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  mocks.id = 'c1'
+  mocks.rows = [{ id: 'turn', role: 'user', text: 'Synced turn', createdAt: new Date() }]
+})
 
 describe('on-device transcript', () => {
   it('allows a hosted chat to submit with its resolved journal ID', async () => {
     mocks.get.mockResolvedValue({ exists: () => true, data: () => ({ userId: 'owner', kind: 'text', title: 'Hosted', journalId: 'j1' }) })
     HTMLElement.prototype.scrollIntoView = vi.fn()
     await act(async () => {
-      render(<Suspense fallback={null}><ChatConversationPage params={Promise.resolve({ chatId: 'c1' })} /></Suspense>)
+      render(<Suspense fallback={null}><ChatConversationPage /></Suspense>)
     })
+    mocks.history.mockResolvedValue(mocks.rows)
+    mocks.focal.mockResolvedValue('Linked entry')
+    mocks.send.mockImplementation(async (_id, _text, _journal, opts) => opts.onDelta('Answer'))
     const box = screen.getByRole('textbox') as HTMLTextAreaElement
     expect(box.disabled).toBe(false)
     fireEvent.change(box, { target: { value: 'Hosted turn' } })
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
-    expect(mocks.send).toHaveBeenCalledWith('c1', 'Hosted turn', 'j1', expect.objectContaining({ messageId: expect.any(String) }))
+    expect(mocks.context).not.toHaveBeenCalled()
+    expect(mocks.send).toHaveBeenCalledWith('c1', 'Hosted turn', 'j1', expect.objectContaining({
+      messageId: expect.any(String), history: [{ role: 'user', content: 'Synced turn' }], context: { focalEntry: 'Linked entry' },
+    }))
+  })
+
+  it('saves one generated assistant opening with context only for a newly created chat', async () => {
+    mocks.id = 'new'
+    mocks.rows = []
+    mocks.fresh.mockReturnValueOnce(true)
+    mocks.history.mockResolvedValue([])
+    mocks.context.mockResolvedValue({ memoryContext: 'Piano matters', recentThreads: 'A recital' })
+    mocks.get.mockResolvedValue({ exists: () => true, data: () => ({ userId: 'owner', kind: 'text', title: 'New chat' }) })
+    mocks.send.mockImplementation(async (_id, _text, _journal, opts) => opts.onDelta('How did your recital feel?'))
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    await act(async () => {
+      render(<Suspense fallback={null}><ChatConversationPage /></Suspense>)
+    })
+    expect(mocks.send).toHaveBeenCalledWith('new', undefined, undefined, expect.objectContaining({
+      history: [], context: { memoryContext: 'Piano matters', recentThreads: 'A recital' },
+    }))
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), expect.any(Object), 'opening', 'assistant', 'How did your recital feel?')
+    expect(mocks.title).not.toHaveBeenCalled()
+    cleanup()
+    await act(async () => {
+      render(<Suspense fallback={null}><ChatConversationPage /></Suspense>)
+    })
+    expect(mocks.send).toHaveBeenCalledTimes(1)
   })
 
   it('blocks keyboard submission before metadata arrives and shows the synced transcript read-only', async () => {
@@ -40,7 +82,7 @@ describe('on-device transcript', () => {
     mocks.get.mockReturnValue(new Promise(r => { resolve = r }))
     HTMLElement.prototype.scrollIntoView = vi.fn()
     await act(async () => {
-      render(<Suspense fallback={null}><ChatConversationPage params={Promise.resolve({ chatId: 'c1' })} /></Suspense>)
+      render(<Suspense fallback={null}><ChatConversationPage /></Suspense>)
     })
     const box = screen.getByRole('textbox') as HTMLTextAreaElement
     expect(box.disabled).toBe(true)

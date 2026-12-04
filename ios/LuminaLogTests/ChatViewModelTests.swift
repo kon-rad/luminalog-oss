@@ -103,6 +103,15 @@ final class StubChatAIService: AIService {
 
     var promptDetails: PromptDetails?
 
+    private(set) var openingCalls = 0
+
+    func streamChatOpening(
+        chatId: String, onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        openingCalls += 1
+        return streamChatReply(chatId: chatId, message: "", messageId: nil, onPromptDetails: onPromptDetails)
+    }
+
     func streamChatReply(
         chatId: String, message: String, messageId: String?,
         onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
@@ -467,17 +476,69 @@ final class ChatViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testGreetingShowsOnlyForFreshTextChat() async throws {
+    func testFreshChatPersistsOneAssistantOpeningAndTitlesFromFirstUserMessage() async throws {
         let repo = makeRepo()
         let ai = StubChatAIService()
+        ai.deltas = ["How was the ", "recital?"]
+        ai.promptDetails = PromptDetails(systemPrompt: "Open with a question", messages: [], context: [])
         let viewModel = makeViewModel(repo: repo, ai: ai)
-        await viewModel.start()
+        await viewModel.start(generateOpening: true)
+        await viewModel.start(generateOpening: true)
+        XCTAssertEqual(repo.appended.map(\.message.role), [.assistant])
+        XCTAssertEqual(repo.appended.first?.message.text, "How was the recital?")
+        XCTAssertEqual(repo.appended.first?.message.promptDetails, ai.promptDetails)
+        XCTAssertTrue(repo.titleUpdates.isEmpty)
 
-        XCTAssertTrue(viewModel.showsGreeting)
-
-        viewModel.draft = "Hello"
+        viewModel.draft = "It went well"
         await viewModel.send()
-        try await waitUntil { !viewModel.messages.isEmpty }
-        XCTAssertFalse(viewModel.showsGreeting)
+        XCTAssertEqual(repo.titleUpdates.first?.title, "It went well")
+        XCTAssertEqual(ai.openingCalls, 1)
+    }
+
+    @MainActor
+    func testOpeningFailureCanRetryWithoutCreatingUserTurn() async throws {
+        let repo = makeRepo()
+        let ai = StubChatAIService()
+        ai.failAfter = 1
+        let viewModel = makeViewModel(repo: repo, ai: ai)
+        await viewModel.start(generateOpening: true)
+        XCTAssertTrue(viewModel.openingFailed)
+        XCTAssertTrue(repo.appended.isEmpty)
+        ai.failAfter = nil
+        await viewModel.openConversation()
+        XCTAssertEqual(repo.appended.map(\.message.role), [.assistant])
+        XCTAssertFalse(viewModel.openingFailed)
+    }
+
+    @MainActor
+    func testResumeDoesNotOpenEvenIfFirstSnapshotIsEmpty() async {
+        let repo = makeRepo()
+        let ai = StubChatAIService()
+        let restored = makeViewModel(repo: repo, ai: ai)
+        await restored.start()
+        XCTAssertEqual(ai.openingCalls, 0)
+
+        let populated = makeRepo(messages: [ChatMessage(role: .user, text: "Existing turn")])
+        let newRoute = makeViewModel(repo: populated, ai: ai)
+        await newRoute.start(generateOpening: true)
+        XCTAssertEqual(ai.openingCalls, 0)
+    }
+
+    @MainActor
+    func testSkipReleasesComposerAndDropsPartialOpening() async throws {
+        let repo = makeRepo()
+        let ai = StubChatAIService()
+        ai.manualStreaming = true
+        let model = makeViewModel(repo: repo, ai: ai)
+        let opening = Task { await model.start(generateOpening: true) }
+        try await waitUntil { ai.continuation != nil }
+        model.draft = "My question"
+        XCTAssertFalse(model.canSend)
+        ai.continuation?.yield("Partial opening")
+        model.skipOpening()
+        await opening.value
+        XCTAssertTrue(model.canSend)
+        XCTAssertFalse(model.openingFailed)
+        XCTAssertTrue(repo.appended.isEmpty)
     }
 }

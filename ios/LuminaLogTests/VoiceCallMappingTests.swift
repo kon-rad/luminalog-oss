@@ -187,6 +187,15 @@ final class VoiceCallMappingTests: XCTestCase {
         XCTAssertTrue(live.explanation.contains("save actual reply and speech usage"))
     }
 
+    func testHostedReplyDetailsShowTheModelReportedForEachTurn() {
+        let details = PromptDetails(systemPrompt: "prompt", messages: [], context: [], textModelID: "selected-venice-model")
+        let message = ChatMessage(role: .assistant, text: "Synthetic answer", promptDetails: details)
+        for kind in [ChatKind.text, .voice] {
+            let chat = Chat(userId: "test", kind: kind)
+            XCTAssertEqual(ConversationModelDetails(chat: chat, messages: [message]).textModel, "selected-venice-model")
+        }
+    }
+
     func testSavedHostedCallShowsRecordedSpeechWithoutInventingProviderModel() {
         let chat = Chat(userId: "test", kind: .voice)
         let messages = [

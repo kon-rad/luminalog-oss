@@ -95,6 +95,32 @@ final class FirestoreChatRepository: ChatRepository {
         return cipher
     }
 
+    func cachedSessionExcerpts(for chat: Chat) async throws -> [String] {
+        let uid = chat.userId
+        _ = try cipher(for: uid)
+        let recent = try await chatsRef.whereField("userId", isEqualTo: uid)
+            .order(by: "lastMessageAt", descending: true).limit(to: 8).getDocuments(source: .cache)
+        let key = try cipher(for: uid)
+        let cutoff = Date().addingTimeInterval(-7 * 86400)
+        let sessions = recent.documents.compactMap { doc -> Chat? in
+            guard doc.documentID != chat.id, doc.data()["userId"] as? String == uid,
+                  let prior = Chat(documentId: doc.documentID, data: doc.data(), cipher: key),
+                  prior.lastMessageAt >= cutoff else { return nil }
+            return prior
+        }
+        var excerpts: [String] = []
+        for prior in sessions.prefix(3) {
+            let snapshot = try await messagesRef(chatId: prior.id)
+                .order(by: "createdAt", descending: true).limit(to: 6).getDocuments(source: .cache)
+            let currentKey = try cipher(for: uid)
+            let messages = snapshot.documents.compactMap { ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: currentKey) }
+            if let text = messages.first(where: { $0.role == .user && !$0.text.isEmpty })?.text {
+                excerpts.append("\(prior.kind == .voice ? "Voice call" : "Text chat"): \(text.prefix(200))")
+            }
+        }
+        return excerpts
+    }
+
     func cachedChat(id: String) async throws -> Chat {
         guard !id.isEmpty, !id.contains("/") else { throw LocalConversationError.unavailable }
         guard let uid = auth.currentUserId else { throw LocalModelError.signedOut }

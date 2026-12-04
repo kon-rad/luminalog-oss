@@ -113,6 +113,10 @@ protocol AIService: AnyObject {
     /// persists nothing.
     func generateMirrorEchoes(previousMirrors: [String]) async throws -> GeneratedMirrorEchoes
 
+    func streamChatOpening(
+        chatId: String, onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error>
+
     /// Streaming assistant reply — yields token/word deltas as they arrive.
     func streamChatReply(chatId: String, message: String) -> AsyncThrowingStream<String, Error>
     func streamChatReply(chatId: String, message: String, messageId: String?) -> AsyncThrowingStream<String, Error>
@@ -176,6 +180,12 @@ protocol AIService: AnyObject {
 }
 
 extension AIService {
+    func streamChatOpening(
+        chatId: String, onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { $0.finish(throwing: AIServiceError.unavailable) }
+    }
+
     func streamChatReply(
         chatId: String, message: String, messageId: String?,
         onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void

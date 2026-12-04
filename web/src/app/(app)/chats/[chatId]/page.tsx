@@ -1,42 +1,23 @@
 'use client'
 
-// Text chat conversation (design B.11 / spec §2 M5-T3). Mirrors the iOS
-// render order exactly: context banner -> greeting (client-only, shown only
-// on a fresh empty chat) -> persisted message bubbles (from the live
-// `streamMessages` subscription) -> optimistic pending user bubble ->
-// failed-send row -> typing indicator -> streaming assistant bubble. The
-// SERVER persists both the user and assistant message (design §1) — this
-// screen never writes to the `messages` subcollection itself, only the chat
-// doc's title (one-shot auto-title) via `updateChatTitle`.
-//
-// Reconciliation is count-based (mirrors iOS): a `baselineCountRef` snapshots
-// `messages.length` right before a send, and once the live subscription
-// delivers more messages than that baseline, the optimistic `pendingUser`
-// bubble is cleared — the server's persisted copy has landed, so keeping the
-// optimistic bubble around would duplicate it. A single in-flight send
-// (`responding`/`failedSend` guards) is what makes this safe.
-
-import { useEffect, useMemo, useRef, useState, use } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { doc, getDoc } from 'firebase/firestore'
 import { ArrowLeft, ChevronDown, Loader2, Send } from 'lucide-react'
 import { auth, db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { decodeChat } from '@/lib/firestore/codec'
-import { streamMessages, updateChatTitle } from '@/lib/firestore/chats'
+import { streamMessages, takeFreshTextChat, updateChatTitle } from '@/lib/firestore/chats'
+import { checkOwner, focalEntryContext, openingContext, readHistory, saveMessage } from '@/lib/firestore/chatOpening'
 import { streamChat } from '@/lib/api/chat'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
 import EmptyState from '@/components/app/EmptyState'
 
-const GREETING_TEXT = "I've been reading along in your journal. What's on your mind today?"
-
 interface PendingUser {
   text: string
-  // Stable per-logical-message id (FIX A) — generated once at send time and
-  // reused on retry so the server can dedupe on this id once it honors
-  // `messageId`.
+  // Stable across retries so the encrypted write is idempotent.
   id: string
 }
 
@@ -55,8 +36,8 @@ function deriveChatTitle(text: string): string {
   return firstLine
 }
 
-export default function ChatConversationPage({ params }: { params: Promise<{ chatId: string }> }) {
-  const { chatId } = use(params)
+export default function ChatConversationPage() {
+  const { chatId } = useParams<{ chatId: string }>()
   return <ChatConversation key={chatId} chatId={chatId} />
 }
 
@@ -76,10 +57,8 @@ function ChatConversation({ chatId }: { chatId: string }) {
   const [pendingUser, setPendingUser] = useState<PendingUser | null>(null)
   const [failedSend, setFailedSend] = useState<FailedSend | null>(null)
 
-  // A snapshot of `messages.length` taken right before a send — the
-  // reconciliation effect below clears `pendingUser` once the live
-  // subscription reports more messages than this baseline.
-  const baselineCountRef = useRef(0)
+  const [openingFailed, setOpeningFailed] = useState(false)
+  const [isOpening, setIsOpening] = useState(false)
   // One-shot guard for the auto-title fire-and-forget, per mount.
   const titledRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -124,7 +103,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
     }
   }, [chatId])
 
-  // Live message subscription — the server is the only writer.
+  // Firestore delivers the locally encrypted messages across clients.
   useEffect(() => {
     setHasLoaded(false)
     setMessages([])
@@ -136,15 +115,15 @@ function ChatConversation({ chatId }: { chatId: string }) {
       },
       (err) => {
         console.error('[chat] streamMessages error:', err)
-        setHasLoaded(true)
+        setHasLoaded(false)
       },
     )
     return unsubscribe
   }, [chatId])
 
-  // Count-based reconciliation (design §2 M5-T3).
+  // Another device can append while a send is in flight. Match the exact ID.
   useEffect(() => {
-    if (pendingUser && messages.length > baselineCountRef.current) {
+    if (pendingUser && messages.some(message => message.id === pendingUser.id)) {
       setPendingUser(null)
     }
   }, [messages, pendingUser])
@@ -164,59 +143,82 @@ function ChatConversation({ chatId }: { chatId: string }) {
 
   const hasUserMessage = useMemo(() => messages.some((m) => m.role === 'user'), [messages])
 
-  function hostedChatReady() {
-    return chatLoaded && chat?.id === chatId && chat.userId === auth.currentUser?.uid && chat.localModelID === undefined
-  }
+  const hostedChatReady = useCallback(() => (
+    chatLoaded && chat?.id === chatId && chat.userId === auth.currentUser?.uid && chat.localModelID === undefined
+  ), [chat, chatId, chatLoaded])
 
-  async function runStream(text: string, messageId: string) {
-    if (!hostedChatReady()) return
-    setResponding(true)
-    setAwaitingFirstToken(true)
-    setStreamingReply('')
-
+  const runStream = useCallback(async (text: string | undefined, messageId: string) => {
+    if (!chat || !hostedChatReady() || abortControllerRef.current) return
+    const key = getCachedDEK()
     const controller = new AbortController()
     abortControllerRef.current = controller
-
+    const checkSession = () => {
+      controller.signal.throwIfAborted()
+      checkOwner(chat, key)
+    }
+    setOpeningFailed(false)
+    setResponding(true)
+    setIsOpening(text === undefined)
+    setAwaitingFirstToken(true)
     try {
-      await streamChat(chatId, text, chat?.journalId, {
-        onDelta: (delta) => {
+      const history = await readHistory(chat, key)
+      checkSession()
+      if (text === undefined && history.length) return
+      if (history.some(m => m.id === messageId + '-reply')) return
+      if (text !== undefined) await saveMessage(chat, key, messageId, 'user', text)
+      const context = text === undefined
+        ? await openingContext(chat, key)
+        : { focalEntry: await focalEntryContext(chat, key) }
+      checkSession()
+      let reply = ''
+      await streamChat(chatId, text, chat.journalId, {
+        onDelta: delta => {
+          checkSession()
+          reply += delta
           setAwaitingFirstToken(false)
-          setStreamingReply((prev) => (prev ?? '') + delta)
+          setStreamingReply(reply)
         },
         signal: controller.signal,
-        messageId,
+        messageId: text === undefined ? undefined : messageId,
+        history: history.filter(m => m.id !== messageId).map(m => ({ role: m.role, content: m.text })),
+        context,
       })
-      setResponding(false)
-      setAwaitingFirstToken(false)
-      setStreamingReply(null)
-    } catch (err) {
-      // FIX E: an unmount aborts the in-flight fetch, which rejects into this
-      // catch — but by then the component is unmounted, so any setState below
-      // would warn/no-op against a dead component. Bail out early when the
-      // abort was ours (unmount), rather than reconciling into failed-send
-      // state that nothing will ever render.
-      if (controller.signal.aborted) return
-      console.error('[chat] streamChat failed:', err)
-      setResponding(false)
-      setAwaitingFirstToken(false)
-      setStreamingReply(null)
-      setPendingUser(null)
-      setFailedSend({ text, id: messageId })
+      checkSession()
+      if (!reply.trim()) throw new Error('Empty reply')
+      await saveMessage(chat, key, text === undefined ? 'opening' : messageId + '-reply', 'assistant', reply)
+    } catch {
+      if (!controller.signal.aborted && chat.userId === auth.currentUser?.uid) {
+        if (text === undefined) setOpeningFailed(true)
+        else setFailedSend({ text, id: messageId })
+      }
     } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+        setResponding(false)
+        setIsOpening(false)
+        setAwaitingFirstToken(false)
+        setStreamingReply(null)
+        setPendingUser(null)
+      }
     }
-  }
+  }, [chat, chatId, hostedChatReady])
+
+  useEffect(() => {
+    if (chat?.kind === 'text' && hostedChatReady() && hasLoaded && messages.length === 0 &&
+        takeFreshTextChat(chat.id, chat.userId)) {
+      void runStream(undefined, 'opening')
+    }
+  }, [chat, hasLoaded, hostedChatReady, messages.length, runStream])
 
   async function handleSend() {
     const text = draft.trim()
-    if (!text || responding || failedSend || !hostedChatReady()) return
+    if (!text || !hasLoaded || responding || failedSend || abortControllerRef.current || !hostedChatReady()) return
     setDraft('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
 
-    // Stable id so a retry is idempotent once the server honors messageId.
+    // Both encrypted message IDs derive from this logical exchange.
     const messageId = crypto.randomUUID()
     setPendingUser({ text, id: messageId })
-    baselineCountRef.current = messages.length
 
     // One-shot auto-title: only on the very first user message of this chat,
     // and only once per mount. Fire-and-forget — a failure here shouldn't
@@ -236,10 +238,6 @@ function ChatConversation({ chatId }: { chatId: string }) {
     const text = failedSend.text
     const messageId = failedSend.id
     setFailedSend(null)
-    // The user message was already persisted server-side on the first
-    // attempt — do NOT re-add the optimistic bubble / re-snapshot baseline.
-    // Reusing the SAME messageId (rather than minting a new one) is what
-    // makes this retry idempotent once the server honors it.
     await runStream(text, messageId)
   }
 
@@ -263,8 +261,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
     }
   }
 
-  const showGreeting = hostedChatReady() && hasLoaded && messages.length === 0 && !responding && !failedSend
-  const canSend = draft.trim().length > 0 && !responding && !failedSend && hostedChatReady()
+  const canSend = hasLoaded && draft.trim().length > 0 && !responding && !failedSend && hostedChatReady()
 
   if (ownerMismatch) {
     return (
@@ -308,13 +305,8 @@ function ChatConversation({ chatId }: { chatId: string }) {
           </div>
         )}
 
-        {showGreeting && (
-          <div className="flex flex-col items-start">
-            <div className="bubble-ai text-[15px] leading-relaxed" style={{ color: 'var(--text)' }}>
-              {GREETING_TEXT}
-            </div>
-          </div>
-        )}
+        {isOpening && <button type="button" onClick={() => abortControllerRef.current?.abort()}>Skip opening question</button>}
+        {openingFailed && !messages.length && <button type="button" onClick={() => void runStream(undefined, 'opening')}>Retry opening question</button>}
 
         {messages.map((message) =>
           message.role === 'user' ? (
@@ -386,7 +378,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
         ) : (
           <div className="flex w-full max-w-[560px] items-end gap-2">
             <textarea
-              disabled={!hostedChatReady()}
+              disabled={!hostedChatReady() || !hasLoaded}
               ref={textareaRef}
               value={draft}
               onChange={(e) => handleDraftChange(e.target.value)}

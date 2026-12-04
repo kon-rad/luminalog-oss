@@ -41,6 +41,20 @@ final class LocalModelRuntimeTests: XCTestCase {
         XCTAssertEqual(outputBudget, LocalModelWorkload.text.maximumOutputTokens)
     }
 
+    func testVoiceRetainsRetrievedFactsAndRawUtteranceWhenHistoryIsTrimmed() async throws {
+        let fixture = RuntimeFixture()
+        let system = LocalChatMessage(role: .system, content: "Journal companion")
+        let reference = LocalChatMessage(role: .user, content: "Piano recital", isBackground: true)
+        let latest = LocalChatMessage(role: .user, content: "What instrument did I play?")
+        let prompt = [system, reference, .init(role: .user, content: "Old turn"),
+                      .init(role: .assistant, content: "Old reply"), latest]
+        await fixture.container.setOverflowMessage("Old turn")
+        let stream = try await fixture.engine.generate(modelID: modelID, messages: prompt, maximumTokens: 128, workload: .voice)
+        _ = try await stream.collect()
+        let fitted = await fixture.container.acceptedMessages
+        XCTAssertEqual(fitted, [system, reference, latest])
+    }
+
     func testLatestUserMessageThatStillExceedsContextFailsVisibly() async throws {
         let fixture = RuntimeFixture()
         await fixture.container.setOverflowMessage("Latest")
