@@ -50,6 +50,7 @@ final class LocalVoiceCallService: VoiceCallService {
     /// the floor while thinking; playback requires sustained speech to barge in.
     private var isPlaybackActive = false
     /// The part of the current reply that has started playing.
+    private var turnPromptDetails: PromptDetails?
     private var spokenText = ""
     /// Effective TTS voices for clips whose playback started in this reply.
     private var spokenVoiceIDs: [String] = []
@@ -100,7 +101,7 @@ final class LocalVoiceCallService: VoiceCallService {
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.audio == nil else { return }
+                guard let self, self.conversation == nil else { return }
                 await self.engineProvider.unload()
             }
         }
@@ -158,7 +159,6 @@ final class LocalVoiceCallService: VoiceCallService {
         do {
             engines = try await engineProvider.prepare { [weak self] line in
                 Task { @MainActor [weak self] in
-                    // Download progress repeats the same line many times a second.
                     guard let self, self.isCurrent(callGeneration), line != self.lastStatusLine else { return }
                     self.lastStatusLine = line
                     self.broadcaster.send(.preparing(line))
@@ -222,8 +222,6 @@ final class LocalVoiceCallService: VoiceCallService {
             CallVoicePreference.shared.reportEffective(.device)
         } else if engines.neuralVoice == nil {
             CallVoicePreference.shared.reportEffective(.device, reason: "This iPhone is using the device voice.")
-        } else {
-            CallVoicePreference.shared.reportEffective(CallVoicePreference.shared.selected)
         }
 
         captureTask = Task { [weak self] in
@@ -328,6 +326,7 @@ final class LocalVoiceCallService: VoiceCallService {
         assistantActive = true
         isPlaybackActive = false
         spokenText = ""
+        turnPromptDetails = nil
         spokenVoiceIDs = []
         broadcaster.send(.assistantSpeaking(partial: nil))
         let previousTurn = turnTask
@@ -365,7 +364,9 @@ final class LocalVoiceCallService: VoiceCallService {
             try await conversation.consume(message: nil, history: [], hosted: {
                 api.streamEvents(path: request.endpoint, body: request)
             }) { chunk in
-                guard isCurrent(turnGeneration), let delta = chunk.delta, !delta.isEmpty else { return }
+                guard isCurrent(turnGeneration) else { return }
+                if let details = chunk.promptDetails { turnPromptDetails = details }
+                guard let delta = chunk.delta, !delta.isEmpty else { return }
                 receivedAny = true
                 for sentence in chunker.feed(delta) { sentenceFeed.yield(sentence) }
             }
@@ -389,6 +390,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 endLocalGenerationFailure()
                 return
             }
+            turnPromptDetails = nil
             sentenceFeed.yield(VoiceTurnText.firstMessage(name: context?.name ?? ""))
         }
         sentenceFeed.finish()
@@ -468,6 +470,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 api.streamEvents(path: request.endpoint, body: request)
             }) { chunk in
                 guard isCurrent(turnGeneration) else { return }
+                if let details = chunk.promptDetails { turnPromptDetails = details }
                 if let progress = chunk.interview {
                     pendingProgress = progress
                 }
@@ -555,6 +558,7 @@ final class LocalVoiceCallService: VoiceCallService {
         lines.forEach { feed.yield($0) }
         feed.finish()
         spokenText = ""
+        turnPromptDetails = nil
         spokenVoiceIDs = []
         await play(sentences: sentences, generation: turnGeneration, timings: TurnTimings(turnStart: Date()))
         guard isCurrent(turnGeneration) else { return }
@@ -571,6 +575,22 @@ final class LocalVoiceCallService: VoiceCallService {
         let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
 
         let synthesis = Task { [weak self] in
+            // Warm the selected voice alongside the model's reply generation.
+            // Keeping this after capture setup avoids two large cold loads at once.
+            if let self, self.isCurrent(turnGeneration), replyVoice.isNeural,
+               self.consecutiveNeuralFailures < Self.maxConsecutiveNeuralFailures,
+               let neural = self.engines?.neuralVoice as? KokoroTextToSpeech,
+               ProcessInfo.processInfo.thermalState != .serious,
+               ProcessInfo.processInfo.thermalState != .critical {
+                do {
+                    try await neural.prepareVoice(replyVoice)
+                } catch {
+                    if self.isCurrent(turnGeneration) {
+                        // Use the established device-voice fallback for this call.
+                        self.consecutiveNeuralFailures = Self.maxConsecutiveNeuralFailures
+                    }
+                }
+            }
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 if let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) {
@@ -595,22 +615,13 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Kokoro when it is loaded and the phone is not hot; otherwise the system
     /// voice. Never a cloud voice.
     private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
-        guard var engines else { return nil }
+        guard let engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
         guard !speakable.isEmpty else { return nil }
 
         let thermal = ProcessInfo.processInfo.thermalState
         let cool = thermal != .serious && thermal != .critical
         let neuralVoiceFailed = consecutiveNeuralFailures >= Self.maxConsecutiveNeuralFailures
-        // A call that began with Device voice can adopt a newly prepared
-        // Kokoro voice without restarting the microphone or call.
-        if choice.isNeural, engines.neuralVoice == nil, cool,
-           ProcessInfo.processInfo.physicalMemory >= LocalVoiceEngines.neuralVoiceMinimumMemory,
-           let refreshed = try? await engineProvider.prepare(status: { _ in }) {
-            guard isCurrent(turnGeneration) else { return nil }
-            self.engines = refreshed
-            engines = refreshed
-        }
         if choice.isNeural, let neural = engines.neuralVoice as? KokoroTextToSpeech, !neuralVoiceFailed, cool {
             do {
                 let samples = try await neural.synthesize(speakable, voice: choice)
@@ -653,8 +664,10 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Moves what was spoken of the current reply into the transcript and history.
     private func commitAssistantMessage() {
         let spoken = spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let details = turnPromptDetails
         let voiceIDs = spokenVoiceIDs
         spokenText = ""
+        turnPromptDetails = nil
         spokenVoiceIDs = []
         if speakingServiceNotice {
             speakingServiceNotice = false
@@ -664,7 +677,7 @@ final class LocalVoiceCallService: VoiceCallService {
         let textModelID = conversation?.chat.localModelID
         let usage = textModelID != nil || !voiceIDs.isEmpty
             ? ConversationModelUsage(textModelID: textModelID, textToSpeechVoiceIDs: voiceIDs) : nil
-        let message = ChatMessage(role: .assistant, text: spoken, modelUsage: usage)
+        let message = ChatMessage(role: .assistant, text: spoken, modelUsage: usage, promptDetails: details)
         _ = finalize(message)
     }
 
@@ -723,6 +736,7 @@ final class LocalVoiceCallService: VoiceCallService {
         history = []
         context = nil
         spokenText = ""
+        turnPromptDetails = nil
         spokenVoiceIDs = []
         carriedSamples = []
         sitting = nil
@@ -792,6 +806,7 @@ final class LocalVoiceCallService: VoiceCallService {
         sitting = nil
         interviewItem = nil
         spokenText = ""
+        turnPromptDetails = nil
         spokenVoiceIDs = []
         carriedSamples = []
         consecutiveNeuralFailures = 0

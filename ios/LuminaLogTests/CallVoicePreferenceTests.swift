@@ -1,3 +1,4 @@
+import FluidAudio
 import XCTest
 @testable import LuminaLog
 
@@ -32,6 +33,15 @@ final class CallVoicePreferenceTests: XCTestCase {
         XCTAssertEqual(CallVoiceChoice.saved(in: store), .heart)
         store.set("unexpected_voice", forKey: CallVoiceChoice.storageKey)
         XCTAssertEqual(CallVoiceChoice.saved(in: store), .heart)
+    }
+
+    func testSpeechStatusDistinguishesCacheHitsAndCompilationFromFileTransfers() {
+        let cacheHit = DownloadProgress(fractionCompleted: 0.5, phase: .downloading(completedFiles: 0, totalFiles: 0))
+        let compiling = DownloadProgress(fractionCompleted: 0.5, phase: .compiling(modelName: "Encoder"))
+        let transfer = DownloadProgress(fractionCompleted: 0.25, phase: .downloading(completedFiles: 1, totalFiles: 4))
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(cacheHit), "Loading on-device speech into memory…")
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(compiling), LocalVoiceEngines.recognitionStatus(cacheHit))
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(transfer), "Downloading speech files for this iPhone…")
     }
 
     func testReadyVoiceIsSavedAndReloaded() async {

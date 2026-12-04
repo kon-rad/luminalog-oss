@@ -16,6 +16,9 @@ struct ChatView: View {
     @State private var isNearBottom = true
     @State private var showingModelDetails = false
 
+    private enum Tab: String, CaseIterable { case messages = "Messages", details = "Details" }
+    @State private var tab: Tab = .messages
+
     private static let bottomAnchorId = "chat-bottom"
 
     init(
@@ -64,11 +67,18 @@ struct ChatView: View {
                 Text(error).font(.caption)
                 Button("Retry") { Task { await viewModel.resolveChat() } }
             }
-            contextBanner
-            conversation
+            ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
+                                accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
+                .padding(.horizontal, Spacing.m)
+            if tab == .details {
+                ConversationPromptDetailsView(messages: viewModel.messages)
+            } else {
+                contextBanner
+                conversation
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !viewModel.isReadOnly {
+            if tab == .messages && !viewModel.isReadOnly {
                 ChatInputBar(
                     text: $viewModel.draft,
                     isListening: viewModel.dictationState == .listening,

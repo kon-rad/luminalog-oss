@@ -277,6 +277,14 @@ enum MockData {
         ]
     }
 
+    static func demoPrompt(_ message: String, excerpt: String) -> PromptDetails {
+        PromptDetails(
+            systemPrompt: "Ask one reflective question.\nRecent journal entry: " + excerpt,
+            messages: [.init(role: "user", content: message)],
+            context: [.init(title: "Retrieved journal entries", content: excerpt)]
+        )
+    }
+
     static var chatMessages: [String: [ChatMessage]] {
         #if DEBUG
         if let fixture = imported { return fixture.chatMessages }
@@ -284,7 +292,8 @@ enum MockData {
         return [
             "demo-chat-01": [
                 ChatMessage(id: "m01-1", role: .user, text: "This week felt like a lot. Can you help me make sense of it?", createdAt: daysAgo(1, hour: 20, minute: 2)),
-                ChatMessage(id: "m01-2", role: .assistant, text: "Of course. Looking at your recent entries, two threads stand out: you protected your energy better than usual (saying no to the conference, blocking maker time) and you handled hard feedback without armor, both in the design review and your performance review. What part of the week is still sitting with you?", createdAt: daysAgo(1, hour: 20, minute: 2)),
+                ChatMessage(id: "m01-2", role: .assistant, text: "Of course. Looking at your recent entries, two threads stand out: you protected your energy better than usual (saying no to the conference, blocking maker time) and you handled hard feedback without armor, both in the design review and your performance review. What part of the week is still sitting with you?", createdAt: daysAgo(1, hour: 20, minute: 2),
+                            promptDetails: demoPrompt("This week felt like a lot. Can you help me make sense of it?", excerpt: "I blocked time for the design review.")),
                 ChatMessage(id: "m01-3", role: .user, text: "The performance review comment. About holding work too long.", createdAt: daysAgo(1, hour: 20, minute: 5)),
                 ChatMessage(id: "m01-4", role: .assistant, text: "You wrote something striking about it: \"I polish as a form of hiding.\" That's not a flaw in your craft, it's a protective habit. Your one-day-earlier experiment is a good size: small enough to actually do, big enough to feel. How did the first share go?", createdAt: daysAgo(1, hour: 20, minute: 6)),
                 ChatMessage(id: "m01-5", role: .user, text: "Honestly? Fine. Nobody even noticed it was rough.", createdAt: daysAgo(0, hour: 7, minute: 41)),
@@ -292,7 +301,8 @@ enum MockData {
             ],
             "demo-chat-02": [
                 ChatMessage(id: "m02-1", role: .user, text: "Hey, just wanted to talk through the day for a few minutes.", createdAt: daysAgo(3, hour: 21, minute: 1)),
-                ChatMessage(id: "m02-2", role: .assistant, text: "I'm glad you called. You mentioned finding your grandmother's recipe card earlier today, that seemed to mean a lot. What came up for you?", createdAt: daysAgo(3, hour: 21, minute: 1)),
+                ChatMessage(id: "m02-2", role: .assistant, text: "I'm glad you called. You mentioned finding your grandmother's recipe card earlier today, that seemed to mean a lot. What came up for you?", createdAt: daysAgo(3, hour: 21, minute: 1),
+                            promptDetails: demoPrompt("Hey, just wanted to talk through the day for a few minutes.", excerpt: "Today I found my grandmother's recipe card.")),
                 ChatMessage(id: "m02-3", role: .user, text: "Yeah, her honey cake. Her handwriting got me. The note about letting it rest a day before cutting.", createdAt: daysAgo(3, hour: 21, minute: 3)),
                 ChatMessage(id: "m02-4", role: .assistant, text: "\"It gets better, like most things do.\" There's a lot of her in that line. You said this week you've been rushing, sharing work before it's ready was the fear, but rest has been the theme. Maybe she was onto something about both cakes and people. Did you want to call her this week? You wrote that intention on Sunday.", createdAt: daysAgo(3, hour: 21, minute: 4)),
                 ChatMessage(id: "m02-5", role: .user, text: "I did write that. Okay, I'll call her Saturday morning. Thanks for remembering.", createdAt: daysAgo(3, hour: 21, minute: 17))

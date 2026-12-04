@@ -1,3 +1,4 @@
+import { promptDetails } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
@@ -47,6 +48,7 @@ const OPENING_TRIGGER = 'Start the voice call now with a brief, warm, context-aw
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
   message: z.string().optional().default(''),
+  includePromptDetails: z.boolean().optional(),
   isOpening: z.boolean().optional().default(false),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }))
@@ -154,9 +156,16 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
 
     res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
+    if (body.includePromptDetails === true) {
+      const details = promptDetails(messages, body.interview ? undefined : {
+        retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
+        today: body.todayContext, threads: body.recentThreads,
+      })
+      res.write(`data: ${JSON.stringify({ promptDetails: details })}\n\n`)
+    }
 
     // SSE lines can split across read() chunks: buffer until a full line arrives.
     const decoder = new TextDecoder()

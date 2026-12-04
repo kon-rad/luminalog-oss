@@ -9,6 +9,8 @@ struct LocalChatMessage: Equatable, Sendable {
     let content: String
 }
 
+typealias FittedPromptHandler = @Sendable ([LocalChatMessage]) async throws -> Void
+
 protocol LocalTextGenerating: Sendable {
     func generate(
         modelID: String, messages: [LocalChatMessage], maximumTokens: Int
@@ -18,11 +20,25 @@ protocol LocalTextGenerating: Sendable {
         modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload
     ) async throws -> AsyncThrowingStream<String, Error>
 
+    func generate(
+        modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload,
+        onFittedPrompt: @escaping FittedPromptHandler
+    ) async throws -> AsyncThrowingStream<String, Error>
+
     func waitForCancelledGeneration() async
     func cancelAndUnload() async
 }
 
 extension LocalTextGenerating {
+    func generate(
+        modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload,
+        onFittedPrompt: @escaping FittedPromptHandler
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        let stream = try await generate(modelID: modelID, messages: messages, maximumTokens: maximumTokens, workload: workload)
+        try await onFittedPrompt(messages)
+        return stream
+    }
+
     func waitForCancelledGeneration() async {}
 
     func generate(
@@ -87,8 +103,17 @@ actor LocalModelEngine: LocalTextGenerating {
         try startGeneration(modelID: modelID, messages: messages, maximumTokens: maximumTokens, workload: workload)
     }
 
+    func generate(
+        modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload,
+        onFittedPrompt: @escaping FittedPromptHandler
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        try startGeneration(modelID: modelID, messages: messages, maximumTokens: maximumTokens,
+                            workload: workload, onFittedPrompt: onFittedPrompt)
+    }
+
     private func startGeneration(
-        modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload
+        modelID: String, messages: [LocalChatMessage], maximumTokens: Int, workload: LocalModelWorkload,
+        onFittedPrompt: FittedPromptHandler? = nil
     ) throws -> AsyncThrowingStream<String, Error> {
         let model = try catalog.model(id: modelID)
         guard active == nil, unloading == nil else { throw LocalModelError.engineBusy }
@@ -103,7 +128,7 @@ actor LocalModelEngine: LocalTextGenerating {
             await run(
                 id: id, modelID: modelID, messages: messages,
                 contextLimit: workload.maximumContextTokens,
-                outputLimit: min(maximumTokens, workload.maximumOutputTokens)
+                outputLimit: min(maximumTokens, workload.maximumOutputTokens), onFittedPrompt: onFittedPrompt
             )
         }
         // Reserve ownership without awaiting asset lookup or model loading.
@@ -145,7 +170,8 @@ actor LocalModelEngine: LocalTextGenerating {
     }
 
     private func run(
-        id: UUID, modelID: String, messages: [LocalChatMessage], contextLimit: Int, outputLimit: Int
+        id: UUID, modelID: String, messages: [LocalChatMessage], contextLimit: Int, outputLimit: Int,
+        onFittedPrompt: FittedPromptHandler?
     ) async {
         let result: Result<Void, Error>
         var session: (any LocalModelSession)?
@@ -157,7 +183,9 @@ actor LocalModelEngine: LocalTextGenerating {
             let activeSession = try await model.makeSession(maximumTokens: outputLimit)
             session = activeSession
             try Task.checkCancellation()
-            for try await token in try await activeSession.stream(messages: bounded) {
+            let stream = try await activeSession.stream(messages: bounded)
+            try await onFittedPrompt?(bounded)
+            for try await token in stream {
                 try Task.checkCancellation()
                 emit(token, for: id)
             }

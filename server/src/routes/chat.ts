@@ -1,3 +1,4 @@
+import { promptDetails } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
@@ -26,6 +27,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
   try {
     const body = req.body as {
       bio?: string; name?: string; profile?: ProfileFields
+      includePromptDetails?: boolean
       history?: Array<{ role?: string; content?: string }>
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
@@ -79,9 +81,15 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     // Headers flushed only once we know the upstream stream is good, so any
     // failure above is still reportable as a JSON error (see catch).
     res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
+    if (body.includePromptDetails === true) {
+      const details = promptDetails(messages, {
+        retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
+      })
+      res.write(`data: ${JSON.stringify({ promptDetails: details })}\n\n`)
+    }
 
     let fullReply = ''
     // SSE lines can be split across read() chunks, so we buffer incomplete lines

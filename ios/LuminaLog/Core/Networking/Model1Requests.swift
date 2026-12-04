@@ -58,6 +58,7 @@ enum Model1Requests {
     /// Model-1 chat body. Presence of the `history` array is what triggers the
     /// server's Model-1 branch (legacy clients never send one).
     struct ChatBody: Encodable {
+        let includePromptDetails = true
         let chatId: String
         let message: String
         let name: String

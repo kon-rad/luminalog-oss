@@ -174,6 +174,10 @@ final class ProxyAIService: AIService {
         let delta: String?
     }
 
+    private struct ChatPromptEvent: Decodable {
+        let promptDetails: PromptDetails
+    }
+
     private struct TranscriptResponse: Decodable {
         let text: String
     }
@@ -360,6 +364,13 @@ final class ProxyAIService: AIService {
     }
 
     func streamChatReply(chatId: String, message: String, messageId: String?) -> AsyncThrowingStream<String, Error> {
+        streamChatReply(chatId: chatId, message: message, messageId: messageId, onPromptDetails: { _ in })
+    }
+
+    func streamChatReply(
+        chatId: String, message: String, messageId: String?,
+        onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -395,6 +406,8 @@ final class ProxyAIService: AIService {
                            let chunk = try? JSONDecoder().decode(ChatDelta.self, from: data) {
                             if let delta = chunk.delta, !delta.isEmpty {
                                 continuation.yield(delta)
+                            } else if let event = try? JSONDecoder().decode(ChatPromptEvent.self, from: data) {
+                                onPromptDetails(event.promptDetails)
                             }
                         } else {
                             continuation.yield(payload)

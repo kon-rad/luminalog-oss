@@ -88,6 +88,28 @@ describe('voiceTurn route', () => {
     expect(res.end).toHaveBeenCalled()
   })
 
+  it.each([voiceTurnHandler, chatHandler])('returns the exact provider input when requested', async handler => {
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    const res = mockRes()
+    await handler({ uid: 'u', body: body({ includePromptDetails: true, journalContext: 'PAST-ENTRY' }) } as any, res)
+    const details = JSON.parse(res.written[0].slice(6)).promptDetails
+    const [messages] = chatCompletion.mock.calls[0]
+    expect(details.systemPrompt).toBe(messages[0].content)
+    expect(details.messages).toEqual(messages.slice(1))
+    expect(details.context.map((s: { content: string }) => s.content)).toEqual([
+      'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', 'TODAY-ENTRY',
+    ])
+  })
+
+  it('keeps journal context out of interview receipts', async () => {
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    const res = mockRes()
+    await voiceTurnHandler({ uid: 'u', body: body({ includePromptDetails: true, interview: { section: 'A' } }) } as any, res)
+    const details = JSON.parse(res.written[0].slice(6)).promptDetails
+    expect(details.context).toEqual([])
+    expect(details.systemPrompt).not.toContain('MEMORY-LADDER')
+  })
+
   it('builds the voice prompt from client context and uses the voice provider', async () => {
     chatCompletion.mockResolvedValue(streamReply(['ok']))
     await voiceTurnHandler({ uid: 'u', body: body() } as any, mockRes())

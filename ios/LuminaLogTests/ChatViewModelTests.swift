@@ -99,6 +99,16 @@ final class StubChatAIService: AIService {
     var manualStreaming = false
     private(set) var continuation: AsyncThrowingStream<String, Error>.Continuation?
 
+    var promptDetails: PromptDetails?
+
+    func streamChatReply(
+        chatId: String, message: String, messageId: String?,
+        onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        if let promptDetails { onPromptDetails(promptDetails) }
+        return streamChatReply(chatId: chatId, message: message)
+    }
+
     func streamChatReply(chatId: String, message: String) -> AsyncThrowingStream<String, Error> {
         streamCalls += 1
         if manualStreaming {
@@ -204,6 +214,10 @@ final class ChatViewModelTests: XCTestCase {
     func testSendPersistsUserThenAssistantAfterStreamCompletes() async throws {
         let repo = makeRepo()
         let ai = StubChatAIService()
+        ai.promptDetails = PromptDetails(
+            systemPrompt: "Synthetic instructions", messages: [.init(role: "user", content: "How was my week?")],
+            context: [.init(title: "Retrieved entries", content: "A synthetic entry")]
+        )
         ai.deltas = ["You protected", " your mornings."]
         let viewModel = makeViewModel(repo: repo, ai: ai)
         await viewModel.start()
@@ -214,6 +228,8 @@ final class ChatViewModelTests: XCTestCase {
         XCTAssertEqual(repo.appended.map(\.message.role), [.user, .assistant])
         XCTAssertEqual(repo.appended.first?.message.text, "How was my week?")
         XCTAssertEqual(repo.appended.last?.message.text, "You protected your mornings.")
+        XCTAssertNil(repo.appended.first?.message.promptDetails)
+        XCTAssertEqual(repo.appended.last?.message.promptDetails, ai.promptDetails)
         XCTAssertNil(viewModel.streamingReply, "Transient streaming text clears on completion")
         XCTAssertFalse(viewModel.isAwaitingFirstToken)
         XCTAssertEqual(viewModel.draft, "", "Draft clears optimistically")

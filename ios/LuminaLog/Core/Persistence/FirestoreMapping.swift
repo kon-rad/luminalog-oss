@@ -527,6 +527,11 @@ extension ChatMessage {
                 voiceSequence: data["voiceSequence"] as? Int,
                 modelUsage: Self.openModelUsage(data["modelUsage"], cipher: cipher)
             )
+            if let field = EncryptedField(data: data["promptDetails"]),
+               let text = try? cipher.decrypt(field, context: "messages.promptDetails") {
+                promptDetails = try? JSONDecoder().decode(PromptDetails.self, from: Data(text.utf8))
+            }
+            promptDetailsExceededStorageLimit = data["promptDetailsExceededStorageLimit"] as? Bool
         } catch {
             return nil
         }
@@ -547,6 +552,23 @@ extension ChatMessage {
             data["sources"] = try sources.enumerated().map { index, source in
                 try source.firestoreData(cipher: cipher, index: index)
             }
+        }
+        if let promptDetails {
+            let bytes = try JSONEncoder().encode(promptDetails)
+            // Firestore allows 1 MiB per document. Account for the ciphertext's
+            // base64 expansion and the existing encrypted reply and citations.
+            // Reserve space for document name, field names and envelope metadata.
+            var existing = data
+            existing.removeValue(forKey: "createdAt")
+            let existingBytes = try JSONSerialization.data(withJSONObject: existing).count
+            let ciphertextLength = ((bytes.count + 2) / 3) * 4
+            if existingBytes + ciphertextLength < 1_000_000 {
+                data["promptDetails"] = try cipher.sealed(String(decoding: bytes, as: UTF8.self), "messages.promptDetails")
+            } else {
+                data["promptDetailsExceededStorageLimit"] = true
+            }
+        } else if promptDetailsExceededStorageLimit == true {
+            data["promptDetailsExceededStorageLimit"] = true
         }
         return data
     }

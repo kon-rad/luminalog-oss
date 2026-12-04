@@ -15,6 +15,7 @@ struct VoiceCallDetailView: View {
         case home = "Home"
         case transcript = "Transcript"
         case messages = "Messages"
+        case details = "Details"
     }
 
     private static var initialTab: DetailTab {
@@ -44,7 +45,7 @@ struct VoiceCallDetailView: View {
                 ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
             }
             ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
-                                title: { $0.rawValue }, accessibilityLabel: "Tab")
+                                title: { $0.rawValue }, accessibilityLabel: "Tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.s)
 
@@ -57,6 +58,8 @@ struct VoiceCallDetailView: View {
                 transcriptTab
             case .messages:
                 messagesTab
+            case .details:
+                ConversationPromptDetailsView(messages: viewModel.messages)
             }
         }
         .background(Color.appBackground.ignoresSafeArea())
@@ -397,6 +400,76 @@ private struct SourceChunkRow: View {
     }
 }
 
+
+/// The same turn-by-turn inspection is available live and after reopening a chat.
+struct ConversationPromptDetailsView: View {
+    let messages: [ChatMessage]
+
+    var body: some View {
+        let replies = messages.filter { $0.role == .assistant }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.s) {
+                if replies.isEmpty {
+                    Text("Prompt details appear after a reply.")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
+                    DisclosureGroup {
+                        if let details = reply.promptDetails {
+                            rawSection("System prompt", details.systemPrompt)
+                            DisclosureGroup("Injected context") {
+                                if details.context.isEmpty {
+                                    Text("No context was injected.").font(.captionText)
+                                }
+                                ForEach(Array(details.context.enumerated()), id: \.offset) { _, section in
+                                    rawSection(section.title, section.content)
+                                }
+                            }
+                            DisclosureGroup("Messages sent") {
+                                ForEach(Array(details.messages.enumerated()), id: \.offset) { index, item in
+                                    rawSection("\(index + 1). \(item.role)", item.content)
+                                }
+                            }
+                        } else {
+                            Text(reply.promptDetailsExceededStorageLimit == true
+                                ? "This prompt exceeded the storage limit for a saved message."
+                                : "No prompt details were recorded for this reply.")
+                                .font(.captionText)
+                                .foregroundStyle(Color.textSecondary)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            Text("Reply \(index + 1)").font(.uiBody.weight(.semibold))
+                            Text(verbatim: reply.text).lineLimit(1)
+                                .font(.captionText).foregroundStyle(Color.textSecondary)
+                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .padding(Spacing.s)
+                    .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                }
+            }
+            .font(.uiBody)
+            .foregroundStyle(Color.textPrimary)
+            .tint(Color.accentText)
+            .padding(Spacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("conversationPromptDetails")
+    }
+
+    private func rawSection(_ title: String, _ content: String) -> some View {
+        DisclosureGroup {
+            Text(verbatim: content)
+                .font(.system(.footnote, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(verbatim: title).frame(minHeight: 44)
+        }
+    }
+}
 
 /// Use the persisted route, never today's settings, to describe a conversation.
 /// Older records do not contain hosted model or speech-engine provenance.

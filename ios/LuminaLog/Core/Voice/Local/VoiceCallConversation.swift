@@ -40,10 +40,12 @@ struct VoiceCallConversation {
                  receive: (VoiceReplyChunk) -> Void) async throws {
         try checkAccount()
         if let (broker, session) = local {
-            let stream = try await broker.reply(in: session, message: message, voiceHistory: history)
+            var details: PromptDetails?
+            let stream = try await broker.reply(in: session, message: message, voiceHistory: history) { details = $0 }
             for try await delta in stream {
                 try checkAccount()
-                receive(VoiceReplyChunk(delta: delta, interview: nil))
+                receive(VoiceReplyChunk(delta: delta, interview: nil, promptDetails: details))
+                details = nil
             }
         } else {
             for try await payload in hosted() {
@@ -70,6 +72,7 @@ struct VoiceCallConversation {
 struct VoiceReplyChunk: Decodable {
     let delta: String?
     let interview: InterviewProgress?
+    var promptDetails: PromptDetails? = nil
 
     struct InterviewProgress: Decodable {
         let item: String?

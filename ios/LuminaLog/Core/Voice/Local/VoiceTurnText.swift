@@ -118,6 +118,8 @@ enum VoiceTurnText {
 /// Body of `POST /v1/ai/voice-turn`. Everything is plaintext built on device;
 /// there is deliberately no audio and no key field.
 struct VoiceTurnRequest: Encodable, Equatable {
+    let includePromptDetails = true
+
     struct Turn: Encodable, Equatable {
         let role: String
         let content: String
