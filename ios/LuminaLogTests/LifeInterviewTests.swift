@@ -150,7 +150,7 @@ final class LifeInterviewTests: XCTestCase {
         )
         let request = VoiceTurnRequest(
             chatId: "c", message: "My first chapter", history: [], context: context,
-            ragContext: "TURN-RAG", now: "2026-11-18 10:00 JST",
+            now: "2026-11-18 10:00 JST",
             interview: .init(section: "A", item: "A1", resumed: false)
         )
         let json = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
@@ -168,7 +168,7 @@ final class LifeInterviewTests: XCTestCase {
             name: "Sam", bio: "BIO", profile: [:], todayContext: "TODAY", ragContext: "RAG", focalEntry: nil
         )
         let request = VoiceTurnRequest(
-            chatId: "c", message: "Hi", history: [], context: context, ragContext: "", now: "now"
+            chatId: "c", message: "Hi", history: [], context: context, now: "now"
         )
         XCTAssertNil(request.interview)
         XCTAssertEqual(request.bio, "BIO")

@@ -102,6 +102,41 @@ struct EntryRetriever {
         return keywordScore + Self.recencyBoost(createdAt: entry.createdAt, now: now)
     }
 
+    /// Pick the passage containing the most query terms, with overlap so a
+    /// detail at the edge of a window keeps the words around it.
+    static func excerpt(in text: String, matching query: String) -> String {
+        let limit = 300
+        let terms = Set(tokenize(String(query.suffix(2000))))
+        guard !terms.isEmpty else { return String(text.prefix(limit)) }
+        var best: Substring = text.prefix(limit)
+        var bestScore = 0
+        var start = text.startIndex
+        while start < text.endIndex {
+            let end = text.index(start, offsetBy: limit, limitedBy: text.endIndex) ?? text.endIndex
+            let window = text[start..<end]
+            let score = terms.intersection(tokenize(String(window))).count
+            if score > bestScore {
+                best = window
+                bestScore = score
+            }
+            if end == text.endIndex { break }
+            start = text.index(end, offsetBy: -80)
+        }
+        // Keep the strongest matching term and its neighbours near the head:
+        // byte-packing for small models trims excerpts at the tail.
+        if bestScore > 0 {
+            let matchingTerms = terms.intersection(tokenize(String(best))).sorted {
+                $0.count == $1.count ? $0 < $1 : $0.count > $1.count
+            }
+            if let term = matchingTerms.first,
+               let hit = best.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
+                let start = text.index(hit.lowerBound, offsetBy: -24, limitedBy: text.startIndex) ?? text.startIndex
+                return String(text[start...].prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return String(best)
+    }
+
     /// Mild recency boost in `[0, 0.5)` — always dominated by any keyword-score
     /// difference (which is a whole multiple of `contentWeight` >= 1), so it only
     /// breaks ties between equally-relevant entries in favour of the newer one.

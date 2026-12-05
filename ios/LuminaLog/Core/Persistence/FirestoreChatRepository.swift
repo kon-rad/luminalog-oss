@@ -95,30 +95,34 @@ final class FirestoreChatRepository: ChatRepository {
         return cipher
     }
 
-    func cachedSessionExcerpts(for chat: Chat) async throws -> [String] {
+    func cachedSessionExcerpts(for chat: Chat, matching query: String) async throws -> [String] {
         let uid = chat.userId
         _ = try cipher(for: uid)
         let recent = try await chatsRef.whereField("userId", isEqualTo: uid)
-            .order(by: "lastMessageAt", descending: true).limit(to: 8).getDocuments(source: .cache)
+            .order(by: "lastMessageAt", descending: true).limit(to: query.isEmpty ? 8 : 26).getDocuments(source: .cache)
         let key = try cipher(for: uid)
         let cutoff = Date().addingTimeInterval(-7 * 86400)
         let sessions = recent.documents.compactMap { doc -> Chat? in
             guard doc.documentID != chat.id, doc.data()["userId"] as? String == uid,
                   let prior = Chat(documentId: doc.documentID, data: doc.data(), cipher: key),
-                  prior.lastMessageAt >= cutoff else { return nil }
+                  (prior.lastMessageAt >= cutoff || !query.isEmpty) else { return nil }
             return prior
         }
-        var excerpts: [String] = []
-        for prior in sessions.prefix(3) {
-            let snapshot = try await messagesRef(chatId: prior.id)
-                .order(by: "createdAt", descending: true).limit(to: 6).getDocuments(source: .cache)
+        var candidates: [JournalEntry] = []
+        for prior in sessions.prefix(query.isEmpty ? 3 : 25) {
+            try Task.checkCancellation()
+            let ordered = messagesRef(chatId: prior.id).order(by: "createdAt", descending: true)
+            let snapshot = try await (query.isEmpty ? ordered.limit(to: 6) : ordered).getDocuments(source: .cache)
             let currentKey = try cipher(for: uid)
             let messages = snapshot.documents.compactMap { ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: currentKey) }
-            if let text = messages.first(where: { $0.role == .user && !$0.text.isEmpty })?.text {
-                excerpts.append("\(prior.kind == .voice ? "Voice call" : "Text chat"): \(text.prefix(200))")
+            let userTurns = messages.filter { $0.role == .user && !$0.text.isEmpty }
+            for turn in userTurns.prefix(query.isEmpty ? 1 : userTurns.count) {
+                candidates.append(JournalEntry(id: prior.id + "/" + turn.id, userId: uid, type: .text,
+                    title: prior.kind == .voice ? "Voice call" : "Text chat", createdAt: turn.createdAt, content: turn.text))
             }
         }
-        return excerpts
+        let selected = EntryRetriever().topK(3, matching: query, in: candidates, now: Date())
+        return selected.map { "\($0.title): \(EntryRetriever.excerpt(in: $0.content, matching: query))" }
     }
 
     func cachedChat(id: String) async throws -> Chat {

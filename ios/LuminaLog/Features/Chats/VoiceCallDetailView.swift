@@ -42,7 +42,7 @@ struct VoiceCallDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let chat = viewModel.chat {
-                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync)
+                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync, messages: viewModel.messages)
             }
             ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
                                 title: { $0.rawValue }, accessibilityLabel: "Tab", minimumSegmentHeight: 44)
@@ -417,6 +417,12 @@ struct ConversationPromptDetailsView: View {
                 ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
                     DisclosureGroup {
                         if let details = reply.promptDetails {
+                            if let requested = details.requestedTextModelID {
+                                LabeledContent("Requested model", value: requested)
+                                LabeledContent("Provider reported", value: details.reportedTextModelID ?? "Unavailable")
+                            } else if let model = details.textModelID {
+                                LabeledContent("Reply model", value: model)
+                            }
                             rawSection("System prompt", details.systemPrompt)
                             DisclosureGroup("Injected context") {
                                 if details.context.isEmpty {

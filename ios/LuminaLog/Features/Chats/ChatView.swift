@@ -63,6 +63,7 @@ struct ChatView: View {
             }
             if let chat = viewModel.chat {
                 ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync,
+                                       messages: viewModel.messages,
                                        hostedPreference: viewModel.isReadOnly ? nil : try? services.api?.modelSettings?.preference(for: chat.userId))
                 if chat.localModelID != nil, viewModel.isResponding, !viewModel.isOpening {
                     Button("Stop reply") { viewModel.cancelLocalReply() }.font(.caption)

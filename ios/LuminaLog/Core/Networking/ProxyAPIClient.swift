@@ -59,6 +59,10 @@ struct TransientRetryPolicy {
 /// retries exactly once with a force-refreshed token on HTTP 401.
 final class ProxyAPIClient {
 
+    /// Preserve the owner of a journal query across the asynchronous semantic
+    /// index and its proxy transport, including token refresh and consent retries.
+    @TaskLocal static var retrievalAccount: String?
+
     private let baseURL: URL
     private let tokenProvider: TokenProvider
     private let session: URLSession
@@ -251,7 +255,7 @@ final class ProxyAPIClient {
     }
 
     private func postData(path: String, body: some Encodable) async throws -> Data {
-        let accountID = modelSettings?.accountID
+        let accountID = Self.retrievalAccount ?? modelSettings?.accountID
         let request = try await makeRequest(path: path, body: body, expectedAccountID: accountID)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
 
@@ -268,6 +272,7 @@ final class ProxyAPIClient {
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
         }
 
+        try checkAccount(accountID)
         try Self.validate(response: response, data: data)
         return data
     }
@@ -301,8 +306,8 @@ final class ProxyAPIClient {
 
     /// POST a JSON body and stream the SSE response, yielding the payload of
     /// each `data:` line. A `[DONE]` sentinel terminates the stream.
-    func streamEvents(path: String, body: some Encodable) -> AsyncThrowingStream<String, Error> {
-        let accountID = modelSettings?.accountID
+    func streamEvents(path: String, body: some Encodable, forAccount owner: String? = nil) -> AsyncThrowingStream<String, Error> {
+        let accountID = modelSettings == nil ? nil : (owner ?? modelSettings?.accountID)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {

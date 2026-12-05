@@ -1,11 +1,11 @@
-import { promptDetails } from '../services/promptDetails'
+import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { PROMPTS } from '../services/prompts'
+import { conversationMessages } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
 
 export const chatRouter = Router()
@@ -37,7 +37,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     // profile, chat history, the client-side RAG `journalContext`, and any focal
     // entry). The server NEVER decrypts: it builds the prompt and streams the reply;
     // the client persists + re-encrypts the messages itself.
-    if (!Array.isArray(body.history) || (opening && body.history.length !== 0)) {
+    if (!Array.isArray(body.history) || body.history.some(m => !m || !['user', 'assistant'].includes(m.role ?? '') || typeof m.content !== 'string') || (opening && body.history.length !== 0)) {
       res.status(400).json({ error: 'Missing client context (history)' })
       return
     }
@@ -59,14 +59,9 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     const memoryContext = body.memoryContext || undefined
     const recentThreads = body.recentThreads || undefined
 
-    const systemPrompt = PROMPTS.chatSystem(
+    const messages = conversationMessages(history, opening ? undefined : message,
       name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
     )
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...history,
-      { role: 'user', content: opening ? PROMPTS.openConversation : message },
-    ]
 
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
@@ -84,12 +79,11 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
-    if (body.includePromptDetails === true) {
-      const details = promptDetails(messages, {
+    const reportModel = body.includePromptDetails === true
+      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
-      })
-      res.write(`data: ${JSON.stringify({ promptDetails: { ...details, textModelID: activeChatModel() } })}\n\n`)
-    }
+      }), activeChatModel())
+      : undefined
 
     let fullReply = ''
     // SSE lines can be split across read() chunks, so we buffer incomplete lines
@@ -110,7 +104,8 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         const raw = line.slice(6).trim()
         if (raw === '[DONE]') continue
         try {
-          const parsed = JSON.parse(raw) as { choices?: Array<{ delta?: { content?: string } }> }
+          const parsed = JSON.parse(raw) as { model?: unknown; choices?: Array<{ delta?: { content?: string } }> }
+          reportModel?.(parsed.model)
           const delta = parsed.choices?.[0]?.delta?.content ?? ''
           if (delta) {
             fullReply += delta
@@ -122,6 +117,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
 
     // The client persists + re-encrypts both the user message and this reply itself
     // (zero-knowledge: the server holds no DEK), so nothing is written here.
+    reportModel?.()
     res.write('data: [DONE]\n\n')
     res.end()
   } catch (err) {

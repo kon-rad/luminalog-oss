@@ -52,8 +52,8 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Reads (pure pass-through)
 
-    func cachedSessionExcerpts(for chat: Chat) async throws -> [String] {
-        try await base.cachedSessionExcerpts(for: chat)
+    func cachedSessionExcerpts(for chat: Chat, matching query: String) async throws -> [String] {
+        try await base.cachedSessionExcerpts(for: chat, matching: query)
     }
 
     func cachedChat(id: String) async throws -> Chat {

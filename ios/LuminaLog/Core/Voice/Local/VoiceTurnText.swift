@@ -68,13 +68,6 @@ enum VoiceTurnText {
     /// there is no fallback to another provider or to a cloud voice service.
     static let unreachableLine = "I can't reach the model right now. Give me a moment and try again."
 
-    private static let backchannelWords: Set<String> = [
-        "yeah", "yes", "yep", "yup", "no", "nope", "ok", "okay", "sure", "right",
-        "mhm", "mm", "mmhmm", "uh", "uhhuh", "huh", "oh", "ah", "hm", "hmm", "um", "er",
-        "thanks", "thank", "you", "cool", "nice", "wow", "true", "exactly", "totally",
-        "i", "see", "got", "it", "good", "great", "fine", "well", "so", "and",
-    ]
-
     /// Cleans LLM output for on-device TTS: strips markdown markers, replaces
     /// dashes with natural pauses, collapses whitespace, and returns "" when no
     /// speakable characters remain (so punctuation-only fragments never crash TTS).
@@ -93,18 +86,7 @@ enum VoiceTurnText {
         return collapsed
     }
 
-    /// True when a turn is pure backchannel ("yeah", "mhm", "got it") and so cannot
-    /// usefully drive retrieval. Same conservative rule as the server's
-    /// `isBackchannel` (ADR-0109): at most 3 words, every one of them filler.
-    static func isBackchannel(_ text: String) -> Bool {
-        let cleaned = text.lowercased().map { character -> Character in
-            (character.isLetter && character.isASCII) || character == "'" || character.isWhitespace ? character : " "
-        }
-        let words = String(cleaned).split(whereSeparator: \.isWhitespace).map { $0.replacingOccurrences(of: "'", with: "") }
-        if words.isEmpty { return true }
-        if words.count > 3 { return false }
-        return words.allSatisfy { backchannelWords.contains($0) }
-    }
+
 }
 
 /// Body of `POST /v1/ai/voice-turn`. Everything is plaintext built on device;
@@ -149,7 +131,6 @@ struct VoiceTurnRequest: Encodable, Equatable {
         message: String,
         history: [ChatMessage],
         context: VoiceCallContext?,
-        ragContext: String,
         now: String,
         isOpening: Bool = false,
         interview: Interview? = nil
@@ -172,8 +153,6 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.memoryContext = context?.memoryContext
         self.recentThreads = context?.recentThreads
         self.focalEntry = context?.focalEntry
-        // Per-turn retrieval wins; fall back to the call-start retrieval when the
-        // turn has none (backchannel, slow search, empty index).
-        self.ragContext = ragContext.isEmpty ? context?.ragContext : ragContext
+        self.ragContext = context?.ragContext
     }
 }

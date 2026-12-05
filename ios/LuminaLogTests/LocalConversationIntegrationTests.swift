@@ -21,7 +21,7 @@ final class IntegrationConversationModels: LocalConversationModels, LocalTextGen
     init(uid: String) { accountID = uid }
 
     func requirePrepared(modelID: String, workload: LocalModelWorkload) throws {
-        guard modelID == "fixture", prepared else { throw LocalModelError.notInstalled }
+        guard ["fixture", "second-fixture"].contains(modelID), prepared else { throw LocalModelError.notInstalled }
     }
 
     func generate(modelID: String, messages: [LocalChatMessage], maximumTokens: Int)
@@ -149,6 +149,31 @@ final class LocalConversationIntegrationTests: XCTestCase {
         return vm
     }
 
+    func testChangingDefaultUsesNewModelForNextTextChatAndVoiceCall() async throws {
+        let original = try await broker.createChat(kind: .text, title: "Earlier")
+        models.selection = .local(modelID: "second-fixture")
+
+        let next = try await broker.createChat(kind: .text, title: "New")
+        let text = await textViewModel(next)
+        text.draft = "What did I practice?"
+        await text.send()
+        XCTAssertNil(text.failedSend)
+        XCTAssertEqual(models.modelIDs, ["second-fixture"])
+
+        let call = VoiceCallViewModel(voice: service, chats: chats, credits: MockCreditService())
+        await call.start(localConversations: broker)
+        try await waitUntil { call.transcript.first?.role == .assistant }
+        XCTAssertEqual(call.chat?.localModelID, "second-fixture")
+        XCTAssertEqual(call.transcript.first?.modelUsage?.textModelID, "second-fixture")
+        await call.endCall()
+
+        let earlier = await textViewModel(original)
+        earlier.draft = "Continue our conversation."
+        await earlier.send()
+        XCTAssertEqual(models.modelIDs, ["second-fixture", "second-fixture", "fixture"])
+        XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
+    }
+
     func testMissingAssetsFailureAndRetryKeepOriginalUserIDAndPinnedRoute() async throws {
         let chat = try await broker.createChat(kind: .text, title: "New", journalId: "focal")
         let vm = await textViewModel(chat)
@@ -169,7 +194,7 @@ final class LocalConversationIntegrationTests: XCTestCase {
         XCTAssertEqual(saved.map(\.role), [.user, .assistant])
         XCTAssertEqual(saved.first?.id, original.message.id)
         XCTAssertEqual(saved.last?.id, original.message.id + "-reply")
-        XCTAssertTrue(models.prompts.last?.last?.content.contains("Practiced piano") == true)
+        XCTAssertTrue(models.prompts.last?.contains { $0.content.contains("Practiced piano") } == true)
         XCTAssertEqual(models.modelIDs, ["fixture", "fixture"])
         XCTAssertEqual(ai.streamCalls, 0)
     }
@@ -267,8 +292,11 @@ final class LocalConversationIntegrationTests: XCTestCase {
         let chat = try await chats.createChat(kind: .voice, title: "Hosted call")
         let conversation = try await VoiceCallConversation(chat: chat, broker: broker)
         var hostedInitial = 0
-        _ = try await conversation.initialContext { hostedInitial += 1; return nil }
-        let context = try await conversation.turnContext { "hosted retrieval" }
+        let context = try await conversation.hostedContext {
+            hostedInitial += 1
+            return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "",
+                                    ragContext: "hosted retrieval", focalEntry: nil)
+        }
         var chunks: [VoiceReplyChunk] = []
         try await conversation.consume(message: nil, history: [], hosted: {
             AsyncThrowingStream {
@@ -278,7 +306,7 @@ final class LocalConversationIntegrationTests: XCTestCase {
             }
         }, receive: { chunks.append($0) })
         XCTAssertEqual(hostedInitial, 1)
-        XCTAssertEqual(context, "hosted retrieval")
+        XCTAssertEqual(context?.ragContext, "hosted retrieval")
         XCTAssertNil(chunks.first?.delta)
         XCTAssertEqual(chunks.first?.promptDetails?.systemPrompt, "Synthetic interviewer")
         XCTAssertEqual(chunks.first?.promptDetails?.messages.first?.content, "Hello")

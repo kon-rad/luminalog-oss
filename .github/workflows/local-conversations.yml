@@ -2,6 +2,8 @@ name: Journal conversation checks
 on:
   pull_request:
     paths:
+      - ios/LuminaLog/Core/LocalAI/LocalConversationService.swift
+      - scripts/conversation-prompts.test.mjs
       - server/src/**
       - server/package*.json
       - web/src/**
@@ -10,6 +12,8 @@ on:
   push:
     branches: [main]
     paths:
+      - ios/LuminaLog/Core/LocalAI/LocalConversationService.swift
+      - scripts/conversation-prompts.test.mjs
       - server/src/**
       - server/package*.json
       - web/src/**
@@ -32,6 +36,7 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: node --test ../scripts/conversation-prompts.test.mjs
       - run: npm test
   web:
     runs-on: ubuntu-24.04

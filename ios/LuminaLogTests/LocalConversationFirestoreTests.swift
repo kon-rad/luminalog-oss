@@ -276,6 +276,16 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let cached = try await journals.cachedEntries(accountID: uid, focalID: entry.id)
         XCTAssertEqual(cached.map(\.content), ["Focal excerpt"])
 
+        let profiles = FirestoreProfileRepository(auth: owner, keys: keys, db: db)
+        let profile = UserProfile(id: uid, biography: "I build violins.")
+        db.collection("users").document(uid).setData(try profile.firestoreData(cipher: cipher), completion: { _ in })
+        let cachedProfile = try await profiles.cachedProfile(accountID: uid)
+        XCTAssertEqual(cachedProfile?.biography, profile.biography)
+        do {
+            _ = try await profiles.cachedProfile(accountID: "different-account")
+            XCTFail("Read another account's profile")
+        } catch { XCTAssertEqual(error as? LocalModelError, .signedOut) }
+
         let encouragements = FirestoreEncouragementRepository(auth: owner, keys: keys, db: db)
         let echo = EncouragementMessage(id: "2026-12-03_morning", timeOfDay: .morning, text: "Local reflection",
                                         createdAt: Date(), deliveredAt: nil)

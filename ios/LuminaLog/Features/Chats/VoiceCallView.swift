@@ -69,6 +69,7 @@ struct VoiceCallView: View {
         .safeAreaInset(edge: .top) {
             if let chat = viewModel.chat {
                 ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync,
+                                       messages: viewModel.transcript,
                                        hostedPreference: try? services.api?.modelSettings?.preference(for: chat.userId),
                                        showsManagementAction: false)
             }

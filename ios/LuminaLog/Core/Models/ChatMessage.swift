@@ -49,6 +49,8 @@ struct PromptDetails: Codable, Equatable, Sendable {
     let messages: [Message]
     let context: [Section]
     var textModelID: String? = nil
+    var requestedTextModelID: String? = nil
+    var reportedTextModelID: String? = nil
 }
 
 /// One message — `chats/{chatId}/messages/{messageId}` in Firestore.

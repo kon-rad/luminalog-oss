@@ -192,17 +192,6 @@ final class LocalVoiceTurnTests: XCTestCase {
         )
     }
 
-    // MARK: - VoiceTurnText
-
-    func testBackchannelMatchesTheServerRule() {
-        for text in ["yeah", "Mm-hm.", "ok got it", "", "I see"] {
-            XCTAssertTrue(VoiceTurnText.isBackchannel(text), text)
-        }
-        for text in ["what about mom?", "why though?", "yeah but I was thinking about work"] {
-            XCTAssertFalse(VoiceTurnText.isBackchannel(text), text)
-        }
-    }
-
     // MARK: - VoiceTurnRequest
 
     private func encoded(_ request: VoiceTurnRequest) throws -> [String: Any] {
@@ -213,7 +202,7 @@ final class LocalVoiceTurnTests: XCTestCase {
     func testTheRequestCarriesContextAndHistoryAndNeverAKey() throws {
         let context = VoiceCallContext(
             name: "Konrad", bio: "A builder.", profile: ["goals": "ship it"],
-            todayContext: "TODAY", ragContext: "CALL-START-RAG", focalEntry: "FOCAL", memoryContext: "MEMORY"
+            todayContext: "TODAY", ragContext: "TURN-RAG", focalEntry: "FOCAL", memoryContext: "MEMORY"
         )
         let history = [
             ChatMessage(role: .assistant, text: "Hi, Konrad."),
@@ -221,7 +210,7 @@ final class LocalVoiceTurnTests: XCTestCase {
         ]
         let request = VoiceTurnRequest(
             chatId: "c1", message: "What did I write?", history: history,
-            context: context, ragContext: "TURN-RAG", now: "2026-11-15 10:00 JST"
+            context: context, now: "2026-11-15 10:00 JST"
         )
         let json = try encoded(request)
 
@@ -239,17 +228,9 @@ final class LocalVoiceTurnTests: XCTestCase {
         XCTAssertNil(json["audio"])
     }
 
-    func testCallStartRetrievalIsTheFallbackWhenTheTurnHasNone() throws {
-        let context = VoiceCallContext(
-            name: "", bio: "", profile: [:], todayContext: "", ragContext: "CALL-START-RAG", focalEntry: nil
-        )
-        let request = VoiceTurnRequest(chatId: "c1", message: "yeah", history: [], context: context, ragContext: "", now: "now")
-        XCTAssertEqual(try encoded(request)["ragContext"] as? String, "CALL-START-RAG")
-    }
-
     func testRequestPreservesEveryPriorMessageAndUsesFullHistoryRoute() {
         let history = (0..<50).map { ChatMessage(role: $0 % 2 == 0 ? .user : .assistant, text: "m\($0)") }
-        let request = VoiceTurnRequest(chatId: "c1", message: "next", history: history, context: nil, ragContext: "", now: "now")
+        let request = VoiceTurnRequest(chatId: "c1", message: "next", history: history, context: nil, now: "now")
         XCTAssertEqual(request.history.map(\.content), history.map(\.text))
         XCTAssertEqual(request.endpoint, "/v1/ai/voice-turn/full")
         XCTAssertEqual(request.history.last?.content, "m49")
@@ -269,7 +250,7 @@ final class LocalVoiceTurnTests: XCTestCase {
         )
         let request = VoiceTurnRequest(
             chatId: "c1", message: "", history: [], context: context,
-            ragContext: "", now: "2026-12-02 22:00 MYT", isOpening: true
+            now: "2026-12-02 22:00 MYT", isOpening: true
         )
         let json = try encoded(request)
         XCTAssertEqual(json["isOpening"] as? Bool, true)

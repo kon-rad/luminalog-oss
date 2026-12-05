@@ -5,7 +5,7 @@ import { Suspense } from 'react'
 import ChatConversationPage from './page'
 
 const mocks = vi.hoisted(() => ({
-  id: 'c1', get: vi.fn(), send: vi.fn(), title: vi.fn(), history: vi.fn(), focal: vi.fn(), context: vi.fn(), save: vi.fn(), fresh: vi.fn(),
+  id: 'c1', get: vi.fn(), send: vi.fn(), title: vi.fn(), history: vi.fn(), context: vi.fn(), save: vi.fn(), fresh: vi.fn(),
   rows: [{ id: 'turn', role: 'user', text: 'Synced turn', createdAt: new Date() }],
 }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ chatId: mocks.id }), useRouter: () => ({ push: vi.fn() }) }))
@@ -15,7 +15,7 @@ vi.mock('@/lib/crypto/dek', () => ({ getCachedDEK: () => ({}) }))
 vi.mock('@/lib/firestore/codec', () => ({ decodeChat: async (id: string, data: object) => ({ id, ...data }) }))
 vi.mock('@/lib/api/chat', () => ({ streamChat: mocks.send }))
 vi.mock('@/lib/firestore/chatOpening', () => ({
-  checkOwner: vi.fn(), focalEntryContext: mocks.focal, readHistory: mocks.history, openingContext: mocks.context, saveMessage: mocks.save,
+  checkOwner: vi.fn(), readHistory: mocks.history, conversationContext: mocks.context, saveMessage: mocks.save,
 }))
 vi.mock('@/lib/firestore/chats', () => ({
   takeFreshTextChat: mocks.fresh,
@@ -41,15 +41,15 @@ describe('on-device transcript', () => {
       render(<Suspense fallback={null}><ChatConversationPage /></Suspense>)
     })
     mocks.history.mockResolvedValue(mocks.rows)
-    mocks.focal.mockResolvedValue('Linked entry')
+    mocks.context.mockResolvedValue({ focalEntry: 'Linked entry', bio: 'Violinist' })
     mocks.send.mockImplementation(async (_id, _text, _journal, opts) => opts.onDelta('Answer'))
     const box = screen.getByRole('textbox') as HTMLTextAreaElement
     expect(box.disabled).toBe(false)
     fireEvent.change(box, { target: { value: 'Hosted turn' } })
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
-    expect(mocks.context).not.toHaveBeenCalled()
+    expect(mocks.context).toHaveBeenCalledWith(expect.any(Object), expect.any(Object), 'Hosted turn', mocks.rows)
     expect(mocks.send).toHaveBeenCalledWith('c1', 'Hosted turn', 'j1', expect.objectContaining({
-      messageId: expect.any(String), history: [{ role: 'user', content: 'Synced turn' }], context: { focalEntry: 'Linked entry' },
+      messageId: expect.any(String), history: [{ role: 'user', content: 'Synced turn' }], context: { focalEntry: 'Linked entry', bio: 'Violinist' },
     }))
   })
 

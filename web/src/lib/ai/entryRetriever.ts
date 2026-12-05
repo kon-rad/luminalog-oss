@@ -23,7 +23,7 @@ const CONTENT_WEIGHT = 1.0
 /** Case+diacritic-fold and split into a set of terms. Splits on ASCII
  * whitespace/punctuation while keeping non-ASCII letters (Cyrillic, CJK, …) as
  * tokens — a reasonable multilingual fallback without the regex `u` flag. */
-function tokenize(text: string): Set<string> {
+export function tokenize(text: string): Set<string> {
   const folded = text
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '') // strip combining diacritics

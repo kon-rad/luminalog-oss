@@ -19,18 +19,10 @@ struct VoiceCallConversation {
         try checkAccount()
     }
 
-    func initialContext(hosted: () async throws -> VoiceCallContext?) async throws -> VoiceCallContext? {
+    func hostedContext(_ hosted: () async throws -> VoiceCallContext?) async throws -> VoiceCallContext? {
         try checkAccount()
         guard local == nil else { return nil }
-        let context = try? await hosted()
-        try checkAccount()
-        return context
-    }
-
-    func turnContext(hosted: () async -> String) async throws -> String {
-        try checkAccount()
-        guard local == nil else { return "" }
-        let context = await hosted()
+        let context = try await hosted()
         try checkAccount()
         return context
     }

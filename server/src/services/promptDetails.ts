@@ -15,3 +15,20 @@ export function promptDetails(
     ].filter(section => section.content),
   }
 }
+
+
+/** Some gateways return a resolved model id only after the first streaming frame. */
+export function promptReceiptWriter(
+  write: (frame: string) => void, details: ReturnType<typeof promptDetails>, requestedTextModelID: string,
+) {
+  let reportedTextModelID: string | undefined
+  let sent = false
+  return (reported?: unknown) => {
+    const next = typeof reported === 'string' && reported.trim() ? reported.trim() : reportedTextModelID
+    if (sent && next === reportedTextModelID) return
+    reportedTextModelID = next
+    sent = true
+    const receipt = { ...details, textModelID: next ?? requestedTextModelID, requestedTextModelID, reportedTextModelID }
+    write(`data: ${JSON.stringify({ promptDetails: receipt })}\n\n`)
+  }
+}

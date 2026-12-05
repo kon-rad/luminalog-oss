@@ -16,11 +16,12 @@ vi.mock('../services/aiClient', () => ({
 
 import { voiceTurnRouter, voiceTurnHandler } from './voiceTurn'
 import { chatHandler } from './chat'
+import { CONVERSATION_INSTRUCTION } from '../services/prompts'
 
 /** A streaming upstream reply made of OpenAI-style SSE chunks. */
-function streamReply(deltas: string[]) {
+function streamReply(deltas: string[], model?: string) {
   const encoder = new TextEncoder()
-  const frames = deltas.map(d => `data: ${JSON.stringify({ choices: [{ delta: { content: d } }] })}\n\n`)
+  const frames = deltas.map(d => `data: ${JSON.stringify({ model, choices: [{ delta: { content: d } }] })}\n\n`)
   frames.push('data: [DONE]\n\n')
   let i = 0
   return {
@@ -96,11 +97,23 @@ describe('voiceTurn route', () => {
     const details = JSON.parse(res.written[0].slice(6)).promptDetails
     const [messages] = chatCompletion.mock.calls[0]
     expect(details.textModelID).toBe(handler === chatHandler ? 'text-model' : 'voice-model')
+    expect(details.requestedTextModelID).toBe(details.textModelID)
+    expect(details.reportedTextModelID).toBeUndefined()
     expect(details.systemPrompt).toBe(messages[0].content)
     expect(details.messages).toEqual(messages.slice(1))
     expect(details.context.map((s: { content: string }) => s.content)).toEqual([
       'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', 'TODAY-ENTRY',
     ])
+  })
+
+  it.each([voiceTurnHandler, chatHandler])('records the upstream model when a provider resolves a model alias', async handler => {
+    chatCompletion.mockResolvedValue(streamReply(['ok'], 'resolved-2026-12'))
+    const res = mockRes()
+    await handler({ uid: 'u', body: body({ includePromptDetails: true }) } as any, res)
+    expect(JSON.parse(res.written[0].slice(6)).promptDetails).toMatchObject({
+      requestedTextModelID: handler === chatHandler ? 'text-model' : 'voice-model',
+      textModelID: 'resolved-2026-12', reportedTextModelID: 'resolved-2026-12',
+    })
   })
 
   it('keeps journal context out of interview receipts', async () => {
@@ -119,9 +132,9 @@ describe('voiceTurn route', () => {
     const [messages, opts] = chatCompletion.mock.calls[0]
     expect(messages[0].role).toBe('system')
     for (const marker of ['TODAY-ENTRY', 'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', '2026-11-15 10:00 JST', 'Konrad']) {
-      expect(messages[0].content).toContain(marker)
+      expect(messages[1].content).toContain(marker)
     }
-    expect(messages.slice(1)).toEqual([
+    expect(messages.slice(2)).toEqual([
       { role: 'assistant', content: 'Hi, Konrad.' },
       { role: 'user', content: 'Hey.' },
       { role: 'user', content: 'What did I write about the launch?' },
@@ -153,11 +166,22 @@ describe('voiceTurn route', () => {
 
     expect(res.statusCode).toBe(200)
     const [messages] = chatCompletion.mock.calls[0]
-    expect(messages[0].content).toContain('OPENING TURN:')
-    expect(messages[0].content).toContain('- 2026-12-01: launch prep')
+    expect(messages[0].content).toContain(CONVERSATION_INSTRUCTION)
+    expect(messages[1].content).toContain('- 2026-12-01: launch prep')
     expect(messages[1].role).toBe('user')
     expect(messages[1].content).toContain('opening question')
     expect(res.written.join('')).toContain('Hey Konrad, ')
+  })
+
+  it.each([true, false])('sends identical provider messages for regular voice and text (opening=%s)', async opening => {
+    const voice = body({ isOpening: opening, ...(opening ? { history: [], message: '' } : {}) })
+    chatCompletion.mockImplementation(() => streamReply(['answer']))
+    await voiceTurnHandler({ uid: 'u', body: voice } as any, mockRes())
+    const voiceMessages = chatCompletion.mock.calls[0][0]
+    await chatHandler({ uid: 'u', body: {
+      ...voice, opening, message: opening ? undefined : voice.message, journalContext: voice.ragContext,
+    } } as any, mockRes())
+    expect(chatCompletion.mock.calls[1][0]).toEqual(voiceMessages)
   })
 
   it('returns 502 when the voice model is unavailable, before any stream starts', async () => {
@@ -174,7 +198,7 @@ describe('voiceTurn route', () => {
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
     await chatHandler({ uid: 'u', body: body({ history, message: 'same words' }) } as any, mockRes())
-    expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'same words' }])
+    expect(chatCompletion.mock.calls[0][0].slice(2)).toEqual([...history, { role: 'user', content: 'same words' }])
   })
 
   it('reports full-history capacity errors without sending a shortened retry', async () => {
@@ -200,7 +224,7 @@ describe('complete voice history', () => {
     }))
     chatCompletion.mockResolvedValue(streamReply(['ok']))
     await voiceTurnHandler({ uid: 'u', body: body({ history, interview, message: 'current' }) } as any, mockRes())
-    expect(chatCompletion.mock.calls[0][0].slice(1)).toEqual([...history, { role: 'user', content: 'current' }])
+    expect(chatCompletion.mock.calls[0][0].slice(interview ? 1 : 2)).toEqual([...history, { role: 'user', content: 'current' }])
   })
 })
 

@@ -12,7 +12,7 @@ export interface StreamChatOptions {
   onDelta: (delta: string) => void
   signal?: AbortSignal
   history?: { role: string; content: string }[]
-  context?: { recentThreads?: string; memoryContext?: string; focalEntry?: string }
+  context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; memoryContext?: string; focalEntry?: string }
   messageId?: string
 }
 
