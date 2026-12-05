@@ -19899,7 +19899,129 @@ function AmazonErgoOpenWeightsCodingModelContent() {
   )
 }
 
+/* ── Post: What the climate complaint about OpenAI actually asks ── */
+function OpenaiClimateComplaintEmissionsModelContent() {
+  return (
+    <>
+      <P>
+        An AI answer appears instantly on a screen, but the machinery behind it is physical. Data centers need electricity, cooling, buildings, servers and chips. Those inputs create emissions even when a company rents computing capacity instead of owning every facility. Measuring who is responsible for which part is difficult, especially when the company has not published a full inventory.
+      </P>
+      <P>
+        On December 3, environmental law group ClientEarth and technology policy group Leitmotiv <A href="https://www.clientearth.org/media/s3wphh44/2026-12-1-complaint.pdf">submitted a complaint</A> concerning OpenAI to United Nations human-rights experts. They argue that emissions associated with OpenAI&apos;s growing computing infrastructure contribute to climate-related harm and that the company should disclose and address those impacts. The complaint is an allegation and a request for scrutiny. It is not a court ruling that OpenAI violated the law.
+      </P>
+      <P>
+        The central figure in the filing is an estimate of about 115.78 million tonnes of carbon dioxide equivalent across 2026 through 2030. To understand the claim, the useful questions are how the groups built that estimate, what the comparison means, and what the filing asks the experts to do.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-1.jpg"
+        alt="The top of the clientearth.org page this post is about: What the climate complaint about OpenAI actually asks"
+        width={1920}
+        height={1327}
+        priority
+        caption="Source: clientearth.org"
+      />
+      <H2>Where did the number come from?</H2>
+      <P>
+        The <A href="https://www.clientearth.org/media/s3wphh44/2026-12-1-complaint.pdf">complaint&apos;s modeling section</A> begins with announced and reported computing capacity. Its authors use 1.9 gigawatts at the end of 2025 as a starting point, assume 10 gigawatts in 2026, and use 30 gigawatts by 2030 as an endpoint. To fill the years between, they assume five additional gigawatts of capacity each year. A gigawatt is a unit of power, while a tonne of carbon dioxide equivalent is a unit for the warming effect of greenhouse gases. Capacity must be translated into actual electricity use and equipment before it can be translated into emissions.
+      </P>
+      <P>
+        The authors estimate electricity used to operate facilities and the embodied emissions from making servers, graphics processors and data-center buildings. They use assumptions about facility efficiency and equipment needed per unit of capacity. Those choices create a modeled pathway, not a reading from OpenAI&apos;s energy meters. The complaint also says it omits networking and additional storage equipment because the underlying environmental data was not reliable enough for its calculation.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-2.jpg"
+        alt="A complaint, not a judgment. Diagram showing clientearth and leitmotiv filed with un experts, the groups allege climate-related rights impacts, the filing does not establish a violation"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on ClientEarth complaint."
+      />
+      <P>
+        ClientEarth and Leitmotiv compare their cumulative 2026 to 2030 estimate with the combined <strong>annual</strong> greenhouse-gas emissions of Norway and Ireland. The comparison conveys scale, but the time windows differ: the OpenAI-associated figure spans five years, while the two-country figure spans one. Writing the comparison without those dates would make the numbers sound more directly alike than they are.
+      </P>
+      <H2>What counts as an OpenAI-associated emission?</H2>
+      <P>
+        Emissions accounting separates direct fuel use, electricity and the wider supply chain. <strong>Scope 2</strong> usually describes emissions associated with purchased electricity. <strong>Scope 3</strong> covers other indirect emissions, including equipment manufacturing and services bought from another company. For a cloud customer, a data center&apos;s electricity may appear in the operator&apos;s direct accounting and in the customer&apos;s supply-chain accounting under different rules.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-3.jpg"
+        alt="Capacity assumptions. Diagram showing 2025 starting point: 1.9 gw, 2026 scenario: 10 gw, 2030 scenario: 30 gw"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on ClientEarth complaint, paras. 173–180."
+      />
+      <P>
+        The complaint assigns emissions associated with computing capacity used for OpenAI&apos;s products and models, including equipment and data-center construction, to the company&apos;s activity. That matters because building a service on rented infrastructure does not eliminate the physical impact. It also creates an accounting challenge: public readers need clear boundaries to avoid treating the same electricity or hardware as two separate additions to total global emissions.
+      </P>
+      <P>
+        The authors say their estimate uses public information because a comprehensive company-wide emissions inventory is unavailable. The final figure will change if capacity comes online later than assumed, if data centers use a different electricity mix, or if hardware choices and utilization differ. Omitted equipment could move the estimate in the other direction. The filing&apos;s figure is a scenario tied to those assumptions, not an audited emissions report.
+      </P>
+      <H2>What is the human-rights argument?</H2>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-4.jpg"
+        alt="Close-up of cooling fans in a data center"
+        width={1880}
+        height={1255}
+        caption="Photo: panumas nikhomkhai / Pexels"
+      />
+      <P>
+        The complaint is addressed to the <A href="https://www.clientearth.org/media/s3wphh44/2026-12-1-complaint.pdf">UN working group on business and human rights and a special rapporteur on climate and human rights</A>. The groups argue that the climate effects of large-scale computing should be examined through business responsibilities to prevent, mitigate and disclose harm. They also ask for clarity about what OpenAI should report and how it should address impacts connected to its operations and supply chain.
+      </P>
+      <P>
+        The human-rights link is not a claim that an individual ChatGPT answer directly caused an identifiable weather event. The argument is that greenhouse-gas emissions contribute to climate change, that climate change harms protected interests such as health and security, and that a company scaling a major infrastructure footprint has duties to examine and limit its contribution. Whether the experts accept the groups&apos; interpretation, and what any resulting communication says, remains open.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-5.jpg"
+        alt="What the model counts. Diagram showing data-center electricity, computing-equipment manufacturing, facility construction"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on ClientEarth complaint, pp. 72–74."
+      />
+      <P>
+        Filing a complaint starts a process. It does not itself impose a fine, settle the emissions accounting or establish liability. The experts may seek information, communicate concerns or make recommendations. The public filing is still consequential because it puts a concrete model and a request for company disclosure into an institutional forum where both can be scrutinized.
+      </P>
+      <H2>What has OpenAI said?</H2>
+      <P>
+        In a <A href="https://uk.finance.yahoo.com/news/openai-faces-human-rights-complaint-000100826.html/">report carried by Bloomberg</A>, an OpenAI spokesperson said the company works with partners who prioritize clean energy. OpenAI&apos;s <A href="https://academy.openai.com/en/public/clubs/higher-education-05x4z/resources/environmental-impact-of-ai">public Academy page on AI&apos;s environmental impact</A> discusses efficiency, industry measurement standards and support for independent research. It also cites an estimate for the energy used by a typical earlier-model query. A per-query energy estimate answers a different question from the full emissions footprint of building and running a growing computing fleet.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-6.jpg"
+        alt="Electricity transmission towers at sunset"
+        width={1880}
+        height={1253}
+        caption="Photo: Haitham Moussa / Pexels"
+      />
+      <P>
+        A more complete comparison would need a disclosed inventory with clear treatment of direct operations, purchased electricity and partner infrastructure. It would also need a consistent year, boundaries and calculation method. The complaint says it found no complete public statement of that kind by its October research cutoff. That is the groups&apos; assessment of the public record at that time, not proof that OpenAI has done no private accounting.
+      </P>
+      <H2>What should readers watch next?</H2>
+      <P>
+        The first useful signal is whether the UN experts take up the complaint and publish a communication or response. The second is whether OpenAI publishes a full emissions inventory and explains how it allocates the footprint of rented computing infrastructure. The third is whether future capacity plans and actual facility deployment track the assumptions behind the 115.78-million-tonne model.
+      </P>
+      <Figure
+        src="/blog/openai-climate-complaint-emissions-model-7.jpg"
+        alt="Modeled, not measured. Diagram showing 115.78 mt co2e over 2026–2030, future capacity and grid mix can differ, not an audited openai inventory"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on ClientEarth complaint, pp. 72–74."
+      />
+      <P>
+        The filing makes the physical scale of AI a question about measurement and responsibility. Its estimates should be tested against disclosed data as it becomes available. Until then, the <A href="https://www.clientearth.org/media/s3wphh44/2026-12-1-complaint.pdf">complaint</A> is best read as a documented argument with a model readers can inspect, alongside OpenAI&apos;s response and whatever accounting both sides publish next.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "openai-climate-complaint-emissions-model",
+    title: "What the climate complaint about OpenAI actually asks",
+    description: "ClientEarth and Leitmotiv asked UN experts to examine OpenAI's climate impact, using a model of future infrastructure emissions.",
+    category: "ai-news",
+    date: "December 4, 2026",
+    isoDate: "2026-12-04T17:12",
+    readingTime: "6 min read",
+    image: "/blog/openai-climate-complaint-emissions-model-1.jpg",
+    Content: OpenaiClimateComplaintEmissionsModelContent,
+  },
   {
     slug: "amazon-ergo-open-weights-coding-model",
     title: "Amazon Ergo: a 1.1T open-weights model for coding agents",
