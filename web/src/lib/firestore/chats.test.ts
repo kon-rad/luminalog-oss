@@ -204,11 +204,16 @@ const mocks = vi.hoisted(() => ({
   updateDoc: vi.fn(),
   deleteDoc: vi.fn(),
   getDocs: vi.fn(),
+  getDoc: vi.fn(),
+  getDocFromServer: vi.fn(),
+  post: vi.fn(),
   runTransaction: vi.fn(),
   writeBatchDelete: vi.fn(),
   writeBatchCommit: vi.fn(),
   dek: null as CryptoKey | null,
 }))
+
+vi.mock('@/lib/api/client', () => ({ apiPost: (...args: unknown[]) => mocks.post(...args) }))
 
 vi.mock('@/lib/firebase', () => ({
   auth: {
@@ -235,6 +240,8 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     orderBy: vi.fn(),
     onSnapshot: vi.fn(),
     runTransaction: mocks.runTransaction,
+    getDoc: mocks.getDoc,
+    getDocFromServer: mocks.getDocFromServer,
     getDocs: (...args: unknown[]) => mocks.getDocs(...args),
     setDoc: (...args: unknown[]) => mocks.setDoc(...args),
     updateDoc: (...args: unknown[]) => mocks.updateDoc(...args),
@@ -257,6 +264,9 @@ beforeEach(() => {
   mocks.updateDoc.mockReset()
   mocks.deleteDoc.mockReset()
   mocks.getDocs.mockReset()
+  mocks.getDocFromServer.mockReset().mockResolvedValue({ data: () => ({ userId: 'user-abc' }) })
+  mocks.getDoc.mockReset().mockResolvedValue({ data: () => undefined })
+  mocks.post.mockReset().mockResolvedValue({ hits: [] })
   mocks.writeBatchDelete.mockReset()
   mocks.writeBatchCommit.mockReset()
 })
@@ -379,8 +389,58 @@ describe('client-encrypted chat turns', () => {
     expect(tx.set).toHaveBeenCalledTimes(1)
   })
 
+  it('restores the focal reflection and its original source for a synced Mirror chat', async () => {
+    const { conversationContext } = await import('./chatOpening')
+    const mirrorId = '2026-12-01_evening'
+    const linked = await decodeChat(chat.id, { userId: chat.userId, mirrorId }, key)
+    const echo = await encryptField(key, 'Keep playing.', 'dailyEncouragements.text')
+    const sources = await encryptField(key, JSON.stringify([{ title: 'Concert', content: 'First recital' }]), 'dailyEncouragementInputs.sources')
+    mocks.getDoc.mockResolvedValueOnce({ data: () => ({ text: echo }) }).mockResolvedValueOnce({ data: () => ({ sources }) })
+      .mockResolvedValueOnce({ data: () => undefined })
+    mocks.getDocs.mockResolvedValue({ docs: [] })
+    const context = await conversationContext(linked, key, 'Which concert?')
+    expect(context.focalEntry).toContain('Keep playing.')
+    expect(context.focalEntry).toContain('First recital')
+  })
+
+  it('grounds a follow-up in the biography, profile, memory and a matched passage of an older journal', async () => {
+    const { conversationContext } = await import('./chatOpening')
+    const past = Timestamp.fromMillis(Date.now() - 10 * 86400_000)
+    const content = '🌻'.repeat(600) + 'The violin maker was Mira.'
+    const journal = {
+      userId: chat.userId, type: 'text', createdAt: past,
+      title: await encryptField(key, 'Workshop', AAD.journalsTitle),
+      content: await encryptField(key, content, AAD.journalsContent),
+    }
+    const user = {
+      displayName: 'Ada', biography: await encryptField(key, 'I make instruments', AAD.usersBiography),
+      profileDetails: { hobbies: await encryptField(key, 'Luthiery', AAD.usersProfileDetail('hobbies')) },
+    }
+    const fact = {
+      meta: await encryptField(key, JSON.stringify({ importance: 5 }), 'userFacts.meta'),
+      statement: await encryptField(key, 'I play viola', 'userFacts.statement'),
+    }
+    mocks.getDoc.mockResolvedValue({ data: () => user })
+    mocks.getDocs.mockResolvedValueOnce({ docs: [{ id: 'entry', data: () => journal }] })
+      .mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: [{ data: () => fact }] })
+    mocks.post.mockResolvedValue({ hits: [{ entryId: 'entry', chunkIndex: 1 }] })
+    const history = [{ id: 'reply', role: 'assistant' as const, text: 'At the recital?', createdAt: new Date() }]
+    const ctx = await conversationContext(chat, key, 'Who made the violin?', history)
+    expect(ctx).toMatchObject({ name: 'Ada', bio: 'I make instruments', profile: { hobbies: 'Luthiery' }, memoryContext: 'I play viola' })
+    expect(ctx.journalContext).toContain('The violin maker was Mira.')
+    expect(mocks.post).toHaveBeenCalledWith('/api/rag/search', { queryText: 'At the recital? Who made the violin?', topK: 5 }, expect.any(AbortSignal))
+  })
+
+  it('blocks hosted retrieval when a stale page refers to a local chat', async () => {
+    const { conversationContext } = await import('./chatOpening')
+    mocks.getDocs.mockResolvedValue({ docs: [] })
+    mocks.getDocFromServer.mockResolvedValue({ data: () => ({ userId: chat.userId, localModelID: 'qwen' }) })
+    await expect(conversationContext(chat, key, 'Private words')).rejects.toThrow('Conversation unavailable')
+    expect(mocks.post).not.toHaveBeenCalled()
+  })
+
   it('keeps only active important fact statements and guards the unlocked key', async () => {
-    const { openingContext } = await import('./chatOpening')
+    const { conversationContext } = await import('./chatOpening')
     async function fact(importance: number, statement: string) {
       const data = {
         meta: await encryptField(key, JSON.stringify({ importance }), 'userFacts.meta'),
@@ -404,12 +464,12 @@ describe('client-encrypted chat turns', () => {
     mocks.getDocs.mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: previous })
       .mockResolvedValueOnce({ docs: await Promise.all([fact(3, 'Minor'), fact(7, 'Practice matters')]) })
       .mockResolvedValueOnce({ docs: [voiceTurn] })
-    const context = await openingContext(chat, key)
+    const context = await conversationContext(chat, key)
     expect(context.memoryContext).toBe('Practice matters')
     expect(where).toHaveBeenCalledWith('status', '==', 'active')
     expect(context.recentThreads).toBe('voice: Played at a recital')
     expect(mocks.getDocs).toHaveBeenCalledTimes(4)
-    await expect(openingContext({ ...chat, userId: 'other' }, key)).rejects.toThrow('owner')
-    await expect(openingContext({ ...chat, localModelID: 'local' }, key)).rejects.toThrow('owner')
+    await expect(conversationContext({ ...chat, userId: 'other' }, key)).rejects.toThrow('owner')
+    await expect(conversationContext({ ...chat, localModelID: 'local' }, key)).rejects.toThrow('owner')
   })
 })

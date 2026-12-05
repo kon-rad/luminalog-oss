@@ -511,6 +511,8 @@ export const decodeChat = async (
   if (Object.prototype.hasOwnProperty.call(r, 'localModelID')) {
     chat.localModelID = asString(r.localModelID) ?? ''
   }
+  const mirrorId = asString(r.mirrorId)
+  if (mirrorId !== undefined) chat.mirrorId = mirrorId
   const journalId = asString(r.journalId)
   if (journalId !== undefined) chat.journalId = journalId
   const journalTitle = asString(r.journalTitle)

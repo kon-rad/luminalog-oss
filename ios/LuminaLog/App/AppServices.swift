@@ -179,6 +179,7 @@ final class AppServices: ObservableObject {
         let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()
         localConversations = LocalConversationService(
             manager: models, chats: chats, journals: journals,
+            cachedProfile: { uid in try await profiles.cachedProfile(accountID: uid) },
             cachedFacts: { uid in
                 guard DevFlags.userFacts else { return [] }
                 return try await resolvedUserFacts.cached(accountID: uid)
@@ -259,14 +260,13 @@ final class AppServices: ObservableObject {
         // Gated on DevFlags.userFacts only: "Learn from my journal" governs extraction,
         // not use of facts already learned.
         if let proxy = ai as? ProxyAIService {
+            proxy.conversationAccountGuard = { [localConversations] uid in try localConversations.accountGuard(for: uid) }
             let facts = resolvedUserFacts
-            proxy.openingMemoryContextProvider = {
+            proxy.memoryContextProvider = { query, now in
                 guard DevFlags.userFacts else { return nil }
-                return UserFactsMemory.openingBlock(facts: (try? await facts.all()) ?? [], limit: 5)
-            }
-            proxy.memoryContextProvider = {
-                guard DevFlags.userFacts else { return nil }
-                return UserFactsMemory.block(facts: (try? await facts.all()) ?? [])
+                let current = (try? await facts.all()) ?? []
+                guard let query else { return UserFactsMemory.openingBlock(facts: current, limit: 3) }
+                return UserFactsMemory.conversationBlock(facts: current, query: query, now: now)
             }
         }
     }

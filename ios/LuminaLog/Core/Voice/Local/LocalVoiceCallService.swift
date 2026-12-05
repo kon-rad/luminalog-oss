@@ -144,7 +144,6 @@ final class LocalVoiceCallService: VoiceCallService {
         guard allowed else { throw VoiceCallError.microphonePermissionDenied }
         broadcaster.send(.connecting)
         let chatId = conversation.chat.id
-        let journalId = conversation.chat.journalId
 
         if let interview {
             guard let chats else { throw ConversationHistoryError.incomplete }
@@ -157,8 +156,8 @@ final class LocalVoiceCallService: VoiceCallService {
         // Context and models load side by side. The context is plaintext built on
         // device (profile, today's entries, user memory, focal entry, retrieval).
         initialContext = Task { [ai] in
-            try await conversation.initialContext {
-                try await ai.voiceCallContext(chatId: chatId, journalId: journalId)
+            try await conversation.hostedContext {
+                try await ai.hostedConversationContext(for: conversation.chat, message: nil, history: [], interview: interview != nil)
             }
         }
         let engines: LocalVoiceEngineSet
@@ -353,14 +352,19 @@ final class LocalVoiceCallService: VoiceCallService {
     private func runOpeningTurn(generation turnGeneration: Int) async {
         guard let conversation else { return }
         let turnStart = Date()
-        let context = try? await initialContext?.value
+        let context: VoiceCallContext?
+        do {
+            context = try await initialContext?.value
+        } catch {
+            if isCurrent(turnGeneration) { endGenerationFailure(reason: error.localizedDescription) }
+            return
+        }
         guard isCurrent(turnGeneration) else { return }
         let request = VoiceTurnRequest(
             chatId: chatId,
             message: "",
             history: [],
             context: context,
-            ragContext: context?.ragContext ?? "",
             now: VoiceCallClock.localNowStamp(),
             isOpening: true
         )
@@ -376,7 +380,7 @@ final class LocalVoiceCallService: VoiceCallService {
         var terminalReason: String?
         do {
             try await conversation.consume(message: nil, history: [], hosted: {
-                api.streamEvents(path: request.endpoint, body: request)
+                api.streamEvents(path: request.endpoint, body: request, forAccount: conversation.chat.userId)
             }) { chunk in
                 guard isCurrent(turnGeneration) else { return }
                 if let details = chunk.promptDetails { turnPromptDetails = details }
@@ -437,28 +441,27 @@ final class LocalVoiceCallService: VoiceCallService {
         let userMessage = ChatMessage(role: .user, text: text, modelUsage: recognitionUsage)
         guard finalize(userMessage) else { return }
 
-        // Retrieval over past entries for THIS turn, on device (the query goes to
-        // our search index as text; entries are decrypted only on the phone).
         let ragStart = Date()
-        // An interview uses no journal context, so it skips the search entirely.
-        let skipRetrieval = sitting != nil || VoiceTurnText.isBackchannel(text)
-        let ragContext: String
+        let context: VoiceCallContext?
         do {
-            ragContext = try await conversation.turnContext {
-                skipRetrieval ? "" : await ai.voiceTurnContext(query: text)
+            if sitting != nil {
+                context = try await initialContext?.value
+            } else {
+                context = try await conversation.hostedContext {
+                    try await ai.hostedConversationContext(for: conversation.chat, message: text, history: priorHistory, interview: false)
+                }
             }
-        } catch { return }
+        } catch {
+            if isCurrent(turnGeneration) { endGenerationFailure(reason: error.localizedDescription) }
+            return
+        }
         guard isCurrent(turnGeneration) else { return }
         let ragMs = Self.milliseconds(since: ragStart)
-
-        let context = try? await initialContext?.value
-        guard isCurrent(turnGeneration) else { return }
         let request = VoiceTurnRequest(
             chatId: chatId,
             message: text,
             history: priorHistory,
             context: context,
-            ragContext: ragContext,
             now: VoiceCallClock.localNowStamp(),
             interview: sitting.map {
                 VoiceTurnRequest.Interview(
@@ -483,7 +486,7 @@ final class LocalVoiceCallService: VoiceCallService {
         var firstTokenMs = -1
         do {
             try await conversation.consume(message: userMessage, history: priorHistory, hosted: {
-                api.streamEvents(path: request.endpoint, body: request)
+                api.streamEvents(path: request.endpoint, body: request, forAccount: conversation.chat.userId)
             }) { chunk in
                 guard isCurrent(turnGeneration) else { return }
                 if let details = chunk.promptDetails { turnPromptDetails = details }

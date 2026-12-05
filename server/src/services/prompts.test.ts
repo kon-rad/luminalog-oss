@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT } from './prompts'
+import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT } from './prompts'
 
 describe('PROMPTS.summary', () => {
   it('injects type, system prompt and word length', () => {
@@ -10,45 +10,23 @@ describe('PROMPTS.summary', () => {
   })
 })
 
-describe('PROMPTS.chatSystem', () => {
-  it('includes the user name and bio', () => {
-    const p = PROMPTS.chatSystem('Ada Lovelace', 'I write poetry.', {}, 'Entry about poems.')
-    expect(p).toContain('Ada Lovelace')
-    expect(p).toContain('I write poetry.')
-    expect(p).toContain('Entry about poems.')
+describe('regular conversation context', () => {
+  it('keeps journal evidence out of system instructions and preserves the latest words verbatim', () => {
+    const history = [{ role: 'assistant', content: 'How was rehearsal?' }]
+    const messages = conversationMessages(history, 'What happened?', 'Ada', 'I write poetry.',
+      { age: '30', goals: 'Build things' }, 'Past entry', 'Focal entry', '2026-12-02', 'Today entry',
+      'Important fact', 'Recent thread')
+    expect(messages[0]).toEqual({ role: 'system', content: CONVERSATION_INSTRUCTION })
+    expect(messages[1].role).toBe('user')
+    for (const value of ['I write poetry.', '- Age: 30', '- Goals: Build things', 'Past entry', 'Focal entry',
+      '2026-12-02', 'Today entry', 'Important fact', 'Recent thread']) expect(messages[1].content).toContain(value)
+    expect(messages.slice(2)).toEqual([...history, { role: 'user', content: 'What happened?' }])
   })
 
-  it('degrades gracefully with an empty name', () => {
-    const p = PROMPTS.chatSystem('', 'bio', {}, 'ctx')
-    expect(p).not.toContain('USER\'S NAME:')
-  })
-
-  it('includes filled profile fields and omits empty ones', () => {
-    const p = PROMPTS.chatSystem('Ada', 'bio', { age: '30', goals: 'Build things' }, '')
-    expect(p).toContain('USER PROFILE:')
-    expect(p).toContain('- Age: 30')
-    expect(p).toContain('- Goals: Build things')
-    expect(p).not.toContain('- Lives in:')
-  })
-
-  it('omits the profile block entirely when no fields are set', () => {
-    const p = PROMPTS.chatSystem('Ada', 'bio', {}, '')
-    expect(p).not.toContain('USER PROFILE:')
-  })
-
-  it('includes memory, today entries, recent threads, and current date/time when provided', () => {
-    const p = PROMPTS.chatSystem(
-      'Ada', 'bio', {}, 'Past entry', 'Focal entry',
-      '2026-12-02 22:00 MYT', 'Today entry', '- goal: Ship Argo', '- 2026-12-01: launch scope',
-    )
-    expect(p).toContain('CURRENT DATE & TIME: 2026-12-02 22:00 MYT')
-    expect(p).toContain('WHAT YOU REMEMBER ABOUT THEIR LIFE')
-    expect(p).toContain('- goal: Ship Argo')
-    expect(p).toContain("TODAY'S JOURNAL ENTRIES")
-    expect(p).toContain('Today entry')
-    expect(p).toContain('RECENT OPEN THREADS & MOMENTUM')
-    expect(p).toContain('- 2026-12-01: launch scope')
-    expect(p).not.toContain('\u2014')
+  it('sends only the opening instruction when evidence is empty', () => {
+    expect(conversationMessages([], undefined, '', '', {}, '')).toEqual([
+      { role: 'system', content: CONVERSATION_INSTRUCTION }, { role: 'user', content: PROMPTS.openConversation },
+    ])
   })
 })
 

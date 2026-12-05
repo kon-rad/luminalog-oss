@@ -48,9 +48,10 @@ export function textAIHeaders(path: string): Record<string, string> {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
-function doFetch(method: Method, path: string, token: string, body?: unknown): Promise<Response> {
+function doFetch(method: Method, path: string, token: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const init: RequestInit = {
     method,
+    signal,
     headers: { authorization: `Bearer ${token}`, ...textAIHeaders(path) },
   }
   if (body !== undefined) {
@@ -62,20 +63,20 @@ function doFetch(method: Method, path: string, token: string, body?: unknown): P
 
 /** Issue an authed request to a same-origin proxy route, retrying once with a
  * force-refreshed token on a 401 (matches iOS ProxyAPIClient). */
-async function requestRaw(method: Method, path: string, body?: unknown): Promise<Response> {
+async function requestRaw(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const uid = auth.currentUser?.uid
   const token = await getIdToken(false)
-  let res = await doFetch(method, path, token, body)
+  let res = await doFetch(method, path, token, body, signal)
   if (res.status === 401) {
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed. Please retry.')
     const refreshed = await getIdToken(true)
-    res = await doFetch(method, path, refreshed, body)
+    res = await doFetch(method, path, refreshed, body, signal)
   }
   return res
 }
 
-async function requestJson<T>(method: Method, path: string, body?: unknown): Promise<T> {
-  const res = await requestRaw(method, path, body)
+async function requestJson<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await requestRaw(method, path, body, signal)
   // 402 is never retried: a fresh token cannot fix "you have not paid".
   if (res.status === 402) throw new ProRequiredError(path)
   if (!res.ok) {
@@ -92,8 +93,8 @@ export async function apiPostRaw(path: string, body: unknown): Promise<Response>
 }
 
 /** POST to a same-origin proxy route and parse the JSON response body as `T`. */
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  return requestJson<T>('POST', path, body)
+export async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson<T>('POST', path, body, signal)
 }
 
 /** PUT to a same-origin proxy route and parse the JSON response body as `T`. */

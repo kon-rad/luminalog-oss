@@ -35,6 +35,10 @@ final class MockProfileRepository: ProfileRepository {
         }
     }
 
+    func cachedProfile(accountID: String) async throws -> UserProfile? {
+        storedProfile?.id == accountID ? storedProfile : nil
+    }
+
     func update(_ profile: UserProfile) async throws {
         lastSaved = profile
         storedProfile = profile

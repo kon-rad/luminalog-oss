@@ -85,15 +85,14 @@ final class StubChatAIService: AIService {
     private(set) var voiceContextCalls = 0
     private(set) var voiceTurnContextCalls = 0
 
-    func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? {
-        voiceContextCalls += 1
-        await beforeVoiceContext?()
+    func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext? {
+        if message == nil {
+            voiceContextCalls += 1
+            await beforeVoiceContext?()
+        } else {
+            voiceTurnContextCalls += 1
+        }
         return nil
-    }
-
-    func voiceTurnContext(query: String) async -> String {
-        voiceTurnContextCalls += 1
-        return ""
     }
 
     /// Captured continuation when `manualStreaming` is true — the test

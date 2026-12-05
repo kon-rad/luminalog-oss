@@ -317,6 +317,18 @@ final class AIModelSettingsTests: XCTestCase {
         XCTAssertTrue(AISettingsURLProtocol.requests.isEmpty)
     }
 
+    func testSearchFromEarlierConversationOwnerCannotUseCurrentAccountsToken() async throws {
+        let api = client()
+        identity.uid = "bob"
+        do {
+            try await ProxyAPIClient.$retrievalAccount.withValue("alice") {
+                try await api.post(path: "/v1/rag/search", body: ["queryText": "fixture"])
+            }
+            XCTFail("A search started for another account reached the network")
+        } catch AIModelSettingsError.accountChanged {}
+        XCTAssertTrue(AISettingsURLProtocol.requests.isEmpty)
+    }
+
     func testAccountChangeBefore401RetryDoesNotSendUnderNewAccount() async throws {
         try configure()
         AISettingsURLProtocol.handler = { [identity] _ in

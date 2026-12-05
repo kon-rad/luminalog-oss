@@ -1,4 +1,4 @@
-import { promptDetails } from '../services/promptDetails'
+import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
@@ -6,7 +6,7 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
-import { PROMPTS } from '../services/prompts'
+import { conversationMessages, PROMPTS } from '../services/prompts'
 import {
   CHALLENGE_PROBES,
   InterviewMarkerParser,
@@ -43,8 +43,6 @@ export const voiceTurnRouter = Router()
 const VOICE_FETCH_TIMEOUT_MS = 6_000
 const VOICE_FETCH_ATTEMPTS = 2
 const VOICE_FETCH_BACKOFF_MS = 150
-
-const OPENING_TRIGGER = 'Ask one brief opening question about a concrete detail from my journal, recent conversations, or important memories. If there are no details, ask about a moment from my day.'
 
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
@@ -94,7 +92,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
-    let systemPrompt: string
+    let messages: { role: string; content: string }[]
     let markerParser: InterviewMarkerParser | null = null
     let validInterviewItems = new Set<string>()
     if (body.interview) {
@@ -105,7 +103,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       }
       validInterviewItems = new Set(section.items.map((item) => item.key))
       const known = section.items.some((i) => i.key === body.interview!.item)
-      systemPrompt = PROMPTS.lifeInterview({
+      const systemPrompt = PROMPTS.lifeInterview({
         name: body.name,
         section,
         currentItem: known ? body.interview.item! : section.items[0].key,
@@ -114,9 +112,15 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         challengeProbes: CHALLENGE_PROBES,
         currentDateTime: body.now || undefined,
       })
+      messages = [
+        { role: 'system', content: systemPrompt },
+        ...body.history,
+        { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.openConversation : body.message },
+      ]
       markerParser = new InterviewMarkerParser()
     } else {
-      systemPrompt = PROMPTS.voiceChat(
+      messages = conversationMessages(
+        body.history, body.isOpening ? undefined : body.message,
         body.name,
         body.bio,
         body.profile,
@@ -126,16 +130,8 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         body.todayContext || undefined,
         body.memoryContext || undefined,
         body.recentThreads || undefined,
-        body.isOpening,
       )
     }
-    const userMessage = body.isOpening && !body.message.trim() ? OPENING_TRIGGER : body.message
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...body.history,
-      { role: 'user', content: userMessage },
-    ]
-
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
@@ -167,13 +163,12 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
-    if (body.includePromptDetails === true) {
-      const details = promptDetails(messages, body.interview ? undefined : {
+    const reportModel = body.includePromptDetails === true
+      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
-      })
-      res.write(`data: ${JSON.stringify({ promptDetails: { ...details, textModelID: provider.chatModel } })}\n\n`)
-    }
+      }), provider.chatModel)
+      : undefined
 
     // SSE lines can split across read() chunks: buffer until a full line arrives.
     const decoder = new TextDecoder()
@@ -193,7 +188,8 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         const payload = line.slice(6).trim()
         if (payload === '[DONE]') continue
         try {
-          const chunk = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> }
+          const chunk = JSON.parse(payload) as { model?: unknown; choices?: Array<{ delta?: { content?: string } }> }
+          reportModel?.(chunk.model)
           const raw = chunk.choices?.[0]?.delta?.content ?? ''
           if (!raw) continue
           if (firstTokenMs < 0) firstTokenMs = Date.now() - started
@@ -227,6 +223,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         `history=${body.history.length} ragChars=${body.ragContext.length}` +
         (body.interview ? ` interview=${body.interview.section}` : ''),
     )
+    reportModel?.()
     res.write('data: [DONE]\n\n')
     res.end()
   } catch (err) {

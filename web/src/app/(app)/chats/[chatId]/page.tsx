@@ -10,7 +10,7 @@ import { auth, db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { decodeChat } from '@/lib/firestore/codec'
 import { streamMessages, takeFreshTextChat, updateChatTitle } from '@/lib/firestore/chats'
-import { checkOwner, focalEntryContext, openingContext, readHistory, saveMessage } from '@/lib/firestore/chatOpening'
+import { checkOwner, conversationContext, readHistory, saveMessage } from '@/lib/firestore/chatOpening'
 import { streamChat } from '@/lib/api/chat'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
 import EmptyState from '@/components/app/EmptyState'
@@ -166,9 +166,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
       if (text === undefined && history.length) return
       if (history.some(m => m.id === messageId + '-reply')) return
       if (text !== undefined) await saveMessage(chat, key, messageId, 'user', text)
-      const context = text === undefined
-        ? await openingContext(chat, key)
-        : { focalEntry: await focalEntryContext(chat, key) }
+      const context = await conversationContext(chat, key, text, history)
       checkSession()
       let reply = ''
       await streamChat(chatId, text, chat.journalId, {

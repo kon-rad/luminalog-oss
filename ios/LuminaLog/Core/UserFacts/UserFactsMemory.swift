@@ -14,6 +14,22 @@ enum UserFactsMemory {
         block(facts: facts.filter { $0.importance >= 7 }, limit: limit)
     }
 
+    /// Put active memories about the current topic ahead of generally important
+    /// ones. Supply the same fallback order for a question without a match.
+    static func conversationBlock(facts: [UserFact], query: String, now: Date) -> String? {
+        let terms = Set(EntryRetriever.tokenize(query))
+        let matches = facts.filter { $0.status == .active }.map { fact in
+            (fact, terms.intersection(EntryRetriever.tokenize(fact.subject + " " + fact.statement)).count)
+        }.sorted { left, right in
+            if left.1 != right.1 { return left.1 > right.1 }
+            let a = left.0.effectiveImportance(now: now), b = right.0.effectiveImportance(now: now)
+            if a != b { return a > b }
+            return left.0.lastConfirmedAt > right.0.lastConfirmedAt
+        }
+        guard !matches.isEmpty else { return nil }
+        return matches.prefix(3).map { $0.0.statement }.joined(separator: "\n")
+    }
+
     static func block(facts: [UserFact], limit: Int = defaultLimit, now: Date = Date()) -> String? {
         let current = facts
             .filter { $0.status == .active }

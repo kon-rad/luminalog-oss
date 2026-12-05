@@ -28,7 +28,7 @@ extension LocalJournalReading {
 
 @MainActor
 protocol LocalChatStoring: AnyObject {
-    func cachedSessionExcerpts(for chat: Chat) async throws -> [String]
+    func cachedSessionExcerpts(for chat: Chat, matching query: String) async throws -> [String]
     func cachedChat(id: String) async throws -> Chat
     func cachedMessages(for chat: Chat) async throws -> [ChatMessage]
     func createLocalChat(_ chat: Chat) async throws
@@ -37,7 +37,10 @@ protocol LocalChatStoring: AnyObject {
 }
 
 extension LocalChatStoring {
-    func cachedSessionExcerpts(for chat: Chat) async throws -> [String] { [] }
+    func cachedSessionExcerpts(for chat: Chat, matching query: String) async throws -> [String] { [] }
+    func cachedSessionExcerpts(for chat: Chat) async throws -> [String] {
+        try await cachedSessionExcerpts(for: chat, matching: "")
+    }
 
     func requireHostedChat(id: String) async throws {
         guard try await cachedChat(id: id).localModelID == nil else {

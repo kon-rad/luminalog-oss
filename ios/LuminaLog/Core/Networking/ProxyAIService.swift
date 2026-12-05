@@ -38,10 +38,12 @@ final class ProxyAIService: AIService {
     /// `AppServices.live()`; used on the Model-1 path (`DevFlags.aiModel1` ON) to
     /// rank RAG context via `/v1/rag/search`, with a keyword fallback. Nil in mocks.
     private let coordinator: SemanticIndexCoordinating?
-    /// Builds the voice memory context (current user facts) in the given timezone.
-    /// Set by `AppServices` after construction; nil in mock wiring.
-    var openingMemoryContextProvider: (@MainActor @Sendable () async -> String?)?
-    var memoryContextProvider: (@MainActor @Sendable () async -> String?)?
+    typealias AccountGuard = @MainActor () throws -> Void
+    /// Production supplies the same login-revision guard used by local inference.
+    var conversationAccountGuard: (@MainActor (String) throws -> AccountGuard)?
+    /// A nil query selects important opening memories. Follow-ups use the same
+    /// query as journal retrieval to include active memories about this topic.
+    var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
     var mirrorFocalProvider: (@MainActor @Sendable (String) async -> String?)?
@@ -391,9 +393,14 @@ final class ProxyAIService: AIService {
         chatId: String, message: String?, messageId: String?,
         onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
     ) -> AsyncThrowingStream<String, Error> {
+        let startingAccount = api.modelSettings?.accountID
+        let startGuard = Result { try startingAccount.flatMap { try conversationAccountGuard?($0) } }
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    let validateSession = try startGuard.get()
+                    guard startingAccount == self.api.modelSettings?.accountID else { throw AIModelSettingsError.accountChanged }
+                    try validateSession?()
                     // ── Model 1 (zero-knowledge) branch ─────────────────────────
                     // Build every piece of context as PLAINTEXT on device (bio,
                     // profile, decrypted chat history, client-side RAG
@@ -403,12 +410,14 @@ final class ProxyAIService: AIService {
                     // client-side because `persistsChatReplies` is false when the
                     // flag is on. Flag flips ON at the 1d cutover.
                     guard let chats else { throw LocalConversationError.unavailable }
-                    try await chats.requireHostedChat(id: chatId)
+                    let chat = try await chats.cachedChat(id: chatId)
+                    guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
+                    try validateSession?()
+                    try self.checkAccount(for: chat)
                     let body: any Encodable
-                    if DevFlags.aiModel1, let journals, let profiles {
+                    if DevFlags.aiModel1, journals != nil, profiles != nil {
                         body = try await self.buildModel1ChatBody(
-                            chatId: chatId, message: message, messageId: messageId,
-                            journals: journals, profiles: profiles, chats: chats
+                            chat: chat, message: message, messageId: messageId, chats: chats
                         )
                     } else if let message {
                         body = ChatBody(chatId: chatId, message: message)
@@ -416,11 +425,12 @@ final class ProxyAIService: AIService {
                         body = OpeningBody(chatId: chatId)
                     }
 
-                    try await chats.requireHostedChat(id: chatId)
-                    try Task.checkCancellation()
-                    let events = self.api.streamEvents(path: "/v1/ai/chat", body: body)
+                    try validateSession?()
+                    try self.checkAccount(for: chat)
+                    let events = self.api.streamEvents(path: "/v1/ai/chat", body: body, forAccount: chat.userId)
                     for try await payload in events {
-                        try Task.checkCancellation()
+                        try validateSession?()
+                        try self.checkAccount(for: chat)
                         // Server sends JSON chunks `{"delta": "..."}`;
                         // fall back to raw text for plain SSE payloads.
                         if let data = payload.data(using: .utf8),
@@ -755,233 +765,151 @@ final class ProxyAIService: AIService {
 
     // MARK: - Model 1 helpers
 
-    /// Builds the Model-1 chat request body by gathering PLAINTEXT context from
-    /// the injected repositories. Best-effort: missing pieces default to empty so
-    /// a valid body is always produced (the flag is set deliberately).
     private func buildModel1ChatBody(
-        chatId: String,
-        message: String?,
-        messageId: String?,
-        journals: JournalRepository,
-        profiles: ProfileRepository,
-        chats: ChatRepository
+        chat: Chat, message: String?, messageId: String?, chats: ChatRepository
     ) async throws -> Model1Requests.ChatBody {
-        let profile = await firstEmission(profiles.profile()).flatMap { $0 }
-        let recentMessages = try await chats.conversationHistory(chatId: chatId, interviewId: nil)
-        guard message != nil || recentMessages.isEmpty else { throw CancellationError() }
-        let history = Model1Requests.historyTurns(from: recentMessages, excluding: messageId)
-
-        // Match the legacy RAG query: current message + last two assistant turns.
-        let assistantContext = history
-            .filter { $0.role == MessageRole.assistant.rawValue }
-            .suffix(2)
-            .map(\.content)
-            .joined(separator: " ")
-        let ragQuery = [message, assistantContext].compactMap { $0 }.joined(separator: " ").suffix(2000)
-
-        let entries = (try? await journals.fetchAllEntries()) ?? []
-        let sessions = await loadPriorSessions(chats: chats, excludingChatId: chatId)
-        let searchableCorpus = entries + Model1Requests.chatSearchEntries(from: sessions)
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let todays = entries
-            .filter { calendar.isDateInToday($0.createdAt) }
-            .sorted { $0.createdAt > $1.createdAt }
-        let todayContext = Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal)
-        let recentThreads = Model1Requests.recentThreads(from: entries + Model1Requests.chatSearchEntries(from: sessions, recentUserTurnOnly: true), now: now())
-
-        // Memory context (user facts) with the same fail-soft budget as voice calls.
-        let memoryProvider = message == nil ? openingMemoryContextProvider : memoryContextProvider
-        let memoryContext = await Self.withBudget(
-            seconds: Self.voiceRagBudgetSeconds, fallback: nil
-        ) {
-            await memoryProvider?()
-        }
-
-        // Server semantic search (chunk-level) with keyword fallback over journal entries
-        // and past chats/calls; `coordinator` is nil only in mocks.
-        let journalContext = await Model1Requests.journalContext(
-            from: searchableCorpus, query: String(ragQuery), now: now(), searcher: coordinator
-        )
-
-        // Focal context: the Mirror reflection or the entry this chat was launched from.
-        var focalEntry: String?
-        let chat = await firstEmission(chats.chats())?.first(where: { $0.id == chatId })
-        if let mirrorId = chat?.mirrorId {
-            focalEntry = await mirrorFocalProvider?(mirrorId)
-        } else if let journalId = chat?.journalId {
-            focalEntry = entries.first(where: { $0.id == journalId })?.content
-        }
-
+        let saved = try await chats.conversationHistory(chatId: chat.id, interviewId: nil)
+        guard message != nil || saved.isEmpty else { throw CancellationError() }
+        let history = saved.filter { $0.id != messageId }
+        guard let context = try await hostedConversationContext(
+            for: chat, message: message, history: history, interview: false
+        ) else { throw AIServiceError.unavailable }
         return Model1Requests.ChatBody(
-            chatId: chatId,
-            message: message,
-            name: profile?.displayName ?? "",
-            bio: profile?.biography ?? "",
-            profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
-            history: history,
-            journalContext: journalContext,
-            focalEntry: focalEntry,
-            now: VoiceCallClock.localNowStamp(now()),
-            todayContext: todayContext.isEmpty ? nil : todayContext,
-            memoryContext: memoryContext,
-            recentThreads: recentThreads,
+            chatId: chat.id, message: message, name: context.name, bio: context.bio,
+            profile: context.profile, history: Model1Requests.historyTurns(from: history, excluding: nil),
+            journalContext: context.ragContext, focalEntry: context.focalEntry,
+            now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
+            memoryContext: context.memoryContext, recentThreads: context.recentThreads,
             opening: message == nil ? true : nil
         )
     }
 
-    /// Loads decrypted past chats and voice calls as searchable RAG records (best-effort).
-    private func loadPriorSessions(
-        chats: ChatRepository?,
-        excludingChatId: String? = nil,
-        limit: Int = 25
-    ) async -> [(Chat, [ChatMessage])] {
-        guard let chats else { return [] }
+    private func checkAccount(for chat: Chat) throws {
+        try Task.checkCancellation()
+        if let settings = api.modelSettings, settings.accountID != chat.userId {
+            throw AIModelSettingsError.accountChanged
+        }
+    }
+
+    /// Load a bounded set of other hosted conversations owned by this account.
+    private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> [(Chat, [ChatMessage])] {
+        guard (try? validate()) != nil else { return [] }
         let allChats = (try? await chats.fetchAllChatsWithSource().chats) ?? []
-        let recentChats = allChats.lazy.filter { $0.localModelID == nil }.prefix(limit)
+        let recent = allChats.lazy.filter {
+            $0.userId == current.userId && $0.id != current.id && $0.localModelID == nil
+        }.prefix(25)
         var pairs: [(Chat, [ChatMessage])] = []
-        pairs.reserveCapacity(recentChats.count)
-        for chat in recentChats {
-            if let excludingChatId, chat.id == excludingChatId { continue }
-            let msgs = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
-            pairs.append((chat, msgs))
+        for chat in recent {
+            guard (try? validate()) != nil else { break }
+            let messages = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
+            pairs.append((chat, messages))
         }
         return pairs
     }
 
-    /// Seconds allotted to the PAST-entries semantic search (`coordinator.search`, a
-    /// `/v1/rag/search` round trip) before it's given up on. Matches the server's own
-    /// per-turn `RAG_BUDGET_MS` (`vapi.ts`) for the same class of network call.
     private static let voiceRagBudgetSeconds: Double = 1.5
 
-    /// Builds the Model-1 voice-call context: profile + focal/today's entries (fast,
-    /// local-only lookups) plus a best-effort semantic search over PAST entries, so it
-    /// can be sent with each voice turn. Mirrors `buildModel1ChatBody`.
-    ///
-    /// The PAST-entries search is a network round trip (`ServerSemanticIndex` →
-    /// `/v1/rag/search`) and is bounded to `voiceRagBudgetSeconds`: a slow/cold search
-    /// degrades only `ragContext` to empty, and never delays or drops `focalEntry` /
-    /// `todayContext`, which need no network at all. Previously the entire function was
-    /// raced against a single hard deadline by the caller, so a slow search silently
-    /// discarded the focal entry too, along with everything else.
-    func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? {
-        if let chatId {
-            guard let chats else { throw LocalConversationError.unavailable }
-            try await chats.requireHostedChat(id: chatId)
+    func hostedConversationContext(
+        for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
+    ) async throws -> VoiceCallContext? {
+        let guardRevision = try conversationAccountGuard?(chat.userId)
+        let validate: AccountGuard = {
+            try guardRevision?()
+            try self.checkAccount(for: chat)
+        }
+        try validate()
+        guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
+        guard let chats else { throw LocalConversationError.unavailable }
+        let stored = try await chats.cachedChat(id: chat.id)
+        guard stored.localModelID == nil, stored.userId == chat.userId else {
+            throw LocalConversationError.hostedUnavailable
         }
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
-        let profile = await firstEmission(profiles.profile()).flatMap { $0 }
-        let entries = (try? await journals.fetchAllEntries()) ?? []
-        let focal = journalId.flatMap { id in entries.first(where: { $0.id == id }) }
-        var mirrorFocal: String?
-        if let chatId, let chats,
-           let mirrorId = await firstEmission(chats.chats())?.first(where: { $0.id == chatId })?.mirrorId {
-            mirrorFocal = await mirrorFocalProvider?(mirrorId)
+        let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
+        try validate()
+        let profile = profileValue?.id == chat.userId ? profileValue : nil
+        let name = profile?.displayName ?? ""
+        if interview || stored.interviewId != nil {
+            return VoiceCallContext(name: name, bio: "", profile: [:], todayContext: "", ragContext: "", focalEntry: nil)
         }
 
-        // Voice memory context (user facts): cached docs only, bounded like RAG so a slow
-        // Firestore read can never delay the call.
-        let memoryProvider = openingMemoryContextProvider ?? memoryContextProvider
-        async let memory: String? = Self.withBudget(
-            seconds: Self.voiceRagBudgetSeconds, fallback: nil,
-            onTimeout: { Self.logger.error("voice memory context missed its budget, call starts without it") }
-        ) {
-            await memoryProvider?()
+        let timestamp = now()
+        let followUpQuery = message.map { Model1Requests.conversationQuery(message: $0, history: history) }
+        let memoryProvider = memoryContextProvider
+        async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: Optional<String>.none) {
+            guard (try? await validate()) != nil else { return nil }
+            return await memoryProvider?(followUpQuery, timestamp)
         }
-
-        // TODAY's entries come straight from the local DB — NOT RAG. They must always be
-        // present and complete: a just-written entry isn't in the semantic index yet, and
-        // "what did I write today?" is the most common ask. Fetching them directly also
-        // skips the slower semantic path for the entries that matter most.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let todays = entries
-            .filter { calendar.isDateInToday($0.createdAt) }
+        async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: [(Chat, [ChatMessage])]()) {
+            await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
+        }
+        let entries = ((try? await journals.fetchAllEntries()) ?? []).filter { $0.userId == chat.userId }
+        try validate()
+        let focalEntry: String?
+        if let mirrorId = stored.mirrorId {
+            focalEntry = await mirrorFocalProvider?(mirrorId)
+        } else {
+            focalEntry = entries.first { $0.id == stored.journalId }?.content
+        }
+        let sessions = await priorSessions
+        let todays = entries.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: timestamp) }
             .sorted { $0.createdAt > $1.createdAt }
-        let todayContext = Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal)
-        // RAG retrieves only PAST entries + past chats/calls (today's entries are already
-        // included above, so they are never dropped by top-K ranking).
-        let todayIds = Set(todays.map(\.id))
-        let pastEntries = entries.filter { !todayIds.contains($0.id) }
-        let sessions = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: []) {
-            await self.loadPriorSessions(chats: self.chats, excludingChatId: chatId)
+        let recentThreads = Model1Requests.recentThreads(
+            from: entries + Model1Requests.chatSearchEntries(from: sessions, recentUserTurnOnly: true), now: timestamp
+        )
+        let recentText = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3).map(\.content).joined(separator: "\n")
+        let query = followUpQuery ?? Model1Requests.conversationQuery(message: nil, history: [], openingContext: focalEntry ?? recentText)
+        let corpus = entries + Model1Requests.chatSearchEntries(from: sessions)
+        try validate()
+        let semantic: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
+            guard !corpus.isEmpty, let searcher = await self.coordinator,
+                  (try? await validate()) != nil else { return nil }
+            let refs = try? await ProxyAPIClient.$retrievalAccount.withValue(stored.userId) {
+                try await searcher.searchChunks(query: query, k: 5)
+            }
+            guard let refs, !refs.isEmpty else { return nil }
+            let matched = Model1Requests.chunkContext(from: corpus, refs: refs)
+            return matched.isEmpty ? nil : matched
         }
-        let recentThreads = Model1Requests.recentThreads(from: entries + Model1Requests.chatSearchEntries(from: sessions, recentUserTurnOnly: true), now: now())
-        let searchablePast = pastEntries + Model1Requests.chatSearchEntries(from: sessions)
-        let recentText = entries
-            .sorted { $0.createdAt > $1.createdAt }
-            .prefix(3)
-            .map(\.content)
-            .joined(separator: "\n\n")
-        let ragQuery = String((mirrorFocal ?? focal?.content ?? recentText).suffix(2000))
-        let ranked = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: []) {
-            await Model1Requests.rankedEntries(
-                from: searchablePast, query: ragQuery, now: self.now(), searcher: self.coordinator
-            )
-        }
-        // Local timestamp + type per block so the assistant can reason about when/how each
-        // entry was made; paired with CURRENT DATE & TIME in the system prompt.
-        let ragContext = Model1Requests.format(ranked, snippetChars: 500, dateStyle: .dateTimeLocal)
+        try validate()
+        // A slow or empty semantic index still leaves the relevant on-device passage.
+        let rag = semantic ?? Model1Requests.conversationKeywordContext(from: corpus, query: query, now: timestamp)
         let memoryContext = await memory
+        let verified = try await chats.cachedChat(id: chat.id)
+        try validate()
+        guard verified.userId == stored.userId, verified.localModelID == nil else {
+            throw LocalConversationError.hostedUnavailable
+        }
         return VoiceCallContext(
-            name: profile?.displayName ?? "",
-            bio: profile?.biography ?? "",
+            name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
-            todayContext: todayContext,
-            ragContext: ragContext,
-            focalEntry: mirrorFocal ?? focal?.content,
-            memoryContext: memoryContext,
-            recentThreads: recentThreads
+            todayContext: Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal),
+            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: recentThreads
         )
     }
 
-    /// Per-turn retrieval for a local voice call. Semantic search over PAST entries
-    /// and past chats/calls (today's are already in the call-start context), formatted
-    /// on device from the matched chunks. The whole step, including the local entry
-    /// fetch, is bounded to `voiceRagBudgetSeconds`: a slow or cold search costs the
-    /// turn its extra context, never its reply.
-    func voiceTurnContext(query: String) async -> String {
-        guard DevFlags.aiModel1, let journals else { return "" }
-        return await Self.withBudget(
-            seconds: Self.voiceRagBudgetSeconds, fallback: "",
-            onTimeout: { Self.logger.error("voice turn retrieval missed its budget, turn runs without it") }
-        ) {
-            let entries = (try? await journals.fetchAllEntries()) ?? []
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = .current
-            let past = entries.filter { !calendar.isDateInToday($0.createdAt) }
-            let sessions = await self.loadPriorSessions(chats: self.chats)
-            return await Model1Requests.journalContext(
-                from: past + Model1Requests.chatSearchEntries(from: sessions), query: query, now: self.now(), searcher: self.coordinator
-            )
-        }
-    }
-
-    /// Races `operation` against a `seconds` deadline, returning `fallback` if the
-    /// deadline wins. The loser is never cancelled, just left to finish in the
-    /// background and discarded, matching the fail-soft `withBudget` used server-side
-    /// (`vapi.ts`) for the equivalent per-turn RAG step.
+    /// A non-cooperative Firestore request may finish after the deadline. Cancel
+    /// its task immediately so session traversal stops before making another read.
     private static func withBudget<T: Sendable>(
-        seconds: Double,
-        fallback: T,
-        onTimeout: (@Sendable () -> Void)? = nil,
-        operation: @escaping @Sendable () async -> T
+        seconds: Double, fallback: T, operation: @escaping @Sendable () async -> T
     ) async -> T {
-        await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
-            let once = ResumeOnce()
-            Task {
-                let value = await operation()
-                if once.claim() { continuation.resume(returning: value) }
-            }
-            Task {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                if once.claim() {
-                    onTimeout?()
-                    continuation.resume(returning: fallback)
-                }
-            }
+        let (values, continuation) = AsyncStream<T>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let work = Task {
+            continuation.yield(await operation())
+            continuation.finish()
         }
+        let timer = Task {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            continuation.yield(fallback)
+            continuation.finish()
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+            continuation.finish()
+        }
+        var iterator = values.makeAsyncIterator()
+        return await iterator.next() ?? fallback
     }
 
     /// UserDefaults latch: the one-time server-RAG migration backfill has completed.

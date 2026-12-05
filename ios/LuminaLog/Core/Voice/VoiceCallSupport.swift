@@ -14,17 +14,3 @@ enum VoiceCallClock {
         return formatter.string(from: date)
     }
 }
-
-/// Thread-safe one-shot guard so exactly one of two racing tasks resumes a
-/// continuation (resuming a `CheckedContinuation` twice would crash). Used by
-/// `ProxyAIService.withBudget` to race a search against its timeout.
-final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
-    func claim() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if claimed { return false }
-        claimed = true
-        return true
-    }
-}

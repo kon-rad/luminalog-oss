@@ -24,9 +24,7 @@ struct EntryAIBundle: Sendable {
     let prompts: AIPrompts
 }
 
-/// Plaintext context for a zero-knowledge (Model-1) voice call, built ON DEVICE at
-/// call start and sent with each voice turn's prompt context so the server never
-/// decrypts mid-call. Mirrors the Model-1 text-chat context.
+/// Hosted chat and voice context assembled on device for the current turn.
 struct VoiceCallContext: Sendable {
     let name: String
     let bio: String
@@ -92,16 +90,8 @@ protocol AIService: AnyObject {
     /// the default implementation throws `.unavailable`.
     func generateEntryMap(journalId: String) async throws -> CognitiveMapGeneration
 
-    /// Zero-knowledge (Model-1) only: build the plaintext voice-call context on-device
-    /// (name, bio, profile, on-device RAG, focal entry) so it can be injected into the
-    /// voice prompt. Returns nil off the ZK path.
-    func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext?
-
-    /// Per-turn retrieval for a local voice call: the past journal passages most
-    /// relevant to what the user just said, formatted as plaintext context. Built on
-    /// device and bounded by a short budget; returns "" when there is nothing (or no
-    /// time) to add, so a slow search never delays the spoken reply.
-    func voiceTurnContext(query: String) async -> String
+    /// Assemble the current user's hosted context for a text or spoken turn.
+    func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext?
 
     /// Today's five personalized prompts — one per life area — generated in a
     /// single server-side LLM call. The client caches them for the day.
@@ -213,12 +203,7 @@ extension AIService {
         throw AIServiceError.unavailable
     }
 
-    /// Default: no client-built voice context (non-ZK paths and mocks). Only the
-    /// zero-knowledge `ProxyAIService` overrides this.
-    func voiceCallContext(chatId: String?, journalId: String?) async throws -> VoiceCallContext? { nil }
-
-    /// Default: no per-turn retrieval (mocks and non-ZK paths).
-    func voiceTurnContext(query: String) async -> String { "" }
+    func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext? { nil }
 
     /// Default: no on-device index to warm (non-ZK paths and mocks). Only the
     /// zero-knowledge `ProxyAIService` overrides this.

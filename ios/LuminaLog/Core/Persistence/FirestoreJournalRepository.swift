@@ -127,7 +127,7 @@ final class FirestoreJournalRepository: JournalRepository {
     func cachedEntries(accountID: String, focalID: String?) async throws -> [JournalEntry] {
         guard auth.currentUserId == accountID, keys.ownerID == accountID else { throw LocalConversationError.unavailable }
         let recent = try await journals.whereField("userId", isEqualTo: accountID)
-            .order(by: "createdAt", descending: true).limit(to: 120).getDocuments(source: .cache)
+            .order(by: "createdAt", descending: true).getDocuments(source: .cache)
         var documents: [DocumentSnapshot] = recent.documents
         if let focalID, !focalID.isEmpty, !focalID.contains("/"), !documents.contains(where: { $0.documentID == focalID }),
            let focal = try? await journals.document(focalID).getDocument(source: .cache) {

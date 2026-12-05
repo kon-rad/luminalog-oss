@@ -224,6 +224,25 @@ enum Model1Requests {
         return format(top, snippetChars: snippetChars)
     }
 
+    /// Spoken or typed follow-ups such as “what did I name it?” can inherit their
+    /// subject from the preceding assistant turns. Keep the current words intact.
+    static func conversationQuery(message: String?, history: [ChatMessage], openingContext: String = "") -> String {
+        guard let message else { return String(openingContext.suffix(2000)) }
+        let previous = history.filter { $0.role == .assistant }.suffix(2).map(\.text)
+        return String((previous + [message]).joined(separator: " ").suffix(2000))
+    }
+
+    /// The query can match anywhere in a cached entry or earlier conversation.
+    static func conversationKeywordContext(from entries: [JournalEntry], query: String, now: Date) -> String {
+        let ranked = EntryRetriever().topK(5, matching: query, in: entries, now: now)
+        let excerpts = ranked.map { entry in
+            var excerpt = entry
+            excerpt.content = EntryRetriever.excerpt(in: entry.content, matching: query)
+            return excerpt
+        }
+        return format(excerpts, snippetChars: 500, dateStyle: .dateTimeLocal)
+    }
+
     /// Semantic-first RAG context string (increment 1c-D / 19b). When `searcher`
     /// is non-nil it embeds `query`, takes the top-`topK` entry ids by cosine
     /// similarity, and formats the matching entries in that ranked order. Falls

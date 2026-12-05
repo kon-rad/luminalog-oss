@@ -142,6 +142,7 @@ struct ConversationModelLabel: View {
     let chat: Chat
     let models: LocalModelManager
     let sync: LocalChatSyncStatus
+    var messages: [ChatMessage] = []
     var hostedPreference: AIModelPreference? = nil
     var showsManagementAction = true
     @State private var showingModels = false
@@ -157,7 +158,12 @@ struct ConversationModelLabel: View {
                 }
                 if let issue = sync.issue(accountID: chat.userId, chatID: chat.id) { Text(issue) }
             } else {
-                Label(hostedPreference?.conversationLabel ?? "Hosted AI", systemImage: "cloud")
+                if let reply = messages.last(where: { $0.role == .assistant }), let modelID = reply.modelUsage?.textModelID {
+                    let requestOnly = reply.promptDetails?.requestedTextModelID != nil && reply.promptDetails?.reportedTextModelID == nil
+                    Label((requestOnly ? "Requested · " : "Last reply · ") + modelID, systemImage: "cloud")
+                } else {
+                    Label(hostedPreference?.conversationLabel ?? "Hosted AI", systemImage: "cloud")
+                }
             }
         }
         .font(.caption)
