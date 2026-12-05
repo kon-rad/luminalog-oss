@@ -41,13 +41,16 @@ extension JournalType {
 struct TypePill: View {
 
     let type: JournalType
+    var iconOnly = false
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
             Image(systemName: type.systemImage)
                 .font(.system(size: 10, weight: .semibold))
-            Text(type.displayName)
-                .font(.captionText.weight(.semibold))
+            if !iconOnly {
+                Text(type.displayName)
+                    .font(.captionText.weight(.semibold))
+            }
         }
         .foregroundStyle(Color.onAccent)
         .padding(.horizontal, Spacing.s)

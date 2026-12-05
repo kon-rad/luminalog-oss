@@ -4,6 +4,8 @@ struct AIModelSettingsView: View {
     let auth: AuthService
     let manager: LocalModelManager
     @StateObject private var model: AIModelSettingsViewModel
+    @State private var showingProviderChoices = false
+    @State private var showingModelChoices = false
 
     init(auth: AuthService, api: ProxyAPIClient?, manager: LocalModelManager,
          initialPanel: AISettingsPanel? = nil, store: AIModelSettingsStore? = nil) {
@@ -47,6 +49,20 @@ struct AIModelSettingsView: View {
             }
         }
         .onDisappear { model.keyInput = "" }
+        .sheet(isPresented: $showingProviderChoices) {
+            ModalChoiceSheet(title: "Provider", choices: AIProvider.allCases.map { ($0.title, $0.rawValue) },
+                             selection: model.preference.provider.rawValue) { value in
+                guard let provider = AIProvider(rawValue: value) else { return }
+                model.preference.provider = provider
+                model.destinationChanged()
+            }
+        }
+        .sheet(isPresented: $showingModelChoices) {
+            ModalChoiceSheet(title: "Model", choices: modelChoices,
+                             selection: model.preference.modelID) { value in
+                model.preference.modelID = value
+            }
+        }
     }
 
     @ViewBuilder private var activeDefault: some View {
@@ -60,8 +76,8 @@ struct AIModelSettingsView: View {
                     .font(.entryTitle).foregroundStyle(Color.textPrimary)
             case .hosted:
                 if let saved = model.savedPreference {
-                    let provider = saved.provider == .managed ? "Argo managed" : saved.provider.title
-                    Label("Provider · " + provider, systemImage: "cloud")
+                    let provider = saved.provider == .managed ? "Argo Managed" : saved.provider.title
+                    Label("Provider · " + provider + " · " + (saved.modelID.isEmpty && saved.provider == .managed ? "Gemini 4 Neon" : saved.modelID.isEmpty ? "Provider default" : saved.modelID), systemImage: "cloud")
                         .font(.entryTitle).foregroundStyle(Color.textPrimary)
                     if saved.hasOverride, saved.voiceContextConsent != true {
                         Text("Text uses \(saved.conversationLabel). Confirm voice context sharing below to use this model in calls.")
@@ -84,14 +100,7 @@ struct AIModelSettingsView: View {
             card("Conversation model") {
                 Text("Use this provider for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
                     .font(.captionText).foregroundStyle(Color.textSecondary)
-                selectionMenu("Provider", value: model.preference.provider.title) {
-                    Picker("Provider", selection: Binding(get: { model.preference.provider }, set: {
-                        model.preference.provider = $0
-                        model.destinationChanged()
-                    })) {
-                        ForEach(AIProvider.allCases) { Text($0.title).tag($0) }
-                    }
-                }
+                choiceButton("Provider", value: model.preference.provider.title) { showingProviderChoices = true }
                 if model.preference.provider == .venice {
                     veniceModelPicker
                 } else {
@@ -192,17 +201,9 @@ struct AIModelSettingsView: View {
 
     private var veniceModelPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            selectionMenu("Model", value: model.preference.modelID.isEmpty ? "Venice default" : model.preference.modelID) {
-                Picker("Model", selection: $model.preference.modelID) {
-                    Text("Venice default").tag("")
-                    if !model.preference.modelID.isEmpty,
-                       !model.veniceModels.contains(where: { $0.id == model.preference.modelID }) {
-                        Text("\(model.preference.modelID) (saved model, not listed)").tag(model.preference.modelID)
-                    }
-                    ForEach(model.veniceModels) { item in
-                        Text("\(item.name) (\(item.id))").tag(item.id)
-                    }
-                }
+            choiceButton("Model", value: model.veniceModels.first(where: { $0.id == model.preference.modelID })?.name
+                         ?? (model.preference.modelID.isEmpty ? "Gemini 4 Neon (recommended)" : model.preference.modelID)) {
+                showingModelChoices = true
             }
             .accessibilityIdentifier("aiModels.veniceModel")
             if !model.veniceCatalogDate.isEmpty {
@@ -221,11 +222,17 @@ struct AIModelSettingsView: View {
         }
     }
 
-    private func selectionMenu<Options: View>(_ title: String, value: String,
-                                              @ViewBuilder options: () -> Options) -> some View {
-        Menu {
-            options().pickerStyle(.inline)
-        } label: {
+    private var modelChoices: [(String, String)] {
+        var choices = [("Gemini 4 Neon (recommended)", "")]
+        if !model.preference.modelID.isEmpty && !model.veniceModels.contains(where: { $0.id == model.preference.modelID }) {
+            choices.append((model.preference.modelID, model.preference.modelID))
+        }
+        choices += model.veniceModels.map { ($0.name, $0.id) }
+        return choices
+    }
+
+    private func choiceButton(_ title: String, value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: Spacing.s) {
                 Text(title).foregroundStyle(Color.textPrimary)
                 Spacer(minLength: Spacing.s)
@@ -235,6 +242,7 @@ struct AIModelSettingsView: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(value)
     }
@@ -257,6 +265,51 @@ struct AIModelSettingsView: View {
                 .background(Color.secondaryBackground, in: RoundedRectangle(cornerRadius: CornerRadius.small))
                 .overlay(RoundedRectangle(cornerRadius: CornerRadius.small).strokeBorder(Color.line, lineWidth: 1))
         }
+    }
+}
+
+/// Reusable native choice sheet. A selection closes the sheet, as do the close button and swipe gesture.
+struct ModalChoiceSheet: View {
+    let title: String
+    let choices: [(label: String, value: String)]
+    let selection: String
+    let onSelect: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(choices.indices, id: \.self) { index in
+                        let choice = choices[index]
+                        Button {
+                            onSelect(choice.value)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(choice.label).multilineTextAlignment(.leading)
+                                Spacer()
+                                if selection == choice.value { Image(systemName: "checkmark") }
+                            }
+                            .frame(minHeight: 50)
+                            .padding(.horizontal, Spacing.screenMargin)
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

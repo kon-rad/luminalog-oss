@@ -8,7 +8,7 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .managed: return "Argo managed (default)"
+        case .managed: return "Argo Managed (recommended)"
         case .openai: return "OpenAI"
         default: return rawValue.capitalized
         }
