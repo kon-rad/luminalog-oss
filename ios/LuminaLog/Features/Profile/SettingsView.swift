@@ -1432,7 +1432,7 @@ struct SettingsView: View {
                 settingsIcon("cpu", tint: .accentWarm)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI settings").font(.uiBody).foregroundStyle(Color.textPrimary)
-                    Text("Local models and hosted providers")
+                    Text("Local models and Argo Managed")
                         .font(.captionText).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()

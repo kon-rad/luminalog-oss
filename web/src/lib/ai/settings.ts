@@ -1,7 +1,20 @@
+import { veniceModelOptions } from './veniceCatalog'
+
 export const AI_PROVIDERS = ['default', 'venice', 'morpheus', 'together', 'openai', 'custom'] as const
 export type AIProvider = typeof AI_PROVIDERS[number]
 export type AISettings = { provider: AIProvider; model: string; baseURL: string }
 export const DEFAULT_AI_SETTINGS: AISettings = { provider: 'default', model: '', baseURL: '' }
+const anonymizedModels = new Set(veniceModelOptions().filter(model => model.privacy === 'anonymized' && !/venice/i.test(model.name)).map(model => model.id))
+
+function activeSettings(saved: AISettings): AISettings {
+  // Keep the old BYOK schema and key code for a future UI. Released clients
+  // currently route every account through the managed, curated model list.
+  return {
+    provider: 'default',
+    model: (saved.provider === 'default' || saved.provider === 'venice') && anonymizedModels.has(saved.model) ? saved.model : '',
+    baseURL: '',
+  }
+}
 
 let owner: string | null = null
 let settings: AISettings = { ...DEFAULT_AI_SETTINGS }
@@ -35,7 +48,7 @@ export function setAIAccount(uid: string | null): void {
   if (!uid || typeof window === 'undefined') return
   try {
     const raw = window.localStorage.getItem(storageKey(uid))
-    if (raw !== null) settings = validateAISettings(JSON.parse(raw))
+    if (raw !== null) settings = activeSettings(validateAISettings(JSON.parse(raw)))
   } catch {
     // Never substitute managed credentials when a saved personal configuration
     // cannot be read. Only an explicit successful settings save clears this.
