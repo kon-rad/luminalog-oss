@@ -6,12 +6,13 @@ import SocialLinks from '@/components/SocialLinks'
 /* ──────────────────────────────────────────────────────────────────────────
  * Shared presentational helpers for the legal pages (/privacy and /terms).
  * Content is intentionally generic and reflects Argo's shipped
- * functionality: AI-assisted journaling in text/voice/video/photo, on-device
- * OCR, encrypted storage, third-party AI processing of content you choose to
+ * functionality: AI-assisted journaling in text/voice/video/photo/hand,
+ * encrypted storage, third-party AI processing of content you choose to
  * share, a no-training pledge, and App Store subscriptions.
  * ────────────────────────────────────────────────────────────────────────── */
 
 export const LEGAL_UPDATED = 'November 23, 2026'
+export const PRIVACY_UPDATED = 'December 6, 2026'
 
 export function LegalLayout({
   title,
@@ -158,11 +159,18 @@ export function PrivacyContent() {
         'To comply with legal obligations.',
       ]} />
 
-      <H2>3. On-device processing &amp; transcription</H2>
+      <H2>3. Transcription and on-device processing</H2>
       <P>
         When you dictate into a text field, speech-to-text runs on your device using Apple&apos;s
-        on-device framework, and that audio is not required to leave your device. Optical character
-        recognition (OCR) of handwritten pages is likewise performed on your device.
+        on-device framework, and that audio is not required to leave your device. Standard photo
+        entries use on-device optical character recognition (OCR).
+      </P>
+      <P>
+        When you choose Hand to transcribe a handwritten page, the selected image is sent over an
+        encrypted connection through Argo&apos;s API to Venice AI&apos;s Gemini 3.5 Flash model.
+        Venice receives the image and transcription instructions. The resulting text and image are
+        encrypted in your saved journal entry. The entry also records the model and prompt version
+        used for transcription.
       </P>
       <P>
         Voice and video journal entries are handled differently: to produce an accurate transcript,

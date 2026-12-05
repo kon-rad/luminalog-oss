@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { LegalLayout, LEGAL_UPDATED, PrivacyContent } from '@/components/legal'
+import { LegalLayout, PRIVACY_UPDATED, PrivacyContent } from '@/components/legal'
 
 export const metadata: Metadata = {
   title: 'Privacy Policy, Argo',
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated={LEGAL_UPDATED}>
+    <LegalLayout title="Privacy Policy" updated={PRIVACY_UPDATED}>
       <PrivacyContent />
     </LegalLayout>
   )
