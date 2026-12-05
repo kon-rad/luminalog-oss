@@ -6,7 +6,9 @@ import SwiftUI
 enum MarkdownBlock: Equatable {
     case heading(String, level: Int)
     case bullet(String)
+    case nestedBullet(String, level: Int)
     case ordered(String, number: Int)
+    case nestedOrdered(String, number: Int, level: Int)
     case paragraph(String)
 }
 
@@ -30,6 +32,8 @@ func markdownBlocks(_ text: String) -> [MarkdownBlock] {
 
     for rawLine in text.components(separatedBy: .newlines) {
         let line = rawLine.trimmingCharacters(in: .whitespaces)
+        let leading = rawLine.prefix { $0 == " " || $0 == "\t" }
+        let indent = leading.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2
         if line.isEmpty {
             flushParagraph()
         } else if line.hasPrefix("#") {
@@ -39,10 +43,13 @@ func markdownBlocks(_ text: String) -> [MarkdownBlock] {
             if !content.isEmpty { blocks.append(.heading(content, level: hashes.count)) }
         } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
             flushParagraph()
-            blocks.append(.bullet(String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)))
+            let content = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            blocks.append(indent > 0 ? .nestedBullet(content, level: indent) : .bullet(content))
         } else if let ordered = orderedListItem(line) {
             flushParagraph()
-            blocks.append(.ordered(ordered.content, number: ordered.number))
+            blocks.append(indent > 0
+                ? .nestedOrdered(ordered.content, number: ordered.number, level: indent)
+                : .ordered(ordered.content, number: ordered.number))
         } else {
             paragraphLines.append(line)
         }
@@ -111,6 +118,18 @@ struct MarkdownStyle {
         blockSpacing: Spacing.s,
         headingTopPadding: Spacing.xs
     ) }
+
+    /// Handwritten journal pages retain their transcription's document structure.
+    static var handwritten: MarkdownStyle { MarkdownStyle(
+        headingFont: { $0 == 1 ? .entryTitle : .sectionHeader },
+        bodyFont: .journalBody,
+        textColor: .textPrimary,
+        bulletColor: .textSecondary,
+        bulletGlyph: "•",
+        lineSpacing: 6,
+        blockSpacing: Spacing.s,
+        headingTopPadding: Spacing.s
+    ) }
 }
 
 // MARK: - Renderer
@@ -147,8 +166,14 @@ struct MarkdownText: View {
                 .padding(.top, style.headingTopPadding)
         case let .bullet(text):
             listRow(marker: style.bulletGlyph, text: text)
+        case let .nestedBullet(text, level):
+            listRow(marker: style.bulletGlyph, text: text)
+                .padding(.leading, CGFloat(level) * 16)
         case let .ordered(text, number):
             listRow(marker: "\(number).", text: text)
+        case let .nestedOrdered(text, number, level):
+            listRow(marker: "\(number).", text: text)
+                .padding(.leading, CGFloat(level) * 16)
         case let .paragraph(text):
             Text(inlineMarkdown(text))
                 .font(style.bodyFont)

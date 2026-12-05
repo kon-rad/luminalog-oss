@@ -169,6 +169,17 @@ enum MockData {
                 summary: "A photographed handwritten recipe card for Grandma Lena's honey cake, with her characteristic margin note that the cake (like most things) gets better if you let it rest."
             ),
             entry(
+                id: "demo-entry-hand",
+                type: .hand,
+                title: "Notes from the garden",
+                daysAgo: 3,
+                hour: 15,
+                content: "# Garden notes\n\n- Water the seedlings\n  - Check the basil first\n- Move the pots toward the light\n\nNext week, plant the **tomatoes**.",
+                media: (1...7).map { page in
+                    MediaItem(s3Key: "demo/hand-page-\(page).jpg", kind: .image, width: 360, height: 480)
+                }
+            ),
+            entry(
                 id: "demo-entry-05",
                 type: .text,
                 title: "Saying no without an apology",

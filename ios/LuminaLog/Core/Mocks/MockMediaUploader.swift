@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// `MediaUploader` for demo mode: "uploads" by copying the file into the
 /// app's Documents directory and uses the local path as the s3Key.
@@ -49,6 +50,22 @@ final class MockMediaUploader: MediaUploader {
 
     func localFileURL(for s3Key: String) async throws -> URL {
         // Demo media is stored as plaintext local files; no decryption needed.
-        try await viewURL(for: s3Key)
+        let url = try await viewURL(for: s3Key)
+        if s3Key.hasPrefix("demo/hand-page-"), !FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            let page = s3Key.replacingOccurrences(of: "demo/hand-page-", with: "")
+                .replacingOccurrences(of: ".jpg", with: "")
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 480)).image { context in
+                UIColor(red: 0.97, green: 0.94, blue: 0.85, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 360, height: 480))
+                let text = "Page \(page)\n\nGarden notes\n\n• Water seedlings\n• Check the basil"
+                text.draw(in: CGRect(x: 32, y: 50, width: 296, height: 390), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.darkGray
+                ])
+            }
+            try image.jpegData(compressionQuality: 0.8)?.write(to: url)
+        }
+        return url
     }
 }

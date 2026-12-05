@@ -184,6 +184,7 @@ struct ScreenshotHost: View {
         case "entry-detail-prompts": entry("demo-entry-01", tab: .prompts)
         case "entry-detail-voice": entry("demo-entry-02", tab: .main)
         case "entry-detail-image": entry("demo-entry-04", tab: .main)
+        case "entry-detail-hand": entry("demo-entry-hand", tab: .main)
         case "entry-detail-video": entry("demo-entry-06", tab: .main)
         case "create-entry":
             CreateEntryView(request: CreateEntryRequest(promptText: MockData.cannedDailyPrompt), services: services)

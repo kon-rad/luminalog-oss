@@ -37,10 +37,16 @@ struct RelatedTabView: View {
 
     private func row(_ entry: RelatedEntry) -> some View {
         HStack(alignment: .top, spacing: Spacing.s) {
-            Image(systemName: icon(for: entry.type))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.accentWarm)
-                .frame(width: 22)
+            Group {
+                if entry.type == .hand {
+                    Text("✍︎").font(.system(size: 16))
+                } else {
+                    Image(systemName: icon(for: entry.type))
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
+            .foregroundStyle(Color.accentWarm)
+            .frame(width: 22)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(entry.title.isEmpty ? "Untitled" : entry.title)
                     .font(.uiBody.weight(.semibold))

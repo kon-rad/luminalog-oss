@@ -9,6 +9,80 @@ import UIKit
 
 // MARK: - Image
 
+/// Compact handwritten page preview. Resolve the encrypted thumbnail first;
+/// fetch the full page only when opened (or for older entries without a thumb).
+struct HandImageThumbnail: View {
+    let item: MediaItem
+    let media: MediaUploader
+    let pageNumber: Int
+
+    @State private var previewURL: URL?
+    @State private var fullURL: URL?
+    @State private var failed = false
+    @State private var opening = false
+    @State private var showsViewer = false
+
+    var body: some View {
+        Button {
+            Task {
+                guard !opening else { return }
+                opening = true
+                defer { opening = false }
+                if fullURL == nil {
+                    fullURL = try? await media.localFileURL(for: item.s3Key)
+                }
+                showsViewer = fullURL.flatMap { UIImage(contentsOfFile: $0.path) } != nil
+            }
+        } label: {
+            GeometryReader { geometry in
+                Group {
+                    if let previewURL, let image = UIImage(contentsOfFile: previewURL.path) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else if failed {
+                        Image(systemName: "photo")
+                            .foregroundStyle(Color.textSecondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ProgressView()
+                            .tint(Color.accentWarm)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+            }
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .background(Color.secondaryBackground)
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                    .strokeBorder(Color.line, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Handwritten page \(pageNumber)")
+        .accessibilityHint("Opens the page full screen")
+        .fullScreenCover(isPresented: $showsViewer) {
+            if let fullURL { ImageZoomViewer(url: fullURL) }
+        }
+        .task(id: item.s3Key) {
+            if let thumbnailKey = item.thumbnailS3Key {
+                previewURL = try? await media.localFileURL(for: thumbnailKey)
+                if let previewURL, UIImage(contentsOfFile: previewURL.path) == nil {
+                    self.previewURL = nil
+                }
+            }
+            if previewURL == nil {
+                fullURL = try? await media.localFileURL(for: item.s3Key)
+                previewURL = fullURL
+                failed = previewURL.flatMap { UIImage(contentsOfFile: $0.path) } == nil
+            }
+        }
+    }
+}
+
 /// One journal-page photo, resolved via the media uploader. Failures render
 /// a styled placeholder frame instead of a broken image. Tapping a loaded
 /// photo opens a full-screen zoomable viewer (design §4).
