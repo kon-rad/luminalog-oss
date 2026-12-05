@@ -7,11 +7,15 @@ vi.mock('@/lib/api/ai', () => ({ fetchAIModels: fetchModels }))
 import { AccountAISettings } from './AISettingsCard'
 import { aiRequestHeaders, getAISettings, saveAISettings, setAIAccount } from '@/lib/ai/settings'
 import { veniceModelOptions } from '@/lib/ai/veniceCatalog'
+function chooseProvider(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: /Provider ·/ }))
+  fireEvent.click(screen.getByRole('dialog', { name: 'Provider' }).querySelectorAll('button')[['venice', 'morpheus', 'together', 'openai', 'custom'].indexOf(name) + 2])
+}
 beforeEach(() => { setAIAccount(null); localStorage.clear(); fetchModels.mockReset() })
 afterEach(cleanup)
 it('saves a masked memory-only key, clears the input, removes the key and requires re-entry', () => {
   const view = render(<AccountAISettings uid="alice" />)
-  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'venice' } })
+  chooseProvider('venice')
   const input = screen.getByLabelText('Your API key') as HTMLInputElement
   expect(input.type).toBe('password')
   fireEvent.change(input, { target: { value: 'private-key' } })
@@ -28,7 +32,7 @@ it('saves a masked memory-only key, clears the input, removes the key and requir
 it('requires OpenAI model for inference but loads catalog and shows model privacy without one', async () => {
   fetchModels.mockResolvedValue({ provider: 'openai', models: [{ id: 'model-a', privacy: 'Model-specific policy' }] })
   render(<AccountAISettings uid="alice" />)
-  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openai' } })
+  chooseProvider('openai')
   fireEvent.change(screen.getByLabelText('Your API key'), { target: { value: 'secret' } })
   fireEvent.click(screen.getByText('Save settings'))
   expect(screen.getByRole('alert').textContent).toContain('Enter a model ID')
@@ -39,7 +43,7 @@ it('requires OpenAI model for inference but loads catalog and shows model privac
 })
 it('discloses custom journal inference context and no privacy guarantees', () => {
   render(<AccountAISettings uid="alice" />)
-  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'custom' } })
+  chooseProvider('custom')
   expect(screen.getByText(/custom provider receives journal inference context/)).toBeTruthy()
 })
 
@@ -56,15 +60,14 @@ it('ignores catalog results after unmount and does not populate another account'
   expect(screen.queryByDisplayValue('alice-model')).toBeNull()
 })
 
-it('shows the configured Venice dropdown without a key or discovery request and saves its selection', () => {
+it('shows the Venice model sheet without a key or discovery request and saves its selection', () => {
   render(<AccountAISettings uid="alice" />)
-  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'venice' } })
-  const picker = screen.getByRole('combobox', { name: 'Model' }) as HTMLSelectElement
+  chooseProvider('venice')
+  fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
   const first = veniceModelOptions()[0]
-  expect(picker.options.length).toBeGreaterThan(1)
-  expect([...picker.options].some(option => option.value === first.id)).toBe(true)
+  expect(screen.getByRole('dialog', { name: 'Model' }).textContent).toContain(first.name)
   expect(fetchModels).not.toHaveBeenCalled()
-  fireEvent.change(picker, { target: { value: first.id } })
+  fireEvent.click(screen.getByRole('button', { name: first.name }))
   fireEvent.change(screen.getByLabelText('Your API key'), { target: { value: 'session-key' } })
   fireEvent.click(screen.getByText('Save settings'))
   expect(getAISettings('alice').model).toBe(first.id)
@@ -73,22 +76,24 @@ it('shows the configured Venice dropdown without a key or discovery request and 
 it('keeps a saved Venice ID missing from the catalog without changing it to a default', () => {
   saveAISettings('alice', { provider: 'venice', model: 'previous-model', baseURL: '' })
   render(<AccountAISettings uid="alice" />)
-  const picker = screen.getByRole('combobox', { name: 'Model' }) as HTMLSelectElement
-  expect(picker.value).toBe('previous-model')
-  expect(screen.getByText('previous-model (saved model, not listed)')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
+  expect(screen.getByRole('dialog', { name: 'Model' }).textContent).toContain('previous-model')
   expect(getAISettings('alice').model).toBe('previous-model')
 })
 
 it('uses the account-specific Venice list after refresh, including an empty list', async () => {
   fetchModels.mockResolvedValueOnce({ provider: 'venice', models: [{ id: 'account-model' }] })
   render(<AccountAISettings uid="alice" />)
-  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'venice' } })
+  chooseProvider('venice')
   fireEvent.change(screen.getByLabelText('Your API key'), { target: { value: 'session-key' } })
   fireEvent.click(screen.getByText('Save and load models'))
-  await waitFor(() => expect(screen.getByText('account-model (account-model)')).toBeTruthy())
-  const picker = screen.getByRole('combobox', { name: 'Model' }) as HTMLSelectElement
-  expect(picker.options.length).toBe(2)
+  await waitFor(() => expect(screen.getByText(/Catalog access succeeded/)).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
+  expect(screen.getByRole('dialog', { name: 'Model' }).textContent).toContain('account-model')
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   fetchModels.mockResolvedValueOnce({ provider: 'venice', models: [] })
   fireEvent.click(screen.getByText('Save and load models'))
-  await waitFor(() => expect(picker.options.length).toBe(1))
+  await waitFor(() => expect(screen.getByText(/0 models available/)).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
+  expect(screen.getByRole('dialog', { name: 'Model' }).textContent).not.toContain('account-model')
 })

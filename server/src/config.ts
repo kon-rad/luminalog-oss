@@ -24,15 +24,13 @@ export const schema = z.object({
   AI_PROVIDER: z.enum(['together', 'morpheus', 'venice']).default('venice'),
   MORPHEUS_API_KEY: z.string().optional(),
   MORPHEUS_BASE_URL: z.string().default('https://api.mor.org/api/v1'),
-  // Venice AI (ADR-0138). `gemini-3-5-flash-lite` is the cheapest current Gemini
-  // Flash tier on Venice ($0.38/$3.13 per M input/output tokens), at Venice's
-  // "Anonymized" privacy tier (encrypted in transit, no prompt retention after the
-  // request completes, but not hardware-isolated the way Morpheus's TEE is).
+  // Venice AI (ADR-0138). Gemini 4 Neon is the managed conversation default.
+  // Review privacy and cost when updating this setting.
   // VENICE_STT_MODEL is Venice's OpenAI-compatible Whisper-large-v3 endpoint, used
   // by transcribeAudio() only when AI_PROVIDER=venice.
   VENICE_AI_API_KEY: z.string().optional(),
   VENICE_BASE_URL: z.string().default('https://api.venice.ai/api/v1'),
-  VENICE_CHAT_MODEL: z.string().default('gemini-3-5-flash-lite'),
+  VENICE_CHAT_MODEL: z.string().default('gemini-4-neon'),
   VENICE_STT_MODEL: z.string().default('openai/whisper-large-v3'),
   // Venice embedding model (ADR-0139). text-embedding-bge-m3 is the same open-weights
   // BAAI BGE-M3 model Morpheus embeds with: on a live probe (2026-08-30) Venice and

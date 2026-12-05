@@ -85,7 +85,7 @@ struct JournalDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let entry = viewModel.entry {
-                    TypePill(type: entry.type)
+                    TypePill(type: entry.type, iconOnly: true)
                 }
             }
             .hidesToolbarGlassBackground()
