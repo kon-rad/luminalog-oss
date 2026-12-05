@@ -20010,7 +20010,129 @@ function OpenaiClimateComplaintEmissionsModelContent() {
   )
 }
 
+/* ── Post: How MedGemma 2 connects medical AI to tools and local devices ── */
+function Medgemma2MedicalToolsLocalModelsContent() {
+  return (
+    <>
+      <P>
+        A clinician asks a software assistant for a patient&apos;s recent kidney measurements and whether a medication needs review. A reliable answer needs more than medical vocabulary. The assistant must retrieve the right record, use current guidance, calculate carefully and show what information it used. Each step can fail even if a model writes a convincing sentence.
+      </P>
+      <P>
+        Google&apos;s <A href="https://research.google/blog/introducing-medgemma-2-our-most-capable-open-model-for-health-ai-developers/">MedGemma 2 release</A> on December 3 moves its open health AI models toward that kind of workflow. The models can be adapted to call tools, retrieve record data, generate code for calculations and ground an answer in supplied clinical sources. Google offers a larger server-oriented model and a smaller version designed for local devices, including an optimized mobile build.
+      </P>
+      <P>
+        These are developer models, not a consumer medical adviser. Google explicitly says outputs are preliminary and are not intended to directly inform diagnosis, patient management or treatment without case-specific validation. That boundary is part of understanding what was released.
+      </P>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-1.jpg"
+        alt="The top of the research.google page this post is about: How MedGemma 2 connects medical AI to tools and local devices"
+        width={1920}
+        height={1327}
+        priority
+        caption="Source: research.google"
+      />
+      <H2>Why do medical assistants need tools?</H2>
+      <P>
+        A language model has learned patterns from training data, but a patient&apos;s chart changes. So do drug-interaction databases, institutional rules and research findings. A model that answers from memory alone may miss a new lab result or cite an outdated recommendation. A tool connection lets the application request current information when the task needs it.
+      </P>
+      <P>
+        MedGemma 2 adds <strong>structured function calling</strong>, which means the model can return a request in a format software can act on. In one example, it can ask for a patient&apos;s longitudinal record through SQL or FHIR, a standard for exchanging health information. In another, it can write code for a clinical score that the application executes in a sandbox. For a guideline question, it can use retrieved passages and cite them so a clinician can inspect the underlying text.
+      </P>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-2.jpg"
+        alt="Two model configurations. Diagram showing 26b mixture-of-experts model, about 4b parameters active per token, e4b targets smaller hardware"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on Google Research, Dec. 3, 2026."
+      />
+      <P>
+        Think of the model as a coordinator at a desk with several specialist references. It decides which reference to consult and then assembles an answer. The analogy stops where clinical reliability begins: the coordinator can choose the wrong record, generate a bad query or misread a result. The surrounding application must enforce permissions, validate calculations and show the clinician what happened.
+      </P>
+      <H2>What did Google actually release?</H2>
+      <P>
+        Both variants take multiple kinds of input and produce text. The larger <strong>26B mixture-of-experts</strong> model has about 26 billion total parameters but activates about 4 billion for each token it processes. That design aims to provide more capacity without using every parameter for every step. Google positions it for hospital servers, private cloud and local hosted systems. Its deployment guide lists about 58 GB of inference memory and a single GPU with at least 80 GB for the 16-bit version.
+      </P>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-3.jpg"
+        alt="Tool-enabled medical workflow. Diagram showing interpret a question, call record, calculation or retrieval tools, ground the answer in returned information"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on Google Research, Dec. 3, 2026."
+      />
+      <P>
+        The smaller <strong>E4B</strong> model is aimed at workstations and mobile devices. Google lists about 18 GB of inference memory for the 16-bit variant and about 4 to 5 GB for its mixed-precision mobile build. In mixed precision, some model numbers use fewer bits while accuracy-sensitive parts keep more precision. The result is a smaller footprint, though developers still need to test how their application behaves on a specific device.
+      </P>
+      <P>
+        Google lists support across server frameworks and local tooling, and provides a <A href="https://developers.google.com/health-ai-developer-foundations/medgemma">developer foundation</A> with reference implementations. Local deployment can matter when a clinic has unreliable connectivity or strict data handling requirements. It does not by itself make an application private or compliant; the storage, permissions and surrounding software still determine where records go.
+      </P>
+      <H2>What do the tests show?</H2>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-4.jpg"
+        alt="Clinician working at a medical computer"
+        width={1880}
+        height={1253}
+        caption="Photo: RDNE Stock project / Pexels"
+      />
+      <P>
+        Google reports gains over the general-purpose Gemma 4 models on several medical tool-use tasks. On <strong>MedAgentBench</strong>, which uses a virtual FHIR record system for multi-step retrieval, calculation and ordering, it reports relative accuracy improvements of 6% for the 26B variant and 9% for E4B. On <strong>AgentEHR</strong>, an SQL-based electronic-record benchmark, it reports a 31% relative F1 improvement for 26B and more than 2.5 times the Gemma 4 E4B F1 score for the smaller model.
+      </P>
+      <P>
+        For <strong>MedCalc-Bench-Verified</strong>, which tests medical calculations, Google says relative accuracy improves 10% for 26B and 56% for E4B. Its example setup has the model extract case inputs and generate Python code; a lightweight harness then runs that code in an isolated sandbox. The reported number describes the whole tested setup. It should not be read as proof that free-form model arithmetic is equally reliable.
+      </P>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-5.jpg"
+        alt="Reported relative gains. Diagram showing medagentbench: 6% and 9%, medcalc: 10% and 56%, compared with gemma 4 in google tests"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on Google Research, Dec. 3, 2026."
+      />
+      <P>
+        On an internal test of answers grounded in supplied clinical sources, Google reports relative grounding-accuracy gains of 5% and 11% for the larger and smaller variants. The internal nature of that benchmark limits what an outsider can reproduce from the announcement. The release reports relative gains, so a 10% improvement is not automatically ten percentage points of absolute accuracy.
+      </P>
+      <H2>What makes the model usable in a real setting?</H2>
+      <P>
+        A developer can begin with the released model, then build a controlled route to records and reference material. Each tool should have a narrow purpose. A record-reading tool needs user permissions and an audit trail. A calculation tool needs input checks and a sandbox. A retrieval tool needs source versioning, so an answer cites the guideline actually in force. The clinician needs enough context to accept, correct or reject the result.
+      </P>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-6.jpg"
+        alt="Smartphone beside a glucose meter"
+        width={1880}
+        height={1253}
+        caption="Photo: Towfiqu barbhuiya / Pexels"
+      />
+      <P>
+        Google&apos;s own <A href="https://research.google/blog/introducing-medgemma-2-our-most-capable-open-model-for-health-ai-developers/">release disclaimer</A> says the models are a starting point for downstream development. They need validation and adaptation for the intended use. Benchmarks in virtual record systems and controlled datasets cannot establish performance for a hospital&apos;s patients, software interfaces and clinical protocols. The announcement says the training and evaluation mix includes public and private de-identified data, which also limits complete outside reproduction.
+      </P>
+      <P>
+        That is why the most useful first experiment is a narrow workflow with a clear answer key and human review. A team could test whether the assistant retrieves the right values from a synthetic chart, cites the correct guideline version and refuses to proceed when a required value is missing. Those tests need to happen before anyone considers a clinical deployment.
+      </P>
+      <H2>What should readers take away?</H2>
+      <Figure
+        src="/blog/medgemma-2-medical-tools-local-models-7.jpg"
+        alt="Memory and validation. Diagram showing 26b: about 58 gb inference memory, e4b: about 18 gb at 16-bit, mobile: about 4–5 gb; validate locally"
+        width={1600}
+        height={900}
+        caption="Argo explanatory diagram based on Google Research, Dec. 3, 2026."
+      />
+      <P>
+        MedGemma 2 makes open medical AI more suited to applications that need current records, calculations and cited references. It also gives developers two hardware paths, from larger local servers to smaller offline devices. The <A href="https://research.google/blog/introducing-medgemma-2-our-most-capable-open-model-for-health-ai-developers/">release details</A> and <A href="https://developers.google.com/health-ai-developer-foundations/medgemma">developer resources</A> are the starting points for anyone evaluating a specific use. The meaningful test is whether a complete, supervised application performs safely in that use, not whether a model can produce a polished answer on its own.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "medgemma-2-medical-tools-local-models",
+    title: "How MedGemma 2 connects medical AI to tools and local devices",
+    description: "Google's two new open MedGemma models add medical tool use, with reported gains on records and calculation tests.",
+    category: "ai-news",
+    date: "December 4, 2026",
+    isoDate: "2026-12-04T17:13",
+    readingTime: "6 min read",
+    image: "/blog/medgemma-2-medical-tools-local-models-1.jpg",
+    Content: Medgemma2MedicalToolsLocalModelsContent,
+  },
   {
     slug: "openai-climate-complaint-emissions-model",
     title: "What the climate complaint about OpenAI actually asks",
