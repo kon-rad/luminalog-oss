@@ -53,6 +53,8 @@ struct AIModelSettingsView: View {
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.s)
+                // RootView's tab inset may not reach this nested NavigationStack.
+                .padding(.bottom, AppTabBar.scrollBottomPadding)
                 .background(Color.appBackground)
             }
         }

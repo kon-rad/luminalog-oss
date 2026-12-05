@@ -17,7 +17,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "Home"
         case .journal: return "Journal"
         case .chats: return "Chats"
-        case .settings: return "Menu"
+        case .settings: return "Settings"
         }
     }
 
@@ -26,7 +26,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "house"
         case .journal: return "book"
         case .chats: return "bubble.left.and.bubble.right"
-        case .settings: return "line.3.horizontal"
+        case .settings: return "gear"
         }
     }
 }
