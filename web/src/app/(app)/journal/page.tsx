@@ -27,6 +27,7 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'voice', label: 'Voice' },
   { key: 'video', label: 'Video' },
   { key: 'image', label: 'Image' },
+  { key: 'hand', label: 'Hand' },
   { key: 'prompted', label: 'Prompted' },
 ]
 
@@ -38,6 +39,7 @@ const FILTER_SOLID: Record<FilterKey, string> = {
   voice: 'bg-typeVoice dark:bg-typeVoiceDk',
   video: 'bg-typeVideo dark:bg-typeVideoDk',
   image: 'bg-typeImage dark:bg-typeImageDk',
+  hand: 'bg-typeImage dark:bg-typeImageDk',
   prompted: 'bg-accent dark:bg-accentDk',
 }
 

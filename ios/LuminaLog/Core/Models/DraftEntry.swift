@@ -39,6 +39,7 @@ struct DraftEntry: Codable, Equatable {
     var createdAtEpoch: Double
     var updatedAtEpoch: Double
     var attachments: [DraftAttachment]
+    var handwritten: Bool = false
     /// In-progress voice recording manifest (nil for text/photo/finished drafts).
     var recording: DraftRecording?
     /// True once the draft has been handed off to the background save pipeline.
@@ -71,7 +72,7 @@ struct DraftEntry: Codable, Equatable {
 // silently drop the draft. `decodeIfPresent ?? false` migrates them cleanly.
 extension DraftEntry {
     private enum CodingKeys: String, CodingKey {
-        case draftId, text, promptText, createdAtEpoch, updatedAtEpoch, attachments, recording, handedOff
+        case draftId, text, promptText, createdAtEpoch, updatedAtEpoch, attachments, handwritten, recording, handedOff
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +83,7 @@ extension DraftEntry {
         createdAtEpoch = try c.decode(Double.self, forKey: .createdAtEpoch)
         updatedAtEpoch = try c.decode(Double.self, forKey: .updatedAtEpoch)
         attachments = try c.decode([DraftAttachment].self, forKey: .attachments)
+        handwritten = try c.decodeIfPresent(Bool.self, forKey: .handwritten) ?? false
         recording = try c.decodeIfPresent(DraftRecording.self, forKey: .recording)
         handedOff = try c.decodeIfPresent(Bool.self, forKey: .handedOff) ?? false
     }

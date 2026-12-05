@@ -387,6 +387,7 @@ final class CreateEntryViewModel: ObservableObject {
         // `EntryProcessor` retry-rebuild never drift (temp-copy invariant + all).
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
         attachments = hydrated.attachments
+        attachments.handwritten = draft.handwritten
         persistedAttachmentIDs.formUnion(hydrated.hydratedDescriptorIds)
     }
 
@@ -451,6 +452,7 @@ final class CreateEntryViewModel: ObservableObject {
             createdAtEpoch: (resumedCreatedAt ?? now).timeIntervalSince1970,
             updatedAtEpoch: now.timeIntervalSince1970,
             attachments: descriptors,
+            handwritten: attachments.handwritten,
             recording: existingRecording
         )
         deps.drafts.upsert(draft)
@@ -515,7 +517,7 @@ final class CreateEntryViewModel: ObservableObject {
         switch entryType {
         case .voice: return .voice
         case .video: return .video
-        case .image: return .photo
+        case .image, .hand: return .photo
         case .text: return .text
         }
     }

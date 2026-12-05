@@ -55,7 +55,7 @@ const asRecord = (v: unknown): Record<string, unknown> | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
-const JOURNAL_TYPES: JournalType[] = ['text', 'voice', 'video', 'image']
+const JOURNAL_TYPES: JournalType[] = ['text', 'voice', 'video', 'image', 'hand']
 const TRANSCRIPT_STATUSES: TranscriptStatus[] = ['ready', 'processing', 'failed']
 const PROCESSING_STATUSES: ProcessingStatus[] = [
   'processing',
@@ -284,6 +284,10 @@ export const decodeEntry = async (
     vector: decodeVector(data.vector),
     wordCount: asNumber(data.wordCount) ?? 0,
     excludeFromShare: data.excludeFromShare === true,
+  }
+  const handwriting = data.handwritingTranscription as Record<string, unknown> | undefined
+  if (handwriting && typeof handwriting.modelId === 'string' && typeof handwriting.promptId === 'string') {
+    entry.handwritingTranscription = { modelId: handwriting.modelId, promptId: handwriting.promptId }
   }
 
   const contentEditedAt = tsToDate(data.contentEditedAt)

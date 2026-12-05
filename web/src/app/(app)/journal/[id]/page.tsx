@@ -412,6 +412,16 @@ function DetailLoaded({
                     <dt>Words</dt>
                     <dd style={{ color: 'var(--text)' }}>{entry.wordCount}</dd>
                   </div>
+                  {entry.handwritingTranscription && <>
+                    <div className="flex justify-between gap-3">
+                      <dt>Transcribed with</dt>
+                      <dd className="text-right break-all" style={{ color: 'var(--text)' }}>{entry.handwritingTranscription.modelId}</dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt>Prompt</dt>
+                      <dd className="text-right break-all" style={{ color: 'var(--text)' }}>{entry.handwritingTranscription.promptId}</dd>
+                    </div>
+                  </>}
                   {entry.editHistory && entry.editHistory.length > 0 && (
                     <div className="flex justify-between gap-3">
                       <dt>Edits</dt>

@@ -156,13 +156,14 @@ struct AttachmentSet: Equatable {
     private(set) var photos: [PhotoAttachment] = []
     private(set) var video: VideoAttachment?
     private(set) var audios: [AudioAttachment] = []
+    var handwritten = false
 
     var isEmpty: Bool { photos.isEmpty && video == nil && audios.isEmpty }
 
     /// The journal type this attachment set produces (rules above).
     var entryType: JournalType {
         if video != nil { return .video }
-        if !photos.isEmpty { return .image }
+        if !photos.isEmpty { return handwritten ? .hand : .image }
         if !audios.isEmpty { return .voice }
         return .text
     }

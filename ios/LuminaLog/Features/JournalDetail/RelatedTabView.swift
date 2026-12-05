@@ -72,6 +72,7 @@ struct RelatedTabView: View {
         case .voice: return "waveform"
         case .video: return "video"
         case .image: return "photo"
+        case .hand: return "hand.draw"
         }
     }
 

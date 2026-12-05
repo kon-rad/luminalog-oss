@@ -132,7 +132,7 @@ export interface TypeCountEntry {
 }
 
 /** Fixed rendering order (matches the Journal filter chips / TypePill). */
-const TYPE_ORDER: JournalType[] = ['text', 'voice', 'video', 'image']
+const TYPE_ORDER: JournalType[] = ['text', 'voice', 'video', 'image', 'hand']
 
 /** Counts entries by `type`, in a fixed type order, omitting types with a
  * zero count (so the donut/legend never shows an empty slice). */

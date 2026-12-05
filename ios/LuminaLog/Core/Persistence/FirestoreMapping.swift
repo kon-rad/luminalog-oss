@@ -73,7 +73,11 @@ extension JournalEntry {
                 wordCount: data["wordCount"] as? Int ?? 0,
                 emotion: EmotionScore(firestore: data["emotion"] as? [String: Any]),
                 excludeFromShare: data["excludeFromShare"] as? Bool ?? false,
-                promptText: try (data["promptText"] as? String) ?? cipher.openedIfPresent(data["promptText"], "journals.promptText")
+                promptText: try (data["promptText"] as? String) ?? cipher.openedIfPresent(data["promptText"], "journals.promptText"),
+                handwritingTranscription: (data["handwritingTranscription"] as? [String: String]).flatMap {
+                    guard let modelId = $0["modelId"], let promptId = $0["promptId"] else { return nil }
+                    return HandwritingTranscription(modelId: modelId, promptId: promptId)
+                }
             )
         } catch {
             return nil
@@ -106,6 +110,10 @@ extension JournalEntry {
         data["excludeFromShare"] = excludeFromShare
         if let emotion { data["emotion"] = emotion.firestoreData() }
         if let promptText { data["promptText"] = try cipher.sealed(promptText, "journals.promptText") }
+        if let handwritingTranscription {
+            data["handwritingTranscription"] = ["modelId": handwritingTranscription.modelId,
+                                               "promptId": handwritingTranscription.promptId]
+        }
         return data
     }
 }

@@ -376,7 +376,20 @@ struct CreateEntryView: View {
                 isDisabled: false,
                 dictationState: viewModel.dictationState,
                 onMic: handleMicTap,
-                onPhoto: { if allowVisualMedia() { showPhotoSourceDialog = true } },
+                onHand: {
+                    if allowVisualMedia() {
+                        viewModel.attachments.handwritten = true
+                        viewModel.persistDraftNow()
+                        showPhotoSourceDialog = true
+                    }
+                },
+                onPhoto: {
+                    if allowVisualMedia() {
+                        viewModel.attachments.handwritten = false
+                        viewModel.persistDraftNow()
+                        showPhotoSourceDialog = true
+                    }
+                },
                 onVideo: { if allowVisualMedia() { showVideoSourceDialog = true } },
                 onDictate: { Task { await viewModel.toggleDictation() } },
                 onUpload: { showUploadPicker = true }

@@ -16,7 +16,7 @@ const DEFAULT_MORPHEUS_BASE = 'https://api.mor.org/api/v1'
 const DEFAULT_MORPHEUS_CHAT_MODEL = 'llama-3.3-70b'
 const DEFAULT_MORPHEUS_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 const DEFAULT_VENICE_BASE = 'https://api.venice.ai/api/v1'
-const DEFAULT_VENICE_CHAT_MODEL = 'gemini-3-5-flash-lite'
+const DEFAULT_VENICE_CHAT_MODEL = 'gemini-4-neon'
 const DEFAULT_VENICE_STT_MODEL = 'openai/whisper-large-v3'
 const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 

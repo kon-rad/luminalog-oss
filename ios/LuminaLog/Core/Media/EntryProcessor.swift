@@ -1,5 +1,12 @@
 import Foundation
 import OSLog
+import UIKit
+
+private struct HandwritingResponse: Decodable {
+    let content: String
+    let modelId: String
+    let promptId: String
+}
 
 // MARK: - Job
 
@@ -68,6 +75,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         /// whole job from the retained (handed-off) draft when the in-memory job and
         /// any upload-journal record are gone (the "Try again after relaunch" fix).
         let drafts: DraftStore
+        var api: ProxyAPIClient? = nil
     }
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "processor")
@@ -171,11 +179,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
         for await entry in deps.journals.entry(id: draftId) { failedEntry = entry; break }
         guard let failedEntry else { return }   // nothing to rebuild identity from
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
+        var attachments = hydrated.attachments
+        attachments.handwritten = draft.handwritten
         let job = EntryProcessingJob(
             draftId: draftId,
             userId: failedEntry.userId,
             promptText: draft.promptText,
-            attachments: hydrated.attachments,
+            attachments: attachments,
             text: draft.text,
             createdAt: failedEntry.createdAt
         )
@@ -241,6 +251,10 @@ final class BackgroundEntryProcessor: EntryProcessor {
             let derived = try await deriveContent(job)
             entry.content = derived.content
             entry.transcriptStatus = derived.status
+            if type == .hand {
+                entry.handwritingTranscription = HandwritingTranscription(
+                    modelId: "gemini-3-5-flash", promptId: "handwriting-transcription-v1")
+            }
             entry.wordCount = WordCount.of(derived.content)
 
             // 3) Upload staged media.
@@ -545,6 +559,25 @@ final class BackgroundEntryProcessor: EntryProcessor {
         switch job.type {
         case .text:
             return (typed, nil)
+
+        case .hand:
+            guard let api = deps.api else { throw ProxyAPIError.emptyResponse }
+            var pages: [String] = []
+            for photo in job.attachments.photos {
+                guard let image = UIImage(data: photo.imageData),
+                      let jpeg = image.jpegData(compressionQuality: 0.85) else {
+                    throw ProxyAPIError.emptyResponse
+                }
+                let result: HandwritingResponse = try await api.postRaw(
+                    path: "/v1/ai/transcribe-handwriting", body: jpeg, contentType: "image/jpeg")
+                guard result.modelId == "gemini-3-5-flash",
+                      result.promptId == "handwriting-transcription-v1",
+                      !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw ProxyAPIError.emptyResponse
+                }
+                pages.append(result.content)
+            }
+            return (([typed] + pages).filter { !$0.isEmpty }.joined(separator: "\n\n"), .ready)
 
         case .image:
             var pieces: [String] = []

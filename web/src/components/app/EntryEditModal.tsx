@@ -24,6 +24,7 @@ const CONTENT_LABEL: Record<JournalEntry['type'], string> = {
   voice: 'Transcript',
   video: 'Transcript',
   image: 'Entry',
+  hand: 'Transcribed text',
 }
 
 export default function EntryEditModal({

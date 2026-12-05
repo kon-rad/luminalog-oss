@@ -10,6 +10,12 @@ enum JournalType: String, Codable, CaseIterable, Sendable {
     case voice
     case video
     case image
+    case hand
+}
+
+struct HandwritingTranscription: Codable, Equatable, Sendable {
+    let modelId: String
+    let promptId: String
 }
 
 /// Kind of a media attachment stored in S3.
@@ -156,6 +162,7 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
     var excludeFromShare: Bool
     /// The daily/AI prompt text that was answered to create this entry (nil for un-prompted entries).
     var promptText: String?
+    var handwritingTranscription: HandwritingTranscription?
 
     init(
         id: String = UUID().uuidString,
@@ -178,7 +185,8 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
         wordCount: Int = 0,
         emotion: EmotionScore? = nil,
         excludeFromShare: Bool = false,
-        promptText: String? = nil
+        promptText: String? = nil,
+        handwritingTranscription: HandwritingTranscription? = nil
     ) {
         self.id = id
         self.userId = userId
@@ -201,6 +209,7 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
         self.emotion = emotion
         self.excludeFromShare = excludeFromShare
         self.promptText = promptText
+        self.handwritingTranscription = handwritingTranscription
     }
 }
 

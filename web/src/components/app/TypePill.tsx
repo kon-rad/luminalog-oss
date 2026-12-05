@@ -1,4 +1,4 @@
-import { AlignLeft, AudioLines, Video, Image as ImageIcon, Loader2, TriangleAlert } from 'lucide-react'
+import { AlignLeft, AudioLines, Video, Image as ImageIcon, Hand, Loader2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { JournalType } from '@/lib/firestore/models'
 
@@ -41,6 +41,12 @@ const TYPE_META: Record<JournalType, TypeMeta> = {
   image: {
     label: 'Photo',
     Icon: ImageIcon,
+    solid: 'bg-typeImage dark:bg-typeImageDk',
+    tint: 'bg-typeImage/10 dark:bg-typeImageDk/15',
+    text: 'text-typeImage dark:text-typeImageDk',
+  },
+  hand: {
+    label: 'Hand', Icon: Hand,
     solid: 'bg-typeImage dark:bg-typeImageDk',
     tint: 'bg-typeImage/10 dark:bg-typeImageDk/15',
     text: 'text-typeImage dark:text-typeImageDk',
