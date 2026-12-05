@@ -471,7 +471,7 @@ final class AppServices: ObservableObject {
                     journals: journals, profiles: profiles, ai: ai,
                     speech: localSpeech, auth: auth, media: media, ocr: ocr,
                     transcoder: VideoTranscoder(), journal: uploadJournal,
-                    uploadManager: uploadManager, finalizer: finalizer, drafts: drafts
+                    uploadManager: uploadManager, finalizer: finalizer, drafts: drafts, api: api
                 )
             ),
             drafts: drafts,

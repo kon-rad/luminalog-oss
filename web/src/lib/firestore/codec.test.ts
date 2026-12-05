@@ -68,6 +68,19 @@ describe('text entry create → decode round-trip', () => {
   })
 })
 
+it('decodes a handwritten entry with its transcription provenance', async () => {
+  const map = await encodeTextEntryCreate({
+    userId: 'user-123', title: 'Notebook', content: '# Heading\n\n- A note',
+    createdAt: new Date('2026-12-06T00:00:00Z'), updatedAt: new Date('2026-12-06T00:00:00Z'), wordCount: 4,
+  }, key)
+  map.type = 'hand'
+  map.handwritingTranscription = { modelId: 'gemini-3-5-flash', promptId: 'handwriting-transcription-v1' }
+  const entry = await decodeEntry('hand-1', map, key)
+  expect(entry?.type).toBe('hand')
+  expect(entry?.content).toBe('# Heading\n\n- A note')
+  expect(entry?.handwritingTranscription).toEqual(map.handwritingTranscription)
+})
+
 describe('decodeEntry fail-closed', () => {
   it('returns null when a required field is corrupted', async () => {
     const map = await encodeTextEntryCreate(

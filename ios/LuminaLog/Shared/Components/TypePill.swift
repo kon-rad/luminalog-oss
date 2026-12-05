@@ -11,6 +11,7 @@ extension JournalType {
         case .voice: return "Voice"
         case .video: return "Video"
         case .image: return "Image"
+        case .hand: return "Hand"
         }
     }
 
@@ -21,6 +22,7 @@ extension JournalType {
         case .voice: return "waveform"
         case .video: return "video"
         case .image: return "photo"
+        case .hand: return "hand.draw"
         }
     }
 
@@ -30,7 +32,7 @@ extension JournalType {
         case .text: return .tintText
         case .voice: return .tintVoice
         case .video: return .tintVideo
-        case .image: return .tintImage
+        case .image, .hand: return .tintImage
         }
     }
 }

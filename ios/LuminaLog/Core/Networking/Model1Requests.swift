@@ -365,7 +365,7 @@ enum Model1Requests {
         case .text:  return "text"
         case .voice: return "voice"
         case .video: return "video"
-        case .image: return "handwritten image"
+        case .image, .hand: return "handwritten image"
         }
     }
 

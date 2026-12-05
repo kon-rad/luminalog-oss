@@ -7,7 +7,7 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { chatCompletion, transcribeAudio, streamToBuffer, activeChatModel } from '../services/aiClient'
 import { extractAudio } from '../services/audioExtractor'
-import { PROMPTS, MIRROR_TRIGGER } from '../services/prompts'
+import { PROMPTS, MIRROR_TRIGGER, HANDWRITING_TRANSCRIPTION } from '../services/prompts'
 import { generateSummaryText, generateEntryAI } from '../services/summaryGenerator'
 import { startMapJob, getMapJob } from '../services/cognitiveMap/jobs'
 import { config } from '../config'
@@ -46,6 +46,38 @@ aiRouter.post(
   express.raw({ type: 'audio/*', limit: '25mb' }),
   transcribeClipHandler,
 )
+
+/** Stateless image transcription. Journal plaintext is returned only to the authenticated caller. */
+aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '15mb' }),
+  async (req: Request, res: Response) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0 || !config.VENICE_AI_API_KEY) {
+      res.status(400).json({ error: 'Image or transcription provider unavailable' }); return
+    }
+    const model = 'gemini-3-5-flash'
+    const mimeType = req.headers['content-type']?.split(';')[0] ?? 'image/jpeg'
+    try {
+      const response = await fetch(`${config.VENICE_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${config.VENICE_AI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: [
+          { type: 'text', text: HANDWRITING_TRANSCRIPTION.text },
+          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${req.body.toString('base64')}` } },
+        ] }], venice_parameters: { enable_web_search: 'off', enable_web_scraping: false } }),
+        signal: AbortSignal.timeout(120_000),
+      })
+      if (!response.ok) { res.status(502).json({ error: 'Handwriting transcription failed' }); return }
+      const data = await response.json() as { model?: string; choices?: Array<{ message?: { content?: string } }> }
+      const content = data.choices?.[0]?.message?.content?.trim()
+      if (!content || data.model !== model) {
+        res.status(502).json({ error: 'Handwriting transcription model or content unavailable' }); return
+      }
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({ content, modelId: data.model, promptId: HANDWRITING_TRANSCRIPTION.id })
+    } catch {
+      res.status(502).json({ error: 'Handwriting transcription unavailable' })
+    }
+  })
 
 const s3 = new S3Client({
   region: config.AWS_REGION,

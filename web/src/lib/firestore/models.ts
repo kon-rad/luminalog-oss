@@ -7,7 +7,7 @@
 import type { CognitiveMap } from '@/lib/cognitive-map'
 
 /** The four journal entry types. */
-export type JournalType = 'text' | 'voice' | 'video' | 'image'
+export type JournalType = 'text' | 'voice' | 'video' | 'image' | 'hand'
 
 /** Kind of a media attachment stored in S3. */
 export type MediaKind = 'image' | 'video' | 'audio'
@@ -91,6 +91,7 @@ export interface JournalEntry {
   id: string
   userId: string
   type: JournalType
+  handwritingTranscription?: { modelId: string; promptId: string }
   /** Already-decrypted plaintext. */
   title: string
   /** Already-decrypted plaintext (typed body / transcript / OCR text). */

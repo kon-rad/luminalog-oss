@@ -299,7 +299,7 @@ struct JournalDetailView: View {
                 switch entry.type {
                 case .text:
                     textContent(entry)
-                case .image:
+                case .image, .hand:
                     imageContent(entry)
                 case .voice:
                     voiceContent(entry)

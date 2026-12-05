@@ -6,6 +6,12 @@ import { STORY_TYPES, STORY_TYPE_ORDER, type StoryType } from './storyPrompts'
 import type { ProfileFields } from './profileContext'
 import type { LifeInterviewSection } from './lifeInterviewScript'
 
+/** Immutable prompt revision recorded alongside each handwritten transcription. */
+export const HANDWRITING_TRANSCRIPTION = {
+  id: 'handwriting-transcription-v1',
+  text: 'Transcribe this handwritten page verbatim into clean Markdown. Preserve headings, bullet hierarchy, and paragraph breaks. If a word is ambiguous, use the surrounding context to infer it; if completely illegible, mark it as [illegible] rather than guessing.',
+} as const
+
 /** Default system prompt for per-entry summary generation ({type} → entry kind). */
 export const DEFAULT_SUMMARY_SYSTEM_PROMPT =
   `You are summarizing a {type} journal entry in ONE short sentence. ` +

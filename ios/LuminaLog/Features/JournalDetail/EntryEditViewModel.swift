@@ -36,7 +36,7 @@ final class EntryEditViewModel: ObservableObject {
     var contentLabel: String {
         switch entry.type {
         case .text: return "Body"
-        case .image: return "Transcribed text"
+        case .image, .hand: return "Transcribed text"
         case .voice, .video: return "Transcript"
         }
     }

@@ -594,18 +594,21 @@ const TYPE_STROKE_CLASSES: Record<JournalType, string> = {
   voice: 'stroke-typeVoice dark:stroke-typeVoiceDk',
   video: 'stroke-typeVideo dark:stroke-typeVideoDk',
   image: 'stroke-typeImage dark:stroke-typeImageDk',
+  hand: 'stroke-typeImage dark:stroke-typeImageDk',
 }
 const TYPE_BG_CLASSES: Record<JournalType, string> = {
   text: 'bg-accent dark:bg-accentDk',
   voice: 'bg-typeVoice dark:bg-typeVoiceDk',
   video: 'bg-typeVideo dark:bg-typeVideoDk',
   image: 'bg-typeImage dark:bg-typeImageDk',
+  hand: 'bg-typeImage dark:bg-typeImageDk',
 }
 const TYPE_LABEL: Record<JournalType, string> = {
   text: 'Text',
   voice: 'Voice',
   video: 'Video',
   image: 'Photo',
+  hand: 'Hand',
 }
 
 const DONUT_SIZE = 160

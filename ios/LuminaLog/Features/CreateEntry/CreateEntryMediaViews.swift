@@ -184,13 +184,14 @@ struct MediaRow: View {
     let isDisabled: Bool
     let dictationState: CreateEntryViewModel.DictationState
     let onMic: () -> Void
+    let onHand: () -> Void
     let onPhoto: () -> Void
     let onVideo: () -> Void
     let onDictate: () -> Void
     let onUpload: () -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s) {
+        HStack(spacing: Spacing.xs) {
             // Mic — turns into an elapsed-time + stop control while recording.
             Button(action: onMic) {
                 if isRecording {
@@ -213,6 +214,9 @@ struct MediaRow: View {
             .accessibilityValue(isRecording ? recordingLabel : "")
 
             if !isRecording {
+                Button(action: onHand) { mediaIcon("pencil.tip.crop.circle", label: "Hand") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add handwritten pages")
                 Button(action: onPhoto) {
                     mediaIcon("photo.on.rectangle", label: "Photo")
                 }
@@ -236,7 +240,7 @@ struct MediaRow: View {
                             .font(.captionText)
                             .foregroundStyle(isListening ? Color.record : Color.textSecondary)
                     }
-                    .frame(width: 64)
+                    .frame(width: 48)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isListening ? "Stop dictation" : "Start dictation")
@@ -249,7 +253,7 @@ struct MediaRow: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.s)
         .padding(.vertical, Spacing.s + 2)
         .background(Color.secondaryBackground)
         .disabled(isDisabled)
@@ -266,6 +270,6 @@ struct MediaRow: View {
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
         }
-        .frame(width: 64)
+        .frame(width: 48)
     }
 }

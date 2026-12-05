@@ -68,6 +68,12 @@ struct EntryMoreTabView: View {
                 Rectangle().fill(Color.line).frame(height: 1)
                 metadataRow("Type", value: entry.type.rawValue.capitalized)
                 Rectangle().fill(Color.line).frame(height: 1)
+                if let transcription = entry.handwritingTranscription {
+                    metadataRow("Transcription model", value: transcription.modelId)
+                    Rectangle().fill(Color.line).frame(height: 1)
+                    metadataRow("Prompt version", value: transcription.promptId)
+                    Rectangle().fill(Color.line).frame(height: 1)
+                }
                 metadataRow("Words", value: "\(entry.wordCount)")
                 Rectangle().fill(Color.line).frame(height: 1)
                 if let edited = entry.contentEditedAt {
