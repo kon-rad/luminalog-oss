@@ -12,14 +12,20 @@ function configure(provider: 'custom' | 'venice' | 'openai' = 'custom') {
   saveAIKey('alice', 'secret-key')
 }
 describe('AI credential boundaries', () => {
+  it('uses the managed default for a formerly selected nonanonymized model', () => {
+    saveAISettings('alice', { provider: 'venice', model: 'amazon-ergo-1-0', baseURL: '' })
+    setAIAccount(null)
+    expect(getAISettings('alice')).toEqual({ provider: 'default', model: '', baseURL: '' })
+    expect(aiRequestHeaders('/api/ai/chat', 'alice')).toEqual({})
+  })
   it('persists nonsecret account settings but requires a new key after account change or reload', () => {
     configure()
     expect(localStorage.getItem('argo:ai-settings:alice')).not.toContain('secret-key')
     expect(getAISettings('bob').provider).toBe('default')
     expect(hasAIKey('bob')).toBe(false)
-    expect(getAISettings('alice').provider).toBe('custom')
+    expect(getAISettings('alice').provider).toBe('default')
     expect(hasAIKey('alice')).toBe(false)
-    expect(() => aiRequestHeaders('/api/ai/chat', 'alice')).toThrow(/Re-enter/)
+    expect(aiRequestHeaders('/api/ai/chat', 'alice')).toEqual({})
   })
   it('whitelists persisted fields even if caller supplies a secret property', () => {
     saveAISettings('alice', { provider: 'venice', model: '', baseURL: '', key: 'must-not-persist' } as any)

@@ -50,7 +50,7 @@ final class AIModelSettingsTests: XCTestCase {
         secrets = AISettingsSecrets()
         identity = AISettingsIdentity()
         let current = identity!
-        store = AIModelSettingsStore(defaults: defaults, secrets: secrets, currentUserID: { current.uid })
+        store = AIModelSettingsStore(defaults: defaults, secrets: secrets, managedOnly: false, currentUserID: { current.uid })
         AISettingsURLProtocol.requests = []
         AISettingsURLProtocol.handler = nil
     }
@@ -160,6 +160,30 @@ final class AIModelSettingsTests: XCTestCase {
         XCTAssertTrue(try store.headers(for: "alice").isEmpty)
     }
 
+    func testManagedOnlyRoutingPreservesAnonymizedLegacyModelWithoutPersonalKey() throws {
+        try configure(.venice, model: "gemini-4-neon")
+        let current = identity!
+        let active = AIModelSettingsStore(defaults: defaults, secrets: secrets,
+                                          currentUserID: { current.uid })
+        XCTAssertEqual(try active.preference(for: "alice").provider, .managed)
+        XCTAssertEqual(try active.headers(for: "alice", voiceTurn: true),
+                       ["X-Argo-AI-Model": "gemini-4-neon"])
+        var managed = AIModelPreference()
+        managed.modelID = "gemini-4-neon"
+        XCTAssertNoThrow(try active.save(managed, for: "alice"))
+        XCTAssertEqual(try active.headers(for: "alice", voiceTurn: true)["X-Argo-AI-Model"],
+                       "gemini-4-neon")
+    }
+
+    func testManagedOnlyRoutingDropsAFormerNonAnonymizedModel() throws {
+        try configure(.venice, model: "amazon-ergo-1-0")
+        let current = identity!
+        let active = AIModelSettingsStore(defaults: defaults, secrets: secrets,
+                                          currentUserID: { current.uid })
+        XCTAssertEqual(try active.preference(for: "alice").modelID, "")
+        XCTAssertTrue(try active.headers(for: "alice", voiceTurn: true).isEmpty)
+    }
+
     func testManagedModelOverrideOmitsProviderAndKey() throws {
         try store.save(preference(.managed), for: "alice")
         XCTAssertEqual(try store.headers(for: "alice"), ["X-Argo-AI-Model": "model-a"])
@@ -237,7 +261,7 @@ final class AIModelSettingsTests: XCTestCase {
     }
 
     func testConsentRequiredForOverrides() {
-        for provider in AIProvider.allCases {
+        for provider in AIProvider.allCases where provider != .managed {
             var value = preference(provider)
             value.consent = false
             XCTAssertThrowsError(try store.save(value, for: "alice"))

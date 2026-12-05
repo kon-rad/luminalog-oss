@@ -31,7 +31,7 @@ struct AIModelPreference: Codable, Equatable {
     var hasOverride: Bool { provider != .managed || !modelID.isEmpty }
 
     func validate(requireModel: Bool = true) throws {
-        guard !hasOverride || consent else { throw AIModelSettingsError.consentRequired }
+        guard provider == .managed || !hasOverride || consent else { throw AIModelSettingsError.consentRequired }
         if requireModel, provider == .openai || provider == .custom,
            modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw AIModelSettingsError.missingModel
@@ -78,12 +78,14 @@ final class AIModelSettingsStore {
     private let defaults: UserDefaults
     private let secrets: SecretStore
     private let currentUserID: () -> String?
+    private let managedOnly: Bool
 
     init(defaults: UserDefaults = .standard, secrets: SecretStore = KeychainStore(),
-         currentUserID: @escaping () -> String?) {
+         managedOnly: Bool = true, currentUserID: @escaping () -> String?) {
         self.defaults = defaults
         self.secrets = secrets
         self.currentUserID = currentUserID
+        self.managedOnly = managedOnly
     }
 
     var accountID: String? { currentUserID().flatMap { $0.isEmpty ? nil : $0 } }
@@ -120,7 +122,23 @@ final class AIModelSettingsStore {
         let account = try requireAccount(account)
         guard let data = defaults.data(forKey: preferenceKey(account)) else { return .init() }
         // Corrupt preferences must not silently select managed inference.
-        return try JSONDecoder().decode(AIModelPreference.self, from: data)
+        var value = try JSONDecoder().decode(AIModelPreference.self, from: data)
+        // Personal-provider settings remain stored for a future BYOK UI, but are
+        // never used while the managed-only experience is active.
+        if managedOnly && value.provider != .managed {
+            let selectedModel = value.modelID
+            let preserveModel = value.provider == .venice && VeniceModelCatalog.bundled.models.contains {
+                $0.id == selectedModel && $0.privacy == "anonymized" && !$0.name.localizedCaseInsensitiveContains("venice")
+            }
+            value.provider = .managed
+            value.modelID = preserveModel ? selectedModel : ""
+            value.baseURL = ""
+        }
+        if managedOnly && !value.modelID.isEmpty && !VeniceModelCatalog.bundled.models.contains(where: {
+            $0.id == value.modelID && $0.privacy == "anonymized" && !$0.name.localizedCaseInsensitiveContains("venice")
+        }) { value.modelID = "" }
+        if managedOnly && value.hasOverride { value.voiceContextConsent = true }
+        return value
     }
 
     func save(_ preference: AIModelPreference, for account: String?) throws {
@@ -129,7 +147,7 @@ final class AIModelSettingsStore {
         value.modelID = value.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         value.baseURL = value.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         try value.validate()
-        value.voiceContextConsent = value.hasOverride ? value.consent : nil
+        value.voiceContextConsent = value.hasOverride ? (value.provider == .managed || value.consent) : nil
         defaults.set(try JSONEncoder().encode(value), forKey: preferenceKey(account))
     }
 

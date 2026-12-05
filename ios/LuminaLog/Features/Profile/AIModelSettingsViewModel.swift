@@ -2,7 +2,7 @@ import Foundation
 
 enum AISettingsPanel: String, CaseIterable {
     case local = "Local"
-    case provider = "Provider"
+    case provider = "Argo Managed"
 }
 
 @MainActor
@@ -52,7 +52,7 @@ final class AIModelSettingsViewModel: ObservableObject {
         guard save() else { return false }
         do {
             try manager.select(.hosted)
-            message = "New conversations will use Provider."
+            message = "New conversations will use Argo Managed."
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -64,14 +64,17 @@ final class AIModelSettingsViewModel: ObservableObject {
     var veniceCatalogDate: String { String(veniceCatalog.updatedAt.prefix(10)) }
 
     var veniceModels: [VeniceModelCatalog.Model] {
-        guard preference.provider == .venice else { return [] }
-        guard hasLoadedModels else { return veniceCatalog.models }
+        guard preference.provider == .managed || preference.provider == .venice else { return [] }
+        guard hasLoadedModels else { return preference.provider == .managed
+            ? veniceCatalog.models.filter { $0.privacy == "anonymized" && !$0.name.localizedCaseInsensitiveContains("venice") }
+            : veniceCatalog.models }
         // Authenticated discovery replaces the public snapshot, including an empty result.
-        return models.map { item in
+        return models.filter { preference.provider != .managed || $0.privacy == "anonymized" }.map { item in
             let known = veniceCatalog.models.first { $0.id == item.id }
             return VeniceModelCatalog.Model(id: item.id, name: known?.name ?? item.id,
                                             privacy: item.privacy ?? known?.privacy)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }.filter { preference.provider != .managed || !$0.name.localizedCaseInsensitiveContains("venice") }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     func load() {
@@ -86,7 +89,7 @@ final class AIModelSettingsViewModel: ObservableObject {
         do {
             guard let store else { throw AIModelSettingsError.signedOut }
             preference = try store.preference(for: accountID)
-            if preference.hasOverride, preference.voiceContextConsent != true {
+            if preference.provider != .managed && preference.hasOverride && preference.voiceContextConsent != true {
                 preference.consent = false
                 message = "To use this model in calls, confirm voice context sharing and save your provider settings."
             }
