@@ -41,4 +41,6 @@ it('uses managed routing for a previously saved personal provider', () => {
   expect(getAISettings('alice')).toEqual({ provider: 'default', model: 'gemini-4-neon', baseURL: '' })
   expect(aiRequestHeaders('/api/ai/chat', 'alice')).toEqual({ 'X-Argo-AI-Model': 'gemini-4-neon' })
   expect(screen.queryByText(/API key|Venice/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
+  expect(screen.getByRole('button', { name: /Gemini 4 Neon \(recommended\)/ }).querySelector('[aria-label="Selected"]')).toBeTruthy()
 })
