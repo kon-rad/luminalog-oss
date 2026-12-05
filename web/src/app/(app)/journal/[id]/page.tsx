@@ -18,12 +18,14 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { ArrowRight, AudioLines, ChevronDown, Ellipsis, Loader2, MessageCircle, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { auth, db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
+import { fetchDecryptedObjectUrl, fetchViewUrls } from '@/lib/api/media'
 import { decodeEntry } from '@/lib/firestore/codec'
 import { createChat } from '@/lib/firestore/chats'
 import { deleteEntry, setExcludeFromShare } from '@/lib/firestore/journals'
 import { fetchRelated, fetchSummary, type RelatedEntry } from '@/lib/api/ai'
 import EntryEditModal from '@/components/app/EntryEditModal'
 import TypePill from '@/components/app/TypePill'
+import HandTranscript from '@/components/app/HandTranscript'
 import { Skeleton, SkeletonRow } from '@/components/app/Skeleton'
 import EmptyState from '@/components/app/EmptyState'
 import { CognitiveMapPanel } from '@/components/app/CognitiveMapPanel'
@@ -563,6 +565,124 @@ function DetailLoaded({
   )
 }
 
+/** Decrypt handwritten page thumbnails in the browser; object URLs never leave this view. */
+function HandImageGrid({ entry }: { entry: JournalEntry }) {
+  const images = entry.media.filter((item) => item.kind === 'image')
+  const previewKeys = images.map((item) => item.thumbnailS3Key ?? item.s3Key)
+  const keySignature = previewKeys.join('\n')
+  const [previews, setPreviews] = useState<Record<string, string>>({})
+  const [openPage, setOpenPage] = useState<{ index: number; url: string } | null>(null)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const ownedURLs: string[] = []
+    setPreviews({})
+    const dek = getCachedDEK()
+    if (dek && previewKeys.length) {
+      void (async () => {
+        try {
+          const { urls } = await fetchViewUrls(previewKeys)
+          const signed = new Map(urls.map(({ s3Key, viewUrl }) => [s3Key, viewUrl]))
+          await Promise.all(previewKeys.map(async (key) => {
+            const viewUrl = signed.get(key)
+            if (!viewUrl) return
+            try {
+              const objectURL = await fetchDecryptedObjectUrl(dek, viewUrl, 'image/jpeg')
+              if (cancelled) URL.revokeObjectURL(objectURL)
+              else {
+                ownedURLs.push(objectURL)
+                setPreviews((current) => ({ ...current, [key]: objectURL }))
+              }
+            } catch { /* Keep an unavailable-page placeholder. */ }
+          }))
+        } catch { /* A failed media request must not hide the transcription. */ }
+      })()
+    }
+    return () => {
+      cancelled = true
+      ownedURLs.forEach((url) => URL.revokeObjectURL(url))
+    }
+  // keySignature is the stable value of previewKeys for this entry.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry.id, keySignature])
+
+  useEffect(() => {
+    if (!openPage) return
+    const { url, index } = openPage
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePage()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (url !== previews[previewKeys[index]]) URL.revokeObjectURL(url)
+    }
+  // The page URL owns its cleanup; preview URL cleanup is handled above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPage])
+
+  async function showPage(index: number) {
+    const item = images[index]
+    const preview = previews[previewKeys[index]]
+    if (!item) return
+    if (item.s3Key === previewKeys[index] && preview) {
+      setOpenPage({ index, url: preview })
+      return
+    }
+    const dek = getCachedDEK()
+    if (!dek) return
+    try {
+      const { urls } = await fetchViewUrls([item.s3Key])
+      const signed = urls.find(({ s3Key }) => s3Key === item.s3Key)
+      if (!signed) return
+      const url = await fetchDecryptedObjectUrl(dek, signed.viewUrl, 'image/jpeg')
+      if (mounted.current) setOpenPage({ index, url })
+      else URL.revokeObjectURL(url)
+    } catch { /* Preserve the thumbnail when the full page is unavailable. */ }
+  }
+
+  function closePage() {
+    setOpenPage(null)
+  }
+
+  if (!images.length) return null
+  return (
+    <>
+      <div className="grid grid-cols-6 gap-1" aria-label="Handwritten pages">
+        {images.map((item, index) => (
+          <button key={`${item.s3Key}-${index}`} type="button" onClick={() => void showPage(index)}
+            className="aspect-[3/4] overflow-hidden rounded border"
+            style={{ background: 'var(--surfaceAlt)', borderColor: 'var(--hairline)' }}
+            aria-label={`Open handwritten page ${index + 1}`}>
+            {previews[previewKeys[index]] ? (
+              // A decrypted blob URL is local to this browser session.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previews[previewKeys[index]]} alt="" className="h-full w-full object-cover" />
+            ) : <span className="text-xs" style={{ color: 'var(--text2)' }}>{index + 1}</span>}
+          </button>
+        ))}
+      </div>
+      {openPage && (
+        <div role="dialog" aria-modal="true" aria-label={`Handwritten page ${openPage.index + 1}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          onClick={closePage}>
+          <button type="button" onClick={closePage} aria-label="Close page"
+            className="absolute right-4 top-4 rounded-full bg-white p-2 text-black">×</button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={openPage.url} alt={`Handwritten page ${openPage.index + 1}`}
+            className="max-h-full max-w-full object-contain" onClick={(event) => event.stopPropagation()} />
+        </div>
+      )}
+    </>
+  )
+}
+
 function MainTab({
   entry,
   analyzing,
@@ -594,6 +714,7 @@ function MainTab({
 
   return (
     <div className="flex flex-col gap-6">
+      {entry.type === 'hand' && <HandImageGrid key={entry.id} entry={entry} />}
       {showSummaryCard && (
         <div className="card p-4">
           <div className="flex w-full items-center justify-between gap-2">
@@ -654,9 +775,13 @@ function MainTab({
         </div>
       )}
 
-      <p className="serif whitespace-pre-wrap text-[17px] leading-[1.8]" style={{ color: 'var(--text)' }}>
-        {entry.content}
-      </p>
+      {entry.type === 'hand' ? (
+        <HandTranscript text={entry.content} />
+      ) : (
+        <p className="serif whitespace-pre-wrap text-[17px] leading-[1.8]" style={{ color: 'var(--text)' }}>
+          {entry.content}
+        </p>
+      )}
 
       <label className="flex cursor-pointer items-center justify-between gap-4 border-t pt-4" style={{ borderColor: 'var(--hairline)' }}>
         <span className="font-sans text-sm" style={{ color: 'var(--text)' }}>

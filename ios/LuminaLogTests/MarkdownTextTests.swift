@@ -3,6 +3,17 @@ import XCTest
 
 final class MarkdownTextTests: XCTestCase {
 
+    func testHandwrittenPagePreservesHeadingListHierarchyAndParagraphs() {
+        let page = "# Field notes\n\n- First point\n  - Nested note\n    1. Detail\n\nNext paragraph."
+        XCTAssertEqual(markdownBlocks(page), [
+            .heading("Field notes", level: 1),
+            .bullet("First point"),
+            .nestedBullet("Nested note", level: 1),
+            .nestedOrdered("Detail", number: 1, level: 2),
+            .paragraph("Next paragraph.")
+        ])
+    }
+
     // MARK: - Headings
 
     func testParsesHeadingLevels() {

@@ -13,6 +13,8 @@ struct TranscriptBlock: View {
     /// string when `text` is a placeholder (e.g. "No transcript yet.") so the
     /// copy button disables instead of copying the placeholder.
     var copyText: String? = nil
+    /// Handwriting transcriptions contain headings and lists from the page.
+    var rendersMarkdown = false
 
     private var resolvedCopyText: String {
         copyText ?? text
@@ -52,13 +54,18 @@ struct TranscriptBlock: View {
                 }
             }
 
-            Text(text)
-                .font(.journalBody)
-                .foregroundStyle(Color.textPrimary)
-                .lineLimit(isExpanded || !isLong ? nil : Self.collapsedLineLimit)
-                .fixedSize(horizontal: false, vertical: true)
+            if rendersMarkdown && !resolvedCopyText.isEmpty {
+                MarkdownText(text, style: .handwritten)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(text)
+                    .font(.journalBody)
+                    .foregroundStyle(Color.textPrimary)
+                    .lineLimit(isExpanded || !isLong ? nil : Self.collapsedLineLimit)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            if isLong {
+            if isLong && !rendersMarkdown {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isExpanded.toggle()

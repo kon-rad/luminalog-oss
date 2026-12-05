@@ -47,8 +47,13 @@ struct TypePill: View {
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
-            Image(systemName: type.systemImage)
-                .font(.system(size: 10, weight: .semibold))
+            if type == .hand {
+                Text("✍︎")
+                    .font(.system(size: 17, weight: .semibold))
+            } else {
+                Image(systemName: type.systemImage)
+                    .font(.system(size: 10, weight: .semibold))
+            }
             if !iconOnly {
                 Text(type.displayName)
                     .font(.captionText.weight(.semibold))

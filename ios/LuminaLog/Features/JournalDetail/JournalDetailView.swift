@@ -153,6 +153,7 @@ struct JournalDetailView: View {
                             .padding(.top, Spacing.l)
                             .padding(.bottom, Spacing.m)
                     }
+                    .padding(.bottom, AppTabBar.scrollBottomPadding)
                 }
             }
         }
@@ -286,6 +287,9 @@ struct JournalDetailView: View {
 
     private func mainTab(_ entry: JournalEntry) -> some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
+            if entry.type == .hand {
+                handImageGrid(entry)
+            }
             summarySection(entry)
 
             VStack(alignment: .leading, spacing: Spacing.s) {
@@ -299,8 +303,10 @@ struct JournalDetailView: View {
                 switch entry.type {
                 case .text:
                     textContent(entry)
-                case .image, .hand:
+                case .image:
                     imageContent(entry)
+                case .hand:
+                    handContent(entry)
                 case .voice:
                     voiceContent(entry)
                 case .video:
@@ -392,6 +398,34 @@ struct JournalDetailView: View {
                 copyText: entry.content
             )
         }
+    }
+
+    @ViewBuilder
+    private func handImageGrid(_ entry: JournalEntry) -> some View {
+        let images = entry.media.filter { $0.kind == .image }
+        if !images.isEmpty {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6),
+                alignment: .leading,
+                spacing: 4
+            ) {
+                ForEach(images.indices, id: \.self) { index in
+                    HandImageThumbnail(item: images[index], media: media, pageNumber: index + 1)
+                }
+            }
+        }
+    }
+
+    private func handContent(_ entry: JournalEntry) -> some View {
+        TranscriptBlock(
+            label: "Transcribed text",
+            text: entry.content.isEmpty
+                ? "No transcript yet. Tap Edit to add one."
+                : entry.content,
+            onEdit: { isEditingTranscript = true },
+            copyText: entry.content,
+            rendersMarkdown: true
+        )
     }
 
     private func voiceContent(_ entry: JournalEntry) -> some View {

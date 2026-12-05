@@ -214,7 +214,18 @@ struct MediaRow: View {
             .accessibilityValue(isRecording ? recordingLabel : "")
 
             if !isRecording {
-                Button(action: onHand) { mediaIcon("pencil.tip.crop.circle", label: "Hand") }
+                Button(action: onHand) {
+                    VStack(spacing: Spacing.xs) {
+                        Text("✍︎")
+                            .font(.system(size: 24))
+                            .foregroundStyle(Color.accentWarm)
+                            .frame(height: 24)
+                        Text("Hand")
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                    .frame(width: 48)
+                }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add handwritten pages")
                 Button(action: onPhoto) {

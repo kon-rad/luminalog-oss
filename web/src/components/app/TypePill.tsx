@@ -1,4 +1,4 @@
-import { AlignLeft, AudioLines, Video, Image as ImageIcon, Hand, Loader2, TriangleAlert } from 'lucide-react'
+import { AlignLeft, AudioLines, Video, Image as ImageIcon, PenLine, Loader2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { JournalType } from '@/lib/firestore/models'
 
@@ -46,7 +46,7 @@ const TYPE_META: Record<JournalType, TypeMeta> = {
     text: 'text-typeImage dark:text-typeImageDk',
   },
   hand: {
-    label: 'Hand', Icon: Hand,
+    label: 'Hand', Icon: PenLine,
     solid: 'bg-typeImage dark:bg-typeImageDk',
     tint: 'bg-typeImage/10 dark:bg-typeImageDk/15',
     text: 'text-typeImage dark:text-typeImageDk',
@@ -89,7 +89,7 @@ export default function TypePill({ type, status, className }: TypePillProps) {
     <span
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold text-white ${meta.solid} ${className ?? ''}`}
     >
-      <Icon size={10} strokeWidth={2.25} />
+      {type === 'hand' ? <span aria-hidden="true" className="text-sm leading-none">✍︎</span> : <Icon size={10} strokeWidth={2.25} />}
       {meta.label}
     </span>
   )
