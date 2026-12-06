@@ -18,7 +18,9 @@ struct LocalModelsPanel: View {
                         VStack(alignment: .leading, spacing: Spacing.s) {
                             Text(model.title)
                                 .font(.entryTitle).foregroundStyle(Color.textPrimary)
-                            Text("\(size(model.downloadBytes)) download · \(size(model.requiredFreeBytes)) free space needed")
+                            Text("Download size: \(size(model.downloadBytes))")
+                                .font(.captionText).foregroundStyle(Color.textSecondary)
+                            Text("Free storage required: \(size(model.requiredFreeBytes))")
                                 .font(.captionText).foregroundStyle(Color.textSecondary)
                             recommendation(for: model)
                             controls(for: model)
@@ -66,11 +68,22 @@ struct LocalModelsPanel: View {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
+    private func size(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(min(bytes, UInt64(Int64.max))), countStyle: .file)
+    }
+
     @ViewBuilder private func recommendation(for model: LocalModelDescriptor) -> some View {
         let text = manager.eligibility(for: model.id, workload: .text)
         let voice = manager.eligibility(for: model.id, workload: .voice)
         if let issue = text.inferenceIssue {
-            Text(issue.localizedDescription).font(.captionText).foregroundStyle(Color.textSecondary)
+            if issue == .insufficientMemory {
+                Text("Requires approximately \(size(model.minimumTextMemoryBytes)) device memory for text")
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+                Text("This iPhone reports approximately \(size(manager.deviceMemoryBytes)) physical memory, so this model is unavailable for text.")
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+            } else {
+                Text(issue.localizedDescription).font(.captionText).foregroundStyle(Color.textSecondary)
+            }
         } else {
             if manager.recommendedModel(for: .text)?.id == model.id {
                 Label("Recommended for text", systemImage: "text.bubble").font(.captionText).foregroundStyle(Color.textSecondary)

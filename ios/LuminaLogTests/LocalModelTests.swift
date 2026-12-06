@@ -53,17 +53,21 @@ final class LocalModelTests: XCTestCase {
 
     func testCuratedCatalogAndVoiceEligibility() throws {
         let catalog = LocalModelCatalog.curated
-        XCTAssertEqual(catalog.models.map(\.downloadBytes), [328_259_073, 979_513_507])
+        XCTAssertEqual(catalog.models.map(\.downloadBytes), [328_259_073, 979_513_507, 1_535_534_188, 1_747_313_593])
         XCTAssertThrowsError(try catalog.model(id: "another/repo")) {
             XCTAssertEqual($0 as? LocalModelError, .unknownModel)
         }
 
-        let phone = LocalModelDevice(supportsInference: true, memoryBytes: 8_000_000_000)
-        let small = try XCTUnwrap(catalog.models.first)
-        let large = try XCTUnwrap(catalog.models.last)
-        XCTAssertEqual(phone.recommendedModel(in: catalog, for: .text), large)
+        let phone = LocalModelDevice(supportsInference: true, memoryBytes: 6_000_000_000)
+        let small = try XCTUnwrap(catalog.model(id: "qwen3-0.6b-4bit"))
+        let qwen17 = try XCTUnwrap(catalog.model(id: "qwen3-1.7b-4bit"))
+        let lfm26 = try XCTUnwrap(catalog.model(id: "lfm2.5-2.6b-4bit"))
+        let smollm = try XCTUnwrap(catalog.model(id: "smollm3-3b-4bit"))
+        XCTAssertEqual(phone.recommendedModel(in: catalog, for: .text), smollm)
         XCTAssertEqual(phone.recommendedModel(in: catalog, for: .voice), small)
-        XCTAssertEqual(phone.inferenceIssue(for: large, workload: .voice), .insufficientMemory)
+        XCTAssertNil(phone.inferenceIssue(for: lfm26, workload: .text))
+        XCTAssertEqual(phone.inferenceIssue(for: qwen17, workload: .text), .insufficientMemory)
+        XCTAssertEqual(phone.inferenceIssue(for: smollm, workload: .voice), .insufficientMemory)
         let simulator = LocalModelDevice(supportsInference: false, memoryBytes: .max)
         XCTAssertEqual(simulator.inferenceIssue(for: small, workload: .text), .deviceUnavailable)
     }

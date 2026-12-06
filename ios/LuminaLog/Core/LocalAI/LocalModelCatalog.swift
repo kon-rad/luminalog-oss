@@ -73,6 +73,42 @@ struct LocalModelCatalog: Sendable {
             ],
             minimumTextMemoryBytes: 7_000_000_000,
             minimumVoiceMemoryBytes: 9_000_000_000
+        ),
+        .init(
+            id: "lfm2.5-2.6b-4bit",
+            title: "LFM2.5 2.6B",
+            repository: "mlx-community/LFM2.5-2.6B-4bit",
+            revision: "72a08228cf703cd7dc0187abf4edbbd8e935f864",
+            artifacts: [
+                .init(filename: "config.json", byteCount: 2_377,
+                      sha256: "183f59ddf55580609fbc271a2e4025317b4a48daec2c43a9db61d7a3985ba2e3"),
+                .init(filename: "tokenizer.json", byteCount: 17_905_598,
+                      sha256: "695be7802a0e4b8a81048f0ff5ebb7fc811a0ba5a6be63dbb24deb5a81096f41"),
+                .init(filename: "tokenizer_config.json", byteCount: 363,
+                      sha256: "11f1de897317b489dd09199284528382eeb17f566398b16e2039bb2266d26b09"),
+                .init(filename: "model.safetensors", byteCount: 1_517_625_850,
+                      sha256: "c60882ad5ae00906e17b6fe14d1a86d6f63d4e2e2782ea0dced24bb97bef9766")
+            ],
+            minimumTextMemoryBytes: 5_000_000_000,
+            minimumVoiceMemoryBytes: 7_000_000_000
+        ),
+        .init(
+            id: "smollm3-3b-4bit",
+            title: "SmolLM3 3B",
+            repository: "mlx-community/SmolLM3-3B-4bit",
+            revision: "d3a7e0594d6642dbcfb7d149bed8b0bdf49f95ce",
+            artifacts: [
+                .init(filename: "config.json", byteCount: 2_394,
+                      sha256: "6d0046fc9fc07c74601b25107b8ff96077dc9c63941492f2856743eabc2a3d99"),
+                .init(filename: "tokenizer.json", byteCount: 17_208_819,
+                      sha256: "7b6a500b662a34eb3f0374db856ba4ad7de4c81040571d78dc0d357238930005"),
+                .init(filename: "tokenizer_config.json", byteCount: 50_387,
+                      sha256: "59a64b39f05ee0acf7479bbccf99a44d9e481c1a4a494eb03838ae3c35eb29be"),
+                .init(filename: "model.safetensors", byteCount: 1_730_051_993,
+                      sha256: "d501e6193d7eb84e10d3c377007d1fc4b4b2fa08799dd10fa4f6a75033334a70")
+            ],
+            minimumTextMemoryBytes: 5_800_000_000,
+            minimumVoiceMemoryBytes: 8_000_000_000
         )
     ])
 
