@@ -198,31 +198,78 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
     }
 }
 
-struct PublicModelAssetDownloader: LocalModelAssetDownloading {
+final class PublicModelAssetDownloader: NSObject, LocalModelAssetDownloading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var active: ActiveDownload?
+
     func download(
         from url: URL, to file: URL, progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        let delegate = PublicAssetDownloadDelegate(progress: progress)
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
+        let identifier = "com.konradgnat.luminalog.model-download"
+        let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+        configuration.isDiscretionary = false
+        configuration.sessionSendsLaunchEvents = true
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
 
-        let (temporaryFile, response) = try await session.download(for: URLRequest(url: url), delegate: delegate)
-        defer { try? FileManager.default.removeItem(at: temporaryFile) }
-        try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw LocalModelError.downloadFailed
+        let delegate = PublicAssetDownloadDelegate(progress: progress)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task = session.downloadTask(with: URLRequest(url: url))
+                let active = ActiveDownload(session: session, task: task, file: file, continuation: continuation)
+                delegate.active = active
+                lock.lock()
+                self.active = active
+                lock.unlock()
+                task.resume()
+            }
+        } onCancel: {
+            self.lock.lock()
+            let task = self.active?.task
+            self.lock.unlock()
+            task?.cancel()
         }
-        try FileManager.default.moveItem(at: temporaryFile, to: file)
+    }
+
+    fileprivate final class ActiveDownload: @unchecked Sendable {
+        let session: URLSession
+        let task: URLSessionDownloadTask
+        let file: URL
+        let continuation: CheckedContinuation<Void, Error>
+        private let lock = NSLock()
+        private var didComplete = false
+
+        init(session: URLSession, task: URLSessionDownloadTask, file: URL,
+             continuation: CheckedContinuation<Void, Error>) {
+            self.session = session
+            self.task = task
+            self.file = file
+            self.continuation = continuation
+        }
+
+        func complete(_ result: Result<Void, Error>) -> Bool {
+            lock.lock()
+            guard !didComplete else {
+                lock.unlock()
+                return false
+            }
+            didComplete = true
+            lock.unlock()
+            switch result {
+            case .success: continuation.resume()
+            case .failure(let error): continuation.resume(throwing: error)
+            }
+            return true
+        }
     }
 }
 
-private final class PublicAssetDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+private final class PublicAssetDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let progress: @Sendable (Int64) -> Void
+    var active: PublicModelAssetDownloader.ActiveDownload?
 
     init(progress: @escaping @Sendable (Int64) -> Void) {
         self.progress = progress
@@ -262,6 +309,36 @@ private final class PublicAssetDownloadDelegate: NSObject, URLSessionDownloadDel
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
-        // The async download API hands the temporary file to its caller.
+        guard let active else { return }
+        do {
+            guard let response = downloadTask.response as? HTTPURLResponse,
+                  response.statusCode == 200 else {
+                throw LocalModelError.downloadFailed
+            }
+            try FileManager.default.removeItemIfPresent(at: active.file)
+            try FileManager.default.moveItem(at: location, to: active.file)
+            guard active.complete(.success(())) else { return }
+        } catch {
+            guard active.complete(.failure(error)) else { return }
+        }
+        active.session.finishTasksAndInvalidate()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didCompleteWithError error: Error?) {
+        guard let active, let error else { return }
+        let result: Result<Void, Error>
+        if (error as NSError).code == NSURLErrorCancelled {
+            result = .failure(CancellationError())
+        } else {
+            result = .failure(error)
+        }
+        if active.complete(result) { active.session.finishTasksAndInvalidate() }
+    }
+}
+
+private extension FileManager {
+    func removeItemIfPresent(at url: URL) throws {
+        if fileExists(atPath: url.path) { try removeItem(at: url) }
     }
 }

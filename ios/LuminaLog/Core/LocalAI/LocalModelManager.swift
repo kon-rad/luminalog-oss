@@ -52,6 +52,8 @@ final class LocalModelManager {
 
     var models: [LocalModelDescriptor] { catalog.models }
 
+    var deviceMemoryBytes: UInt64 { device.memoryBytes }
+
     func setAccount(_ id: String?) async {
         let nextAccount = id.flatMap { $0.isEmpty ? nil : $0 }
         guard nextAccount != targetAccountID else {
