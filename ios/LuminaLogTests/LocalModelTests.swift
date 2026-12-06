@@ -3,6 +3,37 @@ import XCTest
 @testable import LuminaLog
 
 final class LocalModelTests: XCTestCase {
+    func testRealDownloaderCompletesConsecutiveArtifacts() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let downloader = PublicModelAssetDownloader()
+        let model = try LocalModelCatalog.curated.model(id: "lfm2.5-2.6b-4bit")
+        for artifact in model.artifacts.prefix(2) {
+            let destination = directory.appendingPathComponent(artifact.filename)
+            try await downloader.download(from: model.assetURL(for: artifact), to: destination) { _ in }
+            XCTAssertEqual(try Data(contentsOf: destination).count, Int(artifact.byteCount))
+        }
+    }
+
+    func testRealDownloaderCancellationCompletes() async throws {
+        let downloader = PublicModelAssetDownloader()
+        let model = try LocalModelCatalog.curated.model(id: "lfm2.5-2.6b-4bit")
+        let artifact = try XCTUnwrap(model.artifacts.last)
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let task = Task {
+            try await downloader.download(from: model.assetURL(for: artifact), to: destination) { _ in }
+        }
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("A cancelled download must not succeed")
+        } catch is CancellationError {
+            // Cancellation must complete even if URLSession never calls its delegate.
+        }
+    }
+
     @MainActor
     func testSelectionDefaultsToHostedAndIsAccountScoped() async throws {
         let fixture = try ModelFixture()
