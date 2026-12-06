@@ -199,13 +199,12 @@ actor LocalModelAssetStore: LocalModelAssetProviding {
 }
 
 final class PublicModelAssetDownloader: NSObject, LocalModelAssetDownloading, @unchecked Sendable {
-    private let lock = NSLock()
-    private var active: ActiveDownload?
-
     func download(
         from url: URL, to file: URL, progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
-        let identifier = "com.konradgnat.luminalog.model-download"
+        // Invalidation is asynchronous. A subsequent artifact must not open
+        // another session with the identifier of a session still closing.
+        let identifier = "com.konradgnat.luminalog.model-download." + UUID().uuidString
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
         configuration.isDiscretionary = false
         configuration.sessionSendsLaunchEvents = true
@@ -216,21 +215,42 @@ final class PublicModelAssetDownloader: NSObject, LocalModelAssetDownloading, @u
 
         let delegate = PublicAssetDownloadDelegate(progress: progress)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        let cancellation = DownloadCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let task = session.downloadTask(with: URLRequest(url: url))
                 let active = ActiveDownload(session: session, task: task, file: file, continuation: continuation)
                 delegate.active = active
-                lock.lock()
-                self.active = active
-                lock.unlock()
-                task.resume()
+                if cancellation.register(active) { task.resume() }
             }
         } onCancel: {
-            self.lock.lock()
-            let task = self.active?.task
-            self.lock.unlock()
-            task?.cancel()
+            cancellation.cancel()
+        }
+    }
+
+    private final class DownloadCancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var active: ActiveDownload?
+        private var cancelled = false
+
+        func register(_ active: ActiveDownload) -> Bool {
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                active.cancel()
+                return false
+            }
+            self.active = active
+            lock.unlock()
+            return true
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let active = self.active
+            lock.unlock()
+            active?.cancel()
         }
     }
 
@@ -263,6 +283,11 @@ final class PublicModelAssetDownloader: NSObject, LocalModelAssetDownloading, @u
             case .failure(let error): continuation.resume(throwing: error)
             }
             return true
+        }
+
+        func cancel() {
+            task.cancel()
+            if complete(.failure(CancellationError())) { session.invalidateAndCancel() }
         }
     }
 }
