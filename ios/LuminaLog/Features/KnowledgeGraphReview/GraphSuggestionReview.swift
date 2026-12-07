@@ -42,6 +42,8 @@ struct GraphReviewIdentity: Equatable {
     let candidateRevision: String
     /// Changes on source permission or owner-session invalidation.
     let permissionRevision: String
+    /// Optional for decoding legacy in-memory fixtures; absent cannot authorize use.
+    var sourceGeneration: Int64? = nil
 }
 
 struct GraphReviewSnapshot {
@@ -181,13 +183,14 @@ final class GraphSuggestionReviewModel: ObservableObject {
               value.identity.sourceID == value.source.sourceID,
               value.identity.sourceRevision == value.source.revision,
               value.identity.sourceDigest == value.source.sourceDigest,
+              value.identity.sourceGeneration == value.source.sourceGeneration,
               Set(value.acceptedEntities.map(\.id)).count == value.acceptedEntities.count else {
             throw GraphReviewError.invalidSnapshot
         }
         try GraphCandidateValidator.validate(value.record, against: value.source)
         if let dated = value.datedSource {
             guard dated.sourceID == value.identity.sourceID, dated.digest == value.identity.sourceDigest,
-                  dated.passages.map(\.text) == value.source.userPassages else { throw GraphReviewError.invalidSnapshot }
+                  dated.generation == value.source.sourceGeneration, dated.passages.map(\.text) == value.source.userPassages else { throw GraphReviewError.invalidSnapshot }
         }
     }
 

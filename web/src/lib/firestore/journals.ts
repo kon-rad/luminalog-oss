@@ -12,6 +12,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  increment,
   onSnapshot,
   orderBy,
   query,
@@ -101,6 +102,7 @@ export const createTextEntry = async (
     await updateDoc(ref, {
       title: await encryptField(dek, input.title, AAD.journalsTitle),
       content: await encryptField(dek, input.content, AAD.journalsContent),
+      graphSourceGeneration: increment(1),
       wordCount: wordCount(input.content),
       updatedAt: serverTimestamp(),
     })
@@ -121,7 +123,7 @@ export const createTextEntry = async (
     dek,
   )
 
-  await setDoc(ref, map)
+  await setDoc(ref, { ...map, graphSourceGeneration: increment(1) }, { merge: true })
   fireIndex(journalId, input.content)
   return journalId
 }
@@ -197,6 +199,7 @@ export const updateContent = async (
   const dek = await requireDEK()
   await updateDoc(doc(db, COLLECTION, id), {
     content: await encryptField(dek, content, AAD.journalsContent),
+    graphSourceGeneration: increment(1),
     wordCount: wordCount(content),
     contentEditedAt: Timestamp.fromDate(contentEditedAt ?? new Date()),
     updatedAt: serverTimestamp(),
@@ -239,6 +242,7 @@ export const applyEntryEdit = async (
   const patch: Record<string, unknown> = {
     title: await encryptField(dek, title, AAD.journalsTitle),
     content: await encryptField(dek, content, AAD.journalsContent),
+    graphSourceGeneration: increment(1),
     wordCount: wordCount(content),
     updatedAt: serverTimestamp(),
     editHistory: arrayUnion({ editedAt: Timestamp.now(), fields: editFields }),

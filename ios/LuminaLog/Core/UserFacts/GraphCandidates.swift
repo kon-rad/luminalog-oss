@@ -38,6 +38,8 @@ struct GraphCandidateRecord: Codable, Equatable, Sendable {
     let sourceDigest: String
     let mentions: [Mention]
     let relationships: [Relationship]
+    /// Missing on pre-fence records, which remain decodable but unavailable.
+    var sourceGeneration: Int64? = nil
 }
 
 /// Passages come from a currently readable source, not from the model. For a
@@ -49,6 +51,7 @@ struct GraphCandidateSource: Sendable {
     let revision: Int64
     let sourceDigest: String
     let userPassages: [String]
+    let sourceGeneration: Int64
 }
 
 enum GraphCandidateError: Error, Equatable {
@@ -68,6 +71,8 @@ enum GraphCandidateValidator {
         guard record.version == 1, record.sourceID == source.sourceID,
               record.sourceRevision == source.revision, source.revision >= 0,
               record.sourceDigest == source.sourceDigest, isDigest(source.sourceDigest),
+              source.sourceGeneration > 0, source.sourceGeneration <= 9_007_199_254_740_991,
+              record.sourceGeneration == source.sourceGeneration,
               isCanonicalSource(source.sourceID) else { throw GraphCandidateError.invalidSource }
         guard record.mentions.count <= 24, record.relationships.count <= 24,
               source.userPassages.count <= 256,
@@ -115,7 +120,7 @@ enum GraphCandidateValidator {
         digest.utf8.count == 64 && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
-    private static func isLocalID(_ id: String) -> Bool {
+    static func isLocalID(_ id: String) -> Bool {
         guard !id.isEmpty, id.utf8.count <= 64 else { return false }
         return id.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }
     }

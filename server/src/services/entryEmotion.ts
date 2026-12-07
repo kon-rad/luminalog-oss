@@ -2,6 +2,7 @@
 // Best-effort + idempotent: never throws into the caller; skips if already scored.
 import { db } from '../middleware/firebaseAuth'
 import { scoreText, scoreAudio, topN } from './humeService'
+import admin from 'firebase-admin'
 
 export interface ScoreEntryArgs {
   uid: string
@@ -44,6 +45,9 @@ export async function scoreEntryEmotion(args: ScoreEntryArgs): Promise<void> {
     const source = text && audio ? 'text+audio' : text ? 'text' : 'audio'
 
     await db.collection('journals').doc(args.journalId).update({
+      // Rotate on metadata writes too, so future consumers conservatively
+      // invalidate observations when the source document changes.
+      graphSourceGeneration: admin.firestore.FieldValue.increment(1),
       emotion: {
         source,
         scores,

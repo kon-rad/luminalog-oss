@@ -18,9 +18,17 @@ struct GraphOwnerEvidence: Codable, Equatable, Sendable {
     let sourceDigest: String
     let assertionID: String
     let excerpt: String
+    /// Absent only on legacy records, which cannot authorize graph use.
+    var sourceGeneration: Int64? = nil
     /// Optional v2 identity; absent on legacy evidence.
     var recordedPassageID: String? = nil
     var recordedPassageDigest: String? = nil
+
+    func validateSourceGeneration(_ source: GraphEvidenceSource) throws {
+        guard let sourceGeneration, sourceGeneration > 0, source.generation == sourceGeneration else {
+            throw GraphEvidenceError.sourceChanged
+        }
+    }
 
     func recordedDate(in source: GraphEvidenceSource) throws -> Date? {
         guard let id = recordedPassageID, let digest = recordedPassageDigest else { return nil }
@@ -49,6 +57,7 @@ struct GraphOwnerNote: Codable, Equatable, Sendable {
 /// Mention IDs refer only to the selected candidate record, not owner IDs.
 struct GraphJournalRelationshipSelection: Sendable {
     let sourceID: String
+    let sourceGeneration: Int64
     let candidateRevision: Int64
     let subjectID: String
     let objectID: String
@@ -59,6 +68,7 @@ struct GraphJournalRelationshipSelection: Sendable {
 struct GraphJournalMentionSelection: Sendable {
     let sourceID: String
     let sourceDigest: String
+    let sourceGeneration: Int64
     let candidateRevision: Int64
     let mentionID: String
     let ownerIdentityID: UUID
@@ -174,9 +184,9 @@ final class GraphOwnerRepository {
         return value
     }
 
-    private struct CandidateTombstone: Decodable { let sourceDigest: String }
+    private struct CandidateTombstone: Decodable { let sourceDigest: String; let sourceGeneration: Int64? }
 
-    private nonisolated static func journalCandidate(sourceID: String, sourceDigest: String, revision: Int64,
+    private nonisolated static func journalCandidate(sourceID: String, sourceDigest: String, sourceGeneration: Int64, revision: Int64,
         transaction: Transaction, db: Firestore, uid: String, key: SymmetricKey, cipher: FieldCipher
     ) throws -> (id: String, record: GraphCandidateRecord) {
         let reference = try GraphEvidenceReference(sourceID)
@@ -191,11 +201,11 @@ final class GraphOwnerRepository {
         }
         let source = try GraphEvidenceDecoding.journal(sourceID: sourceID, documentID: reference.documentID,
                                                        data: journalData, ownerID: uid, cipher: cipher)
-        guard source.digest == sourceDigest else { throw GraphOwnerRepositoryError.staleSnapshot }
+        guard source.digest == sourceDigest, source.generation == sourceGeneration else { throw GraphOwnerRepositoryError.staleSnapshot }
         let sourceKey = GraphCandidateRepository.sourceKey(sourceID, uid: uid, key: key)
         let candidateID = GraphCandidateRepository.recordKey(sourceKey, revision: revision,
-            sourceDigest: sourceDigest, uid: uid, key: key)
-        let tombstoneID = GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: sourceDigest, uid: uid, key: key)
+            sourceDigest: sourceDigest, sourceGeneration: sourceGeneration, uid: uid, key: key)
+        let tombstoneID = GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: sourceDigest, sourceGeneration: sourceGeneration, uid: uid, key: key)
         let root = db.collection("userFacts").document(uid)
         let tombstone = try transaction.getDocument(root.collection("graphCandidateTombstones").document(tombstoneID))
         try requireConfirmedMetadata(isFromCache: tombstone.metadata.isFromCache,
@@ -204,7 +214,7 @@ final class GraphOwnerRepository {
             let json = try cipher.opened(tombstone.data()?["payload"],
                 GraphCandidateRepository.context(uid, tombstoneID, kind: "tombstone"))
             let marker = try JSONDecoder().decode(CandidateTombstone.self, from: Data(json.utf8))
-            guard marker.sourceDigest == sourceDigest else { throw GraphCandidateError.malformedRecord }
+            guard marker.sourceDigest == sourceDigest, marker.sourceGeneration == sourceGeneration else { throw GraphCandidateError.malformedRecord }
             throw GraphCandidateError.sourceDeleted
         }
         let candidate = try transaction.getDocument(root.collection("graphCandidates").document(candidateID))
@@ -216,7 +226,7 @@ final class GraphOwnerRepository {
         let json = try cipher.opened(data["payload"], GraphCandidateRepository.context(uid, candidateID, kind: "record"))
         let record = try JSONDecoder().decode(GraphCandidateRecord.self, from: Data(json.utf8))
         try GraphCandidateValidator.validate(record, against: GraphCandidateSource(sourceID: sourceID,
-            revision: revision, sourceDigest: sourceDigest, userPassages: source.passages.map(\.text)))
+            revision: revision, sourceDigest: sourceDigest, userPassages: source.passages.map(\.text), sourceGeneration: sourceGeneration))
         return (candidateID, record)
     }
 
@@ -240,7 +250,7 @@ final class GraphOwnerRepository {
         let uid = current.uid, key = current.key, cipher = current.cipher, firestore = db
         let sourceKey = GraphCandidateRepository.sourceKey(selection.sourceID, uid: uid, key: key)
         let candidateID = GraphCandidateRepository.recordKey(sourceKey, revision: selection.candidateRevision,
-            sourceDigest: selection.sourceDigest, uid: uid, key: key)
+            sourceDigest: selection.sourceDigest, sourceGeneration: selection.sourceGeneration, uid: uid, key: key)
         let decisionID = GraphCandidateRepository.decisionKey("mention", parts: [candidateID, selection.mentionID], uid: uid, key: key)
         let root = firestore.collection("userFacts").document(uid)
         let decisionRef = root.collection("graphOwnerMentionDecisions").document(decisionID)
@@ -248,7 +258,7 @@ final class GraphOwnerRepository {
         try check(current)
         _ = try await firestore.runTransaction { transaction, errorPointer -> Any? in
             do {
-                let candidate = try Self.journalCandidate(sourceID: selection.sourceID, sourceDigest: selection.sourceDigest,
+                let candidate = try Self.journalCandidate(sourceID: selection.sourceID, sourceDigest: selection.sourceDigest, sourceGeneration: selection.sourceGeneration,
                     revision: selection.candidateRevision, transaction: transaction, db: firestore, uid: uid, key: key, cipher: cipher)
                 guard candidate.id == candidateID,
                       let mention = candidate.record.mentions.first(where: { $0.id == selection.mentionID }) else {
@@ -315,7 +325,7 @@ final class GraphOwnerRepository {
         let uid = current.uid, key = current.key, cipher = current.cipher, firestore = db
         let sourceKey = GraphCandidateRepository.sourceKey(selection.sourceID, uid: uid, key: key)
         let candidateID = GraphCandidateRepository.recordKey(sourceKey, revision: selection.candidateRevision,
-            sourceDigest: selection.sourceDigest, uid: uid, key: key)
+            sourceDigest: selection.sourceDigest, sourceGeneration: selection.sourceGeneration, uid: uid, key: key)
         let decisionID = GraphCandidateRepository.decisionKey("mention", parts: [candidateID, selection.mentionID], uid: uid, key: key)
         let root = firestore.collection("userFacts").document(uid)
         let identityRef = root.collection("graphOwnerIdentities").document(Self.id(identity.id))
@@ -323,7 +333,7 @@ final class GraphOwnerRepository {
         try check(current)
         _ = try await firestore.runTransaction { transaction, errorPointer -> Any? in
             do {
-                let candidate = try Self.journalCandidate(sourceID: selection.sourceID, sourceDigest: selection.sourceDigest,
+                let candidate = try Self.journalCandidate(sourceID: selection.sourceID, sourceDigest: selection.sourceDigest, sourceGeneration: selection.sourceGeneration,
                     revision: selection.candidateRevision, transaction: transaction, db: firestore, uid: uid, key: key, cipher: cipher)
                 guard candidate.id == candidateID,
                       let mention = candidate.record.mentions.first(where: { $0.id == selection.mentionID }),
@@ -372,7 +382,7 @@ final class GraphOwnerRepository {
         transaction: Transaction, db: Firestore, uid: String, key: SymmetricKey, cipher: FieldCipher
     ) throws -> (DocumentReference, [String: Any]?) {
         let selected = try GraphEvidenceReference(selection.sourceID)
-        guard selected.kind == .journal, selection.candidateRevision >= 0,
+        guard selected.kind == .journal, selection.sourceGeneration > 0, selection.candidateRevision >= 0,
               relation.predicate == selection.predicate,
               relation.evidence.contains(where: { $0.sourceID == selection.sourceID && $0.excerpt == selection.excerpt }) else {
             throw GraphOwnerRepositoryError.invalidRecord
@@ -391,7 +401,8 @@ final class GraphOwnerRepository {
             }
             let source = try GraphEvidenceDecoding.journal(sourceID: evidence.sourceID,
                 documentID: reference.documentID, data: data, ownerID: uid, cipher: cipher)
-            guard source.digest == evidence.sourceDigest, source.containsUserExcerpt(evidence.excerpt) else {
+            guard source.digest == evidence.sourceDigest, source.generation == evidence.sourceGeneration,
+                  source.containsUserExcerpt(evidence.excerpt) else {
                 throw GraphOwnerRepositoryError.staleSnapshot
             }
             _ = try evidence.recordedDate(in: source)
@@ -405,7 +416,7 @@ final class GraphOwnerRepository {
             sources[evidence.sourceID] = source
         }
         guard let selectedSource = sources[selection.sourceID] else { throw GraphOwnerRepositoryError.invalidRecord }
-        let candidate = try journalCandidate(sourceID: selection.sourceID, sourceDigest: selectedSource.digest,
+        let candidate = try journalCandidate(sourceID: selection.sourceID, sourceDigest: selectedSource.digest, sourceGeneration: selection.sourceGeneration,
             revision: selection.candidateRevision, transaction: transaction, db: db, uid: uid, key: key, cipher: cipher)
         let record = candidate.record
         guard record.relationships.contains(where: {
@@ -833,6 +844,7 @@ final class GraphOwnerRepository {
               evidence.sourceID.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
               evidence.sourceDigest.utf8.count == 64,
               evidence.sourceDigest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let generation = evidence.sourceGeneration, generation > 0, generation <= 9_007_199_254_740_991,
               !evidence.assertionID.isEmpty, evidence.assertionID.utf8.count <= 200,
               !evidence.assertionID.contains("/"),
               evidence.assertionID.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),

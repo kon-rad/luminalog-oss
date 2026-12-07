@@ -204,7 +204,9 @@ final class FirestoreJournalRepository: JournalRepository {
         // just generated (and force a wasteful re-generation). Merging preserves
         // fields the writer doesn't include; genuine field removals go through the
         // scoped `updateData`/`delete` paths, never `save`.
-        try await journals.document(entry.id).setData(try entry.firestoreData(cipher: cipher), merge: true)
+        var data = try entry.firestoreData(cipher: cipher)
+        data["graphSourceGeneration"] = FieldValue.increment(Int64(1))
+        try await journals.document(entry.id).setData(data, merge: true)
     }
 
     func updateAIFields(
@@ -271,6 +273,7 @@ final class FirestoreJournalRepository: JournalRepository {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
         var payload: [String: Any] = [
             "content": try cipher.sealed(content, "journals.content"),
+            "graphSourceGeneration": FieldValue.increment(Int64(1)),
             "wordCount": wordCount,
             "contentEditedAt": Timestamp(date: contentEditedAt),
             "updatedAt": FieldValue.serverTimestamp(),
@@ -301,6 +304,7 @@ final class FirestoreJournalRepository: JournalRepository {
         var payload: [String: Any] = [
             "title": try cipher.sealed(title, "journals.title"),
             "content": try cipher.sealed(content, "journals.content"),
+            "graphSourceGeneration": FieldValue.increment(Int64(1)),
             "wordCount": wordCount,
             "updatedAt": FieldValue.serverTimestamp(),
             "editHistory": FieldValue.arrayUnion([edit.firestoreData]),

@@ -1,4 +1,4 @@
-import { collection, getDoc, getDocFromServer, getDocs, where, orderBy, limit, query, doc, Timestamp, getDocsFromServer, runTransaction } from 'firebase/firestore'
+import { collection, getDoc, getDocFromServer, getDocs, where, orderBy, limit, query, doc, Timestamp, getDocsFromServer, runTransaction, increment } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { encryptField, openField, openFieldSafe } from '@/lib/crypto/envelope'
@@ -235,6 +235,6 @@ export async function saveMessage(chat: Chat, key: CryptoKey | null, id: string,
     if (id === 'opening' && !stored.data().createdAt?.isEqual(previous)) return
     const createdAt = Timestamp.fromMillis(Math.max(Date.now(), (previous?.toMillis() ?? 0) + 1))
     transaction.set(ref, { text: sealed, role, createdAt })
-    transaction.update(parent, { lastMessageAt: createdAt })
+    transaction.update(parent, { lastMessageAt: createdAt, graphSourceGeneration: increment(1) })
   })
 }

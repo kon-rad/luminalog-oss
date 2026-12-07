@@ -2,6 +2,7 @@
 // validation → process.exit) and every heavy collaborator pulled in by
 // vapi.ts so importing the route has no side effects.
 import { vi, describe, it, expect, beforeEach } from 'vitest'
+import admin from 'firebase-admin'
 
 vi.mock('../config', () => ({
   config: {
@@ -321,6 +322,7 @@ describe('vapi webhook — recording staging', () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ pendingRecordingKey: 'users/user-1/voice-staging/call_1.wav', recordingDurationSeconds: 42 }),
     )
+    expect(update.mock.calls[0][0].graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(res.body).toEqual({ ok: true })
   })
 
@@ -373,6 +375,7 @@ describe('recording-finalize handler', () => {
     const res = mockRes()
     await recordingFinalizeHandler(req, res, db)
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ recordingPath: 'users/user-1/voice/c.wav' }))
+    expect(update.mock.calls[0][0].graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ pendingRecordingKey: expect.anything() }))
     expect(deleteStaging).toHaveBeenCalledWith('users/user-1/voice-staging/c.wav')
     expect(res.body).toEqual({ ok: true })

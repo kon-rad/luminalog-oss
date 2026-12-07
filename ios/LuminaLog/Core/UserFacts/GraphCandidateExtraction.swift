@@ -27,12 +27,13 @@ final class GraphCandidateExtraction {
               (try GraphEvidenceReference(episode.id)).kind == .journal else { throw GraphCandidateError.invalidSource }
         let verified = try await read(episode.id)
         try validate()
-        guard verified.sourceID == episode.id, verified.passages.count == 1,
+        guard let generation = verified.generation, generation > 0, generation <= 9_007_199_254_740_991,
+              verified.sourceID == episode.id, verified.passages.count == 1,
               let body = verified.passages.first, body.id == "body", body.text.utf8.count <= 64_000 else {
             throw GraphCandidateError.invalidSource
         }
         let source = GraphCandidateSource(sourceID: episode.id, revision: Self.extractionVersion,
-                                          sourceDigest: verified.digest, userPassages: [body.text])
+                                          sourceDigest: verified.digest, userPassages: [body.text], sourceGeneration: generation)
         if try await load(source, validate) != nil { try validate(); return false }
         try validate()
         let formatter = ISO8601DateFormatter()
@@ -46,8 +47,13 @@ final class GraphCandidateExtraction {
         let response = try await extractor.extractUserFacts(request)
         try validate()
         guard let records = response.graphCandidates, records.count <= 1 else { throw GraphCandidateError.malformedRecord }
-        let candidate = records.first ?? GraphCandidateRecord(version: 1, sourceID: episode.id,
-            sourceRevision: Self.extractionVersion, sourceDigest: verified.digest, mentions: [], relationships: [])
+        // The server extracts suggestions but does not attest source generation.
+        // Bind the locally verified generation, never model-supplied metadata.
+        let output = records.first
+        let candidate = GraphCandidateRecord(version: output?.version ?? 1, sourceID: output?.sourceID ?? episode.id,
+            sourceRevision: output?.sourceRevision ?? Self.extractionVersion,
+            sourceDigest: output?.sourceDigest ?? verified.digest, mentions: output?.mentions ?? [],
+            relationships: output?.relationships ?? [], sourceGeneration: generation)
         try GraphCandidateValidator.validate(candidate, against: source)
         try await save(candidate, source, validate)
         try validate()

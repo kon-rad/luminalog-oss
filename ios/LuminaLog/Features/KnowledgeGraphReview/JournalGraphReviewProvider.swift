@@ -84,15 +84,16 @@ final class JournalGraphReviewProvider: GraphSuggestionReviewProvider {
         let listing = try await candidates.confirmedListing(observation: candidateObservation)
         guard listing.locators.contains(locator) else { throw GraphCandidateError.unavailable }
         let source = try await evidence.readCurrent(sourceID: locator.sourceID)
-        guard source.digest == locator.sourceDigest else { throw GraphEvidenceError.sourceChanged }
+        guard source.digest == locator.sourceDigest, source.generation == locator.sourceGeneration else { throw GraphEvidenceError.sourceChanged }
         let candidateSource = GraphCandidateSource(sourceID: source.sourceID, revision: locator.revision,
-            sourceDigest: source.digest, userPassages: source.passages.map(\.text))
+            sourceDigest: source.digest, userPassages: source.passages.map(\.text), sourceGeneration: locator.sourceGeneration)
         let record = try await candidates.load(source: candidateSource) { try self.checkScope() }
         guard let record else { throw GraphCandidateError.unavailable }
         let owner = try await owners.confirmedSnapshot(observation: ownerObservation)
         let citing = try await facts.capture(sourceID: source.sourceID)
         let identity = GraphReviewIdentity(scope: scope, sourceID: source.sourceID, sourceRevision: locator.revision,
-            sourceDigest: source.digest, candidateRevision: String(listing.epoch), permissionRevision: UUID().uuidString)
+            sourceDigest: source.digest, candidateRevision: String(listing.epoch), permissionRevision: UUID().uuidString,
+            sourceGeneration: locator.sourceGeneration)
         let entities = owner.identities.compactMap { entry -> GraphReviewAcceptedEntity? in
             guard let value = entry.value else { return nil }
             return .init(id: value.id, name: value.name, kind: value.kind.rawValue, context: nil)
@@ -133,7 +134,7 @@ final class JournalGraphReviewProvider: GraphSuggestionReviewProvider {
                   value.kind.rawValue == mention.kind.rawValue else { throw GraphReviewError.staleSelection }
             id = selected; revision = entry.revision
         }
-        let selection = GraphJournalMentionSelection(sourceID: locator.sourceID, sourceDigest: locator.sourceDigest,
+        let selection = GraphJournalMentionSelection(sourceID: locator.sourceID, sourceDigest: locator.sourceDigest, sourceGeneration: locator.sourceGeneration,
             candidateRevision: locator.revision, mentionID: mentionID, ownerIdentityID: id, ownerIdentityRevision: revision)
         switch choice {
         case .createNew:
@@ -156,11 +157,11 @@ final class JournalGraphReviewProvider: GraphSuggestionReviewProvider {
             throw GraphReviewError.staleSelection
         }
         let citation = GraphOwnerEvidence(sourceID: locator.sourceID, sourceDigest: locator.sourceDigest,
-            assertionID: assertionID, excerpt: candidate.excerpt, recordedPassageID: recordedPassage?.id,
+            assertionID: assertionID, excerpt: candidate.excerpt, sourceGeneration: locator.sourceGeneration, recordedPassageID: recordedPassage?.id,
             recordedPassageDigest: recordedPassage?.digest)
         let relation = GraphOwnerRelationship(id: UUID(), subjectID: subjectID, subjectRevision: subject.revision,
             predicate: candidate.predicate, objectID: objectID, objectRevision: object.revision, evidence: [citation])
-        let selection = GraphJournalRelationshipSelection(sourceID: locator.sourceID, candidateRevision: locator.revision,
+        let selection = GraphJournalRelationshipSelection(sourceID: locator.sourceID, sourceGeneration: locator.sourceGeneration, candidateRevision: locator.revision,
             subjectID: candidate.subjectID, objectID: candidate.objectID, predicate: candidate.predicate, excerpt: candidate.excerpt)
         _ = try await owners.saveRelationship(relation, expectedRevision: nil, journalSelection: selection) { _ in
             _ = try await self.resolver.resolve(citation)

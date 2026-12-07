@@ -14,6 +14,9 @@ struct GraphEvidencePassage: Equatable, Sendable {
 struct GraphEvidenceSource: Equatable, Sendable {
     let sourceID: String
     let digest: String
+    /// Nil only for locally constructed fixtures and untrusted inputs. Server
+    /// graph reads require a positive monotonic source generation.
+    let generation: Int64?
     let passages: [GraphEvidencePassage]
 
     /// Two independent authoritative reads must agree before their content is
@@ -21,7 +24,8 @@ struct GraphEvidenceSource: Equatable, Sendable {
     static func matching(_ first: GraphEvidenceSource, _ second: GraphEvidenceSource,
                          sourceID: String) throws -> GraphEvidenceSource {
         guard first.sourceID == sourceID, second.sourceID == sourceID,
-              first.digest == second.digest, first.passages == second.passages else {
+              first.digest == second.digest, first.generation == second.generation,
+              first.passages == second.passages else {
             throw GraphEvidenceError.sourceChanged
         }
         return second
@@ -52,7 +56,7 @@ struct GraphEvidenceSource: Equatable, Sendable {
         return passages.contains { $0.text.contains(excerpt) }
     }
 
-    static func make(sourceID: String, passages: [GraphEvidencePassage]) throws -> GraphEvidenceSource {
+    static func make(sourceID: String, passages: [GraphEvidencePassage], generation: Int64? = nil) throws -> GraphEvidenceSource {
         _ = try GraphEvidenceReference(sourceID)
         guard !passages.isEmpty, passages.count <= 4_096,
               Set(passages.map(\.id)).count == passages.count,
@@ -79,7 +83,7 @@ struct GraphEvidenceSource: Equatable, Sendable {
         appendLength(passages.count)
         for passage in passages { appendString(passage.id); appendString(passage.text) }
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        return GraphEvidenceSource(sourceID: sourceID, digest: digest, passages: passages)
+        return GraphEvidenceSource(sourceID: sourceID, digest: digest, generation: generation, passages: passages)
     }
 }
 

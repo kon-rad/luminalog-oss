@@ -767,7 +767,7 @@ export async function webhookHandler(req: Request, res: Response, database = db)
         // (private storage), so staging downloads by callId instead.
         const key = await stageRecording(uid, parsed.callId)
         if (key) {
-          const update: Record<string, unknown> = { pendingRecordingKey: key }
+          const update: Record<string, unknown> = { pendingRecordingKey: key, graphSourceGeneration: admin.firestore.FieldValue.increment(1) }
           if (parsed.durationSeconds != null) update.recordingDurationSeconds = parsed.durationSeconds
           await database.collection('chats').doc(parsed.chatId).update(update)
         }
@@ -801,6 +801,7 @@ export async function recordingFinalizeHandler(req: Request, res: Response, data
   await ref.update({
     recordingPath,
     pendingRecordingKey: admin.firestore.FieldValue.delete(),
+    graphSourceGeneration: admin.firestore.FieldValue.increment(1),
   })
   if (stagingPath) {
     try { await deleteStaging(stagingPath) } catch (err) { console.error('[vapi/recording-finalize] staging delete failed', err) }

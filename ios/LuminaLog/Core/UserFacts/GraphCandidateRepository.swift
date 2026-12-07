@@ -26,6 +26,7 @@ final class GraphCandidateRepository {
 
     private struct Tombstone: Codable {
         let sourceDigest: String
+        let sourceGeneration: Int64
     }
 
     private func session() throws -> Session {
@@ -63,21 +64,81 @@ final class GraphCandidateRepository {
         Self.sourceKey(sourceID, uid: session.uid, key: session.key)
     }
 
-    private func recordKey(_ sourceKey: String, revision: Int64, sourceDigest: String, session: Session) -> String {
-        Self.recordKey(sourceKey, revision: revision, sourceDigest: sourceDigest, uid: session.uid, key: session.key)
+    private func recordKey(_ sourceKey: String, revision: Int64, sourceDigest: String, sourceGeneration: Int64, session: Session) -> String {
+        Self.recordKey(sourceKey, revision: revision, sourceDigest: sourceDigest, sourceGeneration: sourceGeneration, uid: session.uid, key: session.key)
     }
 
     nonisolated static func sourceKey(_ sourceID: String, uid: String, key: SymmetricKey) -> String {
         opaque("graphCandidates.source.v1|\(uid)|\(sourceID)", uid: uid, key: key)
     }
 
-    nonisolated static func recordKey(_ sourceKey: String, revision: Int64, sourceDigest: String,
+    nonisolated static func recordKey(_ sourceKey: String, revision: Int64, sourceDigest: String, sourceGeneration: Int64,
                                        uid: String, key: SymmetricKey) -> String {
+        opaque("graphCandidates.record.v3|\(sourceKey)|\(revision)|\(sourceDigest)|\(sourceGeneration)", uid: uid, key: key)
+    }
+
+    /// Addressing used before candidates bound a source generation. These
+    /// records can be authenticated for safe omission, never promoted.
+    nonisolated static func legacyRecordKey(_ sourceKey: String, revision: Int64, sourceDigest: String,
+                                             uid: String, key: SymmetricKey) -> String {
         opaque("graphCandidates.record.v2|\(sourceKey)|\(revision)|\(sourceDigest)", uid: uid, key: key)
     }
 
-    nonisolated static func tombstoneKey(_ sourceKey: String, sourceDigest: String, uid: String, key: SymmetricKey) -> String {
-        opaque("graphCandidates.tombstone.v2|\(sourceKey)|\(sourceDigest)", uid: uid, key: key)
+    nonisolated static func indexLocator(_ record: GraphCandidateRecord, documentID: String,
+                                         storedSourceKey: String?, uid: String,
+                                         key: SymmetricKey) throws -> GraphCandidateLocator? {
+        guard GraphCandidateValidator.isCanonicalSource(record.sourceID), record.sourceRevision >= 0,
+              GraphCandidateValidator.isDigest(record.sourceDigest), record.version == 1 else {
+            throw GraphCandidateError.malformedRecord
+        }
+        let sourceKey = Self.sourceKey(record.sourceID, uid: uid, key: key)
+        guard storedSourceKey == sourceKey else { throw GraphCandidateError.malformedRecord }
+        let generation = record.sourceGeneration
+        if let generation {
+            guard generation > 0, generation <= 9_007_199_254_740_991,
+                  documentID == Self.recordKey(sourceKey, revision: record.sourceRevision, sourceDigest: record.sourceDigest,
+                                               sourceGeneration: generation, uid: uid, key: key) else {
+                throw GraphCandidateError.malformedRecord
+            }
+        } else {
+            guard documentID == Self.legacyRecordKey(sourceKey, revision: record.sourceRevision,
+                                                      sourceDigest: record.sourceDigest, uid: uid, key: key) else {
+                throw GraphCandidateError.malformedRecord
+            }
+        }
+        // Structural validation only. Source attribution requires a later
+        // transactionally verified load. Do not concatenate excerpts: valid
+        // overlapping Unicode excerpts can exceed the source's byte budget.
+        guard record.mentions.count <= 24, record.relationships.count <= 24 else {
+            throw GraphCandidateError.malformedRecord
+        }
+        func validExcerpt(_ excerpt: String) -> Bool {
+            !excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && excerpt.count <= 500
+        }
+        var mentions: [String: GraphCandidateRecord.Mention] = [:]
+        for mention in record.mentions {
+            guard GraphCandidateValidator.isLocalID(mention.id), mentions[mention.id] == nil,
+                  !mention.surface.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  mention.surface.count <= 120, validExcerpt(mention.excerpt),
+                  mention.excerpt.contains(mention.surface) else { throw GraphCandidateError.malformedRecord }
+            mentions[mention.id] = mention
+        }
+        for relation in record.relationships {
+            guard let subject = mentions[relation.subjectID], let object = mentions[relation.objectID],
+                  relation.subjectID != relation.objectID,
+                  !relation.predicate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  relation.predicate.count <= 80, validExcerpt(relation.excerpt),
+                  relation.excerpt.contains(subject.surface), relation.excerpt.contains(object.surface) else {
+                throw GraphCandidateError.malformedRecord
+            }
+        }
+        guard let generation, !record.mentions.isEmpty else { return nil }
+        return GraphCandidateLocator(sourceID: record.sourceID, sourceDigest: record.sourceDigest,
+                                     revision: record.sourceRevision, sourceGeneration: generation)
+    }
+
+    nonisolated static func tombstoneKey(_ sourceKey: String, sourceDigest: String, sourceGeneration: Int64, uid: String, key: SymmetricKey) -> String {
+        opaque("graphCandidates.tombstone.v3|\(sourceKey)|\(sourceDigest)|\(sourceGeneration)", uid: uid, key: key)
     }
 
     /// Length-prefix every component so arbitrary predicates/excerpts cannot
@@ -150,8 +211,8 @@ final class GraphCandidateRepository {
         try validateSource()
         try GraphCandidateValidator.validate(record, against: source)
         let sourceKey = sourceKey(source.sourceID, session: session)
-        let id = recordKey(sourceKey, revision: source.revision, sourceDigest: source.sourceDigest, session: session)
-        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, uid: session.uid, key: session.key)
+        let id = recordKey(sourceKey, revision: source.revision, sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration, session: session)
+        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration, uid: session.uid, key: session.key)
         let records = base(session.uid).collection("graphCandidates")
         let candidateRef = records.document(id)
         let tombstoneRef = base(session.uid).collection("graphCandidateTombstones").document(tombstoneID)
@@ -166,16 +227,16 @@ final class GraphCandidateRepository {
             do {
                 let current = try Self.currentJournal(source.sourceID, transaction: transaction,
                                                       db: firestore, uid: uid, cipher: cipher)
-                guard current.digest == source.sourceDigest else { throw GraphCandidateError.invalidSource }
+                guard current.digest == source.sourceDigest, current.generation == source.sourceGeneration else { throw GraphCandidateError.invalidSource }
                 try GraphCandidateValidator.validate(record, against: GraphCandidateSource(sourceID: source.sourceID,
-                    revision: source.revision, sourceDigest: current.digest, userPassages: current.passages.map(\.text)))
+                    revision: source.revision, sourceDigest: current.digest, userPassages: current.passages.map(\.text), sourceGeneration: source.sourceGeneration))
                 let tombstone = try transaction.getDocument(tombstoneRef)
                 try Self.requireConfirmedMetadata(isFromCache: tombstone.metadata.isFromCache,
                                                   hasPendingWrites: tombstone.metadata.hasPendingWrites)
                 if tombstone.exists {
                     let json = try cipher.opened(tombstone.data()?["payload"], tombstoneContext)
                     let deleted = try JSONDecoder().decode(Tombstone.self, from: Data(json.utf8))
-                    guard deleted.sourceDigest == source.sourceDigest else { throw GraphCandidateError.malformedRecord }
+                    guard deleted.sourceDigest == source.sourceDigest, deleted.sourceGeneration == source.sourceGeneration else { throw GraphCandidateError.malformedRecord }
                     throw GraphCandidateError.sourceDeleted
                 }
                 let existing = try transaction.getDocument(candidateRef)
@@ -206,12 +267,13 @@ final class GraphCandidateRepository {
         let session = try session()
         try validateSource()
         guard GraphCandidateValidator.isCanonicalSource(source.sourceID), source.revision >= 0,
+              source.sourceGeneration > 0, source.sourceGeneration <= 9_007_199_254_740_991,
               GraphCandidateValidator.isDigest(source.sourceDigest) else {
             throw GraphCandidateError.invalidSource
         }
         let sourceKey = sourceKey(source.sourceID, session: session)
-        let id = recordKey(sourceKey, revision: source.revision, sourceDigest: source.sourceDigest, session: session)
-        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, uid: session.uid, key: session.key)
+        let id = recordKey(sourceKey, revision: source.revision, sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration, session: session)
+        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration, uid: session.uid, key: session.key)
         let tombstoneRef = base(session.uid).collection("graphCandidateTombstones").document(tombstoneID)
         let ref = base(session.uid).collection("graphCandidates").document(id)
         let cipher = session.cipher
@@ -225,14 +287,14 @@ final class GraphCandidateRepository {
             do {
                 let current = try Self.currentJournal(source.sourceID, transaction: transaction,
                                                       db: firestore, uid: uid, cipher: cipher)
-                guard current.digest == source.sourceDigest else { throw GraphCandidateError.invalidSource }
+                guard current.digest == source.sourceDigest, current.generation == source.sourceGeneration else { throw GraphCandidateError.invalidSource }
                 let tombstone = try transaction.getDocument(tombstoneRef)
                 try Self.requireConfirmedMetadata(isFromCache: tombstone.metadata.isFromCache,
                                                   hasPendingWrites: tombstone.metadata.hasPendingWrites)
                 if tombstone.exists {
                     let json = try cipher.opened(tombstone.data()?["payload"], tombstoneContext)
                     let deleted = try JSONDecoder().decode(Tombstone.self, from: Data(json.utf8))
-                    guard deleted.sourceDigest == source.sourceDigest else { throw GraphCandidateError.malformedRecord }
+                    guard deleted.sourceDigest == source.sourceDigest, deleted.sourceGeneration == source.sourceGeneration else { throw GraphCandidateError.malformedRecord }
                     return NSNull()
                 }
                 let candidate = try transaction.getDocument(ref)
@@ -253,7 +315,7 @@ final class GraphCandidateRepository {
         let record = try decoded(GraphCandidateRecord.self, value: stored["payload"],
                                  cipher: session.cipher, context: context(session.uid, id, kind: "record"))
         try GraphCandidateValidator.validate(record, against: GraphCandidateSource(sourceID: source.sourceID,
-            revision: source.revision, sourceDigest: source.sourceDigest, userPassages: passages))
+            revision: source.revision, sourceDigest: source.sourceDigest, userPassages: passages, sourceGeneration: source.sourceGeneration))
         try GraphCandidateValidator.validate(record, against: source)
         try check(session)
         try validateSource()
@@ -267,15 +329,16 @@ final class GraphCandidateRepository {
     /// filtered view. Transactions require network availability.
     func invalidate(source: GraphCandidateSource) async throws {
         let session = try session()
-        guard source.revision >= 0, GraphCandidateValidator.isCanonicalSource(source.sourceID),
+        guard source.revision >= 0, source.sourceGeneration > 0, source.sourceGeneration <= 9_007_199_254_740_991,
+              GraphCandidateValidator.isCanonicalSource(source.sourceID),
               GraphCandidateValidator.isDigest(source.sourceDigest) else {
             throw GraphCandidateError.invalidSource
         }
         let sourceKey = sourceKey(source.sourceID, session: session)
-        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, uid: session.uid, key: session.key)
+        let tombstoneID = Self.tombstoneKey(sourceKey, sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration, uid: session.uid, key: session.key)
         let tombstoneRef = base(session.uid).collection("graphCandidateTombstones").document(tombstoneID)
         let tombstoneContext = context(session.uid, tombstoneID, kind: "tombstone")
-        let tombstonePayload = try encoded(Tombstone(sourceDigest: source.sourceDigest), cipher: session.cipher, context: tombstoneContext)
+        let tombstonePayload = try encoded(Tombstone(sourceDigest: source.sourceDigest, sourceGeneration: source.sourceGeneration), cipher: session.cipher, context: tombstoneContext)
         let cipher = session.cipher
         _ = try await db.runTransaction { transaction, errorPointer -> Any? in
             do {
@@ -285,7 +348,7 @@ final class GraphCandidateRepository {
                 if snapshot.exists {
                     let json = try cipher.opened(snapshot.data()?["payload"], tombstoneContext)
                     let existing = try JSONDecoder().decode(Tombstone.self, from: Data(json.utf8))
-                    guard existing.sourceDigest == source.sourceDigest else { throw GraphCandidateError.malformedRecord }
+                    guard existing.sourceDigest == source.sourceDigest, existing.sourceGeneration == source.sourceGeneration else { throw GraphCandidateError.malformedRecord }
                     return nil
                 }
                 transaction.setData(["payload": tombstonePayload], forDocument: tombstoneRef)
@@ -316,7 +379,7 @@ final class GraphCandidateRepository {
                 let value = try decoded(GraphCandidateRecord.self, value: document.data()["payload"],
                     cipher: session.cipher, context: context(session.uid, document.documentID, kind: "record"))
                 guard value.sourceID == source.sourceID else { throw GraphCandidateError.malformedRecord }
-                if value.sourceDigest == source.sourceDigest { doomed.append(document.reference) }
+                if value.sourceDigest == source.sourceDigest && value.sourceGeneration == source.sourceGeneration { doomed.append(document.reference) }
             }
             let batch = db.batch()
             for reference in doomed { batch.deleteDocument(reference) }
@@ -363,14 +426,9 @@ final class GraphCandidateRepository {
                 bytes += ciphertext.utf8.count
                 let record = try decoded(GraphCandidateRecord.self, value: envelope, cipher: current.cipher,
                     context: context(current.uid, document.documentID, kind: "record"))
-                guard GraphCandidateValidator.isCanonicalSource(record.sourceID), record.sourceRevision >= 0,
-                      GraphCandidateValidator.isDigest(record.sourceDigest), record.version == 1 else { throw GraphCandidateError.malformedRecord }
-                let sourceKey = Self.sourceKey(record.sourceID, uid: current.uid, key: current.key)
-                guard data["sourceKey"] as? String == sourceKey,
-                      document.documentID == Self.recordKey(sourceKey, revision: record.sourceRevision,
-                          sourceDigest: record.sourceDigest, uid: current.uid, key: current.key) else { throw GraphCandidateError.malformedRecord }
-                if !record.mentions.isEmpty {
-                    locators.append(.init(sourceID: record.sourceID, sourceDigest: record.sourceDigest, revision: record.sourceRevision))
+                if let locator = try Self.indexLocator(record, documentID: document.documentID,
+                    storedSourceKey: data["sourceKey"] as? String, uid: current.uid, key: current.key) {
+                    locators.append(locator)
                 }
                 serialized.append(["id": document.documentID, "value": data])
             }

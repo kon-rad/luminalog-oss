@@ -111,8 +111,8 @@ extension ScopedKnowledgeGraphRepositoryTests {
         let alice = GraphOwnerIdentity(id: a, kind: .person, name: "Maya", aliases: [])
         let project = GraphOwnerIdentity(id: b, kind: .project, name: "Garden", aliases: [])
         owner.identities = [.init(id: a, revision: 1, etag: "a", value: alice), .init(id: b, revision: 1, etag: "b", value: project)]
-        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
-        let citation = GraphOwnerEvidence(sourceID: source.sourceID, sourceDigest: source.digest, assertionID: "fact", excerpt: "Maya started Garden")
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
+        let citation = GraphOwnerEvidence(sourceID: source.sourceID, sourceDigest: source.digest, assertionID: "fact", excerpt: "Maya started Garden", sourceGeneration: 1)
         let relation = GraphOwnerRelationship(id: relationshipID, subjectID: a, subjectRevision: 1,
             predicate: "started", objectID: b, objectRevision: 1, evidence: [citation])
         owner.relationships = [.init(id: relationshipID, revision: 1, etag: "r", value: relation)]
@@ -186,7 +186,7 @@ extension ScopedKnowledgeGraphRepositoryTests {
 
     func testIncorrectResolverSourceCannotBecomeAnEdge() async throws {
         let fixture = try makeFixture()
-        let wrongSource = try GraphEvidenceSource.make(sourceID: "journal:other", passages: [.init(id: "body", text: "Maya started Garden")])
+        let wrongSource = try GraphEvidenceSource.make(sourceID: "journal:other", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
         let fact = UserFactFixtures.fact("fact", evidence: ["entry"])
         fixture.resolver.outcome = .success(GraphVerifiedAssertionEvidence(assertion: fact, source: wrongSource))
         var graph: KnowledgeGraphSnapshot?
@@ -206,7 +206,7 @@ extension ScopedKnowledgeGraphRepositoryTests {
         let entry = try XCTUnwrap(fixture.owner.relationships.first)
         let old = try XCTUnwrap(entry.value)
         let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [
-            .init(id: "body", text: "Maya started Garden", recordedAt: Date(timeIntervalSince1970: 2_000))])
+            .init(id: "body", text: "Maya started Garden", recordedAt: Date(timeIntervalSince1970: 2_000))], generation: 1)
         var evidence = try XCTUnwrap(old.evidence.first)
         evidence.recordedPassageID = "body"
         evidence.recordedPassageDigest = try XCTUnwrap(source.recordedPassageDigest(id: "body"))

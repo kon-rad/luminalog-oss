@@ -9,7 +9,7 @@ final class GraphCandidatesTests: XCTestCase {
 
     private func source(_ passages: [String]? = nil) -> GraphCandidateSource {
         GraphCandidateSource(sourceID: "chat:synthetic", revision: 123, sourceDigest: digest,
-                             userPassages: passages ?? [text])
+                             userPassages: passages ?? [text], sourceGeneration: 1)
     }
 
     private func record() -> GraphCandidateRecord {
@@ -17,7 +17,7 @@ final class GraphCandidatesTests: XCTestCase {
             mentions: [
                 .init(id: "m1", kind: .person, surface: "Maya", excerpt: text),
                 .init(id: "m2", kind: .person, surface: "Ada", excerpt: text)
-            ], relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: text)])
+            ], relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: text)], sourceGeneration: 1)
     }
 
     func testOnlyGroundedUserPassagesAreAccepted() throws {
@@ -30,18 +30,18 @@ final class GraphCandidatesTests: XCTestCase {
     }
 
     func testSourceRevisionAndRelationshipEndpointsFailClosed() {
-        let different = GraphCandidateSource(sourceID: "chat:synthetic", revision: 124, sourceDigest: digest, userPassages: [text])
+        let different = GraphCandidateSource(sourceID: "chat:synthetic", revision: 124, sourceDigest: digest, userPassages: [text], sourceGeneration: 1)
         XCTAssertThrowsError(try GraphCandidateValidator.validate(record(), against: different)) {
             XCTAssertEqual($0 as? GraphCandidateError, .invalidSource)
         }
         let editedSameTimestamp = GraphCandidateSource(sourceID: "chat:synthetic", revision: 123,
-            sourceDigest: String(repeating: "b", count: 64), userPassages: [text])
+            sourceDigest: String(repeating: "b", count: 64), userPassages: [text], sourceGeneration: 1)
         XCTAssertThrowsError(try GraphCandidateValidator.validate(record(), against: editedSameTimestamp)) {
             XCTAssertEqual($0 as? GraphCandidateError, .invalidSource)
         }
         var bad = record()
         bad = GraphCandidateRecord(version: bad.version, sourceID: bad.sourceID, sourceRevision: bad.sourceRevision, sourceDigest: bad.sourceDigest,
-            mentions: bad.mentions, relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "invented", excerpt: text)])
+            mentions: bad.mentions, relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "invented", excerpt: text)], sourceGeneration: 1)
         XCTAssertThrowsError(try GraphCandidateValidator.validate(bad, against: source())) {
             XCTAssertEqual($0 as? GraphCandidateError, .invalidRelationship)
         }
@@ -54,9 +54,9 @@ final class GraphCandidatesTests: XCTestCase {
             .init(id: "person-2", kind: .person, surface: "Maya", excerpt: sentence)
         ]
         let candidates = GraphCandidateRecord(version: 1, sourceID: "journal:synthetic", sourceRevision: 1, sourceDigest: digest,
-                                              mentions: mentions, relationships: [])
+                                              mentions: mentions, relationships: [], sourceGeneration: 1)
         try GraphCandidateValidator.validate(candidates, against: .init(sourceID: candidates.sourceID,
-                                                                        revision: 1, sourceDigest: digest, userPassages: [sentence]))
+                                                                        revision: 1, sourceDigest: digest, userPassages: [sentence], sourceGeneration: 1))
         XCTAssertNotEqual(candidates.mentions[0].id, candidates.mentions[1].id)
     }
 
@@ -65,11 +65,47 @@ final class GraphCandidatesTests: XCTestCase {
         let sourceKey = GraphCandidateRepository.sourceKey("journal:one", uid: "synthetic", key: key)
         let first = String(repeating: "a", count: 64), second = String(repeating: "b", count: 64)
         XCTAssertNotEqual(
-            GraphCandidateRepository.recordKey(sourceKey, revision: 100, sourceDigest: first, uid: "synthetic", key: key),
-            GraphCandidateRepository.recordKey(sourceKey, revision: 100, sourceDigest: second, uid: "synthetic", key: key))
+            GraphCandidateRepository.recordKey(sourceKey, revision: 100, sourceDigest: first, sourceGeneration: 1, uid: "synthetic", key: key),
+            GraphCandidateRepository.recordKey(sourceKey, revision: 100, sourceDigest: second, sourceGeneration: 1, uid: "synthetic", key: key))
         XCTAssertNotEqual(
-            GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: first, uid: "synthetic", key: key),
-            GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: second, uid: "synthetic", key: key))
+            GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: first, sourceGeneration: 1, uid: "synthetic", key: key),
+            GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: second, sourceGeneration: 1, uid: "synthetic", key: key))
+    }
+
+    func testGenerationBindsCandidateAndKeysAcrossSameTextEdits() {
+        let newer = GraphCandidateSource(sourceID: "chat:synthetic", revision: 123, sourceDigest: digest,
+                                         userPassages: [text], sourceGeneration: 3)
+        XCTAssertThrowsError(try GraphCandidateValidator.validate(record(), against: newer))
+        var legacy = record(); legacy.sourceGeneration = nil
+        XCTAssertThrowsError(try GraphCandidateValidator.validate(legacy, against: source()))
+        let key = SymmetricKey(size: .bits256)
+        let sourceKey = GraphCandidateRepository.sourceKey("chat:synthetic", uid: "owner", key: key)
+        XCTAssertNotEqual(GraphCandidateRepository.recordKey(sourceKey, revision: 1, sourceDigest: digest, sourceGeneration: 1, uid: "owner", key: key),
+                          GraphCandidateRepository.recordKey(sourceKey, revision: 1, sourceDigest: digest, sourceGeneration: 3, uid: "owner", key: key))
+        XCTAssertNotEqual(GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: digest, sourceGeneration: 1, uid: "owner", key: key),
+                          GraphCandidateRepository.tombstoneKey(sourceKey, sourceDigest: digest, sourceGeneration: 3, uid: "owner", key: key))
+    }
+
+    func testMixedLegacyAndCurrentCandidatesSkipOnlyAuthenticatedLegacy() throws {
+        let key = SymmetricKey(size: .bits256), uid = "owner"
+        var legacy = record(); legacy.sourceGeneration = nil
+        let sourceKey = GraphCandidateRepository.sourceKey(legacy.sourceID, uid: uid, key: key)
+        let legacyID = GraphCandidateRepository.legacyRecordKey(sourceKey, revision: legacy.sourceRevision,
+                                                               sourceDigest: legacy.sourceDigest, uid: uid, key: key)
+        let current = record()
+        let currentID = GraphCandidateRepository.recordKey(sourceKey, revision: current.sourceRevision,
+            sourceDigest: current.sourceDigest, sourceGeneration: 1, uid: uid, key: key)
+        let locators = try [(legacyID, legacy), (currentID, current)].compactMap { documentID, value in
+            try GraphCandidateRepository.indexLocator(value, documentID: documentID, storedSourceKey: sourceKey, uid: uid, key: key)
+        }
+        XCTAssertEqual(locators.count, 1)
+        XCTAssertEqual(locators.first?.sourceGeneration, 1)
+        XCTAssertThrowsError(try GraphCandidateRepository.indexLocator(legacy, documentID: currentID, storedSourceKey: sourceKey, uid: uid, key: key))
+        XCTAssertThrowsError(try GraphCandidateRepository.indexLocator(legacy, documentID: legacyID, storedSourceKey: "wrong", uid: uid, key: key))
+        var malformed = legacy
+        malformed = GraphCandidateRecord(version: 1, sourceID: legacy.sourceID, sourceRevision: legacy.sourceRevision,
+            sourceDigest: legacy.sourceDigest, mentions: [], relationships: legacy.relationships)
+        XCTAssertThrowsError(try GraphCandidateRepository.indexLocator(malformed, documentID: legacyID, storedSourceKey: sourceKey, uid: uid, key: key))
     }
 
     func testEncryptedRecordIsBoundToItsAccountAndDocumentContext() throws {
@@ -95,9 +131,9 @@ final class GraphCandidatesTests: XCTestCase {
 
     func testWhitespaceMentionFailsClosed() {
         let candidate = GraphCandidateRecord(version: 1, sourceID: "journal:one", sourceRevision: 1, sourceDigest: digest,
-            mentions: [.init(id: "m1", kind: .person, surface: " ", excerpt: "Maya is here")], relationships: [])
+            mentions: [.init(id: "m1", kind: .person, surface: " ", excerpt: "Maya is here")], relationships: [], sourceGeneration: 1)
         XCTAssertThrowsError(try GraphCandidateValidator.validate(candidate,
-            against: .init(sourceID: "journal:one", revision: 1, sourceDigest: digest, userPassages: ["Maya is here"]))) {
+            against: .init(sourceID: "journal:one", revision: 1, sourceDigest: digest, userPassages: ["Maya is here"], sourceGeneration: 1))) {
             XCTAssertEqual($0 as? GraphCandidateError, .invalidMention)
         }
     }

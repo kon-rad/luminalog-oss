@@ -44,11 +44,12 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     updateDoc: (...args: unknown[]) => mocks.updateDoc(...args),
     deleteDoc: (...args: unknown[]) => mocks.deleteDoc(...args),
     serverTimestamp: vi.fn(() => ({ __serverTimestamp: true })),
+    increment: vi.fn((amount: number) => ({ __increment: amount })),
     arrayUnion: vi.fn((v: unknown) => ({ __arrayUnion: v })),
   }
 })
 
-import { applyEntryEdit, createTextEntry, deleteEntry, requestIndex } from '@/lib/firestore/journals'
+import { applyEntryEdit, createTextEntry, deleteEntry, requestIndex, updateContent } from '@/lib/firestore/journals'
 import { Timestamp } from 'firebase/firestore'
 
 let key: CryptoKey
@@ -80,6 +81,7 @@ describe('createTextEntry', () => {
     const [ref, map] = mocks.setDoc.mock.calls[0]
     expect((ref as { __ref: string }).__ref).toBe(`journals/${id}`)
 
+    expect(map.graphSourceGeneration).toEqual({ __increment: 1 })
     expect(map.type).toBe('text')
     expect(map.userId).toBe('user-abc')
     expect(isEncryptedField(map.title)).toBe(true)
@@ -113,6 +115,7 @@ describe('createTextEntry', () => {
     expect((ref as { __ref: string }).__ref).toBe('journals/existing-doc')
     expect(isEncryptedField(patch.title)).toBe(true)
     expect(isEncryptedField(patch.content)).toBe(true)
+    expect(patch.graphSourceGeneration).toEqual({ __increment: 1 })
     expect(patch.wordCount).toBe(3)
     expect(patch.updatedAt).toEqual({ __serverTimestamp: true })
     // Server-owned fields (vector/summary/insights/prompts) must be absent —
@@ -160,6 +163,17 @@ describe('applyEntryEdit', () => {
     expect(isEncryptedField(patch.title)).toBe(true)
     expect(patch.editHistory).toMatchObject({ __arrayUnion: { fields: ['title'] } })
     expect('contentEditedAt' in patch).toBe(false)
+  })
+})
+
+describe('journal generation fence writes', () => {
+  it('rotates on each content write, including a title edit that rewrites content', async () => {
+    await updateContent('journal-1', 'first')
+    await updateContent('journal-1', 'second')
+    await applyEntryEdit('journal-1', 'Title', 'second', ['title'])
+    const generations = mocks.updateDoc.mock.calls.map(([, patch]) => patch.graphSourceGeneration)
+    expect(generations).toHaveLength(3)
+    expect(generations).toEqual([{ __increment: 1 }, { __increment: 1 }, { __increment: 1 }])
   })
 })
 

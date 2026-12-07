@@ -30,14 +30,14 @@ final class GroundedPersonalWikiFullSourceTests: XCTestCase {
     private func fixture(mixed: Bool = false) throws -> FullSourceGrounding {
         let subject = GraphOwnerIdentity(id: UUID(), kind: .person, name: "Maya", aliases: [])
         let object = GraphOwnerIdentity(id: UUID(), kind: .project, name: "Garden", aliases: [])
-        let journal = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: "Maya started Garden. Private ending.")])
+        let journal = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: "Maya started Garden. Private ending.")], generation: 1)
         let journalEvidence = GraphOwnerEvidence(sourceID: journal.sourceID, sourceDigest: journal.digest,
-                                                 assertionID: "fact", excerpt: "Maya started Garden")
+                                                 assertionID: "fact", excerpt: "Maya started Garden", sourceGeneration: 1)
         var citations = [GraphWikiGrounding.Citation(evidence: journalEvidence, assertion: UserFactFixtures.fact("fact"), source: journal)]
         if mixed {
-            let chat = try GraphEvidenceSource.make(sourceID: "chat:two", passages: [.init(id: "message", text: "Maya started Garden")])
+            let chat = try GraphEvidenceSource.make(sourceID: "chat:two", passages: [.init(id: "message", text: "Maya started Garden")], generation: 1)
             let evidence = GraphOwnerEvidence(sourceID: chat.sourceID, sourceDigest: chat.digest,
-                                               assertionID: "fact2", excerpt: "Maya started Garden")
+                                               assertionID: "fact2", excerpt: "Maya started Garden", sourceGeneration: 1)
             citations.append(.init(evidence: evidence, assertion: UserFactFixtures.fact("fact2"), source: chat))
         }
         let relation = GraphOwnerRelationship(id: UUID(), subjectID: subject.id, subjectRevision: 1, predicate: "started",

@@ -7,6 +7,7 @@ struct GraphCandidateLocator: Equatable, Sendable {
     let sourceID: String
     let sourceDigest: String
     let revision: Int64
+    let sourceGeneration: Int64
 }
 
 struct GraphCandidateListing: Sendable {

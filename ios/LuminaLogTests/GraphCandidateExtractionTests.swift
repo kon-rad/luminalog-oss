@@ -21,7 +21,7 @@ final class GraphCandidateExtractionTests: XCTestCase {
     }
 
     func testOptInRequestUsesVerifiedBodyAndPersistsOnlyValidatedSuggestions() async throws {
-        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
         var saved: GraphCandidateRecord?
         let extractor = CandidateExtractorStub { request in
             let entry = try XCTUnwrap(request.entries.first)
@@ -41,7 +41,7 @@ final class GraphCandidateExtractionTests: XCTestCase {
     }
 
     func testRevokedPermissionAfterModelResponsePreventsSave() async throws {
-        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
         var allowed = true
         var saved = false
         let extractor = CandidateExtractorStub { _ in allowed = false; return UserFactsResponse(ops: [], model: "fixture", graphCandidates: []) }
@@ -55,7 +55,7 @@ final class GraphCandidateExtractionTests: XCTestCase {
     }
 
     func testNonJournalAndUnadvertisedServerResponseFailClosed() async throws {
-        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
         let extractor = CandidateExtractorStub { _ in UserFactsResponse(ops: [], model: "old server") }
         var saved = false
         let worker = GraphCandidateExtraction(extractor: extractor, read: { _ in source }, load: { _, _ in nil },
@@ -66,7 +66,7 @@ final class GraphCandidateExtractionTests: XCTestCase {
     }
     func testAttemptIsCountedBeforeFailedModelCallAndStampDoesNotChangeLocator() async throws {
         enum Failure: Error { case model }
-        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 1)
         let extractor = CandidateExtractorStub { _ in throw Failure.model }
         let worker = GraphCandidateExtraction(extractor: extractor, read: { _ in source }, load: { _, _ in nil }, save: { _, _, _ in })
         var attempts = 0
@@ -88,6 +88,22 @@ final class GraphCandidateExtractionTests: XCTestCase {
                 XCTAssertEqual($0 as? GraphCandidateError, .unavailable)
             }
         }
+    }
+
+    func testVerifiedGenerationIsBoundLocallyAndMissingGenerationFailsClosed() async throws {
+        let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")], generation: 7)
+        let noGeneration = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [.init(id: "body", text: "Maya started Garden")])
+        var saved: GraphCandidateRecord?
+        let extractor = CandidateExtractorStub { _ in UserFactsResponse(ops: [], model: "fixture", graphCandidates: []) }
+        let worker = GraphCandidateExtraction(extractor: extractor, read: { _ in source }, load: { _, _ in nil },
+            save: { record, candidateSource, _ in
+                XCTAssertEqual(candidateSource.sourceGeneration, 7)
+                saved = record
+            })
+        _ = try await worker.extract(episode: episode()) {}
+        XCTAssertEqual(saved?.sourceGeneration, 7)
+        let unavailable = GraphCandidateExtraction(extractor: extractor, read: { _ in noGeneration }, load: { _, _ in nil }, save: { _, _, _ in XCTFail("unverified source saved") })
+        do { _ = try await unavailable.extract(episode: episode()) {}; XCTFail("missing generation accepted") } catch { }
     }
 
 }

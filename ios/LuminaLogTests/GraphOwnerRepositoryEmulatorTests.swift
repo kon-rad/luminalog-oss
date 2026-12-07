@@ -37,7 +37,9 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let body = "Maya and Ada started the garden."
         let entry = JournalEntry(id: journalID, userId: uid, type: .text, title: "Garden", createdAt: now, content: body)
         let journalRef = db.collection("journals").document(journalID)
-        try await journalRef.setData(try entry.firestoreData(cipher: cipher))
+        var journalData = try entry.firestoreData(cipher: cipher)
+        journalData["graphSourceGeneration"] = Int64(1)
+        try await journalRef.setData(journalData)
         let fact = UserFact(id: UUID().uuidString, category: .event, subject: "Garden", statement: "You started a garden.",
             status: .active, origin: .extracted, userAuthored: false, evidence: [sourceID], firstObservedAt: now,
             lastConfirmedAt: now, validFrom: now, validTo: nil, supersededBy: nil, proposal: nil,
@@ -48,10 +50,21 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let candidates = GraphCandidateRecord(version: 1, sourceID: sourceID, sourceRevision: 1, sourceDigest: digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: body),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: body)],
-            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: body)])
-        let candidateSource = GraphCandidateSource(sourceID: sourceID, revision: 1, sourceDigest: digest, userPassages: [body])
+            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: body)], sourceGeneration: 1)
+        let candidateSource = GraphCandidateSource(sourceID: sourceID, revision: 1, sourceDigest: digest, userPassages: [body], sourceGeneration: 1)
         let candidateRepo = GraphCandidateRepository(auth: auth, keys: keys, db: db)
         try await candidateRepo.save(candidates, source: candidateSource) {}
+        // A valid pre-generation candidate coexists with the new record but
+        // is never selectable or silently assigned a current generation.
+        var legacyCandidate = candidates
+        legacyCandidate.sourceGeneration = nil
+        let sourceKey = GraphCandidateRepository.sourceKey(sourceID, uid: uid, key: try XCTUnwrap(keys.currentDataKey))
+        let legacyID = GraphCandidateRepository.legacyRecordKey(sourceKey, revision: 1, sourceDigest: digest,
+                                                                 uid: uid, key: try XCTUnwrap(keys.currentDataKey))
+        let legacyJSON = String(decoding: try JSONEncoder().encode(legacyCandidate), as: UTF8.self)
+        let legacyPayload = try cipher.sealed(legacyJSON, GraphCandidateRepository.context(uid, legacyID, kind: "record"))
+        try await db.collection("userFacts").document(uid).collection("graphCandidates").document(legacyID)
+            .setData(["sourceKey": sourceKey, "payload": legacyPayload])
         let listingObservation = try candidateRepo.observe(onInvalidated: {})
         defer { listingObservation.close() }
         for _ in 0..<100 {
@@ -59,7 +72,8 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         let listing = try await candidateRepo.confirmedListing(observation: listingObservation)
-        XCTAssertTrue(listing.locators.contains { $0.sourceID == sourceID && $0.sourceDigest == digest && $0.revision == 1 })
+        XCTAssertEqual(listing.locators.count, 1)
+        XCTAssertTrue(listing.locators.contains { $0.sourceID == sourceID && $0.sourceDigest == digest && $0.revision == 1 && $0.sourceGeneration == 1 })
         var appliedListing = false
         try candidateRepo.publish(listing, observation: listingObservation) { _ in appliedListing = true }
         XCTAssertTrue(appliedListing)
@@ -67,7 +81,7 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let changedCandidates = GraphCandidateRecord(version: 1, sourceID: sourceID, sourceRevision: 1, sourceDigest: digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Ada", excerpt: body),
                        .init(id: "m2", kind: .person, surface: "Maya", excerpt: body)],
-            relationships: candidates.relationships)
+            relationships: candidates.relationships, sourceGeneration: 1)
         do {
             try await candidateRepo.save(changedCandidates, source: candidateSource) {}
             XCTFail("An extraction overwrote the original candidate")
@@ -76,28 +90,28 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let maya = GraphOwnerIdentity(id: UUID(), kind: .person, name: "Maya", aliases: [])
         let ada = GraphOwnerIdentity(id: UUID(), kind: .person, name: "Ada", aliases: [])
         _ = try await owner.saveIdentity(ada, expectedRevision: nil)
-        let mention1 = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, candidateRevision: 1,
+        let mention1 = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, sourceGeneration: 1, candidateRevision: 1,
             mentionID: "m1", ownerIdentityID: maya.id, ownerIdentityRevision: 1)
-        let mention2 = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, candidateRevision: 1,
+        let mention2 = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, sourceGeneration: 1, candidateRevision: 1,
             mentionID: "m2", ownerIdentityID: ada.id, ownerIdentityRevision: 1)
         try await owner.createIdentityAndAcceptJournalMention(maya, selection: mention1)
         try await owner.createIdentityAndAcceptJournalMention(maya, selection: mention1) // idempotent retry
         try await owner.acceptJournalMention(mention1) // same durable mapping
         do {
-            try await owner.acceptJournalMention(.init(sourceID: sourceID, sourceDigest: digest, candidateRevision: 1,
+            try await owner.acceptJournalMention(.init(sourceID: sourceID, sourceDigest: digest, sourceGeneration: 1, candidateRevision: 1,
                 mentionID: "m1", ownerIdentityID: ada.id, ownerIdentityRevision: 1))
             XCTFail("A conflicting owner mapping replaced the original decision")
         } catch { }
         let project = GraphOwnerIdentity(id: UUID(), kind: .project, name: "Garden", aliases: [])
         _ = try await owner.saveIdentity(project, expectedRevision: nil)
         do {
-            try await owner.acceptJournalMention(.init(sourceID: sourceID, sourceDigest: digest, candidateRevision: 1,
+            try await owner.acceptJournalMention(.init(sourceID: sourceID, sourceDigest: digest, sourceGeneration: 1, candidateRevision: 1,
                 mentionID: "m2", ownerIdentityID: project.id, ownerIdentityRevision: 1))
             XCTFail("A person mention mapped to an incompatible project")
         } catch { }
         try await owner.acceptJournalMention(mention2)
-        let evidence = GraphOwnerEvidence(sourceID: sourceID, sourceDigest: digest, assertionID: fact.id, excerpt: body)
-        let selection = GraphJournalRelationshipSelection(sourceID: sourceID, candidateRevision: 1,
+        let evidence = GraphOwnerEvidence(sourceID: sourceID, sourceDigest: digest, assertionID: fact.id, excerpt: body, sourceGeneration: 1)
+        let selection = GraphJournalRelationshipSelection(sourceID: sourceID, sourceGeneration: 1, candidateRevision: 1,
             subjectID: "m1", objectID: "m2", predicate: "works with", excerpt: body)
         func relation(id: UUID) -> GraphOwnerRelationship {
             GraphOwnerRelationship(id: id, subjectID: maya.id, subjectRevision: 1, predicate: "works with",
@@ -111,7 +125,7 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         } catch { }
 
         _ = try await owner.saveIdentity(.init(id: maya.id, kind: .person, name: "Maya updated", aliases: []), expectedRevision: 1)
-        let refreshed = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, candidateRevision: 1,
+        let refreshed = GraphJournalMentionSelection(sourceID: sourceID, sourceDigest: digest, sourceGeneration: 1, candidateRevision: 1,
             mentionID: "m1", ownerIdentityID: maya.id, ownerIdentityRevision: 2)
         try await owner.acceptJournalMention(refreshed, expectedDecisionRevision: 1)
         do {
@@ -143,11 +157,11 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let revisedDigest = try GraphEvidenceSource.make(sourceID: sourceID,
             passages: [.init(id: "body", text: revisedBody)]).digest
         let revisedSource = GraphCandidateSource(sourceID: sourceID, revision: 1,
-            sourceDigest: revisedDigest, userPassages: [revisedBody])
+            sourceDigest: revisedDigest, userPassages: [revisedBody], sourceGeneration: 1)
         let revised = GraphCandidateRecord(version: 1, sourceID: sourceID, sourceRevision: 1, sourceDigest: revisedDigest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: revisedBody),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: revisedBody)],
-            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: revisedBody)])
+            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: revisedBody)], sourceGeneration: 1)
         try await candidateRepo.save(revised, source: revisedSource) {}
         let reloaded = try await candidateRepo.load(source: revisedSource) {}
         XCTAssertEqual(reloaded, revised, "a distinct digest is not a stale revision even at the same timestamp")
@@ -155,6 +169,16 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         do {
             _ = try await owner.relationship(id: accepted.id) { _ in }
             XCTFail("Relationship exposed after endpoint deletion")
+        } catch { }
+        // Same body/digest at a later generation must reject the stale request.
+        try await journalRef.updateData(["graphSourceGeneration": Int64(3)])
+        do {
+            try await candidateRepo.save(revised, source: revisedSource) {}
+            XCTFail("A same-text later generation accepted an old candidate")
+        } catch { }
+        do {
+            _ = try await candidateRepo.load(source: revisedSource) {}
+            XCTFail("A same-text later generation exposed an old candidate")
         } catch { }
         try await db.terminate()
         _ = await app.delete()

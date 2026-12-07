@@ -9,6 +9,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -89,7 +90,7 @@ export const createChat = async (input: CreateChatInput = {}): Promise<string> =
     dek,
   )
 
-  await setDoc(doc(db, COLLECTION, id), map)
+  await setDoc(doc(db, COLLECTION, id), { ...map, graphSourceGeneration: increment(1) })
   if (kind === 'text' && auth.currentUser?.uid === user.uid) freshTextChat = { id, uid: user.uid }
   return id
 }
@@ -204,6 +205,8 @@ export const deleteChat = async (chatId: string): Promise<void> => {
     if (snap.empty) break
     const batch = writeBatch(db)
     snap.docs.forEach((d) => batch.delete(d.ref))
+    // Each page of message deletions and its parent generation rotate atomically.
+    batch.update(doc(db, COLLECTION, chatId), { graphSourceGeneration: increment(1) })
     await batch.commit()
     if (snap.docs.length < DELETE_BATCH_SIZE) break
   }

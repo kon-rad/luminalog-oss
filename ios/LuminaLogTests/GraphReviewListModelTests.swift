@@ -33,7 +33,7 @@ private final class FakeReviewListing: GraphReviewListingAccess {
 final class GraphReviewListModelTests: XCTestCase {
     private func listing(_ scope: KnowledgeGraphScope) -> GraphCandidateListing {
         .init(accountID: scope.accountID, keyGeneration: scope.keyGeneration, epoch: 1,
-              locators: [.init(sourceID: "journal:one", sourceDigest: String(repeating: "a", count: 64), revision: 1)])
+              locators: [.init(sourceID: "journal:one", sourceDigest: String(repeating: "a", count: 64), revision: 1, sourceGeneration: 1)])
     }
 
     func testAccountSwitchAndSameAccountKeyReplacementClearList() async {

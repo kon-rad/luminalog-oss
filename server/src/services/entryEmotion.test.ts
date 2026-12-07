@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
+import admin from 'firebase-admin'
 
 const scoreText = vi.fn()
 const scoreAudio = vi.fn()
@@ -30,9 +31,20 @@ describe('scoreEntryEmotion', () => {
     await scoreEntryEmotion(baseArgs())
     expect(scoreAudio).not.toHaveBeenCalled()
     const payload = (update.mock.calls as any[][])[0][0]
+    expect(payload.graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(payload.emotion.source).toBe('text')
     expect(payload.emotion.scores.Joy).toBe(0.8)
     expect(payload.emotion.top[0]).toEqual({ name: 'Joy', score: 0.8 })
+  })
+
+  it('uses an atomic increment on each journal update', async () => {
+    scoreText.mockResolvedValue({ scores: { Joy: 0.8 }, top: [] })
+    await scoreEntryEmotion(baseArgs())
+    await scoreEntryEmotion(baseArgs())
+    const first = (update.mock.calls as any[][])[0][0].graphSourceGeneration
+    const second = (update.mock.calls as any[][])[1][0].graphSourceGeneration
+    expect(first.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
+    expect(second.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
   })
 
   it('merges audio prosody for voice entries', async () => {

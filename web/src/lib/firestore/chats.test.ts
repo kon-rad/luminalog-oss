@@ -209,6 +209,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   runTransaction: vi.fn(),
   writeBatchDelete: vi.fn(),
+  writeBatchUpdate: vi.fn(),
   writeBatchCommit: vi.fn(),
   dek: null as CryptoKey | null,
 }))
@@ -240,6 +241,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     orderBy: vi.fn(),
     onSnapshot: vi.fn(),
     runTransaction: mocks.runTransaction,
+    increment: vi.fn((amount: number) => ({ __increment: amount })),
     getDoc: mocks.getDoc,
     getDocFromServer: mocks.getDocFromServer,
     getDocs: (...args: unknown[]) => mocks.getDocs(...args),
@@ -248,6 +250,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     deleteDoc: (...args: unknown[]) => mocks.deleteDoc(...args),
     writeBatch: vi.fn(() => ({
       delete: (...args: unknown[]) => mocks.writeBatchDelete(...args),
+      update: (...args: unknown[]) => mocks.writeBatchUpdate(...args),
       commit: (...args: unknown[]) => mocks.writeBatchCommit(...args),
     })),
   }
@@ -268,6 +271,7 @@ beforeEach(() => {
   mocks.getDoc.mockReset().mockResolvedValue({ data: () => undefined })
   mocks.post.mockReset().mockResolvedValue({ hits: [] })
   mocks.writeBatchDelete.mockReset()
+  mocks.writeBatchUpdate.mockReset()
   mocks.writeBatchCommit.mockReset()
 })
 
@@ -278,6 +282,7 @@ describe('createChat', () => {
     expect(mocks.setDoc).toHaveBeenCalledTimes(1)
     const [ref, map] = mocks.setDoc.mock.calls[0]
     expect((ref as { __ref: string }).__ref).toBe(`chats/${id}`)
+    expect(map.graphSourceGeneration).toEqual({ __increment: 1 })
     expect(map.userId).toBe('user-abc')
     expect(map.kind).toBe('text')
     expect(isEncryptedField(map.title)).toBe(true)
@@ -326,6 +331,7 @@ describe('deleteChat', () => {
     // cleared in one getDocs/batch pass — no second (empty) query needed.
     expect(mocks.getDocs).toHaveBeenCalledTimes(1)
     expect(mocks.writeBatchDelete).toHaveBeenCalledTimes(2)
+    expect(mocks.writeBatchUpdate).toHaveBeenCalledWith({ __ref: "chats/chat-1" }, { graphSourceGeneration: { __increment: 1 } })
     expect(mocks.writeBatchCommit).toHaveBeenCalledTimes(1)
     expect(mocks.deleteDoc).toHaveBeenCalledTimes(1)
     const [ref] = mocks.deleteDoc.mock.calls[0]
@@ -346,6 +352,8 @@ describe('deleteChat', () => {
     await deleteChat('chat-big')
 
     expect(mocks.getDocs).toHaveBeenCalledTimes(2)
+    const generations = mocks.writeBatchUpdate.mock.calls.map(([, patch]) => patch.graphSourceGeneration)
+    expect(generations).toEqual([{ __increment: 1 }, { __increment: 1 }])
     expect(mocks.writeBatchDelete).toHaveBeenCalledTimes(401)
     expect(mocks.writeBatchCommit).toHaveBeenCalledTimes(2)
     expect(mocks.deleteDoc).toHaveBeenCalledTimes(1)
@@ -379,6 +387,8 @@ describe('client-encrypted chat turns', () => {
     await saveMessage(chat, key, 'opening', 'assistant', 'How was rehearsal?')
     const [ref, payload] = tx.set.mock.calls[0]
     expect(ref.__ref).toBe('messages/opening')
+    expect(tx.update).toHaveBeenCalledTimes(1)
+    expect(tx.update.mock.calls[0][1].graphSourceGeneration).toEqual({ __increment: 1 })
     expect(isEncryptedField(payload.text)).toBe(true)
     expect((await decodeMessage('opening', payload, key))?.text).toBe('How was rehearsal?')
     existing = true
@@ -387,6 +397,7 @@ describe('client-encrypted chat turns', () => {
     parent.lastMessageAt = Timestamp.fromMillis(createdAt.toMillis() + 1000)
     await saveMessage(chat, key, 'opening', 'assistant', 'Late question?')
     expect(tx.set).toHaveBeenCalledTimes(1)
+    expect(tx.update).toHaveBeenCalledTimes(1) // retries or ignored opening do not rotate
   })
 
   it('restores the focal reflection and its original source for a synced Mirror chat', async () => {

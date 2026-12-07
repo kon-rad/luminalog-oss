@@ -1,11 +1,31 @@
 import FirebaseFirestore
 import Foundation
+import CoreFoundation
+
+/// Only confirmed, positive, JavaScript-safe integer generations are usable.
+enum GraphEvidenceGeneration {
+    static func required(_ data: [String: Any]) throws -> Int64 {
+        guard let number = data["graphSourceGeneration"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !["f", "d"].contains(String(cString: number.objCType)),
+              let value = Int64(exactly: number), value > 0, value <= 9_007_199_254_740_991 else {
+            throw GraphEvidenceError.unavailable
+        }
+        return value
+    }
+    static func requireSame(_ first: [String: Any], _ second: [String: Any]) throws -> Int64 {
+        let before = try required(first), after = try required(second)
+        guard before == after else { throw GraphEvidenceError.sourceChanged }
+        return before
+    }
+}
 
 /// Pure, strict conversion of authoritative Firestore source data. Assistant
 /// messages and speaker-unknown raw transcripts are never user evidence.
 enum GraphEvidenceDecoding {
     static func journal(sourceID: String, documentID: String, data: [String: Any],
                         ownerID: String, cipher: FieldCipher) throws -> GraphEvidenceSource {
+        let generation = try GraphEvidenceGeneration.required(data)
         let reference = try GraphEvidenceReference(sourceID)
         guard reference.kind == .journal, reference.documentID == documentID else { throw GraphEvidenceError.invalidSource }
         guard data["userId"] as? String == ownerID,
@@ -28,12 +48,13 @@ enum GraphEvidenceDecoding {
         let text = try cipher.opened(data["content"], "journals.content")
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw GraphEvidenceError.invalidEvidence }
         return try GraphEvidenceSource.make(sourceID: sourceID, passages: [.init(id: "body", text: text,
-            recordedAt: (data["createdAt"] as? Timestamp)?.dateValue())])
+            recordedAt: (data["createdAt"] as? Timestamp)?.dateValue())], generation: generation)
     }
 
     static func chat(sourceID: String, reference: GraphEvidenceReference, data: [String: Any],
                      messages: [(id: String, data: [String: Any])], ownerID: String,
                      cipher: FieldCipher, now: Date = Date()) throws -> GraphEvidenceSource {
+        let generation = try GraphEvidenceGeneration.required(data)
         let canonical = try GraphEvidenceReference(sourceID)
         guard canonical.kind == reference.kind, canonical.documentID == reference.documentID else {
             throw GraphEvidenceError.invalidSource
@@ -98,7 +119,7 @@ enum GraphEvidenceDecoding {
             if $0.nanos != $1.nanos { return $0.nanos < $1.nanos }
             return $0.passage.id < $1.passage.id
         }
-        return try GraphEvidenceSource.make(sourceID: sourceID, passages: turns.map(\.passage))
+        return try GraphEvidenceSource.make(sourceID: sourceID, passages: turns.map(\.passage), generation: generation)
     }
 }
 
@@ -174,6 +195,13 @@ final class GraphEvidenceReader {
         try checkAccount()
         guard !messages.metadata.isFromCache, !messages.metadata.hasPendingWrites else { throw GraphEvidenceError.unavailable }
         guard messages.documents.count <= 4_096 else { throw GraphEvidenceError.sourceTooLarge }
+        let after = try await parent.getDocument(source: .server)
+        try checkAccount()
+        guard !after.metadata.isFromCache, !after.metadata.hasPendingWrites,
+              let afterData = after.data(), afterData["userId"] as? String == accountID else {
+            throw GraphEvidenceError.unavailable
+        }
+        _ = try GraphEvidenceGeneration.requireSame(data, afterData)
         guard let cipher = keys.currentCipher else { throw GraphEvidenceError.accountChanged }
         return try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
             messages: messages.documents.map { (id: $0.documentID, data: $0.data()) }, ownerID: accountID, cipher: cipher)

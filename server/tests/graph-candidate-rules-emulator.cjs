@@ -24,6 +24,37 @@ before(async () => {
 })
 after(async () => { if (env) await env.cleanup() })
 
+test('current rules still permit legacy source writes without generation', async () => {
+  const own = env.authenticatedContext(owner).firestore()
+  const journal = doc(own, 'journals/legacy-generation-gap')
+  await assertSucceeds(setDoc(journal, { userId: owner, content: 'synthetic' }))
+  await assertSucceeds(updateDoc(journal, { content: 'synthetic edited' }))
+  assert.equal((await getDoc(journal)).data().graphSourceGeneration, undefined)
+})
+
+test('current rules allow message writes without rotating the parent', async () => {
+  const own = env.authenticatedContext(owner).firestore()
+  const chat = doc(own, 'chats/legacy-generation-gap')
+  const message = doc(own, 'chats/legacy-generation-gap/messages/one')
+  const generation = '11111111-1111-4111-8111-111111111111'
+  await assertSucceeds(setDoc(chat, { userId: owner, graphSourceGeneration: generation }))
+  await assertSucceeds(setDoc(message, { role: 'user', text: 'synthetic' }))
+  assert.equal((await getDoc(chat)).data().graphSourceGeneration, generation)
+  await assertSucceeds(deleteDoc(message))
+  assert.equal((await getDoc(chat)).data().graphSourceGeneration, generation)
+})
+
+test('current rules allow a deleted source to be recreated with the same generation', async () => {
+  const own = env.authenticatedContext(owner).firestore()
+  const journal = doc(own, 'journals/recreated-generation-gap')
+  const generation = '11111111-1111-4111-8111-111111111111'
+  const data = { userId: owner, content: 'synthetic', graphSourceGeneration: generation }
+  await assertSucceeds(setDoc(journal, data))
+  await assertSucceeds(deleteDoc(journal))
+  await assertSucceeds(setDoc(journal, data))
+  assert.equal((await getDoc(journal)).data().graphSourceGeneration, generation)
+})
+
 test('only the owner can read and mutate encrypted candidates', async () => {
   const own = env.authenticatedContext(owner).firestore()
   const foreign = env.authenticatedContext(other).firestore()

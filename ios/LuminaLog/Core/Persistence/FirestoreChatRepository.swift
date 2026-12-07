@@ -152,7 +152,8 @@ final class FirestoreChatRepository: ChatRepository {
 
     func createLocalChat(_ chat: Chat) async throws {
         guard chat.localModelID != nil, chat.interviewId == nil else { throw LocalConversationError.unavailable }
-        let data = try chat.firestoreData(cipher: cipher(for: chat.userId))
+        var data = try chat.firestoreData(cipher: cipher(for: chat.userId))
+        data["graphSourceGeneration"] = Int64(1)
         let parent = chatsRef.document(chat.id)
         try await acceptLocalWrite(for: chat, document: parent, field: "title", payload: data) { completion in
             parent.setData(data, completion: completion)
@@ -167,7 +168,8 @@ final class FirestoreChatRepository: ChatRepository {
         let target = messagesRef(chatId: chat.id).document(message.id)
         let batch = db.batch()
         batch.setData(data, forDocument: target)
-        batch.updateData(["lastMessageAt": Timestamp(date: message.createdAt)], forDocument: chatsRef.document(chat.id))
+        batch.updateData(["lastMessageAt": Timestamp(date: message.createdAt),
+                          "graphSourceGeneration": FieldValue.increment(Int64(1))], forDocument: chatsRef.document(chat.id))
         try await acceptLocalWrite(for: chat, document: target, field: "text", payload: data) { completion in
             batch.commit(completion: completion)
         }
@@ -310,7 +312,9 @@ final class FirestoreChatRepository: ChatRepository {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let cipher = try cipher(for: uid)
         let chat = Chat(userId: uid, kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
-        try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher))
+        var data = try chat.firestoreData(cipher: cipher)
+        data["graphSourceGeneration"] = Int64(1)
+        try await chatsRef.document(chat.id).setData(data)
         return chat
     }
 
@@ -321,7 +325,9 @@ final class FirestoreChatRepository: ChatRepository {
             userId: uid, kind: .voice, title: title,
             interviewId: interviewId, interviewSection: section, interviewItem: item
         )
-        try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher))
+        var data = try chat.firestoreData(cipher: cipher)
+        data["graphSourceGeneration"] = Int64(1)
+        try await chatsRef.document(chat.id).setData(data)
         return chat
     }
 
@@ -525,7 +531,8 @@ final class FirestoreChatRepository: ChatRepository {
         let batch = db.batch()
         batch.setData(try message.firestoreData(cipher: cipher), forDocument: messagesRef(chatId: chatId).document(message.id))
         batch.updateData(
-            ["lastMessageAt": Timestamp(date: message.createdAt)],
+            ["lastMessageAt": Timestamp(date: message.createdAt),
+             "graphSourceGeneration": FieldValue.increment(Int64(1))],
             forDocument: chatsRef.document(chatId)
         )
         try await batch.commit()
@@ -538,6 +545,30 @@ final class FirestoreChatRepository: ChatRepository {
         let cipher = try cipher(for: uid)
         let sealed = try cipher.encrypt(title, context: "chats.title").firestoreData
         try await chatsRef.document(id).updateData(["title": sealed])
+    }
+
+    /// The parent read retries concurrent changes during the transaction.
+    /// It does not bind a page fetched before this transaction to a specific
+    /// parent incarnation; durable tombstones are required before graph release.
+    /// Missing parents permit cleanup only where rules authorize it.
+    func deleteMessagePage(parent: DocumentReference, references: [DocumentReference]) async throws {
+        guard !references.isEmpty, references.count <= 250,
+              references.allSatisfy({ $0.parent.parent?.path == parent.path }) else {
+            throw LocalConversationError.unavailable
+        }
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(parent)
+                if snapshot.exists {
+                    transaction.updateData(["graphSourceGeneration": FieldValue.increment(Int64(1))], forDocument: parent)
+                }
+                for reference in references { transaction.deleteDocument(reference) }
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
     }
 
     func deleteChat(id: String) async throws {
@@ -565,9 +596,7 @@ final class FirestoreChatRepository: ChatRepository {
         while true {
             let page = try await messagesRef(chatId: id).limit(to: 250).getDocuments(source: .server)
             if page.documents.isEmpty { break }
-            let batch = db.batch()
-            page.documents.forEach { batch.deleteDocument($0.reference) }
-            try await batch.commit()
+            try await deleteMessagePage(parent: ref, references: page.documents.map(\.reference))
             if page.documents.count < 250 { break }
         }
         try clearPendingTranscript(chatId: id)

@@ -39,15 +39,15 @@ final class GraphSuggestionReviewTests: XCTestCase {
     func testRecordedDateRequiresOneDatedMatchingPassage() throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         let passage = GraphEvidencePassage(id: "body", text: "Maya met Ada", recordedAt: date)
-        let source = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [passage])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [passage], generation: 1)
         let selected = try XCTUnwrap(GraphReviewRecordedPassage.unique(in: source, excerpt: "met Ada"))
         XCTAssertEqual(selected.id, "body")
         XCTAssertEqual(selected.recordedAt, date)
         XCTAssertEqual(selected.digest, try source.recordedPassageDigest(id: "body"))
         let ambiguous = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [passage,
-            .init(id: "other", text: "Maya met Ada", recordedAt: nil)])
+            .init(id: "other", text: "Maya met Ada", recordedAt: nil)], generation: 1)
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: ambiguous, excerpt: "met Ada"))
-        let undated = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: passage.text)])
+        let undated = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: passage.text)], generation: 1)
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: undated, excerpt: "met Ada"))
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: source, excerpt: "not present"))
     }
@@ -67,15 +67,15 @@ final class GraphSuggestionReviewTests: XCTestCase {
         let personB = GraphReviewAcceptedEntity(id: UUID(), name: "Ada", kind: "person", context: nil)
         let place = GraphReviewAcceptedEntity(id: UUID(), name: "Garden", kind: "place", context: nil)
         let quote = "Maya and Ada met."
-        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: quote)]).digest
-        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: [quote])
+        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: quote)], generation: 1).digest
+        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: [quote], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: quote),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: quote)],
-            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: quote)])
+            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: quote)], sourceGeneration: 1)
         let identity = GraphReviewIdentity(scope: .init(accountID: "alice", keyGeneration: UUID()),
             sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
-            candidateRevision: "candidate", permissionRevision: "permission")
+            candidateRevision: "candidate", permissionRevision: "permission", sourceGeneration: 1)
         let provider = ReviewProvider(GraphReviewSnapshot(identity: identity, sourceTitle: "Journal",
             source: source, record: record, acceptedEntities: [personA, personB, place], citingFacts: [.init(id: "fact", statement: "They met")]))
         let model = GraphSuggestionReviewModel(provider: provider)
@@ -95,14 +95,14 @@ final class GraphSuggestionReviewTests: XCTestCase {
         let b = GraphReviewAcceptedEntity(id: UUID(), name: "Ada", kind: "person", context: nil)
         let text = "Maya met Ada."
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        let source = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: text, recordedAt: date)])
-        let candidates = GraphCandidateSource(sourceID: source.sourceID, revision: 1, sourceDigest: source.digest, userPassages: [text])
+        let source = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: text, recordedAt: date)], generation: 1)
+        let candidates = GraphCandidateSource(sourceID: source.sourceID, revision: 1, sourceDigest: source.digest, userPassages: [text], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: source.sourceID, sourceRevision: 1, sourceDigest: source.digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: text),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: text)],
-            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: text)])
+            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: text)], sourceGeneration: 1)
         let identity = GraphReviewIdentity(scope: .init(accountID: "alice", keyGeneration: UUID()), sourceID: source.sourceID,
-            sourceRevision: 1, sourceDigest: source.digest, candidateRevision: "candidate", permissionRevision: "permission")
+            sourceRevision: 1, sourceDigest: source.digest, candidateRevision: "candidate", permissionRevision: "permission", sourceGeneration: 1)
         let provider = ReviewProvider(GraphReviewSnapshot(identity: identity, sourceTitle: "Journal", source: candidates,
             record: record, acceptedEntities: [a, b], datedSource: source, citingFacts: [.init(id: "fact", statement: "They met")]))
         let model = GraphSuggestionReviewModel(provider: provider)
@@ -119,13 +119,13 @@ final class GraphSuggestionReviewTests: XCTestCase {
     func testModelRejectsAmbiguousExistingIdentity() async throws {
         let a = GraphReviewAcceptedEntity(id: UUID(), name: "Maya", kind: "person", context: nil)
         let b = GraphReviewAcceptedEntity(id: UUID(), name: "Maya", kind: "person", context: nil)
-        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: "Maya walked.")]).digest
-        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: ["Maya walked."])
+        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: "Maya walked.")], generation: 1).digest
+        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: ["Maya walked."], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
-            mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: "Maya walked.")], relationships: [])
+            mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: "Maya walked.")], relationships: [], sourceGeneration: 1)
         let identity = GraphReviewIdentity(scope: .init(accountID: "alice", keyGeneration: UUID()),
             sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
-            candidateRevision: "candidate", permissionRevision: "permission")
+            candidateRevision: "candidate", permissionRevision: "permission", sourceGeneration: 1)
         let provider = ReviewProvider(GraphReviewSnapshot(identity: identity, sourceTitle: "Journal",
             source: source, record: record, acceptedEntities: [a, b]))
         let model = GraphSuggestionReviewModel(provider: provider)
@@ -139,15 +139,15 @@ final class GraphSuggestionReviewTests: XCTestCase {
         let personA = GraphReviewAcceptedEntity(id: UUID(), name: "Maya", kind: "person", context: nil)
         let personB = GraphReviewAcceptedEntity(id: UUID(), name: "Ada", kind: "person", context: nil)
         let quote = "Maya and Ada met."
-        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: quote)]).digest
-        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: [quote])
+        let digest = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: quote)], generation: 1).digest
+        let source = GraphCandidateSource(sourceID: "journal:synthetic", revision: 1, sourceDigest: digest, userPassages: [quote], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: quote),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: quote)],
-            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: quote)])
+            relationships: [.init(subjectID: "m1", predicate: "met", objectID: "m2", excerpt: quote)], sourceGeneration: 1)
         let identity = GraphReviewIdentity(scope: .init(accountID: "alice", keyGeneration: UUID()),
             sourceID: source.sourceID, sourceRevision: 1, sourceDigest: digest,
-            candidateRevision: "candidate", permissionRevision: "permission")
+            candidateRevision: "candidate", permissionRevision: "permission", sourceGeneration: 1)
         let provider = ReviewProvider(GraphReviewSnapshot(identity: identity, sourceTitle: "Journal",
             source: source, record: record, acceptedEntities: [personA, personB], citingFacts: [.init(id: "fact", statement: "They met")]))
         var pending: CheckedContinuation<Void, Error>?
@@ -168,14 +168,14 @@ final class GraphSuggestionReviewTests: XCTestCase {
     func testReviewRejectsIdentityWhoseSourceDigestDoesNotMatch() async throws {
         let sourceID = "journal:synthetic"
         let text = "Maya walked."
-        let digest = try GraphEvidenceSource.make(sourceID: sourceID, passages: [.init(id: "body", text: text)]).digest
+        let digest = try GraphEvidenceSource.make(sourceID: sourceID, passages: [.init(id: "body", text: text)], generation: 1).digest
         let otherDigest = String(repeating: digest == String(repeating: "0", count: 64) ? "1" : "0", count: 64)
-        let source = GraphCandidateSource(sourceID: sourceID, revision: 1, sourceDigest: digest, userPassages: [text])
+        let source = GraphCandidateSource(sourceID: sourceID, revision: 1, sourceDigest: digest, userPassages: [text], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: sourceID, sourceRevision: 1, sourceDigest: digest,
-            mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: text)], relationships: [])
+            mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: text)], relationships: [], sourceGeneration: 1)
         let identity = GraphReviewIdentity(scope: .init(accountID: "alice", keyGeneration: UUID()),
             sourceID: sourceID, sourceRevision: 1, sourceDigest: otherDigest,
-            candidateRevision: "candidate", permissionRevision: "permission")
+            candidateRevision: "candidate", permissionRevision: "permission", sourceGeneration: 1)
         let model = GraphSuggestionReviewModel(provider: ReviewProvider(GraphReviewSnapshot(
             identity: identity, sourceTitle: "Journal", source: source, record: record, acceptedEntities: [])))
         await model.reload()

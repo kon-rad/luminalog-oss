@@ -441,6 +441,7 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
                 do {
                     result = try await resolver.resolve(item)
                     try GraphAssertionEvidenceRules.validate(result.assertion, assertionID: item.assertionID, sourceID: item.sourceID)
+                    try item.validateSourceGeneration(result.source)
                     guard result.source.sourceID == item.sourceID, result.source.digest == item.sourceDigest,
                           result.source.containsUserExcerpt(item.excerpt) else { throw GraphEvidenceError.invalidEvidence }
                 } catch GraphEvidenceError.invalidEvidence { allDatesAvailable = false; invalid = true; continue }

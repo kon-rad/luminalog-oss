@@ -54,6 +54,7 @@ final class GraphAssertionEvidenceResolver {
         try GraphAssertionEvidenceRules.validate(first, assertionID: evidence.assertionID, sourceID: evidence.sourceID)
         let source = try await sources.resolve(sourceID: evidence.sourceID, expectedDigest: evidence.sourceDigest,
                                                excerpt: evidence.excerpt)
+        try evidence.validateSourceGeneration(source)
         try checkAccount()
         let second = try await readAssertion(id: evidence.assertionID)
         try checkAccount()
