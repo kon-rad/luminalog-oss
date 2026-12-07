@@ -69,6 +69,9 @@ private struct MemoriesFilterTabBar: View {
                     }
                     .padding(.horizontal, Spacing.screenMargin)
                 }
+                // A horizontal ScrollView is vertically greedy; without this it fills the
+                // VStack and leaves a large empty band above the list.
+                .fixedSize(horizontal: false, vertical: true)
                 .onChange(of: selection) { _, newValue in
                     withAnimation(.easeInOut(duration: 0.2)) {
                         proxy.scrollTo(newValue.id, anchor: .center)
@@ -146,8 +149,6 @@ struct UserFactsView: View {
                 content
             }
             .listStyle(.plain)
-            .listSectionSpacing(.compact)
-            .environment(\.defaultMinListHeaderHeight, 0)
             .listRowSeparatorTint(Color.line)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
