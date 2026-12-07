@@ -52,6 +52,12 @@ final class UserFactsViewModel: ObservableObject {
         var id: String { category.rawValue }
     }
 
+    enum SortMode: String, CaseIterable, Identifiable {
+        case category, importance
+        var id: String { rawValue }
+        var label: String { self == .category ? "Category" : "Importance" }
+    }
+
     struct Progress: Equatable {
         let read: Int
         let total: Int
@@ -77,6 +83,7 @@ final class UserFactsViewModel: ObservableObject {
     @Published private(set) var progress: Progress?
     @Published private(set) var hasEntries = false
     @Published var filter: MemoryFilter = .all
+    @Published var sort: SortMode = .category
     @Published var errorMessage: String?
 
     private let repository: UserFactRepository
@@ -128,27 +135,34 @@ final class UserFactsViewModel: ObservableObject {
 
     var hasConsent: Bool { consent() }
 
-    var sections: [Section] {
+    private func matchesFilter(_ fact: UserFact) -> Bool {
+        guard fact.status == .active else { return false }
+        switch filter {
+        case .all: return true
+        case .category(let selected): return fact.category == selected
+        case .facts: return fact.memoryKind == .semantic
+        case .memories: return fact.memoryKind == .episodic
+        }
+    }
+
+    private func byImportance(_ list: [UserFact]) -> [UserFact] {
         let currentNow = now()
-        return UserFactCategory.allCases.compactMap { category in
-            if case .category(let selected) = filter, selected != category {
-                return nil
-            }
-            let list = facts
-                .filter { fact in
-                    guard fact.status == .active && fact.category == category else { return false }
-                    switch filter {
-                    case .all, .category: return true
-                    case .facts: return fact.memoryKind == .semantic
-                    case .memories: return fact.memoryKind == .episodic
-                    }
-                }
-                .sorted { lhs, rhs in
-                    let li = lhs.effectiveImportance(now: currentNow)
-                    let ri = rhs.effectiveImportance(now: currentNow)
-                    if li != ri { return li > ri }
-                    return lhs.lastConfirmedAt > rhs.lastConfirmedAt
-                }
+        return list.sorted { lhs, rhs in
+            let li = lhs.effectiveImportance(now: currentNow)
+            let ri = rhs.effectiveImportance(now: currentNow)
+            if li != ri { return li > ri }
+            return lhs.lastConfirmedAt > rhs.lastConfirmedAt
+        }
+    }
+
+    /// One flat list across every category, most important first (sort mode "Importance").
+    var importanceSorted: [UserFact] {
+        byImportance(facts.filter(matchesFilter))
+    }
+
+    var sections: [Section] {
+        UserFactCategory.allCases.compactMap { category in
+            let list = byImportance(facts.filter { $0.category == category && matchesFilter($0) })
             return list.isEmpty ? nil : Section(category: category, facts: list)
         }
     }
