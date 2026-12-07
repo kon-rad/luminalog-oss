@@ -26,6 +26,8 @@ final class AppServices: ObservableObject {
 
     let auth: AuthService
     let keys: UserKeyStore
+    let graphDatabase = GraphDatabaseLifecycle()
+    let graphPublication: GraphPublicationAuthority
     let journals: JournalRepository
     let profiles: ProfileRepository
     let dailyReports: DailyReportRepository
@@ -160,6 +162,11 @@ final class AppServices: ObservableObject {
     ) {
         self.auth = auth
         self.keys = keys
+        self.graphPublication = GraphPublicationAuthority {
+            guard let account = auth.currentUserId, keys.ownerID == account,
+                  keys.currentDataKey != nil, UIApplication.shared.isProtectedDataAvailable else { return nil }
+            return GraphPublicationIdentity(accountID: account, keyGeneration: keys.generation)
+        }
         self.journals = journals
         self.profiles = profiles
         self.dailyReports = dailyReports

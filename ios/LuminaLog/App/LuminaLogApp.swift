@@ -82,6 +82,10 @@ struct LuminaLogApp: App {
                 services.voice.invalidateAccount()
                 services.speech.stopLiveTranscription()
                 await services.localModels.setAccount(uid)
+            },
+            changeGraphAccount: {
+                services.graphPublication.accountChanged($0)
+                services.graphDatabase.accountChanged($0)
             }
         ))
     }
