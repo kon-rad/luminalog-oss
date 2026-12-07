@@ -90,7 +90,8 @@ struct LocalModelCatalog: Sendable {
                       sha256: "c60882ad5ae00906e17b6fe14d1a86d6f63d4e2e2782ea0dced24bb97bef9766")
             ],
             minimumTextMemoryBytes: 5_000_000_000,
-            minimumVoiceMemoryBytes: 7_000_000_000
+            // Experimental: allow 6 GB iPhones while physical call stability is evaluated.
+            minimumVoiceMemoryBytes: 5_500_000_000
         ),
         .init(
             id: "smollm3-3b-4bit",
