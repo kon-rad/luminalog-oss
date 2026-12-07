@@ -90,7 +90,7 @@ private struct MemoriesFilterTabBar: View {
         } label: {
             VStack(spacing: Spacing.xs) {
                 Text(tab.title)
-                    .font(.captionText.weight(isSelected ? .semibold : .regular))
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
                     .lineLimit(1)
                 ZStack {
@@ -146,6 +146,8 @@ struct UserFactsView: View {
                 content
             }
             .listStyle(.plain)
+            .listSectionSpacing(.compact)
+            .environment(\.defaultMinListHeaderHeight, 0)
             .listRowSeparatorTint(Color.line)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
@@ -156,6 +158,16 @@ struct UserFactsView: View {
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Picker("Sort by", selection: $viewModel.sort) {
+                        ForEach(UserFactsViewModel.SortMode.allCases) { Text($0.label).tag($0) }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down").foregroundStyle(Color.accentText)
+                }
+                .accessibilityLabel("Sort")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { showAdd = true } label: { Image(systemName: "plus").foregroundStyle(Color.accentText) }
                     .accessibilityLabel("Add a fact")
@@ -311,22 +323,22 @@ struct UserFactsView: View {
                         .listRowSeparator(.hidden)
                 }
             }
-            ForEach(viewModel.sections) { section in
-                Section {
-                    ForEach(section.facts) { fact in
-                        NavigationLink(value: UserFactsRoute.fact(fact.id)) {
-                            UserFactRow(fact: fact)
-                        }
-                        .listRowBackground(Color.cardBackground)
-                        .listRowInsets(EdgeInsets(top: Spacing.cardPaddingV, leading: Spacing.cardPaddingH, bottom: Spacing.cardPaddingV, trailing: Spacing.cardPaddingH))
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { deleting = fact } label: { Label("Delete", systemImage: "trash") }
-                            Button { ending = fact } label: { Label("Not true anymore", systemImage: "clock.arrow.circlepath") }
-                                .tint(Color.accentWarm)
-                        }
+            if viewModel.sort == .importance {
+                let flat = viewModel.importanceSorted
+                if !flat.isEmpty {
+                    Section {
+                        ForEach(flat) { fact in factLink(fact) }
+                    } header: {
+                        tableSectionHeader(title: "By importance", systemImage: "arrow.up.arrow.down", count: flat.count)
                     }
-                } header: {
-                    tableSectionHeader(title: section.category.label, systemImage: section.category.systemImage, count: section.facts.count)
+                }
+            } else {
+                ForEach(viewModel.sections) { section in
+                    Section {
+                        ForEach(section.facts) { fact in factLink(fact) }
+                    } header: {
+                        tableSectionHeader(title: section.category.label, systemImage: section.category.systemImage, count: section.facts.count)
+                    }
                 }
             }
             if !viewModel.history.isEmpty {
@@ -346,6 +358,19 @@ struct UserFactsView: View {
                     .listRowBackground(Color.cardBackground)
                 }
             }
+        }
+    }
+
+    private func factLink(_ fact: UserFact) -> some View {
+        NavigationLink(value: UserFactsRoute.fact(fact.id)) {
+            UserFactRow(fact: fact)
+        }
+        .listRowBackground(Color.cardBackground)
+        .listRowInsets(EdgeInsets(top: Spacing.cardPaddingV, leading: Spacing.cardPaddingH, bottom: Spacing.cardPaddingV, trailing: Spacing.cardPaddingH))
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) { deleting = fact } label: { Label("Delete", systemImage: "trash") }
+            Button { ending = fact } label: { Label("Not true anymore", systemImage: "clock.arrow.circlepath") }
+                .tint(Color.accentWarm)
         }
     }
 

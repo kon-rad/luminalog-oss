@@ -17,7 +17,14 @@ struct UserFactDetailView: View {
                 ThemedSection {
                     ThemedRow {
                         VStack(alignment: .leading, spacing: Spacing.s) {
-                            Text(fact.statement).font(.journalDetailTitle).foregroundStyle(Color.textPrimary)
+                            if !fact.subject.isEmpty {
+                                Text(fact.subject)
+                                    .font(.title3.weight(.bold))
+                                    .foregroundStyle(Color.textPrimary)
+                            }
+                            Text(fact.statement)
+                                .font(.body)
+                                .foregroundStyle(Color.textPrimary)
                             HStack(spacing: Spacing.s) {
                                 Text(fact.subject.isEmpty ? fact.category.singular : "\(fact.category.singular) \u{00B7} \(fact.subject)")
                                     .font(.captionText)
