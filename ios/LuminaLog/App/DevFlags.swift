@@ -65,6 +65,13 @@ enum DevFlags {
         set { UserDefaults.standard.set(newValue, forKey: lifeInterviewKey) }
     }
 
+    /// Hard release gate remains closed until graph extraction has passed its
+    /// end-to-end release checks. User opt-in alone cannot open the gate.
+    private static let graphCandidateReleaseReady = false
+    static var graphCandidateExtraction: Bool {
+        graphCandidateReleaseReady && UserDefaults.standard.bool(forKey: "ll-graph-candidate-extraction-opt-in")
+    }
+
     /// Gates "Memory": the extraction reconciler, the Settings row, and the
     /// facts block in voice memory. Registered ON for every build (see
     /// LuminaLogApp.init); set false in UserDefaults to turn it off on one device.

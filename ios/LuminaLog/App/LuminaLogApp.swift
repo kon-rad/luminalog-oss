@@ -84,8 +84,7 @@ struct LuminaLogApp: App {
                 await services.localModels.setAccount(uid)
             },
             changeGraphAccount: {
-                services.graphPublication.accountChanged($0)
-                services.graphDatabase.accountChanged($0)
+                services.graphAccountChanged($0)
             }
         ))
     }
@@ -175,6 +174,7 @@ struct LuminaLogApp: App {
                                         // to the server index after key unlock and AI consent
                                         // have both passed. Resumable and a no-op once latched.
                                         .task(id: uid) {
+                                            services.startKnowledgeGraphIfAllowed(accountID: uid)
                                             await services.migrateServerIndexIfNeeded()
                                         }
                                 }

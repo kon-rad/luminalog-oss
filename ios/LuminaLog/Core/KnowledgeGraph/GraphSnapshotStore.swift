@@ -184,7 +184,9 @@ struct GraphStagedSnapshot {
 final class GraphSnapshotStore {
     private let database: GraphDatabase
     private let authority: GraphPublicationAuthority
-    private let maxPayloadBytes = 1_024 * 1_024
+    // Bound memory and SQLite value size without truncating the journal. A
+    // larger snapshot fails explicitly; paged storage is required above this.
+    private let maxPayloadBytes = 8 * 1_024 * 1_024
     private var preparedEpoch: String?
     #if DEBUG
     private var afterRootRead: (@MainActor () async -> Void)?
@@ -321,7 +323,7 @@ final class GraphSnapshotStore {
         try await prepare(for: ticket)
         let result = try await database.query(
             "SELECT s.payload FROM graph_snapshot_roots r JOIN graph_snapshot_sources g ON g.epoch = r.epoch AND g.generation = r.generation AND g.nonce = r.nonce JOIN graph_snapshot_staged s ON s.epoch = r.epoch AND s.revision = r.revision AND s.generation = r.generation AND s.nonce = r.nonce WHERE r.epoch = ?",
-            arguments: [.text(ticket.storageEpoch)], rowLimit: 1)
+            arguments: [.text(ticket.storageEpoch)], rowLimit: 1, byteLimit: 16 * 1_024 * 1_024)
         try validate(ticket)
         guard let row = result.first else { return nil }
         guard row.count == 1, case .blob(let payload) = row[0] else { throw GraphSnapshotError.invalidStoredValue }

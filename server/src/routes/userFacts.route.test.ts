@@ -70,6 +70,21 @@ const goodReply = JSON.stringify({ ops: [
 beforeEach(() => { chatCompletion.mockReset() })
 
 describe('userFactsHandler', () => {
+  it('returns source-bound candidates only when explicitly requested', async () => {
+    const quote = 'I signed the lease in Forest City.'
+    const reply = JSON.stringify({ ops: [], graphCandidates: [{ sourceID: 'journal:e1',
+      mentions: [{ id: 'm1', kind: 'place', surface: 'Forest City', excerpt: quote }], relationships: [] }] })
+    chatCompletion.mockResolvedValueOnce(modelReply(reply))
+    const res = mockRes()
+    await userFactsHandler({ uid: 'u1', body: { ...body,
+      entries: [{ ...body.entries[0], id: 'journal:e1', sourceKind: 'journal', sourceRevision: 123,
+        sourceDigest: 'a'.repeat(64) }], includeGraphCandidates: true } } as any, res)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.graphCandidates).toEqual([{ version: 1, sourceID: 'journal:e1', sourceRevision: 123, sourceDigest: 'a'.repeat(64),
+      mentions: [{ id: 'm1', kind: 'place', surface: 'Forest City', excerpt: quote }], relationships: [] }])
+    expect(chatCompletion.mock.calls[0][0][0].content).toContain('graphCandidates')
+  })
+
   it('returns validated ops and the model from one json-mode call', async () => {
     chatCompletion.mockResolvedValueOnce(modelReply(goodReply))
     const res = mockRes()

@@ -1,0 +1,117 @@
+import CryptoKit
+import FirebaseFirestore
+import Foundation
+import XCTest
+@testable import LuminaLog
+
+final class GraphEvidenceReaderTests: XCTestCase {
+    func testCanonicalDigestIsStableAndBindsSourceAndPassageIdentity() throws {
+        let source = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: "Example text")])
+        XCTAssertEqual(source.digest, "85779de231aa465aa8ea4dd461f5a7707aa4321e5d7459337624d1372735714f")
+        XCTAssertTrue(source.containsUserExcerpt("Example"))
+        XCTAssertFalse(source.containsUserExcerpt("Not present"))
+        XCTAssertNotEqual(source.digest, try GraphEvidenceSource.make(sourceID: "journal:two", passages: [.init(id: "body", text: "Example text")]).digest)
+        XCTAssertNotEqual(source.digest, try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "other", text: "Example text")]).digest)
+        XCTAssertEqual(try GraphEvidenceSource.matching(source, source, sourceID: "journal:one"), source)
+        let changed = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: "Changed text")])
+        XCTAssertThrowsError(try GraphEvidenceSource.matching(source, changed, sourceID: "journal:one"))
+        XCTAssertThrowsError(try GraphEvidenceSource.matching(source, source, sourceID: "journal:other"))
+        XCTAssertThrowsError(try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: "a"), .init(id: "body", text: "b")]))
+        XCTAssertThrowsError(try GraphEvidenceReference("journal:../other"))
+        XCTAssertThrowsError(try GraphEvidenceReference("unknown:one"))
+    }
+
+    func testRecordedPassageDigestBindsStoredDateAndPassage() throws {
+        let original = try GraphEvidenceSource.make(sourceID: "chat:one", passages: [
+            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 100)),
+            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200))])
+        let changed = try GraphEvidenceSource.make(sourceID: "chat:one", passages: [
+            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 101)),
+            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200))])
+        XCTAssertEqual(original.digest, changed.digest)
+        XCTAssertNotEqual(try original.recordedPassageDigest(id: "a"), try changed.recordedPassageDigest(id: "a"))
+        XCTAssertNotEqual(try original.recordedPassageDigest(id: "a"), try original.recordedPassageDigest(id: "b"))
+        XCTAssertThrowsError(try GraphEvidenceSource.matching(original, changed, sourceID: "chat:one"))
+        let oldEvidence = Data("{\"sourceID\":\"chat:one\",\"sourceDigest\":\"x\",\"assertionID\":\"f\",\"excerpt\":\"same\"}".utf8)
+        let decoded = try JSONDecoder().decode(GraphOwnerEvidence.self, from: oldEvidence)
+        XCTAssertNil(try decoded.recordedDate(in: original))
+    }
+
+    func testJournalOwnerCipherAndSettledStatusAreRequired() throws {
+        let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
+        let encrypted = try cipher.sealed("A private synthetic entry", "journals.content")
+        var data: [String: Any] = ["userId": "alice", "type": "text", "content": encrypted]
+        let source = try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: data, ownerID: "alice", cipher: cipher)
+        XCTAssertTrue(source.containsUserExcerpt("synthetic entry"))
+        for unsafe in [["media": [["type": "image"]]],
+                       ["media": "malformed"],
+                       ["handwritingTranscription": ["modelId": "x"]],
+                       ["transcriptStatus": "ready"]] as [[String: Any]] {
+            var withUnsafeMetadata = data
+            for (key, value) in unsafe { withUnsafeMetadata[key] = value }
+            XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: withUnsafeMetadata, ownerID: "alice", cipher: cipher))
+        }
+        var emptyMedia = data
+        emptyMedia["media"] = [] as [String]
+        XCTAssertEqual(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: emptyMedia, ownerID: "alice", cipher: cipher), source)
+        for nonOwnerAttributedType in ["hand", "image", "voice", "video"] {
+            var nonOwner = data
+            nonOwner["type"] = nonOwnerAttributedType
+            XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: nonOwner, ownerID: "alice", cipher: cipher))
+        }
+        XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "other", data: data, ownerID: "alice", cipher: cipher))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: data, ownerID: "bob", cipher: cipher))
+        data["processingStatus"] = "processing"
+        XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: data, ownerID: "alice", cipher: cipher))
+        data["processingStatus"] = "ready"
+        let wrongCipher = FieldCipher(key: SymmetricKey(size: .bits256))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: data, ownerID: "alice", cipher: wrongCipher))
+    }
+
+    func testChatUsesOnlyVerifiedUserTurnsInStableOrder() throws {
+        let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
+        func message(_ role: String, _ text: String, _ at: TimeInterval) throws -> [String: Any] {
+            ["role": role, "text": try cipher.sealed(text, "messages.text"), "createdAt": Timestamp(date: Date(timeIntervalSince1970: at))]
+        }
+        let messages: [(id: String, data: [String: Any])] = [
+            ("b", try message("user", "Second thought", 2)),
+            ("assistant", try message("assistant", "Assistant suggestion", 1.5)),
+            ("a", try message("user", "First thought", 1))
+        ]
+        let sourceID = "chat:chat-1"
+        let reference = try GraphEvidenceReference(sourceID)
+        let data: [String: Any] = ["userId": "alice", "kind": "text", "lastMessageAt": Timestamp(date: Date(timeIntervalSince1970: 2))]
+        let source = try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
+                                                    messages: messages, ownerID: "alice", cipher: cipher)
+        XCTAssertEqual(source.passages.map(\.id), ["a", "b"])
+        XCTAssertTrue(source.containsUserExcerpt("First thought"))
+        XCTAssertFalse(source.containsUserExcerpt("Assistant suggestion"))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
+                                                            messages: messages, ownerID: "bob", cipher: cipher))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: "call:chat-1", reference: try GraphEvidenceReference("call:chat-1"), data: data,
+                                                            messages: messages, ownerID: "alice", cipher: cipher))
+        var malformed = messages
+        malformed.append(("bad", ["role": "user", "createdAt": Timestamp(date: Date())]))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
+                                                            messages: malformed, ownerID: "alice", cipher: cipher))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: "call:chat-1", reference: try GraphEvidenceReference("call:chat-1"), data: ["userId": "alice", "kind": "voice", "endedReason": "ended", "rawTranscript": "Unknown speaker"], messages: [], ownerID: "alice", cipher: cipher))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: "call:chat-1", reference: try GraphEvidenceReference("call:chat-1"), data: ["userId": "alice", "kind": "voice"], messages: messages, ownerID: "alice", cipher: cipher))
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: "call:chat-1", reference: try GraphEvidenceReference("call:chat-1"), data: ["userId": "alice", "kind": "voice", "endedReason": "ended"], messages: messages, ownerID: "alice", cipher: cipher))
+        let recentData: [String: Any] = ["userId": "alice", "kind": "text", "lastMessageAt": Timestamp(date: Date())]
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: recentData, messages: messages, ownerID: "alice", cipher: cipher))
+        let staleParent: [String: Any] = ["userId": "alice", "kind": "text", "lastMessageAt": Timestamp(date: Date(timeIntervalSince1970: 1))]
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: staleParent, messages: messages, ownerID: "alice", cipher: cipher))
+        let recentAssistant = messages + [(id: "later-assistant", data: try message("assistant", "recent", 2_900))]
+        let falselyOldParent: [String: Any] = ["userId": "alice", "kind": "text", "lastMessageAt": Timestamp(date: Date(timeIntervalSince1970: 2))]
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: falselyOldParent, messages: recentAssistant, ownerID: "alice", cipher: cipher, now: Date(timeIntervalSince1970: 3_000)))
+        var malformedInterview = data
+        malformedInterview["interviewId"] = 42
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: malformedInterview, messages: messages, ownerID: "alice", cipher: cipher)) {
+            XCTAssertEqual($0 as? GraphEvidenceError, .invalidEvidence)
+        }
+        let lifeStory: [String: Any] = ["userId": "alice", "kind": "voice", "interviewId": "interview-1", "endedReason": "completed"]
+        XCTAssertThrowsError(try GraphEvidenceDecoding.chat(sourceID: "lifeStory:chat-1", reference: try GraphEvidenceReference("lifeStory:chat-1"), data: lifeStory, messages: messages, ownerID: "alice", cipher: cipher)) {
+            XCTAssertEqual($0 as? GraphEvidenceError, .unavailable)
+        }
+    }
+}

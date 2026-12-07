@@ -181,6 +181,89 @@ service cloud.firestore {
     match /userFacts/{uid}/state/{docId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // Graph suggestions and source tombstones are independently encrypted;
+    // older clients replacing a fact cannot erase them. Suggestions are not
+    // owner decisions. Reject plaintext and unexpected fields at the boundary.
+    function graphEnvelopeValid(payload) {
+      return payload is map
+        && payload.keys().hasAll(['v', 'alg', 'iv', 'ct', 'tag'])
+        && payload.keys().hasOnly(['v', 'alg', 'iv', 'ct', 'tag'])
+        && payload.v == 1 && payload.alg == 'A256GCM'
+        && payload.iv is string && payload.iv.matches('^[A-Za-z0-9+/]{16}$')
+        && payload.tag is string && payload.tag.matches('^[A-Za-z0-9+/]{22}==$')
+        && payload.ct is string && payload.ct.size() > 0 && payload.ct.size() <= 250000
+        && payload.ct.size() % 4 == 0 && payload.ct.matches('^[A-Za-z0-9+/]+={0,2}$');
+    }
+    function graphOpaqueId(value) {
+      return value is string && value.matches('^[0-9a-f]{64}$');
+    }
+    function graphOpaqueUUID(value) {
+      return value is string && value.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+    }
+    function graphOwnerEnvelopeValid(data) {
+      return data.keys().hasAll(['payload', 'etag', 'prior'])
+        && data.keys().hasOnly(['payload', 'etag', 'prior'])
+        && graphEnvelopeValid(data.payload) && graphOpaqueUUID(data.etag)
+        && data.prior is string;
+    }
+    match /userFacts/{uid}/graphCandidates/{candidateId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(candidateId)
+        && request.resource.data.keys().hasAll(['sourceKey', 'payload'])
+        && request.resource.data.keys().hasOnly(['sourceKey', 'payload'])
+        && graphOpaqueId(request.resource.data.sourceKey)
+        && graphEnvelopeValid(request.resource.data.payload);
+    }
+    match /userFacts/{uid}/graphCandidateTombstones/{sourceId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if false;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(sourceId)
+        && request.resource.data.keys().hasAll(['payload'])
+        && request.resource.data.keys().hasOnly(['payload'])
+        && graphEnvelopeValid(request.resource.data.payload);
+    }
+    // Owner decisions and personal wiki notes are separate from the
+    // rebuildable index and use encrypted versioned tombstones, not deletes.
+    match /userFacts/{uid}/{ownerKind}/{recordId} {
+      allow read: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes'];
+      allow create: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes']
+        && graphOpaqueUUID(recordId) && graphOwnerEnvelopeValid(request.resource.data)
+        && (ownerKind == 'graphOwnerNotes' || request.resource.data.payload.ct.size() <= 100000)
+        && request.resource.data.prior == '';
+      allow update: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes']
+        && graphOpaqueUUID(recordId) && graphOwnerEnvelopeValid(request.resource.data)
+        && (ownerKind == 'graphOwnerNotes' || request.resource.data.payload.ct.size() <= 100000)
+        && request.resource.data.prior == resource.data.etag
+        && request.resource.data.etag != resource.data.etag;
+      allow delete: if false;
+    }
+    // Mention mappings can refresh only through an opaque CAS fence. The
+    // encrypted payload limits refresh to the same owner identity.
+    match /userFacts/{uid}/graphOwnerMentionDecisions/{decisionId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId) && graphOwnerEnvelopeValid(request.resource.data)
+        && request.resource.data.prior == '';
+      allow update: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId) && graphOwnerEnvelopeValid(request.resource.data)
+        && request.resource.data.prior == resource.data.etag
+        && request.resource.data.etag != resource.data.etag;
+      allow delete: if false;
+    }
+    match /userFacts/{uid}/graphOwnerRelationDecisions/{decisionId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId)
+        && request.resource.data.keys().hasAll(['payload'])
+        && request.resource.data.keys().hasOnly(['payload'])
+        && graphEnvelopeValid(request.resource.data.payload);
+      allow update, delete: if false;
+    }
 
     // Course badge class definitions — world-readable (the /badge/{classId} claim
     // page renders them; the quiz carries no answer keys, completion-only). Writes

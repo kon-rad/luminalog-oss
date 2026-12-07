@@ -1,5 +1,7 @@
 import Foundation
+import Combine
 import FirebaseAuth
+import FirebaseFirestore
 import ReownAppKit
 import UIKit
 
@@ -28,6 +30,42 @@ final class AppServices: ObservableObject {
     let keys: UserKeyStore
     let graphDatabase = GraphDatabaseLifecycle()
     let graphPublication: GraphPublicationAuthority
+    /// The route becomes available only once an account-scoped graph reader
+    /// has completed its safe initialization.
+    @Published var knowledgeGraphRepository: (any KnowledgeGraphRepository)?
+    private lazy var graphSession = GraphSessionLifecycle(
+        isEnabled: { KnowledgeGraphReleaseGate.enabled },
+        currentScope: { [weak self] in self?.currentKnowledgeGraphScope() },
+        makeResource: { [weak self] scope in
+            guard let self else { throw KnowledgeGraphAvailabilityError.locked }
+            let firestore = Firestore.firestore()
+            let owners = GraphOwnerRepository(auth: self.auth, keys: self.keys, db: firestore)
+            let evidence = try GraphAssertionEvidenceResolver(auth: self.auth, keys: self.keys,
+                                                                accountID: scope.accountID, firestore: firestore)
+            let repository = try ScopedKnowledgeGraphRepository(ownerRepository: owners, resolver: evidence,
+                                                                 firestore: firestore)
+            return GraphSessionResource(repository: repository, stop: { repository.stop() })
+        },
+        onChange: { [weak self] repository in self?.knowledgeGraphRepository = repository }
+    )
+
+    private func currentKnowledgeGraphScope() -> KnowledgeGraphScope? {
+        guard UIApplication.shared.isProtectedDataAvailable, let account = auth.currentUserId,
+              keys.ownerID == account, keys.currentDataKey != nil else { return nil }
+        return KnowledgeGraphScope(accountID: account, keyGeneration: keys.generation)
+    }
+
+    /// Called only by the signed-in root after KeyGate has opened.
+    func startKnowledgeGraphIfAllowed(accountID: String) {
+        graphSession.startIfAllowed(accountID: accountID)
+    }
+
+    /// Auth transitions revoke graph state independently of profile enrollment.
+    func graphAccountChanged(_ accountID: String?) {
+        graphSession.accountChanged(accountID)
+        graphPublication.accountChanged(accountID)
+        graphDatabase.accountChanged(accountID)
+    }
     let journals: JournalRepository
     let profiles: ProfileRepository
     let dailyReports: DailyReportRepository
@@ -234,6 +272,28 @@ final class AppServices: ObservableObject {
         if let extractor = ai as? UserFactExtracting {
             let reconciler = UserFactReconciler(
                 extractor: extractor,
+                extractGraphCandidate: { [auth, keys, consentStore] episode, onAttempt, validate in
+                    guard DevFlags.graphCandidateExtraction else { return false }
+                    guard let uid = auth.currentUserId, keys.ownerID == uid, keys.currentCipher != nil else {
+                        throw GraphCandidateError.staleSession
+                    }
+                    let generation = keys.generation
+                    let check: GraphCandidateExtraction.Validate = {
+                        try validate()
+                        guard DevFlags.graphCandidateExtraction, consentStore.hasConsentedAI,
+                              auth.currentUserId == uid, keys.ownerID == uid,
+                              keys.generation == generation, keys.currentCipher != nil else {
+                            throw GraphCandidateError.staleSession
+                        }
+                    }
+                    let reader = try GraphEvidenceReader(auth: auth, keys: keys, accountID: uid)
+                    let store = GraphCandidateRepository(auth: auth, keys: keys)
+                    let worker = GraphCandidateExtraction(extractor: extractor,
+                        read: { try await reader.readCurrent(sourceID: $0) },
+                        load: { source, check in try await store.load(source: source, validateSource: check) },
+                        save: { record, source, check in try await store.save(record, source: source, validateSource: check) })
+                    return try await worker.extract(episode: episode, onAttempt: onAttempt, validate: check)
+                },
                 repository: resolvedUserFacts,
                 loadEntries: { [journals] in try await journals.fetchAllEntriesWithSource() },
                 loadChats: { [chats] in

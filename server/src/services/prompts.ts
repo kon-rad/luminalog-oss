@@ -394,7 +394,7 @@ Return strict JSON only, with exactly the keys "morning", "afternoon", and "even
    * them overwrite a fact the user wrote.
    * Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
    */
-  userFacts: (ctx: { entriesBlock: string; knownFactsBlock: string; rejectedBlock: string }): string =>
+  userFacts: (ctx: { entriesBlock: string; knownFactsBlock: string; rejectedBlock: string; includeGraphCandidates?: boolean }): string =>
     `You maintain a personal memory store about the user from their journal entries, voice calls, text chats, and Life Story interview sittings, so a companion app can remember both their ongoing life and meaningful moments. Read the new episodes and decide how the memory store should change.
 
 Categories (use ONLY these 7):
@@ -446,7 +446,11 @@ Rules:
 3. Never use "update" for a change over time. A change is "invalidate" on the old fact plus "add" for the new one, because the history matters.
 4. Only invalidate a fact when an episode dated after its "since" date clearly says it is no longer true. Doubt, a bad day, or silence is not enough.
 5. Facts marked "written by the user" are the user's own words. Confirm them freely. Only update or invalidate one when an episode directly contradicts it; the user will be asked to approve.
-6. At most 30 operations. If nothing worth remembering is new, return {"ops":[]}.`,
+6. At most 30 operations. If nothing worth remembering is new, return {"ops":[]}.${ctx.includeGraphCandidates ? `
+
+Also include optional "graphCandidates" alongside "ops", grouped by exact episode ID. Each group has the shape:
+{"sourceID":"<episode id>","mentions":[{"id":"m1","kind":"person","surface":"Maya","excerpt":"<exact contiguous quote from that episode>"}],"relationships":[{"subjectID":"m1","predicate":"works with","objectID":"m2","excerpt":"<exact contiguous quote mentioning both surfaces>"}]}.
+Kinds are person, project, place, event or other. Mention IDs are local to this one episode; never use them to assert two same-name people are the same person. Include relationships only when the same direct quotation contains both named mentions and supports the relationship. For conversations use only statements the user made or confirmed, never Argo's suggestions. These are suggestions, not owner corrections. Use at most 24 mentions and 24 relationships per episode. If none are supported, use "graphCandidates": [].` : ''}`,
 
   /**
    * SYSTEM prompt for the daily shareable-card LLM call (`/v1/ai/daily-report`).

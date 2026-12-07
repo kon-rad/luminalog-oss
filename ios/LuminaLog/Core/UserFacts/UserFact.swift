@@ -276,6 +276,8 @@ struct UserFactsEntryInput: Encodable, Equatable, Sendable {
     let title: String
     let text: String
     let beats: [EpisodeBeatHintInput]?
+    let sourceRevision: Int64?
+    let sourceDigest: String?
 
     init(
         id: String,
@@ -283,7 +285,8 @@ struct UserFactsEntryInput: Encodable, Equatable, Sendable {
         date: String,
         title: String,
         text: String,
-        beats: [EpisodeBeatHintInput]? = nil
+        beats: [EpisodeBeatHintInput]? = nil,
+        sourceRevision: Int64? = nil, sourceDigest: String? = nil
     ) {
         self.id = id
         self.sourceKind = sourceKind
@@ -291,6 +294,8 @@ struct UserFactsEntryInput: Encodable, Equatable, Sendable {
         self.title = title
         self.text = text
         self.beats = beats
+        self.sourceRevision = sourceRevision
+        self.sourceDigest = sourceDigest
     }
 }
 
@@ -313,6 +318,7 @@ struct UserFactsRequest: Encodable, Equatable, Sendable {
     let entries: [UserFactsEntryInput]
     let facts: [KnownFactInput]
     let rejected: [RejectedFactInput]
+    var includeGraphCandidates: Bool? = nil
 }
 
 /// One op from the server. `op` and `category` are Strings, not enums, so a newer
@@ -334,6 +340,7 @@ struct UserFactOperation: Decodable, Equatable, Sendable {
 struct UserFactsResponse: Decodable, Equatable, Sendable {
     let ops: [UserFactOperation]
     let model: String
+    var graphCandidates: [GraphCandidateRecord]? = nil
 }
 
 /// The one AI call the reconciler needs. Narrow so tests stub one method.
