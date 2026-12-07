@@ -57,6 +57,54 @@ struct GraphFullSourceBudget {
     }
 }
 
+/// Compares Firestore's exact nanoseconds to a Date boundary without rounding
+/// the source timestamp into Date's lower precision. Ranges are half-open.
+enum GraphRecordedDateOrdering {
+    static func isBefore(_ timestamp: GraphEvidenceTimestamp, boundary: Date) throws -> Bool {
+        guard (0..<1_000_000_000).contains(timestamp.nanoseconds) else { throw GraphEvidenceError.invalidEvidence }
+        let interval = boundary.timeIntervalSinceReferenceDate
+        guard interval.isFinite, let whole = Int64(exactly: interval.rounded(.down)) else {
+            throw KnowledgeGraphAvailabilityError.unsupportedFilter
+        }
+        let (seconds, overflow) = whole.addingReportingOverflow(978_307_200)
+        guard !overflow else { throw KnowledgeGraphAvailabilityError.unsupportedFilter }
+        // Avoid both floating multiplication rounding and cancellation in
+        // 1 - fraction for negative dates. Convert the exact binary fraction
+        // to an integer nanosecond floor plus an exact remainder bit.
+        let fraction = abs(interval - interval.rounded(.towardZero))
+        let (floorNanos, remainder) = fractionalNanoseconds(fraction)
+        let threshold: Int64
+        if fraction == 0 {
+            threshold = 0
+        } else if interval < 0 {
+            threshold = 1_000_000_000 - Int64(floorNanos)
+        } else {
+            threshold = Int64(floorNanos) + (remainder ? 1 : 0)
+        }
+        if timestamp.seconds != seconds { return timestamp.seconds < seconds }
+        return Int64(timestamp.nanoseconds) < threshold
+    }
+
+    private static func fractionalNanoseconds(_ fraction: Double) -> (UInt64, Bool) {
+        guard fraction > 0 else { return (0, false) }
+        let bits = fraction.bitPattern
+        let exponent = Int((bits >> 52) & 0x7ff)
+        let significand = (bits & ((UInt64(1) << 52) - 1)) | (exponent == 0 ? 0 : UInt64(1) << 52)
+        let shift = exponent == 0 ? 1_074 : 1_075 - exponent
+        let product = significand.multipliedFullWidth(by: 1_000_000_000)
+        if shift >= 128 { return (0, product.high != 0 || product.low != 0) }
+        if shift >= 64 {
+            let upperShift = shift - 64
+            let quotient = product.high >> upperShift
+            let discardedHigh = upperShift == 0 ? 0 : product.high & (UInt64.max >> (64 - upperShift))
+            return (quotient, discardedHigh != 0 || product.low != 0)
+        }
+        let quotient = (product.high << (64 - shift)) | (product.low >> shift)
+        let remainder = product.low & (UInt64.max >> (64 - shift))
+        return (quotient, remainder != 0)
+    }
+}
+
 enum GraphTemporalDeadline {
     static func delay(until boundary: Date, now: Date) -> TimeInterval {
         max(0, boundary.timeIntervalSince(now))
@@ -454,9 +502,16 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
                 catch { allDatesAvailable = false; invalid = true; continue }
                 if recordedDate == nil { allDatesAvailable = false }
                 if filter.from != nil || filter.until != nil {
-                    guard let recordedDate else { unknown = true; continue }
-                    if let from = filter.from, recordedDate < from { invalid = true; continue }
-                    if let until = filter.until, recordedDate >= until { invalid = true; continue }
+                    guard recordedDate != nil, let passageID = item.recordedPassageID,
+                          let timestamp = result.source.passages.first(where: { $0.id == passageID })?.recordedTimestamp else {
+                        unknown = true; continue
+                    }
+                    if let from = filter.from, try GraphRecordedDateOrdering.isBefore(timestamp, boundary: from) {
+                        invalid = true; continue
+                    }
+                    if let until = filter.until, try !GraphRecordedDateOrdering.isBefore(timestamp, boundary: until) {
+                        invalid = true; continue
+                    }
                 }
                 considerBoundary(result.assertion.validFrom)
                 considerBoundary(result.assertion.validTo)

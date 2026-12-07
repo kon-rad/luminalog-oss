@@ -23,11 +23,11 @@ final class GraphEvidenceReaderTests: XCTestCase {
 
     func testRecordedPassageDigestBindsStoredDateAndPassage() throws {
         let original = try GraphEvidenceSource.make(sourceID: "chat:one", passages: [
-            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 100)),
-            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200))])
+            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 100), recordedTimestamp: .init(seconds: 100, nanoseconds: 0)),
+            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200), recordedTimestamp: .init(seconds: 200, nanoseconds: 0))])
         let changed = try GraphEvidenceSource.make(sourceID: "chat:one", passages: [
-            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 101)),
-            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200))])
+            .init(id: "a", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 101), recordedTimestamp: .init(seconds: 101, nanoseconds: 0)),
+            .init(id: "b", text: "same excerpt", recordedAt: Date(timeIntervalSince1970: 200), recordedTimestamp: .init(seconds: 200, nanoseconds: 0))])
         XCTAssertEqual(original.digest, changed.digest)
         XCTAssertNotEqual(try original.recordedPassageDigest(id: "a"), try changed.recordedPassageDigest(id: "a"))
         XCTAssertNotEqual(try original.recordedPassageDigest(id: "a"), try original.recordedPassageDigest(id: "b"))
@@ -35,6 +35,25 @@ final class GraphEvidenceReaderTests: XCTestCase {
         let oldEvidence = Data("{\"sourceID\":\"chat:one\",\"sourceDigest\":\"x\",\"assertionID\":\"f\",\"excerpt\":\"same\"}".utf8)
         let decoded = try JSONDecoder().decode(GraphOwnerEvidence.self, from: oldEvidence)
         XCTAssertNil(try decoded.recordedDate(in: original))
+    }
+
+    func testOneNanosecondSourceDateChangeChangesProofAndRejectsOldCitation() throws {
+        let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
+        let content = try cipher.sealed("Same source text", "journals.content")
+        let first: [String: Any] = ["userId": "alice", "type": "text", "content": content,
+            "graphSourceGeneration": Int64(1), "createdAt": Timestamp(seconds: 1_700_000_000, nanoseconds: 0)]
+        var second = first
+        second["createdAt"] = Timestamp(seconds: 1_700_000_000, nanoseconds: 1)
+        let a = try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: first, ownerID: "alice", cipher: cipher)
+        let b = try GraphEvidenceDecoding.journal(sourceID: "journal:one", documentID: "one", data: second, ownerID: "alice", cipher: cipher)
+        XCTAssertEqual(a.passages[0].recordedAt, b.passages[0].recordedAt)
+        XCTAssertEqual(a.digest, b.digest)
+        let proof = try XCTUnwrap(a.recordedPassageDigest(id: "body"))
+        XCTAssertNotEqual(proof, try b.recordedPassageDigest(id: "body"))
+        XCTAssertThrowsError(try GraphEvidenceSource.matching(a, b, sourceID: "journal:one"))
+        let citation = GraphOwnerEvidence(sourceID: "journal:one", sourceDigest: a.digest, assertionID: "fact",
+            excerpt: "Same", sourceGeneration: 1, recordedPassageID: "body", recordedPassageDigest: proof)
+        XCTAssertThrowsError(try citation.recordedDate(in: b))
     }
 
     func testGenerationRequiresSafeIntegerAndRejectsChangesAcrossSourceReads() throws {

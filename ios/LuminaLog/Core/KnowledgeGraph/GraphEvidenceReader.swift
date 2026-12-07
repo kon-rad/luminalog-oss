@@ -47,8 +47,11 @@ enum GraphEvidenceDecoding {
         }
         let text = try cipher.opened(data["content"], "journals.content")
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw GraphEvidenceError.invalidEvidence }
+        let timestamp = (data["createdAt"] as? Timestamp).map {
+            GraphEvidenceTimestamp(seconds: $0.seconds, nanoseconds: $0.nanoseconds)
+        }
         return try GraphEvidenceSource.make(sourceID: sourceID, passages: [.init(id: "body", text: text,
-            recordedAt: (data["createdAt"] as? Timestamp)?.dateValue())], generation: generation)
+            recordedAt: timestamp?.date, recordedTimestamp: timestamp)], generation: generation)
     }
 
     static func chat(sourceID: String, reference: GraphEvidenceReference, data: [String: Any],
@@ -112,7 +115,9 @@ enum GraphEvidenceDecoding {
             guard role == .user else { continue }
             let text = try cipher.opened(message.data["text"], "messages.text")
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            turns.append((created.seconds, created.nanoseconds, .init(id: message.id, text: text, recordedAt: created.dateValue())))
+            let timestamp = GraphEvidenceTimestamp(seconds: created.seconds, nanoseconds: created.nanoseconds)
+            turns.append((created.seconds, created.nanoseconds, .init(id: message.id, text: text,
+                recordedAt: timestamp.date, recordedTimestamp: timestamp)))
         }
         turns.sort {
             if $0.seconds != $1.seconds { return $0.seconds < $1.seconds }

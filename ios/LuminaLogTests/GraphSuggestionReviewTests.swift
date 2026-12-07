@@ -38,7 +38,8 @@ private final class ReviewProvider: GraphSuggestionReviewProvider {
 final class GraphSuggestionReviewTests: XCTestCase {
     func testRecordedDateRequiresOneDatedMatchingPassage() throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        let passage = GraphEvidencePassage(id: "body", text: "Maya met Ada", recordedAt: date)
+        let passage = GraphEvidencePassage(id: "body", text: "Maya met Ada", recordedAt: date,
+            recordedTimestamp: .init(seconds: 1_700_000_000, nanoseconds: 0))
         let source = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [passage], generation: 1)
         let selected = try XCTUnwrap(GraphReviewRecordedPassage.unique(in: source, excerpt: "met Ada"))
         XCTAssertEqual(selected.id, "body")
@@ -49,8 +50,24 @@ final class GraphSuggestionReviewTests: XCTestCase {
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: ambiguous, excerpt: "met Ada"))
         let undated = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [.init(id: "body", text: passage.text)], generation: 1)
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: undated, excerpt: "met Ada"))
+        let legacyDateOnly = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [
+            .init(id: "body", text: passage.text, recordedAt: date)], generation: 1)
+        XCTAssertNil(GraphReviewRecordedPassage.unique(in: legacyDateOnly, excerpt: "met Ada"))
         XCTAssertNil(GraphReviewRecordedPassage.unique(in: source, excerpt: "not present"))
     }
+    func testReviewProofDistinguishesSubDatePrecisionTimestamps() throws {
+        let firstTime = GraphEvidenceTimestamp(seconds: 1_700_000_000, nanoseconds: 1)
+        let secondTime = GraphEvidenceTimestamp(seconds: 1_700_000_000, nanoseconds: 2)
+        XCTAssertEqual(firstTime.date, secondTime.date)
+        let first = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [
+            .init(id: "body", text: "Maya met Ada", recordedAt: firstTime.date, recordedTimestamp: firstTime)], generation: 1)
+        let second = try GraphEvidenceSource.make(sourceID: "journal:one", passages: [
+            .init(id: "body", text: "Maya met Ada", recordedAt: secondTime.date, recordedTimestamp: secondTime)], generation: 1)
+        let oldProof = try XCTUnwrap(GraphReviewRecordedPassage.unique(in: first, excerpt: "met Ada"))
+        let newProof = try XCTUnwrap(GraphReviewRecordedPassage.unique(in: second, excerpt: "met Ada"))
+        XCTAssertNotEqual(oldProof, newProof)
+    }
+
     func testSameNamesNeedDistinctContextBeforeSelection() {
         let a = GraphReviewAcceptedEntity(id: UUID(), name: "Maya", kind: "person", context: nil)
         let b = GraphReviewAcceptedEntity(id: UUID(), name: "maya", kind: "person", context: nil)
@@ -95,7 +112,8 @@ final class GraphSuggestionReviewTests: XCTestCase {
         let b = GraphReviewAcceptedEntity(id: UUID(), name: "Ada", kind: "person", context: nil)
         let text = "Maya met Ada."
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        let source = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: text, recordedAt: date)], generation: 1)
+        let source = try GraphEvidenceSource.make(sourceID: "journal:synthetic", passages: [.init(id: "body", text: text, recordedAt: date,
+            recordedTimestamp: .init(seconds: 1_700_000_000, nanoseconds: 0))], generation: 1)
         let candidates = GraphCandidateSource(sourceID: source.sourceID, revision: 1, sourceDigest: source.digest, userPassages: [text], sourceGeneration: 1)
         let record = GraphCandidateRecord(version: 1, sourceID: source.sourceID, sourceRevision: 1, sourceDigest: source.digest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: text),

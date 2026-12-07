@@ -206,7 +206,8 @@ extension ScopedKnowledgeGraphRepositoryTests {
         let entry = try XCTUnwrap(fixture.owner.relationships.first)
         let old = try XCTUnwrap(entry.value)
         let source = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [
-            .init(id: "body", text: "Maya started Garden", recordedAt: Date(timeIntervalSince1970: 2_000))], generation: 1)
+            .init(id: "body", text: "Maya started Garden", recordedAt: Date(timeIntervalSince1970: 2_000),
+                  recordedTimestamp: .init(seconds: 2_000, nanoseconds: 0))], generation: 1)
         var evidence = try XCTUnwrap(old.evidence.first)
         evidence.recordedPassageID = "body"
         evidence.recordedPassageDigest = try XCTUnwrap(source.recordedPassageDigest(id: "body"))
@@ -221,6 +222,21 @@ extension ScopedKnowledgeGraphRepositoryTests {
         filter.until = Date(timeIntervalSince1970: 2_000)
         try await fixture.repository.publishOverview(filter: filter, limit: 80) { graph = $0; _ = $1 }
         XCTAssertEqual(graph?.edges.count, 0)
+        // This exact source time is 1 ns below the lower bound, even though
+        // Foundation Date rounds it to the same displayed instant.
+        let justBefore = GraphEvidenceTimestamp(seconds: 1_999, nanoseconds: 999_999_999)
+        XCTAssertEqual(justBefore.date, Date(timeIntervalSince1970: 2_000))
+        let roundedSource = try GraphEvidenceSource.make(sourceID: "journal:entry", passages: [
+            .init(id: "body", text: "Maya started Garden", recordedAt: justBefore.date, recordedTimestamp: justBefore)], generation: 1)
+        evidence.recordedPassageDigest = try XCTUnwrap(roundedSource.recordedPassageDigest(id: "body"))
+        let roundedRelation = GraphOwnerRelationship(id: old.id, subjectID: old.subjectID, subjectRevision: old.subjectRevision,
+            predicate: old.predicate, objectID: old.objectID, objectRevision: old.objectRevision, evidence: [evidence])
+        fixture.owner.relationships = [.init(id: entry.id, revision: entry.revision, etag: entry.etag, value: roundedRelation)]
+        fixture.resolver.outcome = .success(.init(assertion: resolved.assertion, source: roundedSource))
+        filter.from = Date(timeIntervalSince1970: 2_000)
+        filter.until = Date(timeIntervalSince1970: 2_500)
+        try await fixture.repository.publishOverview(filter: filter, limit: 80) { graph = $0; _ = $1 }
+        XCTAssertEqual(graph?.edges.count, 0)
         fixture.repository.stop()
     }
 
@@ -231,6 +247,22 @@ extension ScopedKnowledgeGraphRepositoryTests {
         try budget.include(source)
         try budget.include(source)
         XCTAssertThrowsError(try budget.include(source))
+    }
+
+    func testRecordedDateOrderingUsesExactBinaryDateBoundaries() throws {
+        let epoch: Int64 = 978_307_200
+        let positive = Date(timeIntervalSinceReferenceDate: 8.500000000000001e-8)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch, nanoseconds: 85), boundary: positive))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch, nanoseconds: 86), boundary: positive))
+        let negative = Date(timeIntervalSinceReferenceDate: -8.500000000000001e-8)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch - 1, nanoseconds: 999_999_914), boundary: negative))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch - 1, nanoseconds: 999_999_915), boundary: negative))
+        let negativeBelowInteger = Date(timeIntervalSinceReferenceDate: -1.0000000000000002)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch - 2, nanoseconds: 999_999_999), boundary: negativeBelowInteger))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch - 1, nanoseconds: 0), boundary: negativeBelowInteger))
+        let exact = Date(timeIntervalSinceReferenceDate: 0)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch - 1, nanoseconds: 999_999_999), boundary: exact))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: epoch, nanoseconds: 0), boundary: exact))
     }
 
     func testTemporalDeadlineUsesClockAtScheduling() {

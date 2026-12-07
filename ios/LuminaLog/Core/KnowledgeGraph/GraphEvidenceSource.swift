@@ -1,12 +1,22 @@
 import CryptoKit
 import Foundation
 
+/// Firestore's exact timestamp identity. Date remains a display value and can
+/// round distinct nanoseconds to the same floating-point instant.
+struct GraphEvidenceTimestamp: Equatable, Sendable {
+    let seconds: Int64
+    let nanoseconds: Int32
+
+    var date: Date { Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1_000_000_000) }
+}
+
 struct GraphEvidencePassage: Equatable, Sendable {
     /// `body` for a journal; the message document ID for a conversation turn.
     let id: String
     let text: String
     /// Stored source date, not an independently verified creation time.
     var recordedAt: Date? = nil
+    var recordedTimestamp: GraphEvidenceTimestamp? = nil
 }
 
 /// Source text is returned only after a confirmed owner-scoped server read.
@@ -31,22 +41,23 @@ struct GraphEvidenceSource: Equatable, Sendable {
         return second
     }
 
-    /// A separate versioned fingerprint binds the exact passage and recorded
-    /// date while preserving v1 source digests for existing decisions.
+    /// V3 binds exact Firestore timestamp components. Legacy v2 Date-only
+    /// proofs do not match this digest and must be re-confirmed by the owner.
     func recordedPassageDigest(id: String) throws -> String? {
-        guard let passage = passages.first(where: { $0.id == id }), let date = passage.recordedAt,
-              date.timeIntervalSince1970.isFinite else { return nil }
+        guard let passage = passages.first(where: { $0.id == id }), let timestamp = passage.recordedTimestamp,
+              (0..<1_000_000_000).contains(timestamp.nanoseconds), passage.recordedAt == timestamp.date else { return nil }
         struct Payload: Encodable {
             let domain: String
             let sourceID: String
             let passageID: String
             let text: String
-            let timestampBits: UInt64
+            let seconds: Int64
+            let nanoseconds: Int32
         }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let payload = Payload(domain: "argo.graph.recorded-passage.v2", sourceID: sourceID,
+        let payload = Payload(domain: "argo.graph.recorded-passage.v3", sourceID: sourceID,
                               passageID: passage.id, text: passage.text,
-                              timestampBits: date.timeIntervalSince1970.bitPattern)
+                              seconds: timestamp.seconds, nanoseconds: timestamp.nanoseconds)
         return SHA256.hash(data: try encoder.encode(payload)).map { String(format: "%02x", $0) }.joined()
     }
 
