@@ -175,7 +175,10 @@ struct JournalDetailView: View {
                 EntryOptionsView(
                     entry: entry,
                     onEdit: { isEditingEntry = true },
-                    onDelete: { Task { await viewModel.delete() } }
+                    onDelete: {
+                        isShowingOptions = false
+                        Task { await viewModel.delete() }
+                    }
                 )
             }
         }
@@ -186,6 +189,11 @@ struct JournalDetailView: View {
         }
         .onChange(of: viewModel.didDelete) { _, didDelete in
             if didDelete { dismiss() }
+        }
+        .alert("Couldn't delete entry", isPresented: $viewModel.deleteFailed) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Your entry and its retry draft were kept. Check your connection and try again.")
         }
     }
 

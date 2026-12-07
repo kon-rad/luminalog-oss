@@ -149,3 +149,46 @@ final class GraphEvidenceReaderTests: XCTestCase {
         }
     }
 }
+
+final class GraphRecordedDateOrderingExtremesTests: XCTestCase {
+    private let referenceEpoch: Int64 = 978_307_200
+
+    func testPositiveAndNegativeSubnormalBoundaries() throws {
+        let positive = Date(timeIntervalSinceReferenceDate: Double.leastNonzeroMagnitude)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: 0), boundary: positive))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: 1), boundary: positive))
+        let negative = Date(timeIntervalSinceReferenceDate: -Double.leastNonzeroMagnitude)
+        XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch - 1, nanoseconds: 999_999_999), boundary: negative))
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: 0), boundary: negative))
+    }
+
+    func testFullWidthShiftTransitionOnBothSidesOfZero() throws {
+        // 2^-12 is where the exact binary fraction takes the shift-64 path.
+        let transition = 1.0 / 4096.0
+        for magnitude in [transition.nextDown, transition, transition.nextUp] {
+            let positive = Date(timeIntervalSinceReferenceDate: magnitude)
+            XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: 244_140), boundary: positive))
+            XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: 244_141), boundary: positive))
+            let negative = Date(timeIntervalSinceReferenceDate: -magnitude)
+            XCTAssertTrue(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch - 1, nanoseconds: 999_755_859), boundary: negative))
+            XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch - 1, nanoseconds: 999_755_860), boundary: negative))
+        }
+    }
+
+    func testRejectsInvalidNanosecondsNonfiniteAndOverflowBoundaries() throws {
+        let zero = Date(timeIntervalSinceReferenceDate: 0)
+        for nanos: Int32 in [-1, 1_000_000_000] {
+            XCTAssertThrowsError(try GraphRecordedDateOrdering.isBefore(.init(seconds: referenceEpoch, nanoseconds: nanos), boundary: zero)) {
+                XCTAssertEqual($0 as? GraphEvidenceError, .invalidEvidence)
+            }
+        }
+        let timestamp = GraphEvidenceTimestamp(seconds: referenceEpoch, nanoseconds: 0)
+        for interval in [Double.nan, .infinity, -.infinity, Double.greatestFiniteMagnitude,
+                         -Double.greatestFiniteMagnitude, Double(Int64.max) - 4096] {
+            XCTAssertThrowsError(try GraphRecordedDateOrdering.isBefore(timestamp, boundary: Date(timeIntervalSinceReferenceDate: interval)))
+        }
+        // A representable extreme whose epoch addition does not overflow is valid.
+        XCTAssertFalse(try GraphRecordedDateOrdering.isBefore(timestamp,
+            boundary: Date(timeIntervalSinceReferenceDate: Double(Int64.min))))
+    }
+}

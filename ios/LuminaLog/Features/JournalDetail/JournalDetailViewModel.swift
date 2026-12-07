@@ -32,6 +32,8 @@ final class JournalDetailViewModel: ObservableObject {
 
     /// Set true once the entry has been deleted so the view can pop.
     @Published private(set) var didDelete = false
+    @Published var deleteFailed = false
+    @Published private(set) var isDeleting = false
 
     let entryId: String
 
@@ -312,24 +314,27 @@ final class JournalDetailViewModel: ObservableObject {
 
     // MARK: - Delete
 
-    /// Best-effort delete: purge remote artifacts (S3 media + embeddings +
-    /// summary) server-side, then always remove the Firestore record so the
-    /// entry disappears from the user's list (spec delete policy).
+    /// Preserve the retained retry draft if the journal deletion fails.
     func delete() async {
-        guard let deleted = entry else { return }
-        do {
-            try await ai.deleteEntry(journalId: entryId)
-        } catch {
-            Self.logger.error("""
-            remote delete cleanup failed for \(self.entryId, privacy: .private); \
-            removing record anyway: \(error.localizedDescription, privacy: .public)
-            """)
-        }
+        guard let deleted = entry, !isDeleting else { return }
+        isDeleting = true
+        deleteFailed = false
+        defer { isDeleting = false }
         do {
             try await journals.delete(id: entryId)
         } catch {
             Self.logger.error("""
             firestore delete failed for \(self.entryId, privacy: .private): \
+            \(error.localizedDescription, privacy: .public)
+            """)
+            deleteFailed = true
+            return
+        }
+        do {
+            try await ai.deleteEntry(journalId: entryId)
+        } catch {
+            Self.logger.error("""
+            remote delete cleanup failed for \(self.entryId, privacy: .private): \
             \(error.localizedDescription, privacy: .public)
             """)
         }
