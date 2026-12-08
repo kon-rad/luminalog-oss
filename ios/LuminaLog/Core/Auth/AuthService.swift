@@ -12,6 +12,16 @@ enum AuthServiceError: LocalizedError {
     case missingPresenter
     /// The server rejected the SIWE signature or nonce.
     case walletVerificationFailed
+    /// Email and password sign-in. Messages are deliberately generic where an
+    /// exact reason would let someone probe which emails have accounts.
+    case emailInvalid
+    case weakPassword
+    case wrongCredentials
+    case emailAlreadyInUse
+    case accountDisabled
+    case tooManyAttempts
+    case offline
+    case emailPasswordDisabled
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +37,22 @@ enum AuthServiceError: LocalizedError {
             return "Couldn't open the sign-in screen. Please try again."
         case .walletVerificationFailed:
             return "We couldn't verify that wallet. Please try again."
+        case .emailInvalid:
+            return "Enter a valid email address."
+        case .weakPassword:
+            return "Use a password with at least \(EmailCredentials.minimumPasswordLength) characters."
+        case .wrongCredentials:
+            return "That email and password don't match. Try again, or reset your password."
+        case .emailAlreadyInUse:
+            return "An account with that email already exists. Sign in instead, or reset your password."
+        case .accountDisabled:
+            return "This account has been disabled. Contact support."
+        case .tooManyAttempts:
+            return "Too many attempts. Wait a few minutes and try again."
+        case .offline:
+            return "You appear to be offline. Check your connection and try again."
+        case .emailPasswordDisabled:
+            return "Email sign-in isn't available right now. Use Apple or Google instead."
         }
     }
 }
@@ -68,6 +94,17 @@ protocol AuthService: AnyObject {
     /// SIWE. Mints a new uid only if this address has never linked before
     /// (server-side, spec §5.1): this call never changes an existing uid.
     func signInWithWallet() async throws
+
+    /// Sign in with an existing email and password account.
+    func signIn(email: String, password: String) async throws
+
+    /// Create an email and password account and sign in. Sends a verification
+    /// email on a best-effort basis; verification does not gate access.
+    func createAccount(email: String, password: String) async throws
+
+    /// Send a password reset email. Succeeds silently for unknown addresses so
+    /// the screen never reveals which emails have accounts.
+    func sendPasswordReset(email: String) async throws
 
     /// Link a wallet to the ALREADY signed-in account. Returns the linked
     /// address. Throws if the address is already linked to a different account.

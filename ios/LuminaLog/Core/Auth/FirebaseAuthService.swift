@@ -123,6 +123,59 @@ final class FirebaseAuthService: AuthService {
         try await Auth.auth().signIn(withCustomToken: token)
     }
 
+    // MARK: - Email and password
+
+    func signIn(email: String, password: String) async throws {
+        if let problem = EmailCredentials.signInProblem(email: email, password: password) { throw problem }
+        do {
+            try await Auth.auth().signIn(withEmail: EmailCredentials.normalized(email), password: password)
+        } catch {
+            throw Self.mapEmailError(error)
+        }
+    }
+
+    func createAccount(email: String, password: String) async throws {
+        if let problem = EmailCredentials.createProblem(email: email, password: password) { throw problem }
+        let result: AuthDataResult
+        do {
+            result = try await Auth.auth().createUser(withEmail: EmailCredentials.normalized(email), password: password)
+        } catch {
+            throw Self.mapEmailError(error)
+        }
+        // Best effort: an unverified address must not block the new account.
+        try? await result.user.sendEmailVerification()
+    }
+
+    func sendPasswordReset(email: String) async throws {
+        guard EmailCredentials.isValidEmail(email) else { throw AuthServiceError.emailInvalid }
+        do {
+            try await Auth.auth().sendPasswordReset(withEmail: EmailCredentials.normalized(email))
+        } catch {
+            let mapped = Self.mapEmailError(error)
+            // An unknown address looks identical to success.
+            if case AuthServiceError.wrongCredentials = mapped { return }
+            throw mapped
+        }
+    }
+
+    /// Firebase error to the app's own, with no detail that identifies whether
+    /// an email has an account (Firebase reports both cases as invalid credential).
+    nonisolated static func mapEmailError(_ error: Error) -> Error {
+        let ns = error as NSError
+        guard ns.domain == AuthErrorDomain, let code = AuthErrorCode(rawValue: ns.code) else { return error }
+        switch code {
+        case .invalidEmail: return AuthServiceError.emailInvalid
+        case .weakPassword: return AuthServiceError.weakPassword
+        case .wrongPassword, .userNotFound, .invalidCredential: return AuthServiceError.wrongCredentials
+        case .emailAlreadyInUse: return AuthServiceError.emailAlreadyInUse
+        case .userDisabled: return AuthServiceError.accountDisabled
+        case .tooManyRequests: return AuthServiceError.tooManyAttempts
+        case .networkError: return AuthServiceError.offline
+        case .operationNotAllowed: return AuthServiceError.emailPasswordDisabled
+        default: return error
+        }
+    }
+
     func linkWallet() async throws -> String {
         try await walletFlow.link()
     }

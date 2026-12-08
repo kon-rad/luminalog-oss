@@ -9,6 +9,7 @@ struct SignInView: View {
 
     @State private var isWorking = false
     @State private var errorMessage: String?
+    @State private var showingEmail = false
 
     var body: some View {
         ZStack {
@@ -44,6 +45,7 @@ struct SignInView: View {
 
                     appleButton
                     googleButton
+                    EmailSignInButton(isWorking: isWorking) { showingEmail = true }
                     if AppConfig.reownProjectId != nil {
                         WalletConnectButton(isWorking: isWorking) {
                             run { try await services.auth.signInWithWallet() }
@@ -54,6 +56,10 @@ struct SignInView: View {
                 .padding(.bottom, Spacing.xl)
                 .animation(.default, value: errorMessage)
             }
+        }
+        .sheet(isPresented: $showingEmail) {
+            EmailSignInView()
+                .environmentObject(services)
         }
     }
 

@@ -47,6 +47,32 @@ final class MockAuthService: AuthService {
         setUser("mock-wallet-uid")
     }
 
+    /// Accounts created in this mock session, keyed by normalised email.
+    private var emailAccounts: [String: (password: String, uid: String)] = [:]
+    private(set) var passwordResetRequests: [String] = []
+
+    func signIn(email: String, password: String) async throws {
+        if let problem = EmailCredentials.signInProblem(email: email, password: password) { throw problem }
+        guard let account = emailAccounts[EmailCredentials.normalized(email)], account.password == password else {
+            throw AuthServiceError.wrongCredentials
+        }
+        setUser(account.uid)
+    }
+
+    func createAccount(email: String, password: String) async throws {
+        if let problem = EmailCredentials.createProblem(email: email, password: password) { throw problem }
+        let key = EmailCredentials.normalized(email)
+        guard emailAccounts[key] == nil else { throw AuthServiceError.emailAlreadyInUse }
+        let uid = "mock-email-\(emailAccounts.count + 1)"
+        emailAccounts[key] = (password, uid)
+        setUser(uid)
+    }
+
+    func sendPasswordReset(email: String) async throws {
+        guard EmailCredentials.isValidEmail(email) else { throw AuthServiceError.emailInvalid }
+        passwordResetRequests.append(EmailCredentials.normalized(email))
+    }
+
     func linkWallet() async throws -> String {
         "0xmocklinkedaddress"
     }
