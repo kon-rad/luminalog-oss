@@ -11,6 +11,7 @@ struct JournalDetailRoute: Hashable {
 struct JournalDetailView: View {
 
     @StateObject private var viewModel: JournalDetailViewModel
+    @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
     private let journals: JournalRepository
     private let profiles: ProfileRepository
@@ -197,10 +198,18 @@ struct JournalDetailView: View {
         switch entry.processingStatus {
         case .processing, .uploading, .saving:
             HStack(spacing: Spacing.s) {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(Color.accentWarm)
-                Text(entry.statusBadgeText ?? "Working…")
+                if connectivity.isOnline {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Color.accentWarm)
+                } else {
+                    Image(systemName: "icloud.and.arrow.up")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.accentWarm)
+                }
+                Text(connectivity.isOnline
+                     ? (entry.statusBadgeText ?? "Working…")
+                     : "Saved. Pending upload until you're back online.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
                 Spacer()
