@@ -446,6 +446,7 @@ final class AppServices: ObservableObject {
         // on-device rebuild/sync remains.
 
         let localSpeech = ArgoSpeechFeatureTranscriber(auth: auth)
+        TranscriptRecoverer.sharedSpeech = localSpeech
         return AppServices(
             auth: auth,
             keys: keys,

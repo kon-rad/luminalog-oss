@@ -20,6 +20,9 @@ struct TranscriptRecoverer {
     let profiles: ProfileRepository
     let ai: AIService
     let media: MediaUploader
+    /// Set once at app start (`AppServices.live`) so every recoverer, including the
+    /// detail screen's Retry, can transcribe on device when local speech is on.
+    @MainActor static var sharedSpeech: SpeechTranscriber?
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "transcript-recover")
 
@@ -48,8 +51,11 @@ struct TranscriptRecoverer {
     func recover(_ entry: JournalEntry) async -> JournalEntry? {
         guard entry.type == .voice || entry.type == .video else { return nil }
         // The local speech choice must never silently fall through to the
-        // server's plaintext audio transcription endpoint on retry.
-        guard !UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else { return nil }
+        // server's plaintext audio transcription endpoint on retry. With it on,
+        // the uploaded audio is decrypted and transcribed on this device instead.
+        let useLocal = UserDefaults.standard.bool(forKey: "argospeech.localFilePilot")
+        let localSpeech = Self.sharedSpeech
+        if useLocal && localSpeech == nil { return nil }
         // Prefer the audio attachments (a voice entry can hold several, transcribed
         // in order and joined); fall back to a video file's audio track.
         var clips = entry.media.filter { $0.kind == .audio }
@@ -62,11 +68,16 @@ struct TranscriptRecoverer {
             var pieces: [String] = []
             for clip in clips {
                 let fileURL = try await media.localFileURL(for: clip.s3Key)
-                let data = try Data(contentsOf: fileURL)
-                let contentType = AudioContentType.mime(forPathExtension: (clip.s3Key as NSString).pathExtension)
-                guard !UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else { return nil }
-                let piece = try await ai.transcribeClip(audio: data, contentType: contentType)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let raw: String
+                if useLocal, let localSpeech {
+                    raw = try await localSpeech.transcribeFile(url: fileURL)
+                } else {
+                    let data = try Data(contentsOf: fileURL)
+                    let contentType = AudioContentType.mime(forPathExtension: (clip.s3Key as NSString).pathExtension)
+                    guard !UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else { return nil }
+                    raw = try await ai.transcribeClip(audio: data, contentType: contentType)
+                }
+                let piece = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 // Reject a result too short to be a plausible transcript of this clip
                 // (a lone word for a multi-minute recording is a provider failure, not
                 // a transcript). Leaving the entry untouched keeps its `.failed` state
