@@ -265,6 +265,34 @@ final class EntryProcessorTests: XCTestCase {
         XCTAssertEqual(harness.ai.transcribeClipCalls, 0)
     }
 
+    /// "Try again" next to a failed transcript with on-device speech on used to do
+    /// nothing at all; the recoverer must transcribe the uploaded audio locally.
+    @MainActor
+    func testRecovererTranscribesUploadedAudioLocallyWhenLocalSpeechIsOn() async throws {
+        UserDefaults.standard.set(true, forKey: "argospeech.localFilePilot")
+        defer {
+            UserDefaults.standard.removeObject(forKey: "argospeech.localFilePilot")
+            TranscriptRecoverer.sharedSpeech = nil
+        }
+        let speech = MockSpeechTranscriber()
+        speech.fileTranscript = "Recovered on this device."
+        TranscriptRecoverer.sharedSpeech = speech
+        let harness = Harness(transport: FakeTransport([200]))
+
+        let failed = JournalEntry(
+            id: "e1", userId: "user-1", type: .voice, title: "t", createdAt: Date(),
+            content: "", media: [MediaItem(s3Key: "u/e1.m4a", kind: .audio)],
+            transcriptStatus: .failed, processingStatus: .ready, wordCount: 0)
+        let recoverer = TranscriptRecoverer(journals: harness.journals, profiles: harness.profiles,
+                                            ai: harness.ai, media: harness.media)
+        let updated = await recoverer.recover(failed)
+
+        XCTAssertEqual(updated?.content, "Recovered on this device.")
+        XCTAssertEqual(updated?.transcriptStatus, .ready)
+        XCTAssertEqual(speech.transcribedFileURLs.count, 1)
+        XCTAssertEqual(harness.ai.transcribeClipCalls, 0, "audio must never go to the server route")
+    }
+
     @MainActor
     private func textJob(text: String, promptText: String? = nil) -> EntryProcessingJob {
         EntryProcessingJob(
