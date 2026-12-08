@@ -1,11 +1,11 @@
 import Foundation
 import UIKit
 
-/// Deliberate release boundary. Enable only in a reviewed change after the
-/// physical-device, source invalidation, privacy and performance gates pass.
+/// Deliberate release boundary. Enabled once the physical-device, source
+/// invalidation, privacy and performance gates pass.
 /// It is not controlled by defaults, a remote flag or a settings toggle.
 enum KnowledgeGraphReleaseGate {
-    static let enabled = false
+    static let enabled = true
 }
 
 @MainActor

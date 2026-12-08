@@ -111,4 +111,11 @@ protocol KnowledgeGraphRepository: AnyObject {
                              apply: @MainActor (KnowledgeGraphSnapshot) throws -> Void) async throws
     func publishEvidence(edgeID: String, filter: KnowledgeGraphFilter,
                          apply: @MainActor (KnowledgeGraphEvidenceResult) throws -> Void) async throws
+    func conversationContext(for query: String?, asOf: Date, maxCharacters: Int) async -> String?
+}
+
+extension KnowledgeGraphRepository {
+    func conversationContext(for query: String?, asOf: Date, maxCharacters: Int) async -> String? {
+        nil
+    }
 }

@@ -411,4 +411,122 @@ extension ScopedKnowledgeGraphRepositoryTests {
         XCTAssertFalse(applied)
     }
 
+    func testConversationContextMatchesEntityAliasAndRespectsCharacterCap() async throws {
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        DevFlags.graphConversationContext = true
+
+        let fixture = try makeFixture()
+        let firstID = try XCTUnwrap(fixture.owner.identities.first?.id)
+        let aliased = GraphOwnerIdentity(id: firstID, kind: .person, name: "Maya", aliases: ["Mimi"])
+        fixture.owner.identities[0] = .init(id: firstID, revision: 1, etag: "a", value: aliased)
+
+        let direct = await fixture.repository.conversationContext(for: "What is Maya working on?", asOf: fixture.now, maxCharacters: 1_600)
+        let directText = try XCTUnwrap(direct)
+        XCTAssertTrue(directText.contains("Maya started Garden"))
+        XCTAssertTrue(directText.contains("journal:entry"))
+        XCTAssertLessThanOrEqual(directText.count, 1_600)
+
+        let byAlias = await fixture.repository.conversationContext(for: "Tell me about Mimi", asOf: fixture.now, maxCharacters: 1_600)
+        XCTAssertTrue(try XCTUnwrap(byAlias).contains("Maya started Garden"))
+
+        let opening = await fixture.repository.conversationContext(for: nil, asOf: fixture.now, maxCharacters: 1_600)
+        let openingText = try XCTUnwrap(opening)
+        XCTAssertTrue(openingText.contains("Entities:"))
+        XCTAssertTrue(openingText.contains("Maya started Garden"))
+
+        let capped = await fixture.repository.conversationContext(for: "Maya", asOf: fixture.now, maxCharacters: 48)
+        let cappedText = try XCTUnwrap(capped)
+        XCTAssertLessThanOrEqual(cappedText.count, 48)
+
+        let tiny = await fixture.repository.conversationContext(for: "Maya", asOf: fixture.now, maxCharacters: 8)
+        XCTAssertNil(tiny)
+
+        fixture.repository.stop()
+    }
+
+    func testConversationContextReturnsNilOnAliasMiss() async throws {
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        DevFlags.graphConversationContext = true
+
+        let fixture = try makeFixture()
+        let miss = await fixture.repository.conversationContext(for: "Tell me about Zeppelin", asOf: fixture.now, maxCharacters: 1_600)
+        XCTAssertNil(miss)
+        fixture.repository.stop()
+    }
+
+    func testConversationContextReturnsNilWhenRollbackFlagDisabled() async throws {
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        DevFlags.graphConversationContext = false
+
+        let fixture = try makeFixture()
+        let result = await fixture.repository.conversationContext(for: "Maya", asOf: fixture.now, maxCharacters: 1_600)
+        XCTAssertNil(result)
+        let opening = await fixture.repository.conversationContext(for: nil, asOf: fixture.now, maxCharacters: 1_600)
+        XCTAssertNil(opening)
+        fixture.repository.stop()
+    }
+
+    func testConversationContextReturnsNilWhenLockedOrAccountChanged() async throws {
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        DevFlags.graphConversationContext = true
+
+        let switched = try makeFixture()
+        switched.repository.testBeforeNextPublish { switched.owner.switchAccount() }
+        let afterSwitch = await switched.repository.conversationContext(for: "Maya", asOf: switched.now, maxCharacters: 1_600)
+        XCTAssertNil(afterSwitch)
+        switched.repository.stop()
+
+        let locked = try makeFixture()
+        locked.repository.stop()
+        let afterStop = await locked.repository.conversationContext(for: "Maya", asOf: locked.now, maxCharacters: 1_600)
+        XCTAssertNil(afterStop)
+    }
+
+    func testConversationContextHistoricalQueryIncludesDatedInvalidatedAssertion() async throws {
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        DevFlags.graphConversationContext = true
+
+        let fixture = try makeFixture()
+        let resolved = try fixture.resolver.outcome.get()
+        var historicalFact = resolved.assertion
+        historicalFact.status = .invalidated
+        historicalFact.validFrom = Date(timeIntervalSince1970: 1_000)
+        historicalFact.validTo = Date(timeIntervalSince1970: 2_000)
+        fixture.resolver.outcome = .success(.init(assertion: historicalFact, source: resolved.source))
+
+        let activeOnly = await fixture.repository.conversationContext(for: "Tell me about Maya", asOf: fixture.now, maxCharacters: 1_600)
+        XCTAssertNil(activeOnly)
+
+        let historical = await fixture.repository.conversationContext(for: "Why did Maya pause Garden?", asOf: fixture.now, maxCharacters: 1_600)
+        let historicalText = try XCTUnwrap(historical)
+        XCTAssertTrue(historicalText.contains("Maya started Garden"))
+        XCTAssertTrue(historicalText.contains("(historical)"))
+        fixture.repository.stop()
+    }
+
 }

@@ -30,9 +30,61 @@ final class GraphSessionLifecycleTests: XCTestCase {
             makeResource: { _ in factoryCalls += 1; return GraphSessionResource(repository: LifecycleGraphRepository(), stop: {}) },
             onChange: { _ in }, notifications: NotificationCenter())
         lifecycle.startIfAllowed(accountID: "alice")
-        XCTAssertFalse(KnowledgeGraphReleaseGate.enabled)
+        XCTAssertTrue(KnowledgeGraphReleaseGate.enabled)
         XCTAssertEqual(factoryCalls, 0)
         XCTAssertEqual(scopeReads, 0)
+    }
+
+    func testReleaseGatesAndRollbackFlagDefaults() {
+        XCTAssertTrue(KnowledgeGraphReleaseGate.enabled)
+        XCTAssertTrue(DevFlags.graphCandidateReleaseReady)
+        let key = DevFlags.graphConversationContextKey
+        let previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertTrue(DevFlags.graphConversationContext)
+        DevFlags.graphConversationContext = false
+        XCTAssertFalse(DevFlags.graphConversationContext)
+        DevFlags.graphConversationContext = true
+        XCTAssertTrue(DevFlags.graphConversationContext)
+    }
+
+    func testKeyGenerationRotationReopensResourceCleanly() {
+        let center = NotificationCenter()
+        let gen1 = UUID()
+        let gen2 = UUID()
+        var current: KnowledgeGraphScope? = KnowledgeGraphScope(accountID: "alice", keyGeneration: gen1)
+        var openedGenerations: [UUID] = []
+        var closedGenerations: [UUID] = []
+        var published: [Bool] = []
+        let lifecycle = GraphSessionLifecycle(
+            isEnabled: { true },
+            currentScope: { current },
+            makeResource: { scope in
+                openedGenerations.append(scope.keyGeneration)
+                return GraphSessionResource(repository: LifecycleGraphRepository(), stop: {
+                    closedGenerations.append(scope.keyGeneration)
+                })
+            },
+            onChange: { published.append($0 != nil) },
+            notifications: center
+        )
+        lifecycle.startIfAllowed(accountID: "alice")
+        XCTAssertEqual(openedGenerations, [gen1])
+        XCTAssertEqual(closedGenerations, [])
+
+        current = KnowledgeGraphScope(accountID: "alice", keyGeneration: gen2)
+        lifecycle.accountChanged("alice")
+        XCTAssertEqual(openedGenerations, [gen1, gen2])
+        XCTAssertEqual(closedGenerations, [gen1])
+        XCTAssertEqual(published.last, true)
+
+        center.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+        XCTAssertEqual(closedGenerations, [gen1, gen2])
+        XCTAssertEqual(published.last, false)
     }
 
     func testLockStopsSynchronouslyAndUnlockRestartsOnlyPreviouslyUnlockedAccount() {

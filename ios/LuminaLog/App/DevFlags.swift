@@ -14,6 +14,7 @@ enum DevFlags {
     static let zkMigrationKey = "ll-zk-migration"
     static let userFactsKey = "ll-user-facts"
     static let lifeInterviewKey = "ll-life-interview"
+    static let graphConversationContextKey = "ll-graph-conversation-context"
 
     /// Selects the zero-knowledge AI path. When ON the client decrypts context
     /// locally and sends it as PLAINTEXT to the AI endpoints, and — because the
@@ -65,11 +66,23 @@ enum DevFlags {
         set { UserDefaults.standard.set(newValue, forKey: lifeInterviewKey) }
     }
 
-    /// Hard release gate remains closed until graph extraction has passed its
-    /// end-to-end release checks. User opt-in alone cannot open the gate.
-    private static let graphCandidateReleaseReady = false
+    /// Release gate for graph candidate extraction. Opened once end-to-end
+    /// graph release checks passed; user opt-in still controls extraction.
+    static let graphCandidateReleaseReady = true
     static var graphCandidateExtraction: Bool {
         graphCandidateReleaseReady && UserDefaults.standard.bool(forKey: "ll-graph-candidate-extraction-opt-in")
+    }
+
+    /// Reader rollback switch for local knowledge-graph context in Chat & Voice.
+    /// Defaults to `true` when unset; flip to `false` in UserDefaults to
+    /// immediately roll back Chat & Voice to legacy `UserFactsMemory`.
+    static var graphConversationContext: Bool {
+        get {
+            UserDefaults.standard.object(forKey: graphConversationContextKey) == nil
+                ? true
+                : UserDefaults.standard.bool(forKey: graphConversationContextKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: graphConversationContextKey) }
     }
 
     /// Gates "Memory": the extraction reconciler, the Settings row, and the

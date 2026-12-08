@@ -44,7 +44,33 @@ final class AppServices: ObservableObject {
                                                                 accountID: scope.accountID, firestore: firestore)
             let repository = try ScopedKnowledgeGraphRepository(ownerRepository: owners, resolver: evidence,
                                                                  firestore: firestore)
-            return GraphSessionResource(repository: repository, stop: { repository.stop() })
+            let databaseInstallTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled, self.currentKnowledgeGraphScope() == scope else { return }
+                do {
+                    let database = try GraphDatabase(
+                        accountID: scope.accountID,
+                        keys: self.keys,
+                        currentAccountID: { [weak self] in self?.auth.currentUserId }
+                    )
+                    guard !Task.isCancelled, self.currentKnowledgeGraphScope() == scope else {
+                        database.close()
+                        return
+                    }
+                    try await self.graphDatabase.install(database)
+                    if Task.isCancelled || self.currentKnowledgeGraphScope() != scope {
+                        self.graphDatabase.close()
+                    }
+                } catch {
+                    if self.currentKnowledgeGraphScope() != scope {
+                        self.graphDatabase.close()
+                    }
+                }
+            }
+            return GraphSessionResource(repository: repository, stop: { [weak self] in
+                databaseInstallTask.cancel()
+                repository.stop()
+                self?.graphDatabase.close()
+            })
         },
         onChange: { [weak self] repository in self?.knowledgeGraphRepository = repository }
     )
@@ -323,17 +349,41 @@ final class AppServices: ObservableObject {
         } else {
             self.userFactReconciler = nil
         }
-        // Voice memory: current facts from "Memory" (ADR-0164).
-        // Gated on DevFlags.userFacts only: "Learn from my journal" governs extraction,
-        // not use of facts already learned.
+        self.localConversations.graphContext = { [weak self] query, now in
+            guard DevFlags.graphConversationContext, let repo = self?.knowledgeGraphRepository else { return nil }
+            return await repo.conversationContext(for: query, asOf: now, maxCharacters: 1_600)
+        }
+        // Voice & chat memory: prefer bounded local knowledge-graph context when enabled,
+        // falling back to current facts from "Memory" (ADR-0164).
         if let proxy = ai as? ProxyAIService {
             proxy.conversationAccountGuard = { [localConversations] uid in try localConversations.accountGuard(for: uid) }
+            proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
             let facts = resolvedUserFacts
-            proxy.memoryContextProvider = { query, now in
-                guard DevFlags.userFacts else { return nil }
-                let current = (try? await facts.all()) ?? []
-                guard let query else { return UserFactsMemory.openingBlock(facts: current, limit: 3) }
-                return UserFactsMemory.conversationBlock(facts: current, query: query, now: now)
+            proxy.memoryContextProvider = { [weak self, facts] query, now in
+                let graphText: String?
+                if DevFlags.graphConversationContext, let repo = self?.knowledgeGraphRepository {
+                    graphText = await repo.conversationContext(for: query, asOf: now, maxCharacters: 1_600)
+                } else {
+                    graphText = nil
+                }
+                let legacyText: String?
+                if DevFlags.userFacts {
+                    let current = (try? await facts.all()) ?? []
+                    if let query {
+                        legacyText = UserFactsMemory.conversationBlock(facts: current, query: query, now: now)
+                    } else {
+                        legacyText = UserFactsMemory.openingBlock(facts: current, limit: 3)
+                    }
+                } else {
+                    legacyText = nil
+                }
+                if let graphText, !graphText.isEmpty {
+                    guard let legacyText, !legacyText.isEmpty else { return graphText }
+                    let combined = "\(graphText)\n\n\(legacyText)"
+                    let limit = 2_400
+                    return combined.count <= limit ? combined : String(combined.prefix(limit))
+                }
+                return legacyText
             }
         }
     }

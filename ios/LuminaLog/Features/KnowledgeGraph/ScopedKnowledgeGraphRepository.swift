@@ -351,6 +351,139 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
         try publish(result) { try apply(value) }
     }
 
+    /// Zero-LLM-call local query for Chat & Voice memory context.
+    /// Fails closed (returns `nil`) when locked, indexing, rolled back via
+    /// `DevFlags.graphConversationContext`, stale-scoped, or on alias miss so
+    /// callers cleanly fall back to legacy `UserFactsMemory` + passage retrieval.
+    func conversationContext(for query: String?, asOf: Date, maxCharacters: Int) async -> String? {
+        guard DevFlags.graphConversationContext, !stopped, maxCharacters > 0 else { return nil }
+        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let boundedQuery = trimmed.flatMap { $0.isEmpty ? nil : String($0.suffix(1_200)) }
+        let normalizedQuery = boundedQuery.map(GraphSearchCursor.normalize) ?? ""
+        let queryTokens = Self.tokenize(normalizedQuery)
+        let isHistorical = !normalizedQuery.isEmpty && Self.isHistoricalQuery(normalizedQuery, tokens: queryTokens)
+        let isOverview = boundedQuery == nil || Self.isOverviewQuery(normalizedQuery)
+
+        let result: Projection
+        do {
+            result = try await projection(filter: KnowledgeGraphFilter(), includeHistorical: isHistorical)
+        } catch {
+            return nil
+        }
+
+        let identities = Dictionary(uniqueKeysWithValues: result.entities.map { (Self.id($0.id), $0) })
+        let matchedEntityIDs: Set<String>
+        if !normalizedQuery.isEmpty {
+            matchedEntityIDs = Set(
+                result.entities
+                    .filter { Self.matchesEntity($0, normalizedQuery: normalizedQuery, queryTokens: queryTokens) }
+                    .map { Self.id($0.id) }
+            )
+        } else {
+            matchedEntityIDs = []
+        }
+
+        let selectedEdges: [GroundedEdge]
+        let includeEntityHeader: Bool
+        if !matchedEntityIDs.isEmpty {
+            selectedEdges = result.edges.filter {
+                matchedEntityIDs.contains($0.edge.source) || matchedEntityIDs.contains($0.edge.target)
+            }
+            includeEntityHeader = false
+        } else if isOverview {
+            selectedEdges = result.edges
+            includeEntityHeader = !result.entities.isEmpty
+        } else {
+            return nil
+        }
+
+        let sortedEdges = selectedEdges.sorted { lhs, rhs in
+            let leftHistorical = lhs.wikiRelationship.citations.contains { $0.assertion.status == .invalidated }
+            let rightHistorical = rhs.wikiRelationship.citations.contains { $0.assertion.status == .invalidated }
+            if isHistorical, leftHistorical != rightHistorical {
+                return leftHistorical && !rightHistorical
+            }
+            if !isHistorical, leftHistorical != rightHistorical {
+                return !leftHistorical && rightHistorical
+            }
+            return lhs.edge.id < rhs.edge.id
+        }
+
+        var lines: [String] = []
+        var usedChars = 0
+
+        func appendLine(_ line: String) -> Bool {
+            let sep = lines.isEmpty ? 0 : 1
+            guard usedChars + sep + line.count <= maxCharacters else { return false }
+            lines.append(line)
+            usedChars += sep + line.count
+            return true
+        }
+
+        if includeEntityHeader {
+            var degree: [String: Int] = [:]
+            for item in sortedEdges {
+                degree[item.edge.source, default: 0] += 1
+                degree[item.edge.target, default: 0] += 1
+            }
+            let topEntities = result.entities.sorted { lhs, rhs in
+                let ld = degree[Self.id(lhs.id), default: 0]
+                let rd = degree[Self.id(rhs.id), default: 0]
+                if ld != rd { return ld > rd }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }.prefix(8)
+            let summary = "Entities: " + topEntities.map { "\($0.name) (\($0.kind.rawValue))" }.joined(separator: ", ")
+            if !appendLine(summary), summary.count > maxCharacters, maxCharacters >= 16 {
+                _ = appendLine(String(summary.prefix(maxCharacters - 1)) + "…")
+            }
+        }
+
+        for item in sortedEdges {
+            guard let subject = identities[item.edge.source],
+                  let object = identities[item.edge.target],
+                  let evidence = item.citations.first else { continue }
+            let assertion = item.wikiRelationship.citations.first?.assertion
+            let temporalTag = assertion.flatMap(Self.temporalAnnotation) ?? ""
+            let source = GraphContextCitation.source(kind: evidence.sourceKind, id: evidence.sourceID)
+            let excerpt = evidence.excerpt
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let core = "- \(subject.name) \(item.edge.predicate) \(object.name)\(temporalTag)"
+            let full = "\(core) [\(source)]: \(excerpt)"
+            if !appendLine(full) {
+                if lines.isEmpty, core.count <= maxCharacters {
+                    let remaining = maxCharacters - core.count
+                    if remaining >= 8 {
+                        let suffix = String(" [\(source)]: \(excerpt)".prefix(remaining - 1)) + "…"
+                        _ = appendLine(core + suffix)
+                    } else {
+                        _ = appendLine(core)
+                    }
+                }
+                break
+            }
+        }
+
+        guard !lines.isEmpty else { return nil }
+        let assembled = lines.joined(separator: "\n")
+        guard assembled.count <= maxCharacters else { return nil }
+
+        var output: String?
+        do {
+            try publish(result) {
+                guard DevFlags.graphConversationContext,
+                      resolver.accountID == result.scope.accountID,
+                      resolver.keyGeneration == result.scope.keyGeneration else {
+                    throw GraphOwnerRepositoryError.staleSession
+                }
+                output = assembled
+            }
+        } catch {
+            return nil
+        }
+        return output
+    }
+
     /// The caller must cancel any in-flight inference on invalidation and use
     /// the existing passage fallback when no grounded match is available.
     func publishContext(query: String, asOf: Date?, maxBytes: Int,
@@ -432,7 +565,8 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
         if let actionError { throw actionError }
     }
 
-    private func projection(filter: KnowledgeGraphFilter, includeWikiFullSources: Bool = false) async throws -> Projection {
+    private func projection(filter: KnowledgeGraphFilter, includeWikiFullSources: Bool = false,
+                            includeHistorical: Bool = false) async throws -> Projection {
         guard !stopped else { throw KnowledgeGraphAvailabilityError.locked }
         if let from = filter.from, let until = filter.until, from >= until {
             throw KnowledgeGraphAvailabilityError.unsupportedFilter
@@ -516,7 +650,11 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
                 considerBoundary(result.assertion.validFrom)
                 considerBoundary(result.assertion.validTo)
                 switch GraphTemporalEligibility.evaluate(result.assertion, asOf: filter.asOf, now: instant) {
-                case .ineligible: invalid = true; continue
+                case .ineligible:
+                    if includeHistorical, Self.isHistoricalEligible(result.assertion, now: instant) {
+                        break
+                    }
+                    invalid = true; continue
                 case .uncertain: unknown = true; continue
                 case .eligible: break
                 }
@@ -580,6 +718,81 @@ final class ScopedKnowledgeGraphRepository: KnowledgeGraphRepository, GraphConve
                 self.invalidate()
             }
         }
+    }
+
+    private static func isHistoricalEligible(_ fact: UserFact, now: Date) -> Bool {
+        guard fact.status == .invalidated else { return false }
+        guard fact.validFrom != nil || fact.validTo != nil else { return false }
+        if let from = fact.validFrom, from > now { return false }
+        if let to = fact.validTo, to > now { return false }
+        if let from = fact.validFrom, let to = fact.validTo, to <= from { return false }
+        return true
+    }
+
+    private static let historicalTokens: Set<String> = [
+        "why", "when", "before", "paused", "stopped", "ended", "previously", "formerly", "history", "ago"
+    ]
+    private static let historicalPhrases = [
+        "used to", "back then", "last year", "last month"
+    ]
+    private static let overviewPhrases = [
+        "catch me up", "catch up", "overview", "summary", "summarize",
+        "what's going on", "whats going on", "what is going on",
+        "update me", "what's new", "whats new", "how are things"
+    ]
+
+    private static func tokenize(_ normalized: String) -> Set<String> {
+        Set(normalized.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 2 })
+    }
+
+    private static func isHistoricalQuery(_ normalized: String, tokens: Set<String>) -> Bool {
+        if !tokens.isDisjoint(with: historicalTokens) { return true }
+        return historicalPhrases.contains { normalized.contains($0) }
+    }
+
+    private static func isOverviewQuery(_ normalized: String) -> Bool {
+        overviewPhrases.contains { normalized.contains($0) }
+    }
+
+    private static func matchesEntity(_ identity: GraphOwnerIdentity, normalizedQuery: String,
+                                      queryTokens: Set<String>) -> Bool {
+        for candidate in [identity.name] + identity.aliases {
+            let norm = GraphSearchCursor.normalize(candidate)
+            guard norm.count >= 2 else { continue }
+            let parts = norm.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 2 }
+            guard !parts.isEmpty else { continue }
+            if parts.count == 1 {
+                if queryTokens.contains(parts[0]) { return true }
+            } else if normalizedQuery.contains(norm) || parts.allSatisfy({ queryTokens.contains($0) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static func temporalAnnotation(_ fact: UserFact) -> String? {
+        let from = fact.validFrom.map { shortDateFormatter.string(from: $0) }
+        let to = fact.validTo.map { shortDateFormatter.string(from: $0) }
+        let range: String?
+        switch (from, to) {
+        case let (start?, end?): range = "[\(start)..\(end)]"
+        case let (start?, nil): range = "[since \(start)]"
+        case let (nil, end?): range = "[until \(end)]"
+        case (nil, nil): range = nil
+        }
+        if fact.status == .invalidated {
+            return range.map { " \($0) (historical)" } ?? " (historical)"
+        }
+        return range.map { " \($0)" }
     }
 
     private static func id(_ value: UUID) -> String { value.uuidString.lowercased() }
