@@ -173,6 +173,11 @@ struct RecordingsRecoveryView: View {
             switch item.status {
             case .unsaved:
                 Button {
+                    Task { await viewModel.retryUpload(item) }
+                } label: {
+                    Label("Save and Upload", systemImage: "icloud.and.arrow.up")
+                }
+                Button {
                     onResumeDraft(item.draftId)
                 } label: {
                     Label("Open in Composer", systemImage: "square.and.pencil")
@@ -184,6 +189,11 @@ struct RecordingsRecoveryView: View {
                     Label("Try Upload Again", systemImage: "arrow.clockwise")
                 }
             case .needsRepair, .orphaned:
+                Button {
+                    Task { await viewModel.retryUpload(item) }
+                } label: {
+                    Label("Create Entry and Upload", systemImage: "icloud.and.arrow.up")
+                }
                 Button {
                     Task { await viewModel.recoverIntoDraft(item) }
                 } label: {

@@ -472,7 +472,8 @@ final class AppServices: ObservableObject {
                     speech: localSpeech, auth: auth, media: media, ocr: ocr,
                     transcoder: VideoTranscoder(), journal: uploadJournal,
                     uploadManager: uploadManager, finalizer: finalizer, drafts: drafts, api: api
-                )
+                ),
+                connectivity: ConnectivityMonitor.shared
             ),
             drafts: drafts,
             uploads: uploadJournal,

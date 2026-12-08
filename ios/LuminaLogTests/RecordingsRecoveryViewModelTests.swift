@@ -114,6 +114,31 @@ final class RecordingsRecoveryViewModelTests: XCTestCase {
         XCTAssertEqual(processor.retried, ["d1"])
     }
 
+    func testUploadOnOrphanCreatesDraftHandsItOffAndRetries() async throws {
+        _ = try drafts.saveMedia(draftId: "ghost2", fileName: "lost.m4a", data: Data("a".utf8))
+        await viewModel.refresh()
+        let item = try XCTUnwrap(viewModel.items.first)
+        XCTAssertEqual(item.status, .orphaned)
+
+        await viewModel.retryUpload(item)
+
+        let draft = try XCTUnwrap(drafts.load("ghost2"))
+        XCTAssertEqual(draft.attachments.first?.fileName, "lost.m4a")
+        XCTAssertTrue(draft.handedOff, "handed off so the processor creates the entry")
+        XCTAssertEqual(processor.retried, ["ghost2"])
+    }
+
+    func testUploadOnUnsavedDraftHandsItOff() async throws {
+        try stageUnsavedAudio("d2")
+        await viewModel.refresh()
+        let item = try XCTUnwrap(viewModel.items.first)
+
+        await viewModel.retryUpload(item)
+
+        XCTAssertEqual(drafts.load("d2")?.handedOff, true)
+        XCTAssertEqual(processor.retried, ["d2"])
+    }
+
     func testRecoverOrphanAttachesItToADraft() async throws {
         // A media file with no owning draft JSON.
         _ = try drafts.saveMedia(draftId: "ghost", fileName: "lost.m4a", data: Data("a".utf8))

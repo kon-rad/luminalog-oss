@@ -73,8 +73,29 @@ final class RecordingsRecoveryViewModel: ObservableObject {
         await refresh()
     }
 
-    /// Re-runs the background save pipeline for a stuck or failed upload.
+    /// Uploads a recording and makes sure a journal entry exists for it.
+    /// Works for every recoverable state: a failed upload re-runs the pipeline;
+    /// an unsaved, orphaned or unmerged recording is first turned into a draft
+    /// and handed off, which creates the entry (the processor writes it) and
+    /// uploads the audio.
     func retryUpload(_ item: RecoverableRecording) async {
+        switch item.status {
+        case .orphaned:
+            attach(fileName: item.fileURL.lastPathComponent, kind: item.kind,
+                   durationSec: item.durationSec, to: item.draftId)
+        case .needsRepair:
+            await repairSegments(item)
+        default:
+            break
+        }
+        if item.status != .uploadFailed && item.status != .awaitingUpload {
+            // Hand the draft off so Home hides it and the entry is created on save.
+            if var draft = drafts.load(item.draftId) {
+                draft.handedOff = true
+                draft.updatedAtEpoch = Date().timeIntervalSince1970
+                drafts.upsert(draft)
+            }
+        }
         processor.retry(draftId: item.draftId)
         await refresh()
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import OSLog
 import UIKit
 
@@ -91,6 +92,9 @@ final class BackgroundEntryProcessor: EntryProcessor {
     private var uploadedItems: [String: [UUID: MediaItem]] = [:]
     private var derivedContent: [String: (content: String, status: TranscriptStatus?)] = [:]
     private var stagedTempURLs: [String: Set<URL>] = [:]
+    /// Drafts whose pipeline stopped because the device is offline. The entry
+    /// shows as saved with a pending-upload marker; they restart on reconnect.
+    private var waitingForNetwork: Set<String> = []
 
     /// Re-entrancy guard for `resumePendingJobs()`. The processor is `@MainActor`,
     /// so a simple bool check-and-set is race-free: two overlapping resume calls
@@ -98,8 +102,29 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// double-finalize. Set on entry, cleared via `defer`.
     private var isResuming = false
 
-    init(dependencies: Dependencies) {
+    init(dependencies: Dependencies, connectivity: ConnectivityMonitor? = nil) {
         self.deps = dependencies
+        if let connectivity {
+            connectivity.onReconnect = { [weak self] in
+                Task { await self?.resumeAfterReconnect() }
+            }
+            connectivity.start()
+        }
+    }
+
+    /// Restarts everything parked offline: in-session jobs, handed-off drafts
+    /// whose job was lost (app relaunched while offline), and durable records.
+    func resumeAfterReconnect() async {
+        let parked = waitingForNetwork
+        for draftId in parked {
+            if let job = jobs[draftId] { start(job) }
+        }
+        for draft in deps.drafts.all() where draft.handedOff && !draft.attachments.isEmpty {
+            guard jobs[draft.draftId] == nil,
+                  deps.journal.entry(draftId: draft.draftId) == nil else { continue }
+            retry(draftId: draft.draftId)
+        }
+        await resumePendingJobs()
     }
 
     // MARK: API
@@ -175,23 +200,49 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// already-saved (failed) entry; attachments are re-materialized to temp copies
     /// by `DraftMediaHydrator` (never referencing durable draft media in place).
     private func rebuildFromDraft(draftId: String, draft: DraftEntry) async {
-        var failedEntry: JournalEntry?
-        for await entry in deps.journals.entry(id: draftId) { failedEntry = entry; break }
-        guard let failedEntry else { return }   // nothing to rebuild identity from
+        // Identity comes from the saved entry when there is one. A save made
+        // offline may never have written it, so fall back to the signed-in user
+        // and the draft's own creation time rather than silently doing nothing.
+        let savedEntry = await Self.firstEntry(deps.journals.entry(id: draftId), timeout: 3)
+        guard let userId = savedEntry?.userId ?? deps.auth?.currentUserId else {
+            Self.logger.error("retry \(draftId, privacy: .public): no saved entry and no signed-in user")
+            return
+        }
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
         var attachments = hydrated.attachments
         attachments.handwritten = draft.handwritten
         let job = EntryProcessingJob(
             draftId: draftId,
-            userId: failedEntry.userId,
+            userId: userId,
             promptText: draft.promptText,
             attachments: attachments,
             text: draft.text,
-            createdAt: failedEntry.createdAt
+            createdAt: savedEntry?.createdAt ?? draft.createdAt
         )
         jobs[draftId] = job
         await process(job)
     }
+
+    /// First value of an entry stream, or nil on timeout/empty. Bounded so an
+    /// offline listener that never fires cannot hang a retry.
+    private static func firstEntry(_ stream: AsyncStream<JournalEntry?>, timeout: TimeInterval) async -> JournalEntry? {
+        await withTaskGroup(of: JournalEntry?.self) { group in
+            group.addTask {
+                for await entry in stream { return entry }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Whether the draft is parked until the network returns (test hook / UI).
+    func isWaitingForNetwork(draftId: String) -> Bool { waitingForNetwork.contains(draftId) }
 
     /// The running task for a draft (test hook).
     func task(for draftId: String) -> Task<Void, Never>? { tasks[draftId] }
@@ -202,6 +253,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
     // MARK: Pipeline
 
     private func start(_ job: EntryProcessingJob) {
+        waitingForNetwork.remove(job.draftId)
         tasks[job.draftId] = Task { [weak self] in
             await self?.process(job)
         }
@@ -297,6 +349,12 @@ final class BackgroundEntryProcessor: EntryProcessor {
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("Background processing failed for \(job.draftId): \(error)")
+            if ConnectivityMonitor.isOffline(error) {
+                waitingForNetwork.insert(job.draftId)
+                entry.processingStatus = .uploading
+                try? await deps.journals.save(entry)
+                return
+            }
             entry.processingStatus = .failed
             try? await deps.journals.save(entry)
             // Keep the job (and its caches/temp files) for an in-session retry.
@@ -422,6 +480,14 @@ final class BackgroundEntryProcessor: EntryProcessor {
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("AV processing failed for \(job.draftId): \(error)")
+            if ConnectivityMonitor.isOffline(error) {
+                // Offline: the recording is safe on this device. Keep the entry
+                // looking saved (uploading) and restart when the network returns.
+                waitingForNetwork.insert(job.draftId)
+                entry.processingStatus = .uploading
+                try? await deps.journals.save(entry)
+                return
+            }
             entry.processingStatus = .failed
             try? await deps.journals.save(entry)
             // Keep the job (and its caches/temp files) for an in-session retry.
@@ -786,5 +852,56 @@ final class BackgroundEntryProcessor: EntryProcessor {
     private static func truncate(_ string: String, to limit: Int) -> String {
         guard string.count > limit else { return string }
         return String(string.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}
+
+
+// MARK: - Connectivity
+
+/// App-wide online/offline signal. The processor uses it to resume work parked
+/// while offline; views use it to show the "Pending upload" state.
+@MainActor
+final class ConnectivityMonitor: ObservableObject {
+    static let shared = ConnectivityMonitor()
+
+    @Published private(set) var isOnline = true
+    /// Called on the main actor each time the device goes from offline to online.
+    var onReconnect: (() -> Void)?
+
+    private let monitor = NWPathMonitor()
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                let wasOnline = self.isOnline
+                self.isOnline = online
+                if online && !wasOnline { self.onReconnect?() }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.konradgnat.luminalog.connectivity"))
+    }
+
+    /// True for errors that mean "no usable network right now" rather than a
+    /// server or data problem. These park the entry as pending instead of failed.
+    nonisolated static func isOffline(_ error: Error) -> Bool {
+        var current: Error? = error
+        while let e = current {
+            if let url = e as? URLError {
+                switch url.code {
+                case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+                     .cannotFindHost, .cannotConnectToHost, .dataNotAllowed,
+                     .internationalRoamingOff, .dnsLookupFailed:
+                    return true
+                default: break
+                }
+            }
+            current = (e as NSError).userInfo[NSUnderlyingErrorKey] as? Error
+        }
+        return false
     }
 }

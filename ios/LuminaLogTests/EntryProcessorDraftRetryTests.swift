@@ -82,7 +82,8 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         return u
     }
 
-    private func makeProcessor(journals: SpyJournals, drafts: DraftStore, ai: SpyAI, transport: CountingTransport)
+    private func makeProcessor(journals: SpyJournals, drafts: DraftStore, ai: SpyAI, transport: CountingTransport,
+                               auth: AuthService? = nil)
         -> BackgroundEntryProcessor {
         let profiles = SpyProfiles()
         let uploadJournal = UploadJournal(directory: tempDir())
@@ -93,7 +94,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
             onFinalize: { pending in await finalizer.finalize(pending) },
             onPermanentFailure: { _ in }, maxAttempts: 5, backoff: { _ in 0 })
         return BackgroundEntryProcessor(dependencies: BackgroundEntryProcessor.Dependencies(
-            journals: journals, profiles: profiles, ai: ai, media: SpyMedia(), ocr: MockOCRService(),
+            journals: journals, profiles: profiles, ai: ai, auth: auth, media: SpyMedia(), ocr: MockOCRService(),
             transcoder: VideoTranscoder(), journal: uploadJournal, uploadManager: uploadManager,
             finalizer: finalizer, drafts: drafts))
     }
@@ -134,5 +135,33 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         processor.retry(draftId: "missing")
         await processor.task(for: "missing")?.value
         XCTAssertTrue(journals.store.isEmpty)   // nothing created; safe no-op
+    }
+
+    /// An entry that was saved while offline never reached the server, so there
+    /// is no saved entry to recover identity from. Retry must still create it.
+    func testRetryCreatesEntryWhenOfflineSaveNeverWroteOne() async throws {
+        let journals = SpyJournals()   // no saved entry
+        let drafts = DraftStore(directory: tempDir())
+        let draftId = UUID().uuidString
+        var draft = DraftEntry(draftId: draftId, text: "offline note", promptText: nil,
+            createdAtEpoch: Date().timeIntervalSince1970, updatedAtEpoch: Date().timeIntervalSince1970,
+            attachments: [])
+        draft.handedOff = true
+        drafts.upsert(draft)
+
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
+        processor.retry(draftId: draftId)
+        await processor.task(for: draftId)?.value
+
+        let saved = journals.store.first(where: { $0.id == draftId })
+        XCTAssertEqual(saved?.processingStatus, .ready)
+        XCTAssertEqual(saved?.userId, MockData.userId)
+    }
+
+    func testOfflineErrorsAreClassified() {
+        XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.notConnectedToInternet)))
+        XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.networkConnectionLost)))
+        XCTAssertFalse(ConnectivityMonitor.isOffline(URLError(.badServerResponse)))
     }
 }
