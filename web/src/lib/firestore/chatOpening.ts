@@ -4,6 +4,7 @@ import { getCachedDEK } from '@/lib/crypto/dek'
 import { encryptField, openField, openFieldSafe } from '@/lib/crypto/envelope'
 import { AAD, PROFILE_DETAIL_KEYS } from '@/lib/crypto/aad'
 import { decodeChat, decodeEntry, decodeMessage } from './codec'
+import { chatRegistryRef } from './graphSourceRegistry'
 import { getEntry } from './journals'
 import type { Chat, ChatMessage } from './models'
 import { formatContext, type ContextEntry } from '@/lib/ai/model1'
@@ -221,6 +222,7 @@ export async function saveMessage(chat: Chat, key: CryptoKey | null, id: string,
   checkOwner(chat, key)
   const parent = doc(db, 'chats', chat.id)
   const ref = doc(parent, 'messages', id)
+  const registry = chatRegistryRef(db, chat.userId, chat.id)
   const sealed = await encryptField(key, text, AAD.messagesText)
   await runTransaction(db, async transaction => {
     const [stored, existing] = await Promise.all([transaction.get(parent), transaction.get(ref)])
@@ -236,5 +238,6 @@ export async function saveMessage(chat: Chat, key: CryptoKey | null, id: string,
     const createdAt = Timestamp.fromMillis(Math.max(Date.now(), (previous?.toMillis() ?? 0) + 1))
     transaction.set(ref, { text: sealed, role, createdAt })
     transaction.update(parent, { lastMessageAt: createdAt, graphSourceGeneration: increment(1) })
+    transaction.update(registry, { generation: increment(1), deleted: false })
   })
 }

@@ -202,6 +202,21 @@ final class GraphOwnerRepository {
         let source = try GraphEvidenceDecoding.journal(sourceID: sourceID, documentID: reference.documentID,
                                                        data: journalData, ownerID: uid, cipher: cipher)
         guard source.digest == sourceDigest, source.generation == sourceGeneration else { throw GraphOwnerRepositoryError.staleSnapshot }
+        let incarnation = try GraphEvidenceGeneration.requiredIncarnation(journalData)
+        let registry = try transaction.getDocument(
+            GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: reference.documentID)
+        )
+        try requireConfirmedMetadata(isFromCache: registry.metadata.isFromCache,
+                                     hasPendingWrites: registry.metadata.hasPendingWrites)
+        guard registry.exists, let registryData = registry.data() else { throw GraphOwnerRepositoryError.unavailable }
+        do {
+            try GraphEvidenceGeneration.validateRegistry(registryData, expectedIncarnation: incarnation,
+                                                         expectedGeneration: sourceGeneration)
+        } catch GraphEvidenceError.sourceChanged {
+            throw GraphOwnerRepositoryError.staleSnapshot
+        } catch {
+            throw GraphOwnerRepositoryError.unavailable
+        }
         let sourceKey = GraphCandidateRepository.sourceKey(sourceID, uid: uid, key: key)
         let candidateID = GraphCandidateRepository.recordKey(sourceKey, revision: revision,
             sourceDigest: sourceDigest, sourceGeneration: sourceGeneration, uid: uid, key: key)
@@ -404,6 +419,21 @@ final class GraphOwnerRepository {
             guard source.digest == evidence.sourceDigest, source.generation == evidence.sourceGeneration,
                   source.containsUserExcerpt(evidence.excerpt) else {
                 throw GraphOwnerRepositoryError.staleSnapshot
+            }
+            let incarnation = try GraphEvidenceGeneration.requiredIncarnation(data)
+            let registry = try transaction.getDocument(
+                GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: reference.documentID)
+            )
+            try requireConfirmedMetadata(isFromCache: registry.metadata.isFromCache,
+                                         hasPendingWrites: registry.metadata.hasPendingWrites)
+            guard registry.exists, let registryData = registry.data() else { throw GraphOwnerRepositoryError.unavailable }
+            do {
+                try GraphEvidenceGeneration.validateRegistry(registryData, expectedIncarnation: incarnation,
+                                                             expectedGeneration: evidence.sourceGeneration ?? 0)
+            } catch GraphEvidenceError.sourceChanged {
+                throw GraphOwnerRepositoryError.staleSnapshot
+            } catch {
+                throw GraphOwnerRepositoryError.unavailable
             }
             _ = try evidence.recordedDate(in: source)
             let factRef = db.collection("userFacts").document(uid).collection("facts").document(evidence.assertionID)

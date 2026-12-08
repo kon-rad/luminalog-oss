@@ -1,8 +1,11 @@
 // Score a finalized entry with Hume and write `journals/{id}.emotion`.
 // Best-effort + idempotent: never throws into the caller; skips if already scored.
+import crypto from 'node:crypto'
 import { db } from '../middleware/firebaseAuth'
 import { scoreText, scoreAudio, topN } from './humeService'
 import admin from 'firebase-admin'
+
+const GRAPH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export interface ScoreEntryArgs {
   uid: string
@@ -44,17 +47,54 @@ export async function scoreEntryEmotion(args: ScoreEntryArgs): Promise<void> {
       : (text?.scores ?? audio!.scores)
     const source = text && audio ? 'text+audio' : text ? 'text' : 'audio'
 
-    await db.collection('journals').doc(args.journalId).update({
-      // Rotate on metadata writes too, so future consumers conservatively
-      // invalidate observations when the source document changes.
-      graphSourceGeneration: admin.firestore.FieldValue.increment(1),
-      emotion: {
-        source,
-        scores,
-        top: topN(scores, 10),
-        model: 'hume:expression-measurement',
-        scoredAt: new Date().toISOString(),
-      },
+    const emotion = {
+      source,
+      scores,
+      top: topN(scores, 10),
+      model: 'hume:expression-measurement',
+      scoredAt: new Date().toISOString(),
+    }
+
+    const journalRef = db.collection('journals').doc(args.journalId)
+    await db.runTransaction(async tx => {
+      const journalSnap = await tx.get(journalRef)
+      const journalData = journalSnap.data()
+      if (!journalData) return
+      const ownerUid = (journalData.userId as string | undefined) ?? args.uid
+      if (ownerUid !== args.uid) return
+
+      const registryRef = db
+        .collection('userFacts')
+        .doc(ownerUid)
+        .collection('graphSourceRegistry')
+        .doc(`journal_${args.journalId}`)
+      const registrySnap = await tx.get(registryRef)
+      if (registrySnap.exists && registrySnap.data()?.deleted === true) return
+
+      if (registrySnap.exists) {
+        tx.update(journalRef, {
+          // Rotate on metadata writes too, so future consumers conservatively
+          // invalidate observations when the source document changes.
+          graphSourceGeneration: admin.firestore.FieldValue.increment(1),
+          emotion,
+        })
+        tx.update(registryRef, {
+          generation: admin.firestore.FieldValue.increment(1),
+        })
+      } else {
+        const incarnation =
+          typeof journalData.graphSourceIncarnation === 'string' && GRAPH_UUID_RE.test(journalData.graphSourceIncarnation)
+            ? journalData.graphSourceIncarnation
+            : crypto.randomUUID().toLowerCase()
+        const prevGen = journalData.graphSourceGeneration
+        const nextGen = Number.isInteger(prevGen) && prevGen >= 1 ? prevGen + 1 : 1
+        tx.update(journalRef, {
+          graphSourceIncarnation: incarnation,
+          graphSourceGeneration: nextGen,
+          emotion,
+        })
+        tx.set(registryRef, { incarnation, generation: nextGen, deleted: false })
+      }
     })
   } catch (err) {
     console.error('[entryEmotion] scoring failed (entry kept)', err)

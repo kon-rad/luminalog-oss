@@ -9,7 +9,6 @@
 import {
   arrayUnion,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   increment,
@@ -17,10 +16,10 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
   type DocumentData,
 } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
@@ -29,6 +28,7 @@ import { encryptField } from '@/lib/crypto/envelope'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { apiPost } from '@/lib/api/client'
 import { decodeEntry, encodeCognitiveMap, encodeTextEntryCreate } from '@/lib/firestore/codec'
+import { journalRegistryRef, newGraphSourceIncarnation } from '@/lib/firestore/graphSourceRegistry'
 import { wordCount } from '@/lib/wordCount'
 import type { CognitiveMapGeneration, JournalEntry } from '@/lib/firestore/models'
 
@@ -96,20 +96,25 @@ export const createTextEntry = async (
   const journalId = id ?? crypto.randomUUID()
   const now = new Date()
   const ref = doc(db, COLLECTION, journalId)
+  const registryRef = journalRegistryRef(db, user.uid, journalId)
 
   const existing = await getDoc(ref)
   if (existing.exists()) {
-    await updateDoc(ref, {
+    const batch = writeBatch(db)
+    batch.update(ref, {
       title: await encryptField(dek, input.title, AAD.journalsTitle),
       content: await encryptField(dek, input.content, AAD.journalsContent),
       graphSourceGeneration: increment(1),
       wordCount: wordCount(input.content),
       updatedAt: serverTimestamp(),
     })
+    batch.update(registryRef, { generation: increment(1), deleted: false })
+    await batch.commit()
     fireIndex(journalId, input.content)
     return journalId
   }
 
+  const incarnation = newGraphSourceIncarnation()
   const map = await encodeTextEntryCreate(
     {
       userId: user.uid,
@@ -123,7 +128,14 @@ export const createTextEntry = async (
     dek,
   )
 
-  await setDoc(ref, { ...map, graphSourceGeneration: increment(1) }, { merge: true })
+  const batch = writeBatch(db)
+  batch.set(ref, {
+    ...map,
+    graphSourceIncarnation: incarnation,
+    graphSourceGeneration: 1,
+  })
+  batch.set(registryRef, { incarnation, generation: 1, deleted: false })
+  await batch.commit()
   fireIndex(journalId, input.content)
   return journalId
 }
@@ -196,14 +208,21 @@ export const updateContent = async (
   content: string,
   contentEditedAt?: Date,
 ): Promise<void> => {
+  const user = requireUser()
   const dek = await requireDEK()
-  await updateDoc(doc(db, COLLECTION, id), {
+  const batch = writeBatch(db)
+  batch.update(doc(db, COLLECTION, id), {
     content: await encryptField(dek, content, AAD.journalsContent),
     graphSourceGeneration: increment(1),
     wordCount: wordCount(content),
     contentEditedAt: Timestamp.fromDate(contentEditedAt ?? new Date()),
     updatedAt: serverTimestamp(),
   })
+  batch.update(journalRegistryRef(db, user.uid, id), {
+    generation: increment(1),
+    deleted: false,
+  })
+  await batch.commit()
 }
 
 /**
@@ -238,6 +257,7 @@ export const applyEntryEdit = async (
   editFields: string[],
   contentEditedAt?: Date,
 ): Promise<void> => {
+  const user = requireUser()
   const dek = await requireDEK()
   const patch: Record<string, unknown> = {
     title: await encryptField(dek, title, AAD.journalsTitle),
@@ -248,7 +268,13 @@ export const applyEntryEdit = async (
     editHistory: arrayUnion({ editedAt: Timestamp.now(), fields: editFields }),
   }
   if (contentEditedAt) patch.contentEditedAt = Timestamp.fromDate(contentEditedAt)
-  await updateDoc(doc(db, COLLECTION, id), patch)
+  const batch = writeBatch(db)
+  batch.update(doc(db, COLLECTION, id), patch)
+  batch.update(journalRegistryRef(db, user.uid, id), {
+    generation: increment(1),
+    deleted: false,
+  })
+  await batch.commit()
   // Re-embed only when the content changed (contentEditedAt is set iff so).
   if (contentEditedAt) fireIndex(id, content)
 }
@@ -263,7 +289,14 @@ export const setExcludeFromShare = async (id: string, value: boolean): Promise<v
  * milestone — not called here (design §6).
  */
 export const deleteEntry = async (id: string): Promise<void> => {
-  await deleteDoc(doc(db, COLLECTION, id))
+  const user = requireUser()
+  const batch = writeBatch(db)
+  batch.delete(doc(db, COLLECTION, id))
+  batch.update(journalRegistryRef(db, user.uid, id), {
+    generation: increment(1),
+    deleted: true,
+  })
+  await batch.commit()
   fireRemove(id)
 }
 

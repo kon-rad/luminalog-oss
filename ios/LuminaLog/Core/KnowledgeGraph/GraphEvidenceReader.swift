@@ -2,10 +2,11 @@ import FirebaseFirestore
 import Foundation
 import CoreFoundation
 
-/// Only confirmed, positive, JavaScript-safe integer generations are usable.
+/// Only confirmed, positive, JavaScript-safe integer generations and lowercase
+/// UUID incarnations are usable.
 enum GraphEvidenceGeneration {
-    static func required(_ data: [String: Any]) throws -> Int64 {
-        guard let number = data["graphSourceGeneration"] as? NSNumber,
+    private static func positiveSafeInteger(_ raw: Any?) throws -> Int64 {
+        guard let number = raw as? NSNumber,
               CFGetTypeID(number) != CFBooleanGetTypeID(),
               !["f", "d"].contains(String(cString: number.objCType)),
               let value = Int64(exactly: number), value > 0, value <= 9_007_199_254_740_991 else {
@@ -13,10 +14,40 @@ enum GraphEvidenceGeneration {
         }
         return value
     }
+
+    static func required(_ data: [String: Any]) throws -> Int64 {
+        try positiveSafeInteger(data["graphSourceGeneration"])
+    }
+
+    static func requiredIncarnation(_ data: [String: Any]) throws -> String {
+        guard let value = data["graphSourceIncarnation"] as? String,
+              GraphSourceRegistry.isValidIncarnation(value) else {
+            throw GraphEvidenceError.unavailable
+        }
+        return value
+    }
+
     static func requireSame(_ first: [String: Any], _ second: [String: Any]) throws -> Int64 {
         let before = try required(first), after = try required(second)
-        guard before == after else { throw GraphEvidenceError.sourceChanged }
+        let beforeIncarnation = try requiredIncarnation(first)
+        let afterIncarnation = try requiredIncarnation(second)
+        guard before == after, beforeIncarnation == afterIncarnation else {
+            throw GraphEvidenceError.sourceChanged
+        }
         return before
+    }
+
+    static func validateRegistry(_ data: [String: Any], expectedIncarnation: String, expectedGeneration: Int64) throws {
+        guard Set(data.keys) == Set(["incarnation", "generation", "deleted"]),
+              let deleted = data["deleted"] as? Bool,
+              let incarnation = data["incarnation"] as? String,
+              GraphSourceRegistry.isValidIncarnation(incarnation) else {
+            throw GraphEvidenceError.unavailable
+        }
+        let generation = try positiveSafeInteger(data["generation"])
+        guard !deleted, incarnation == expectedIncarnation, generation == expectedGeneration else {
+            throw GraphEvidenceError.sourceChanged
+        }
     }
 }
 
@@ -26,6 +57,7 @@ enum GraphEvidenceDecoding {
     static func journal(sourceID: String, documentID: String, data: [String: Any],
                         ownerID: String, cipher: FieldCipher) throws -> GraphEvidenceSource {
         let generation = try GraphEvidenceGeneration.required(data)
+        _ = try GraphEvidenceGeneration.requiredIncarnation(data)
         let reference = try GraphEvidenceReference(sourceID)
         guard reference.kind == .journal, reference.documentID == documentID else { throw GraphEvidenceError.invalidSource }
         guard data["userId"] as? String == ownerID,
@@ -58,6 +90,7 @@ enum GraphEvidenceDecoding {
                      messages: [(id: String, data: [String: Any])], ownerID: String,
                      cipher: FieldCipher, now: Date = Date()) throws -> GraphEvidenceSource {
         let generation = try GraphEvidenceGeneration.required(data)
+        _ = try GraphEvidenceGeneration.requiredIncarnation(data)
         let canonical = try GraphEvidenceReference(sourceID)
         guard canonical.kind == reference.kind, canonical.documentID == reference.documentID else {
             throw GraphEvidenceError.invalidSource
@@ -152,13 +185,15 @@ final class GraphEvidenceReader {
     }
 
     /// Two complete server reads catch ordinary edits/deletions during the
-    /// first read. The digest is a fingerprint, not an ordered revision.
+    /// first read. Matching both incarnation and generation prevents a
+    /// delete/recreate with the same ID from matching old evidence.
     func readCurrent(sourceID: String) async throws -> GraphEvidenceSource {
         let reference = try GraphEvidenceReference(sourceID)
         let first = try await read(sourceID: sourceID, reference: reference)
         let second = try await read(sourceID: sourceID, reference: reference)
         try checkAccount()
-        return try GraphEvidenceSource.matching(first, second, sourceID: sourceID)
+        guard first.incarnation == second.incarnation else { throw GraphEvidenceError.sourceChanged }
+        return try GraphEvidenceSource.matching(first.source, second.source, sourceID: sourceID)
     }
 
     func resolve(sourceID: String, expectedDigest: String, excerpt: String) async throws -> GraphEvidenceSource {
@@ -180,16 +215,25 @@ final class GraphEvidenceReader {
         }
     }
 
-    private func read(sourceID: String, reference: GraphEvidenceReference) async throws -> GraphEvidenceSource {
+    private func read(sourceID: String, reference: GraphEvidenceReference) async throws -> (source: GraphEvidenceSource, incarnation: String) {
         try checkAccount()
         if reference.kind == .journal {
             let document = try await firestore.collection("journals").document(reference.documentID).getDocument(source: .server)
             try checkAccount()
             guard !document.metadata.isFromCache, !document.metadata.hasPendingWrites else { throw GraphEvidenceError.unavailable }
             guard let data = document.data() else { throw GraphEvidenceError.missingSource }
+            let generation = try GraphEvidenceGeneration.required(data)
+            let incarnation = try GraphEvidenceGeneration.requiredIncarnation(data)
+            let registry = try await GraphSourceRegistry.journalDocument(db: firestore, uid: accountID, journalId: reference.documentID)
+                .getDocument(source: .server)
+            try checkAccount()
+            guard !registry.metadata.isFromCache, !registry.metadata.hasPendingWrites else { throw GraphEvidenceError.unavailable }
+            guard let registryData = registry.data() else { throw GraphEvidenceError.unavailable }
+            try GraphEvidenceGeneration.validateRegistry(registryData, expectedIncarnation: incarnation, expectedGeneration: generation)
             guard let cipher = keys.currentCipher else { throw GraphEvidenceError.accountChanged }
-            return try GraphEvidenceDecoding.journal(sourceID: sourceID, documentID: reference.documentID,
-                                                      data: data, ownerID: accountID, cipher: cipher)
+            let source = try GraphEvidenceDecoding.journal(sourceID: sourceID, documentID: reference.documentID,
+                                                           data: data, ownerID: accountID, cipher: cipher)
+            return (source, incarnation)
         }
         let parent = firestore.collection("chats").document(reference.documentID)
         let chat = try await parent.getDocument(source: .server)
@@ -206,9 +250,17 @@ final class GraphEvidenceReader {
               let afterData = after.data(), afterData["userId"] as? String == accountID else {
             throw GraphEvidenceError.unavailable
         }
-        _ = try GraphEvidenceGeneration.requireSame(data, afterData)
+        let generation = try GraphEvidenceGeneration.requireSame(data, afterData)
+        let incarnation = try GraphEvidenceGeneration.requiredIncarnation(afterData)
+        let registry = try await GraphSourceRegistry.chatDocument(db: firestore, uid: accountID, chatId: reference.documentID)
+            .getDocument(source: .server)
+        try checkAccount()
+        guard !registry.metadata.isFromCache, !registry.metadata.hasPendingWrites else { throw GraphEvidenceError.unavailable }
+        guard let registryData = registry.data() else { throw GraphEvidenceError.unavailable }
+        try GraphEvidenceGeneration.validateRegistry(registryData, expectedIncarnation: incarnation, expectedGeneration: generation)
         guard let cipher = keys.currentCipher else { throw GraphEvidenceError.accountChanged }
-        return try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
+        let source = try GraphEvidenceDecoding.chat(sourceID: sourceID, reference: reference, data: data,
             messages: messages.documents.map { (id: $0.documentID, data: $0.data()) }, ownerID: accountID, cipher: cipher)
+        return (source, incarnation)
     }
 }

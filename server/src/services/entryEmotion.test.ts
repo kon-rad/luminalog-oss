@@ -9,9 +9,49 @@ vi.mock('./humeService', () => ({
   topN: (s: Record<string, number>, n: number) =>
     Object.entries(s).map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score).slice(0, n),
 }))
-const update = vi.fn(async () => {})
+const update = vi.fn()
+const registryUpdate = vi.fn()
+const registrySet = vi.fn()
+let mockJournalData: any = { userId: 'u' }
+let mockRegistryData: any = { incarnation: '11111111-1111-4111-8111-111111111111', generation: 1, deleted: false }
+
+function makeRef(path: string): any {
+  return {
+    path,
+    get: () => {
+      if (path.startsWith('journals/')) {
+        return Promise.resolve({ exists: mockJournalData != null, data: () => mockJournalData })
+      }
+      if (path.includes('/graphSourceRegistry/')) {
+        return Promise.resolve({ exists: mockRegistryData != null, data: () => mockRegistryData })
+      }
+      return Promise.resolve({ exists: false, data: () => undefined })
+    },
+    collection: (sub: string) => ({
+      doc: (subId: string) => makeRef(`${path}/${sub}/${subId}`),
+    }),
+  }
+}
+
 vi.mock('../middleware/firebaseAuth', () => ({
-  db: { collection: () => ({ doc: () => ({ update }) }) },
+  db: {
+    collection: (name: string) => ({
+      doc: (id: string) => makeRef(`${name}/${id}`),
+    }),
+    runTransaction: async (fn: any) => {
+      const tx = {
+        get: (ref: any) => ref.get(),
+        update: (ref: any, data: any) => {
+          if (ref.path.includes('/graphSourceRegistry/')) registryUpdate(ref.path, data)
+          else update(data)
+        },
+        set: (ref: any, data: any) => {
+          if (ref.path.includes('/graphSourceRegistry/')) registrySet(ref.path, data)
+        },
+      }
+      return fn(tx)
+    },
+  },
 }))
 vi.mock('./s3', () => ({}))
 
@@ -23,7 +63,15 @@ const baseArgs = () => ({
   downloadAudio: vi.fn(),
 })
 
-beforeEach(() => { scoreText.mockReset(); scoreAudio.mockReset(); update.mockReset() })
+beforeEach(() => {
+  scoreText.mockReset()
+  scoreAudio.mockReset()
+  update.mockReset()
+  registryUpdate.mockReset()
+  registrySet.mockReset()
+  mockJournalData = { userId: 'u' }
+  mockRegistryData = { incarnation: '11111111-1111-4111-8111-111111111111', generation: 1, deleted: false }
+})
 
 describe('scoreEntryEmotion', () => {
   it('writes a text-source emotion when there is no media', async () => {
@@ -32,6 +80,9 @@ describe('scoreEntryEmotion', () => {
     expect(scoreAudio).not.toHaveBeenCalled()
     const payload = (update.mock.calls as any[][])[0][0]
     expect(payload.graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
+    expect(registryUpdate).toHaveBeenCalledTimes(1)
+    expect(registryUpdate.mock.calls[0][0]).toBe('userFacts/u/graphSourceRegistry/journal_j')
+    expect(registryUpdate.mock.calls[0][1].generation.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(payload.emotion.source).toBe('text')
     expect(payload.emotion.scores.Joy).toBe(0.8)
     expect(payload.emotion.top[0]).toEqual({ name: 'Joy', score: 0.8 })
@@ -103,5 +154,19 @@ describe('scoreEntryEmotion', () => {
     await scoreEntryEmotion(args)
     expect(scoreText).toHaveBeenCalled()
     expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('initializes incarnation and registry when a legacy journal has no registry doc', async () => {
+    mockRegistryData = null
+    mockJournalData = { userId: 'u', graphSourceGeneration: 2 }
+    scoreText.mockResolvedValue({ scores: { Joy: 0.7 }, top: [] })
+    await scoreEntryEmotion(baseArgs())
+    const payload = (update.mock.calls as any[][])[0][0]
+    expect(payload.graphSourceGeneration).toBe(3)
+    expect(payload.graphSourceIncarnation).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(registrySet).toHaveBeenCalledWith(
+      'userFacts/u/graphSourceRegistry/journal_j',
+      { incarnation: payload.graphSourceIncarnation, generation: 3, deleted: false },
+    )
   })
 })

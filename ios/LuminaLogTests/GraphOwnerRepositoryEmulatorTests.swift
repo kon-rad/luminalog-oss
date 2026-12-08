@@ -37,9 +37,15 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
         let body = "Maya and Ada started the garden."
         let entry = JournalEntry(id: journalID, userId: uid, type: .text, title: "Garden", createdAt: now, content: body)
         let journalRef = db.collection("journals").document(journalID)
+        let registryRef = GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: journalID)
+        let incarnation = GraphSourceRegistry.newIncarnation()
         var journalData = try entry.firestoreData(cipher: cipher)
+        journalData["graphSourceIncarnation"] = incarnation
         journalData["graphSourceGeneration"] = Int64(1)
-        try await journalRef.setData(journalData)
+        let createBatch = db.batch()
+        createBatch.setData(journalData, forDocument: journalRef)
+        createBatch.setData(GraphSourceRegistry.createFields(incarnation: incarnation), forDocument: registryRef)
+        try await createBatch.commit()
         let fact = UserFact(id: UUID().uuidString, category: .event, subject: "Garden", statement: "You started a garden.",
             status: .active, origin: .extracted, userAuthored: false, evidence: [sourceID], firstObservedAt: now,
             lastConfirmedAt: now, validFrom: now, validTo: nil, supersededBy: nil, proposal: nil,
@@ -136,8 +142,17 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
             predicate: "works with", objectID: ada.id, objectRevision: 1, evidence: [evidence])
         _ = try await owner.saveRelationship(updated, expectedRevision: 1, journalSelection: selection) { _ in }
 
+        func updateJournal(_ fields: [String: Any]) async throws {
+            var payload = fields
+            payload["graphSourceGeneration"] = FieldValue.increment(Int64(1))
+            let batch = db.batch()
+            batch.updateData(payload, forDocument: journalRef)
+            batch.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registryRef)
+            try await batch.commit()
+        }
+
         // Same timestamp does not make a changed plaintext digest acceptable.
-        try await journalRef.updateData(["content": try cipher.sealed("Maya and Ada did not start the garden.", "journals.content")])
+        try await updateJournal(["content": try cipher.sealed("Maya and Ada did not start the garden.", "journals.content")])
         do {
             try await candidateRepo.save(candidates, source: candidateSource) {}
             XCTFail("Edited source accepted the old candidate digest")
@@ -146,22 +161,22 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
             _ = try await owner.saveRelationship(relation(id: UUID()), expectedRevision: nil, journalSelection: selection) { _ in }
             XCTFail("Edited source accepted with stale evidence")
         } catch { }
-        try await journalRef.updateData(["content": try cipher.sealed(body, "journals.content")])
+        try await updateJournal(["content": try cipher.sealed(body, "journals.content")])
         try await candidateRepo.invalidate(source: candidateSource)
         do {
             _ = try await owner.saveRelationship(relation(id: UUID()), expectedRevision: nil, journalSelection: selection) { _ in }
             XCTFail("Tombstoned candidate accepted")
         } catch { }
         let revisedBody = "Maya and Ada planted a new garden."
-        try await journalRef.updateData(["content": try cipher.sealed(revisedBody, "journals.content")])
+        try await updateJournal(["content": try cipher.sealed(revisedBody, "journals.content")])
         let revisedDigest = try GraphEvidenceSource.make(sourceID: sourceID,
             passages: [.init(id: "body", text: revisedBody)]).digest
         let revisedSource = GraphCandidateSource(sourceID: sourceID, revision: 1,
-            sourceDigest: revisedDigest, userPassages: [revisedBody], sourceGeneration: 1)
+            sourceDigest: revisedDigest, userPassages: [revisedBody], sourceGeneration: 4)
         let revised = GraphCandidateRecord(version: 1, sourceID: sourceID, sourceRevision: 1, sourceDigest: revisedDigest,
             mentions: [.init(id: "m1", kind: .person, surface: "Maya", excerpt: revisedBody),
                        .init(id: "m2", kind: .person, surface: "Ada", excerpt: revisedBody)],
-            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: revisedBody)], sourceGeneration: 1)
+            relationships: [.init(subjectID: "m1", predicate: "works with", objectID: "m2", excerpt: revisedBody)], sourceGeneration: 4)
         try await candidateRepo.save(revised, source: revisedSource) {}
         let reloaded = try await candidateRepo.load(source: revisedSource) {}
         XCTAssertEqual(reloaded, revised, "a distinct digest is not a stale revision even at the same timestamp")
@@ -171,7 +186,7 @@ final class GraphOwnerRepositoryEmulatorTests: XCTestCase {
             XCTFail("Relationship exposed after endpoint deletion")
         } catch { }
         // Same body/digest at a later generation must reject the stale request.
-        try await journalRef.updateData(["graphSourceGeneration": Int64(3)])
+        try await updateJournal([:])
         do {
             try await candidateRepo.save(revised, source: revisedSource) {}
             XCTFail("A same-text later generation accepted an old candidate")
