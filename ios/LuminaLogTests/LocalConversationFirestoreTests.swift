@@ -419,6 +419,9 @@ private final class EphemeralSecrets: SecretStore {
     func signInWithApple() async throws { throw AuthServiceError.notImplemented("test") }
     func signInWithGoogle() async throws { throw AuthServiceError.notImplemented("test") }
     func signInWithWallet() async throws { throw AuthServiceError.notImplemented("test") }
+    func signIn(email: String, password: String) async throws { throw AuthServiceError.notImplemented("test") }
+    func createAccount(email: String, password: String) async throws { throw AuthServiceError.notImplemented("test") }
+    func sendPasswordReset(email: String) async throws { throw AuthServiceError.notImplemented("test") }
     func linkWallet() async throws -> String { throw AuthServiceError.notImplemented("test") }
     func signOut() throws { currentUserId = nil }
     func deleteAccount() async throws { currentUserId = nil }
