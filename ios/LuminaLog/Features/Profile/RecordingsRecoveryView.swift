@@ -58,6 +58,12 @@ struct RecordingsRecoveryView: View {
         .sheet(item: $shareURL) { url in
             RecordingShareSheet(url: url)
         }
+        .overlay {
+            if let feedback = viewModel.uploadFeedback {
+                uploadDialog(feedback)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.uploadFeedback)
         .alert(item: $pendingDelete) { item in
             Alert(
                 title: Text("Delete this recording?"),
@@ -68,6 +74,34 @@ struct RecordingsRecoveryView: View {
                 secondaryButton: .cancel(Text("Cancel"))
             )
         }
+    }
+
+    private func uploadDialog(_ feedback: RecordingsRecoveryViewModel.UploadFeedback) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VStack(spacing: Spacing.m) {
+                if feedback.phase == .uploading {
+                    ProgressView().tint(Color.accentWarm)
+                } else {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(Color.accentWarm)
+                }
+                Text(feedback.message)
+                    .font(.uiBody)
+                    .foregroundStyle(Color.textPrimary)
+                    .multilineTextAlignment(.center)
+                Button("OK") { viewModel.uploadFeedback = nil }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.accentWarm)
+                    .disabled(feedback.phase == .uploading)
+            }
+            .padding(Spacing.l)
+            .frame(maxWidth: 300)
+            .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                .fill(Color.appBackground))
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var emptyState: some View {

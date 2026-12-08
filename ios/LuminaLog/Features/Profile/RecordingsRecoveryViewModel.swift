@@ -12,6 +12,14 @@ final class RecordingsRecoveryViewModel: ObservableObject {
 
     @Published private(set) var items: [RecoverableRecording] = []
     @Published private(set) var isLoading = false
+    /// Drives the Upload dialog: nil = hidden.
+    @Published var uploadFeedback: UploadFeedback?
+
+    struct UploadFeedback: Equatable {
+        enum Phase: Equatable { case uploading, finished }
+        var phase: Phase
+        var message: String
+    }
 
     private let inventory: RecordingInventory
     private let drafts: DraftStore
@@ -96,8 +104,23 @@ final class RecordingsRecoveryViewModel: ObservableObject {
                 drafts.upsert(draft)
             }
         }
+        uploadFeedback = UploadFeedback(phase: .uploading, message: "Uploading…")
         processor.retry(draftId: item.draftId)
+        await processor.waitForCompletion(draftId: item.draftId)
         await refresh()
+        uploadFeedback = UploadFeedback(phase: .finished, message: outcomeMessage(for: item))
+    }
+
+    private func outcomeMessage(for item: RecoverableRecording) -> String {
+        let remaining = items.filter { $0.draftId == item.draftId }
+        if remaining.isEmpty { return "Uploaded. It is now in your journal." }
+        if !ConnectivityMonitor.shared.isOnline {
+            return "You're offline. It's saved as an entry and will upload when you reconnect."
+        }
+        if remaining.contains(where: { $0.status == .uploadFailed }) {
+            return "The upload didn't finish. It is still safe on this device; try again."
+        }
+        return "Upload started. It will finish in the background."
     }
 
     /// Turns an orphaned file or an unmergeable segment set back into a normal

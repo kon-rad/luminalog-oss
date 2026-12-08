@@ -128,6 +128,19 @@ final class RecordingsRecoveryViewModelTests: XCTestCase {
         XCTAssertEqual(processor.retried, ["ghost2"])
     }
 
+    func testUploadShowsFinishedFeedbackWhenRowLeavesTheList() async throws {
+        try stageUnsavedAudio("d3")
+        await viewModel.refresh()
+        let item = try XCTUnwrap(viewModel.items.first)
+
+        await viewModel.retryUpload(item)
+
+        // The spy processor never uploads, so the row remains: feedback must be
+        // the finished phase with a non-empty message, ready for the OK button.
+        XCTAssertEqual(viewModel.uploadFeedback?.phase, .finished)
+        XCTAssertFalse(viewModel.uploadFeedback?.message.isEmpty ?? true)
+    }
+
     func testUploadOnUnsavedDraftHandsItOff() async throws {
         try stageUnsavedAudio("d2")
         await viewModel.refresh()

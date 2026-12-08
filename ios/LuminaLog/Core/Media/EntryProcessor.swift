@@ -48,6 +48,13 @@ protocol EntryProcessor: AnyObject {
     /// job and no durable record as `.failed`, so it surfaces the Retry button
     /// instead of showing "Processing…" forever.
     func sweepStuckEntries() async
+    /// Suspends until the work currently running for this draft ends (success,
+    /// failure or parked offline). Returns immediately when nothing is running.
+    func waitForCompletion(draftId: String) async
+}
+
+extension EntryProcessor {
+    func waitForCompletion(draftId: String) async {}
 }
 
 // MARK: - Live implementation
@@ -243,6 +250,10 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
     /// Whether the draft is parked until the network returns (test hook / UI).
     func isWaitingForNetwork(draftId: String) -> Bool { waitingForNetwork.contains(draftId) }
+
+    func waitForCompletion(draftId: String) async {
+        await tasks[draftId]?.value
+    }
 
     /// The running task for a draft (test hook).
     func task(for draftId: String) -> Task<Void, Never>? { tasks[draftId] }
