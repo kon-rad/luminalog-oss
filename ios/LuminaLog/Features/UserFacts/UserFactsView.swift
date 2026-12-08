@@ -56,6 +56,7 @@ struct UserFactsDestinationView: View {
 private struct MemoriesFilterTabBar: View {
     @Binding var selection: UserFactsViewModel.MemoryFilter
     @Namespace private var underlineNamespace
+    @ScaledMetric(relativeTo: .subheadline) private var stripHeight: CGFloat = 42
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,9 +70,10 @@ private struct MemoriesFilterTabBar: View {
                     }
                     .padding(.horizontal, Spacing.screenMargin)
                 }
-                // A horizontal ScrollView is vertically greedy; without this it fills the
-                // VStack and leaves a large empty band above the list.
-                .fixedSize(horizontal: false, vertical: true)
+                // A horizontal ScrollView is vertically greedy and fixedSize did not
+                // constrain it on device (a ~120pt empty band showed above the list),
+                // so the strip gets an explicit, Dynamic Type scaled height.
+                .frame(height: stripHeight)
                 .onChange(of: selection) { _, newValue in
                     withAnimation(.easeInOut(duration: 0.2)) {
                         proxy.scrollTo(newValue.id, anchor: .center)
@@ -138,23 +140,29 @@ struct UserFactsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if viewModel.loadState == .loaded && !viewModel.isEmpty {
-                MemoriesFilterTabBar(selection: $viewModel.filter)
-            }
-            List {
-                Section { privacyRow }
+        List {
+            // The tab strip is this section's pinned header. As a sibling above the List, its
+            // horizontal ScrollView extended under the nav bar on device (empty band, then
+            // tabs hidden), so it lives inside the List instead.
+            Section {
+                privacyRow
                     .listRowBackground(Color.appBackground)
                     .listRowInsets(EdgeInsets(top: Spacing.s, leading: Spacing.screenMargin, bottom: Spacing.s, trailing: Spacing.screenMargin))
                 content
+            } header: {
+                if viewModel.loadState == .loaded && !viewModel.isEmpty {
+                    MemoriesFilterTabBar(selection: $viewModel.filter)
+                        .textCase(nil)
+                        .listRowInsets(EdgeInsets())
+                }
             }
-            .listStyle(.plain)
-            .listRowSeparatorTint(Color.line)
-            .scrollContentBackground(.hidden)
-            .background(Color.appBackground)
-            .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
-            .refreshable { await viewModel.start() }
         }
+        .listStyle(.plain)
+        .listRowSeparatorTint(Color.line)
+        .scrollContentBackground(.hidden)
+        .background(Color.appBackground)
+        .contentMargins(.bottom, AppTabBar.scrollBottomPadding, for: .scrollContent)
+        .refreshable { await viewModel.start() }
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
@@ -275,89 +283,72 @@ struct UserFactsView: View {
 
     // MARK: - Content
 
+    /// Rows only: everything lives in the one list section whose header is the tab strip,
+    /// so the strip stays pinned under the nav bar while the list scrolls.
     @ViewBuilder
     private var content: some View {
         switch viewModel.loadState {
         case .loading:
-            Section {
-                ForEach(0..<4, id: \.self) { _ in
-                    UserFactRow(fact: .placeholder)
-                        .redacted(reason: .placeholder)
+            ForEach(0..<4, id: \.self) { _ in
+                UserFactRow(fact: .placeholder)
+                    .redacted(reason: .placeholder)
+                    .listRowBackground(Color.cardBackground)
+            }
+        case .failed:
+            EmptyStateView(systemImage: "exclamationmark.triangle", title: "Couldn't load memory",
+                           message: "Check your connection and try again.", actionTitle: "Try again") {
+                Task { await viewModel.start() }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        case .loaded:
+            if viewModel.isEmpty {
+                emptyState
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            if !viewModel.proposals.isEmpty {
+                tableSectionHeader(title: "Argo noticed", systemImage: "exclamationmark.bubble")
+                ForEach(viewModel.proposals) { fact in
+                    ProposalCard(fact: fact, viewModel: viewModel)
                         .listRowBackground(Color.cardBackground)
                 }
             }
-        case .failed:
-            Section {
-                EmptyStateView(systemImage: "exclamationmark.triangle", title: "Couldn't load memory",
-                               message: "Check your connection and try again.", actionTitle: "Try again") {
-                    Task { await viewModel.start() }
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-        case .loaded:
-            if viewModel.isEmpty {
-                Section {
-                    emptyState
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
-            }
-            if !viewModel.proposals.isEmpty {
-                Section {
-                    ForEach(viewModel.proposals) { fact in
-                        ProposalCard(fact: fact, viewModel: viewModel)
-                            .listRowBackground(Color.cardBackground)
-                    }
-                } header: {
-                    tableSectionHeader(title: "Argo noticed", systemImage: "exclamationmark.bubble")
-                }
-            }
             if !viewModel.isEmpty && viewModel.sections.isEmpty {
-                Section {
-                    Text("No items in this tab yet.")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, Spacing.l)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
+                Text("No items in this tab yet.")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, Spacing.l)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             if viewModel.sort == .importance {
                 let flat = viewModel.importanceSorted
                 if !flat.isEmpty {
-                    Section {
-                        ForEach(flat) { fact in factLink(fact) }
-                    } header: {
-                        tableSectionHeader(title: "By importance", systemImage: "arrow.up.arrow.down", count: flat.count)
-                    }
+                    tableSectionHeader(title: "By importance", systemImage: "arrow.up.arrow.down", count: flat.count)
+                    ForEach(flat) { fact in factLink(fact) }
                 }
             } else {
                 ForEach(viewModel.sections) { section in
-                    Section {
-                        ForEach(section.facts) { fact in factLink(fact) }
-                    } header: {
-                        tableSectionHeader(title: section.category.label, systemImage: section.category.systemImage, count: section.facts.count)
-                    }
+                    tableSectionHeader(title: section.category.label, systemImage: section.category.systemImage, count: section.facts.count)
+                    ForEach(section.facts) { fact in factLink(fact) }
                 }
             }
             if !viewModel.history.isEmpty {
-                Section {
-                    DisclosureGroup(isExpanded: $showHistory) {
-                        ForEach(viewModel.history) { fact in
-                            NavigationLink(value: UserFactsRoute.fact(fact.id)) {
-                                HistoryRow(fact: fact, viewModel: viewModel)
-                            }
-                            .listRowBackground(Color.cardBackground)
+                DisclosureGroup(isExpanded: $showHistory) {
+                    ForEach(viewModel.history) { fact in
+                        NavigationLink(value: UserFactsRoute.fact(fact.id)) {
+                            HistoryRow(fact: fact, viewModel: viewModel)
                         }
-                    } label: {
-                        Text("No longer true (\(viewModel.history.count))")
-                            .foregroundStyle(Color.textPrimary)
+                        .listRowBackground(Color.cardBackground)
                     }
-                    .tint(Color.textSecondary)
-                    .listRowBackground(Color.cardBackground)
+                } label: {
+                    Text("No longer true (\(viewModel.history.count))")
+                        .foregroundStyle(Color.textPrimary)
                 }
+                .tint(Color.textSecondary)
+                .listRowBackground(Color.cardBackground)
             }
         }
     }
@@ -390,7 +381,12 @@ struct UserFactsView: View {
                     .foregroundStyle(Color.textSecondary)
             }
         }
+        // Rendered as a list row inside the one section whose header is the tab strip, so the
+        // strip stays pinned under the nav bar. Tight top inset replaces the old section gap.
         .padding(.vertical, 2)
+        .listRowBackground(Color.appBackground)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: Spacing.s, leading: Spacing.screenMargin, bottom: 0, trailing: Spacing.screenMargin))
     }
 
     @ViewBuilder
