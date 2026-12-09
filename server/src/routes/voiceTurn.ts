@@ -6,7 +6,9 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
-import { conversationMessages, PROMPTS } from '../services/prompts'
+import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
+import { personaChatsCollection } from '../personas/schema'
+import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import {
   CHALLENGE_PROBES,
   InterviewMarkerParser,
@@ -63,6 +65,10 @@ const BODY_SCHEMA = z.object({
   recentThreads: z.string().optional().default(''),
   focalEntry: z.string().optional().default(''),
   now: z.string().optional().default(''),
+  personaId: z.string().min(1).max(80).optional(),
+  shareMemories: z.boolean().optional(),
+  shareJournal: z.boolean().optional(),
+  shareBiography: z.boolean().optional(),
   interview: z
     .object({
       section: z.string().min(1).max(2),
@@ -72,6 +78,8 @@ const BODY_SCHEMA = z.object({
     .optional(),
 }).refine((data) => data.isOpening || data.message.length > 0, {
   message: 'message is required when isOpening is false',
+}).refine((data) => data.personaId === undefined || (data.shareMemories !== undefined && data.shareJournal !== undefined && data.shareBiography !== undefined), {
+  message: 'persona turns must state every sharing choice',
 })
 
 export async function voiceTurnHandler(req: Request, res: Response): Promise<void> {
@@ -88,7 +96,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
     const body = parsed.data
 
-    if (!(await permitsHostedConversation((req as any).uid, body.chatId))) {
+    if (!(await permitsHostedConversation((req as any).uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection()))) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
@@ -118,6 +126,22 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.openConversation : body.message },
       ]
       markerParser = new InterviewMarkerParser()
+    } else if (body.personaId !== undefined) {
+      const persona = await loadAvailablePersona(body.personaId)
+      if (!persona) {
+        res.status(404).json({ error: 'Persona not found' })
+        return
+      }
+      const shared = applyShareFlags({
+        name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
+        focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
+        memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
+      }, body)
+      messages = personaConversationMessages(
+        persona.systemPrompt, body.history, body.isOpening ? undefined : body.message,
+        shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
+        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, persona.kind,
+      )
     } else {
       messages = conversationMessages(
         body.history, body.isOpening ? undefined : body.message,

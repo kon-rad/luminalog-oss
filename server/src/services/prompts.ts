@@ -394,7 +394,7 @@ Return strict JSON only, with exactly the keys "morning", "afternoon", and "even
    * them overwrite a fact the user wrote.
    * Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
    */
-  userFacts: (ctx: { entriesBlock: string; knownFactsBlock: string; rejectedBlock: string }): string =>
+  userFacts: (ctx: { entriesBlock: string; knownFactsBlock: string; rejectedBlock: string; includeGraphCandidates?: boolean }): string =>
     `You maintain a personal memory store about the user from their journal entries, voice calls, text chats, and Life Story interview sittings, so a companion app can remember both their ongoing life and meaningful moments. Read the new episodes and decide how the memory store should change.
 
 Categories (use ONLY these 7):
@@ -446,7 +446,11 @@ Rules:
 3. Never use "update" for a change over time. A change is "invalidate" on the old fact plus "add" for the new one, because the history matters.
 4. Only invalidate a fact when an episode dated after its "since" date clearly says it is no longer true. Doubt, a bad day, or silence is not enough.
 5. Facts marked "written by the user" are the user's own words. Confirm them freely. Only update or invalidate one when an episode directly contradicts it; the user will be asked to approve.
-6. At most 30 operations. If nothing worth remembering is new, return {"ops":[]}.`,
+6. At most 30 operations. If nothing worth remembering is new, return {"ops":[]}.${ctx.includeGraphCandidates ? `
+
+Also include optional "graphCandidates" alongside "ops", grouped by exact episode ID. Each group has the shape:
+{"sourceID":"<episode id>","mentions":[{"id":"m1","kind":"person","surface":"Maya","excerpt":"<exact contiguous quote from that episode>"}],"relationships":[{"subjectID":"m1","predicate":"works with","objectID":"m2","excerpt":"<exact contiguous quote mentioning both surfaces>"}]}.
+Kinds are person, project, place, event or other. Mention IDs are local to this one episode; never use them to assert two same-name people are the same person. Include relationships only when the same direct quotation contains both named mentions and supports the relationship. For conversations use only statements the user made or confirmed, never Argo's suggestions. These are suggestions, not owner corrections. Use at most 24 mentions and 24 relationships per episode. If none are supported, use "graphCandidates": [].` : ''}`,
 
   /**
    * SYSTEM prompt for the daily shareable-card LLM call (`/v1/ai/daily-report`).
@@ -527,6 +531,7 @@ export function conversationMessages(
   message: string | undefined,
   name: string, bio: string, profile: ProfileFields, journalContext: string, focalEntry?: string,
   now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  kind?: string,
 ) {
   const records = [
     { source: 'current date and time', excerpt: now },
@@ -541,6 +546,42 @@ export function conversationMessages(
   const messages = [{ role: 'system', content: CONVERSATION_INSTRUCTION }]
   if (message === undefined) {
     messages.push({ role: 'user', content: [background, PROMPTS.openConversation].filter(Boolean).join('\n\n') })
+  } else {
+    if (background) messages.push({ role: 'user', content: background })
+    else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
+    messages.push(...history, { role: 'user', content: message })
+  }
+  return messages
+}
+
+/** Rules wrapped around every persona's own system prompt. */
+const PERSONA_FRAME = 'You are playing an AI persona in a private chat inside a journaling app. Stay in character, but never claim to be a real person, never present invented quotes as fact, and never endorse products. If the user seems in crisis or at risk, step out of character and respond with care. Reply in plain conversational text.'
+
+/** Added by the server for every persona based on a real person, whatever the stored prompt says. */
+const PERSONA_REAL_PERSON = 'This persona is an AI simulation inspired by a real person. You are not that person. Never say you are them, never present invented quotes as real, and never endorse products or claim real-world experiences as fact.'
+
+/** Persona chat: the persona prompt leads, the user's shared records follow. Empty records are omitted. */
+export function personaConversationMessages(
+  personaPrompt: string,
+  history: { role: string; content: string }[],
+  message: string | undefined,
+  name: string, bio: string, profile: ProfileFields, journalContext: string, focalEntry?: string,
+  now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  kind?: string,
+) {
+  const records = [
+    { source: 'current date and time', excerpt: now },
+    { source: 'profile and biography', excerpt: [name, bio, profileBlock(profile).trim()].filter(Boolean).join('\n') },
+    { source: 'memories', excerpt: memory },
+    { source: 'previous conversations and recent threads', excerpt: recentThreads },
+    { source: 'linked entry', excerpt: focalEntry },
+    { source: "today's journal", excerpt: todayEntries },
+    { source: 'retrieved journal and conversations', excerpt: journalContext },
+  ].filter(record => record.excerpt)
+  const background = records.length ? 'The user chose to share these personal records with you. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
+  const messages = [{ role: 'system', content: [personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
+  if (message === undefined) {
+    messages.push({ role: 'user', content: [background, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
   } else {
     if (background) messages.push({ role: 'user', content: background })
     else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })

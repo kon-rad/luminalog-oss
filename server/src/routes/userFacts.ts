@@ -4,6 +4,7 @@ import { chatCompletion, activeChatModel } from '../services/aiClient'
 import { PROMPTS } from '../services/prompts'
 import {
   parseUserFactsRequest, buildEntriesBlock, buildKnownFactsBlock, buildRejectedBlock, parseUserFactOps,
+  parseGraphCandidateRecords,
 } from '../services/userFacts'
 
 async function complete(systemPrompt: string): Promise<string> {
@@ -50,6 +51,7 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       entriesBlock: buildEntriesBlock(parsed.entries),
       knownFactsBlock: buildKnownFactsBlock(parsed.facts),
       rejectedBlock: buildRejectedBlock(parsed.rejected),
+      includeGraphCandidates: parsed.includeGraphCandidates,
     })
     const beatIdsByEntry = new Map<string, Set<string>>()
     for (const entry of parsed.entries) {
@@ -62,12 +64,18 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       refs: new Set(parsed.facts.map(f => f.ref)),
       beatIdsByEntry,
     }
-    let ops = parseUserFactOps(await complete(systemPrompt), ctx)
-    if (!ops) ops = parseUserFactOps(await complete(systemPrompt), ctx)
+    let reply = await complete(systemPrompt)
+    let ops = parseUserFactOps(reply, ctx)
+    if (!ops) {
+      reply = await complete(systemPrompt)
+      ops = parseUserFactOps(reply, ctx)
+    }
     if (!ops) {
       res.status(502).json({ error: 'User facts extraction failed' }); return
     }
-    res.json({ ops, model: activeChatModel() })
+    res.json(parsed.includeGraphCandidates
+      ? { ops, model: activeChatModel(), graphCandidates: parseGraphCandidateRecords(reply, parsed.entries) }
+      : { ops, model: activeChatModel() })
   } catch (err: any) {
     // Message only: never the request, which is the user's journal in plaintext.
     console.error('[ai/user-facts]', err?.message ?? 'unknown error')
