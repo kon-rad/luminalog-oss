@@ -11,6 +11,7 @@ import { PROMPTS, MIRROR_TRIGGER, HANDWRITING_TRANSCRIPTION } from '../services/
 import { generateSummaryText, generateEntryAI } from '../services/summaryGenerator'
 import { startMapJob, getMapJob } from '../services/cognitiveMap/jobs'
 import { config } from '../config'
+import { logUsage } from '../services/usageLog'
 import type { ProfileFields } from '../services/profileContext'
 import { decryptMedia } from '../crypto/mediaCipher'
 import { nextStats, dayIndex, type GoalStats } from '../services/dailyGoalStreak'
@@ -68,6 +69,7 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
       })
       if (!response.ok) { res.status(502).json({ error: 'Handwriting transcription failed' }); return }
       const data = await response.json() as { model?: string; choices?: Array<{ message?: { content?: string } }> }
+      logUsage('venice', model, data)
       const content = data.choices?.[0]?.message?.content?.trim()
       if (!content || data.model !== model) {
         res.status(502).json({ error: 'Handwriting transcription model or content unavailable' }); return

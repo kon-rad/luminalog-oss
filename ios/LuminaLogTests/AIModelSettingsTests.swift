@@ -160,19 +160,19 @@ final class AIModelSettingsTests: XCTestCase {
         XCTAssertTrue(try store.headers(for: "alice").isEmpty)
     }
 
-    func testManagedOnlyRoutingPreservesAnonymizedLegacyModelWithoutPersonalKey() throws {
+    func testManagedOnlyRoutingMigratesOldGeminiModelsToFlash() throws {
         try configure(.venice, model: "gemini-4-neon")
         let current = identity!
         let active = AIModelSettingsStore(defaults: defaults, secrets: secrets,
                                           currentUserID: { current.uid })
         XCTAssertEqual(try active.preference(for: "alice").provider, .managed)
         XCTAssertEqual(try active.headers(for: "alice", voiceTurn: true),
-                       ["X-Argo-AI-Model": "gemini-4-neon"])
+                       ["X-Argo-AI-Model": "gemini-3-5-flash"])
         var managed = AIModelPreference()
         managed.modelID = "gemini-4-neon"
         XCTAssertNoThrow(try active.save(managed, for: "alice"))
         XCTAssertEqual(try active.headers(for: "alice", voiceTurn: true)["X-Argo-AI-Model"],
-                       "gemini-4-neon")
+                       "gemini-3-5-flash")
     }
 
     func testManagedOnlyRoutingDropsAFormerNonAnonymizedModel() throws {

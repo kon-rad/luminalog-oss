@@ -2,6 +2,7 @@ import { config } from '../config'
 import { Readable } from 'stream'
 import { aiSelection, hasAiSelection, AiSelectionError } from './aiSelection'
 import { customAiFetch } from './customAiTransport'
+import { logUsage, observeUsage } from './usageLog'
 
 // Together's REST base, used by `transcribeAudioTogether()` and the Together chat
 // path. STT falls back here whenever the active provider is not Venice, since
@@ -16,7 +17,7 @@ const DEFAULT_MORPHEUS_BASE = 'https://api.mor.org/api/v1'
 const DEFAULT_MORPHEUS_CHAT_MODEL = 'llama-3.3-70b'
 const DEFAULT_MORPHEUS_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 const DEFAULT_VENICE_BASE = 'https://api.venice.ai/api/v1'
-const DEFAULT_VENICE_CHAT_MODEL = 'gemini-4-neon'
+const DEFAULT_VENICE_CHAT_MODEL = 'gemini-3-5-flash'
 const DEFAULT_VENICE_STT_MODEL = 'openai/whisper-large-v3'
 const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 
@@ -30,7 +31,7 @@ const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 // lands in `reasoning_content`, so it would stream an empty reply to Vapi).
 const DEFAULT_VOICE_TOGETHER_MODEL = 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
 const DEFAULT_VOICE_MORPHEUS_MODEL = 'deepseek-v4-flash'
-const DEFAULT_VOICE_VENICE_MODEL = 'gemini-3-5-flash-lite'
+const DEFAULT_VOICE_VENICE_MODEL = DEFAULT_VENICE_CHAT_MODEL
 
 export type AiProviderName = 'together' | 'morpheus' | 'venice' | 'openai' | 'custom'
 export interface AiProvider {
@@ -61,12 +62,16 @@ function morpheusProvider(): AiProvider {
   }
 }
 
+function veniceModel(model: string): string {
+  return ['gemini-4-neon', 'gemini-3-5-flash-lite'].includes(model) ? 'gemini-3-5-flash' : model
+}
+
 function veniceProvider(): AiProvider {
   return {
     name: 'venice',
     baseUrl: config.VENICE_BASE_URL ?? DEFAULT_VENICE_BASE,
     apiKey: config.VENICE_AI_API_KEY ?? '',
-    chatModel: config.VENICE_CHAT_MODEL ?? DEFAULT_VENICE_CHAT_MODEL,
+    chatModel: veniceModel(config.VENICE_CHAT_MODEL ?? DEFAULT_VENICE_CHAT_MODEL),
     embeddingModel: config.VENICE_EMBEDDING_MODEL ?? DEFAULT_VENICE_EMBEDDING_MODEL,
   }
 }
@@ -104,6 +109,7 @@ export function resolveProviders(): { primary: AiProvider } {
       }
   }
   primary = { ...primary, apiKey: selected.key ?? primary.apiKey, chatModel: selected.model ?? primary.chatModel }
+  if (primary.name === 'venice') primary.chatModel = veniceModel(primary.chatModel)
   if (!primary.apiKey) throw new AiSelectionError('No API key available for selected provider')
   return { primary }
 }
@@ -155,7 +161,8 @@ export function resolveVoiceProvider(): AiProvider {
   const fallbackModel =
     name === 'morpheus' ? DEFAULT_VOICE_MORPHEUS_MODEL :
     name === 'venice' ? DEFAULT_VOICE_VENICE_MODEL : DEFAULT_VOICE_TOGETHER_MODEL
-  return { ...base, chatModel: config.VOICE_CHAT_MODEL || fallbackModel }
+  const model = config.VOICE_CHAT_MODEL || fallbackModel
+  return { ...base, chatModel: name === 'venice' ? veniceModel(model) : model }
 }
 
 // Together's serverless endpoints intermittently return these under load. They
@@ -276,7 +283,7 @@ async function transcribeAudioTogether(
   if (!res.ok) {
     throw new Error(`Together AI transcribe error ${res.status}: [upstream response omitted]`)
   }
-  const data = (await res.json()) as WhisperResponse
+  const data = (await observeUsage(res, 'together', config.TOGETHER_WHISPER_MODEL, false).json()) as WhisperResponse
   // Prefer the top-level text (verbose_json concatenates all segments into it);
   // fall back to stitching segments if a future API shape ever omits it. Either
   // way we keep the WHOLE transcript, never a single chunk.
@@ -329,7 +336,7 @@ async function transcribeAudioVenice(
   if (!res.ok) {
     throw new Error(`Venice transcribe error ${res.status}: [upstream response omitted]`)
   }
-  const data = (await res.json()) as VeniceTranscriptionResponse
+  const data = (await observeUsage(res, 'venice', config.VENICE_STT_MODEL ?? DEFAULT_VENICE_STT_MODEL, false).json()) as VeniceTranscriptionResponse
   const transcript = (data.text ?? '').trim()
   const words = transcript ? transcript.split(/\s+/).length : 0
   console.log(`[transcribeAudioVenice] words=${words}`)
@@ -385,7 +392,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
   if (!res.ok) {
     throw new Error(`${p.name} embed error ${res.status}: [upstream response omitted]`)
   }
-  const data = (await res.json()) as { data: Array<{ embedding: number[]; index: number }> }
+  const data = (await observeUsage(res, p.name, p.embeddingModel, false).json()) as { data: Array<{ embedding: number[]; index: number }> }
   return data.data.sort((a, b) => a.index - b.index).map(d => d.embedding)
 }
 
@@ -434,21 +441,29 @@ export async function chatCompletion(
   if (!p.apiKey) {
     throw new Error(`chatCompletion: no API key for provider=${p.name}`)
   }
-  const model = hasAiSelection() ? (aiSelection.getStore()?.model ?? p.chatModel) : (opts.model ?? p.chatModel)
+  const requestedModel = hasAiSelection() ? (aiSelection.getStore()?.model ?? p.chatModel) : (opts.model ?? p.chatModel)
+  const model = p.name === 'venice' ? veniceModel(requestedModel) : requestedModel
   if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }
   if (opts.response_format) body.response_format = opts.response_format
   if (p.name === 'venice' && hasAiSelection()) {
     body.venice_parameters = { enable_web_search: 'off', enable_web_scraping: false }
   }
-  return selectedAiRequest(p, 'chat/completions', {
+  let response: Response
+  try {
+    response = await selectedAiRequest(p, 'chat/completions', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${p.apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-  }, opts.retry)
+    }, opts.retry)
+  } catch (error) {
+    logUsage(p.name, model, null)
+    throw error
+  }
+  return observeUsage(response, p.name, model, opts.stream === true)
 }
 
 /** Errors contain neither credentials, endpoint URLs nor raw upstream bodies. */
@@ -467,7 +482,7 @@ async function selectedAiRequest(p: AiProvider, path: string, init: RequestInit,
     }
     if (selected) {
       const json = res.json.bind(res)
-      Object.defineProperty(res, 'json', { value: async () => {
+      Object.defineProperty(res, 'json', { configurable: true, value: async () => {
         try { return await json() }
         catch { throw new Error('Invalid selected AI provider response') }
       } })

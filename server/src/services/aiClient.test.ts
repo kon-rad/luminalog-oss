@@ -293,6 +293,17 @@ describe('resolveProviders', () => {
     expect(primary.chatModel).toBe('claude-opus-4.8')
   })
 
+  it('defaults Venice chat to Gemini 3.5 Flash', () => {
+    config.AI_PROVIDER = 'venice'
+    expect(resolveProviders().primary.chatModel).toBe('gemini-3-5-flash')
+  })
+
+  it.each(['gemini-4-neon', 'gemini-3-5-flash-lite'])('maps the Venice model %s to Flash', async model => {
+    config.AI_PROVIDER = 'venice'
+    ;(config as any).VENICE_CHAT_MODEL = model
+    expect(resolveProviders().primary.chatModel).toBe('gemini-3-5-flash')
+  })
+
   it('resolves Venice as the active provider when AI_PROVIDER=venice', () => {
     config.AI_PROVIDER = 'venice'
     ;(config as any).VENICE_AI_API_KEY = 'vk'
@@ -300,7 +311,7 @@ describe('resolveProviders', () => {
     const { primary } = resolveProviders()
     expect(primary.name).toBe('venice')
     expect(primary.apiKey).toBe('vk')
-    expect(primary.chatModel).toBe('gemini-3-5-flash-lite')
+    expect(primary.chatModel).toBe('gemini-3-5-flash')
     expect(primary.baseUrl).toContain('venice.ai')
     // ADR-0139: Venice embeds with BGE-M3 by default, the same model Morpheus
     // uses, so the provider switch keeps the production Chroma index compatible.
@@ -457,7 +468,7 @@ describe('resolveVoiceProvider', () => {
     ;(config as any).VOICE_AI_PROVIDER = 'venice'
     const p = resolveVoiceProvider()
     expect(p.name).toBe('venice')
-    expect(p.chatModel).toBe('gemini-3-5-flash-lite')
+    expect(p.chatModel).toBe('gemini-3-5-flash')
   })
 
   it('lets VOICE_CHAT_MODEL override the Venice default too', () => {

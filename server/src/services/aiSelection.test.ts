@@ -17,6 +17,7 @@ vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: (req: any, 
   next()
 } }))
 import { aiSelection, aiSelectionMiddleware } from './aiSelection'
+import { usageContext } from './usageLog'
 import { activeChatModel, chatCompletion, chatModelChain, embed, listAiModels, resolveProviders, resolveVoiceProvider, transcribeAudio } from './aiClient'
 import { voiceTurnRouter } from '../routes/voiceTurn'
 import { aiSettingsRouter } from '../routes/aiSettings'
@@ -97,6 +98,17 @@ describe('request provider contract', () => {
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe('https://api.together.xyz/v1/audio/transcriptions')
     expect(JSON.stringify(vi.mocked(fetch).mock.calls)).not.toContain('user-key')
   })
+  it('records selected non-streaming responses without changing the response', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ model: 'selected-model', usage: { prompt_tokens: 5, completion_tokens: 2 }, cost: { usd: 0.01 }, choices: [] }))))
+    await aiSelection.run({ provider: 'venice', model: 'selected-model' }, () => usageContext.run({ uid: 'user', route: '/v1/ai/entry-ai' }, async () => {
+      const response = await chatCompletion([])
+      expect((await response.json() as any).model).toBe('selected-model')
+    }))
+    expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({ uid: 'user', model: 'selected-model', costUsd: 0.01 })
+    log.mockRestore()
+  })
+
   it('disables Venice web search/scraping and passes optional discovery metadata', async () => {
     await aiSelection.run({ provider: 'venice' }, () => chatCompletion([]))
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).venice_parameters).toEqual({ enable_web_search: 'off', enable_web_scraping: false })

@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks'
 import { createHash, randomUUID } from 'crypto'
 import { generateEntryMap } from './index'
 import type { CognitiveMap } from './types'
@@ -124,7 +125,7 @@ export function startMapJob(uid: string, content: string, now: number = Date.now
   evictIfOverCapacity()
 
   if (running < MAX_CONCURRENT) run(job, content)
-  else queue.push(() => run(job, content))
+  else queue.push(AsyncResource.bind(() => run(job, content)))
 
   return job.id
 }
