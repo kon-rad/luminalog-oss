@@ -9,7 +9,7 @@ struct PersonasListView: View {
 
     init(
         service: PersonaService,
-        initialChip: String = PersonasViewModel.favoritesChip,
+        initialChip: String = PersonasViewModel.allChip,
         onChat: @escaping (PersonaContext) -> Void,
         onCall: @escaping (PersonaContext) -> Void
     ) {
@@ -80,7 +80,7 @@ struct PersonasListView: View {
 
     private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: [GridItem(.fixed(44)), GridItem(.fixed(44))], spacing: Spacing.xs) {
+            LazyHGrid(rows: [GridItem(.fixed(44), spacing: Spacing.xs), GridItem(.fixed(44))], spacing: Spacing.xs) {
                 ForEach(viewModel.chips, id: \.self) { chip in
                     let selected = chip == viewModel.selectedChip
                     Button { viewModel.selectedChip = chip } label: {
@@ -101,6 +101,7 @@ struct PersonasListView: View {
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.vertical, Spacing.s)
         }
+        .frame(height: 88 + Spacing.xs + 2 * Spacing.s)
     }
 
     @ViewBuilder
@@ -206,5 +207,5 @@ struct PersonaStarButton: View {
 }
 
 #Preview("Personas - empty favorites") {
-    PersonasListView(service: MockPersonaService(personas: []), onChat: { _ in }, onCall: { _ in })
+    PersonasListView(service: MockPersonaService(personas: []), initialChip: PersonasViewModel.favoritesChip, onChat: { _ in }, onCall: { _ in })
 }
