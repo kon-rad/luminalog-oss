@@ -25,6 +25,12 @@ final class PersonaDetailViewModel: ObservableObject {
         self.sharing = sharingStore.sharing(for: persona.id)
     }
 
+    /// Keep only this account's conversations with the selected persona.
+    static func history(_ chats: [Chat], personaID: String, userID: String) -> [Chat] {
+        chats.filter { $0.userId == userID && $0.persona?.personaId == personaID }
+            .sorted { $0.lastMessageAt > $1.lastMessageAt }
+    }
+
     func update(persona: Persona) { self.persona = persona }
 
     var isRealPerson: Bool { persona.kind == "historical" || persona.kind == "living" }

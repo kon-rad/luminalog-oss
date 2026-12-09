@@ -19,11 +19,15 @@ struct PersonasListView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.s) {
                 searchField
                 chipRow
                 content
             }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
+        }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Personas")
             .navigationBarTitleDisplayMode(.inline)
@@ -74,65 +78,43 @@ struct PersonasListView: View {
         .frame(minHeight: 44)
         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.cardBackground))
         .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).stroke(Color.line, lineWidth: 1))
-        .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, Spacing.s)
     }
 
     private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: [GridItem(.fixed(44), spacing: Spacing.xs), GridItem(.fixed(44))], spacing: Spacing.xs) {
+            HStack(spacing: Spacing.s) {
                 ForEach(viewModel.chips, id: \.self) { chip in
-                    let selected = chip == viewModel.selectedChip
-                    Button { viewModel.selectedChip = chip } label: {
-                        HStack(spacing: 4) {
-                            if chip == PersonasViewModel.favoritesChip {
-                                Image(systemName: "star.fill").font(.captionText)
-                            }
-                            Text(PersonaConfig.shortCategory(chip)).font(.captionText.weight(.medium))
-                        }
-                        .foregroundStyle(selected ? Color.onAccent : Color.textPrimary)
-                        .padding(.horizontal, Spacing.s)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(selected ? Color.accentWarm : Color.accentTint).padding(.vertical, 4))
-                    }
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    FilterChip(
+                        title: PersonaConfig.shortCategory(chip),
+                        systemImage: chip == PersonasViewModel.favoritesChip ? "star.fill" : nil,
+                        isSelected: chip == viewModel.selectedChip,
+                        action: { viewModel.selectedChip = chip }
+                    )
                 }
             }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.vertical, Spacing.s)
+            .padding(.vertical, Spacing.xs)
         }
-        .frame(height: 88 + Spacing.xs + 2 * Spacing.s)
+        .scrollClipDisabled()
     }
 
     @ViewBuilder
     private var content: some View {
         if viewModel.isLoading && viewModel.personas.isEmpty {
-            Spacer()
             ProgressView("Loading personas")
                 .tint(Color.accentWarm)
-            Spacer()
         } else if let error = viewModel.errorMessage, viewModel.personas.isEmpty {
-            Spacer()
             EmptyStateView(
                 systemImage: "wifi.exclamationmark", title: "Personas unavailable", message: error,
                 actionTitle: "Try again", action: { Task { await viewModel.load() } }
             )
             .padding(.horizontal, Spacing.screenMargin)
-            Spacer()
         } else if viewModel.filtered.isEmpty {
-            Spacer()
             emptyState
                 .padding(.horizontal, Spacing.screenMargin)
-            Spacer()
         } else {
-            ScrollView {
-                LazyVStack(spacing: Spacing.s) {
-                    ForEach(viewModel.filtered) { persona in
-                        row(persona)
-                    }
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, AppTabBar.scrollBottomPadding)
+            ForEach(viewModel.filtered) { persona in
+                row(persona)
             }
         }
     }
