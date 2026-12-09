@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import UIKit
 
 /// Value-based routes pushed from the Menu (Settings) stack.
 /// Kept value-based rather than boolean `navigationDestination(isPresented:)`
@@ -11,6 +12,10 @@ enum SettingsRoute: Hashable {
     case leaderboard
     case inbox
     case userFacts
+    case knowledgeGraph
+    case graphJournalSource(String)
+    case graphVoiceSource(String)
+    case graphTextSource(id: String, title: String)
     case lifeStory
     case recordings
     case speechSettings
@@ -188,6 +193,9 @@ struct SettingsView: View {
                     if DevFlags.userFacts {
                         AnyView(userFactsRow)
                     }
+                    if services.knowledgeGraphRepository != nil, knowledgeGraphScope() != nil {
+                        AnyView(knowledgeGraphRow)
+                    }
                     if DevFlags.lifeInterview {
                         AnyView(lifeStoryRow)
                     }
@@ -218,7 +226,7 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.top, Spacing.s)
-                .padding(.bottom, Spacing.m)
+                .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
@@ -324,6 +332,32 @@ struct SettingsView: View {
             )
         case .userFacts:
             UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
+        case .knowledgeGraph:
+            if let repository = services.knowledgeGraphRepository, knowledgeGraphScope() != nil {
+                KnowledgeGraphView(repository: repository, auth: services.auth, keys: services.keys,
+                                   currentScope: { knowledgeGraphScope() },
+                                   onOpenSource: { evidence in
+                    guard knowledgeGraphScope() != nil, !evidence.sourceID.isEmpty else { return }
+                    switch evidence.sourceKind {
+                    case .journal: navigationPath.append(SettingsRoute.graphJournalSource(evidence.sourceID))
+                    case .voiceCall, .lifeStory: navigationPath.append(SettingsRoute.graphVoiceSource(evidence.sourceID))
+                    case .textChat:
+                        navigationPath.append(SettingsRoute.graphTextSource(id: evidence.sourceID, title: evidence.title))
+                    }
+                })
+            } else {
+                ContentUnavailableView("Graph locked", systemImage: "lock",
+                                       description: Text("Unlock your journal to view your graph."))
+            }
+        case .graphJournalSource(let id):
+            JournalDetailView(entryId: id, journals: services.journals, profiles: services.profiles,
+                              ai: services.ai, media: services.media, onPrompt: onPrompt, initialTab: .main)
+        case .graphVoiceSource(let id):
+            VoiceCallDetailView(chatId: id, repository: services.chats, media: services.media,
+                                importer: services.voiceRecordingImporter)
+        case .graphTextSource(let id, let title):
+            ChatView(chatId: id, kind: .text, title: title, journalTitle: nil,
+                     chats: services.chats, ai: services.ai, speech: services.speech)
         case .lifeStory:
             LifeStoryView(services: services)
         case .recordings:
@@ -471,6 +505,43 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Life story")
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
+    }
+
+    private func knowledgeGraphScope() -> KnowledgeGraphScope? {
+        guard UIApplication.shared.isProtectedDataAvailable,
+              let accountID = services.auth.currentUserId,
+              services.keys.ownerID == accountID, services.keys.currentCipher != nil else { return nil }
+        return KnowledgeGraphScope(accountID: accountID, keyGeneration: services.keys.generation)
+    }
+
+    private var knowledgeGraphRow: some View {
+        Button { navigationPath.append(SettingsRoute.knowledgeGraph) } label: {
+            HStack(spacing: Spacing.m) {
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.accentWarm)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                        .fill(Color.accentWarm.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Global Knowledge Graph").font(.uiBody).foregroundStyle(Color.textPrimary)
+                    Text("Explore connections in your journal").font(.captionText).foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.6))
+            }
+            .padding(.horizontal, Spacing.cardPaddingH)
+            .padding(.vertical, Spacing.cardPaddingV)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                .fill(Color.cardBackground))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.globalKnowledgeGraph")
+        .accessibilityLabel("Global Knowledge Graph")
+        .accessibilityHint("Explore connections in your journal")
     }
 
     // MARK: - Memory row

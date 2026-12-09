@@ -1,5 +1,7 @@
 import Foundation
+import Combine
 import FirebaseAuth
+import FirebaseFirestore
 import ReownAppKit
 import UIKit
 
@@ -26,6 +28,70 @@ final class AppServices: ObservableObject {
 
     let auth: AuthService
     let keys: UserKeyStore
+    let graphDatabase = GraphDatabaseLifecycle()
+    let graphPublication: GraphPublicationAuthority
+    /// The route becomes available only once an account-scoped graph reader
+    /// has completed its safe initialization.
+    @Published var knowledgeGraphRepository: (any KnowledgeGraphRepository)?
+    private lazy var graphSession = GraphSessionLifecycle(
+        isEnabled: { KnowledgeGraphReleaseGate.enabled },
+        currentScope: { [weak self] in self?.currentKnowledgeGraphScope() },
+        makeResource: { [weak self] scope in
+            guard let self else { throw KnowledgeGraphAvailabilityError.locked }
+            let firestore = Firestore.firestore()
+            let owners = GraphOwnerRepository(auth: self.auth, keys: self.keys, db: firestore)
+            let evidence = try GraphAssertionEvidenceResolver(auth: self.auth, keys: self.keys,
+                                                                accountID: scope.accountID, firestore: firestore)
+            let repository = try ScopedKnowledgeGraphRepository(ownerRepository: owners, resolver: evidence,
+                                                                 firestore: firestore)
+            let databaseInstallTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled, self.currentKnowledgeGraphScope() == scope else { return }
+                do {
+                    let database = try GraphDatabase(
+                        accountID: scope.accountID,
+                        keys: self.keys,
+                        currentAccountID: { [weak self] in self?.auth.currentUserId }
+                    )
+                    guard !Task.isCancelled, self.currentKnowledgeGraphScope() == scope else {
+                        database.close()
+                        return
+                    }
+                    try await self.graphDatabase.install(database)
+                    if Task.isCancelled || self.currentKnowledgeGraphScope() != scope {
+                        self.graphDatabase.close()
+                    }
+                } catch {
+                    if self.currentKnowledgeGraphScope() != scope {
+                        self.graphDatabase.close()
+                    }
+                }
+            }
+            return GraphSessionResource(repository: repository, stop: { [weak self] in
+                databaseInstallTask.cancel()
+                repository.stop()
+                self?.graphDatabase.close()
+            })
+        },
+        onChange: { [weak self] repository in self?.knowledgeGraphRepository = repository }
+    )
+
+    private func currentKnowledgeGraphScope() -> KnowledgeGraphScope? {
+        guard UIApplication.shared.isProtectedDataAvailable, let account = auth.currentUserId,
+              keys.ownerID == account, keys.currentDataKey != nil else { return nil }
+        return KnowledgeGraphScope(accountID: account, keyGeneration: keys.generation)
+    }
+
+    /// Called only by the signed-in root after KeyGate has opened.
+    func startKnowledgeGraphIfAllowed(accountID: String) {
+        graphSession.startIfAllowed(accountID: accountID)
+    }
+
+    /// Auth transitions revoke graph state independently of profile enrollment.
+    func graphAccountChanged(_ accountID: String?) {
+        graphSession.accountChanged(accountID)
+        graphPublication.accountChanged(accountID)
+        graphDatabase.accountChanged(accountID)
+    }
     let journals: JournalRepository
     let profiles: ProfileRepository
     let dailyReports: DailyReportRepository
@@ -160,6 +226,11 @@ final class AppServices: ObservableObject {
     ) {
         self.auth = auth
         self.keys = keys
+        self.graphPublication = GraphPublicationAuthority {
+            guard let account = auth.currentUserId, keys.ownerID == account,
+                  keys.currentDataKey != nil, UIApplication.shared.isProtectedDataAvailable else { return nil }
+            return GraphPublicationIdentity(accountID: account, keyGeneration: keys.generation)
+        }
         self.journals = journals
         self.profiles = profiles
         self.dailyReports = dailyReports
@@ -227,6 +298,28 @@ final class AppServices: ObservableObject {
         if let extractor = ai as? UserFactExtracting {
             let reconciler = UserFactReconciler(
                 extractor: extractor,
+                extractGraphCandidate: { [auth, keys, consentStore] episode, onAttempt, validate in
+                    guard DevFlags.graphCandidateExtraction else { return false }
+                    guard let uid = auth.currentUserId, keys.ownerID == uid, keys.currentCipher != nil else {
+                        throw GraphCandidateError.staleSession
+                    }
+                    let generation = keys.generation
+                    let check: GraphCandidateExtraction.Validate = {
+                        try validate()
+                        guard DevFlags.graphCandidateExtraction, consentStore.hasConsentedAI,
+                              auth.currentUserId == uid, keys.ownerID == uid,
+                              keys.generation == generation, keys.currentCipher != nil else {
+                            throw GraphCandidateError.staleSession
+                        }
+                    }
+                    let reader = try GraphEvidenceReader(auth: auth, keys: keys, accountID: uid)
+                    let store = GraphCandidateRepository(auth: auth, keys: keys)
+                    let worker = GraphCandidateExtraction(extractor: extractor,
+                        read: { try await reader.readCurrent(sourceID: $0) },
+                        load: { source, check in try await store.load(source: source, validateSource: check) },
+                        save: { record, source, check in try await store.save(record, source: source, validateSource: check) })
+                    return try await worker.extract(episode: episode, onAttempt: onAttempt, validate: check)
+                },
                 repository: resolvedUserFacts,
                 loadEntries: { [journals] in try await journals.fetchAllEntriesWithSource() },
                 loadChats: { [chats] in
@@ -256,17 +349,41 @@ final class AppServices: ObservableObject {
         } else {
             self.userFactReconciler = nil
         }
-        // Voice memory: current facts from "Memory" (ADR-0164).
-        // Gated on DevFlags.userFacts only: "Learn from my journal" governs extraction,
-        // not use of facts already learned.
+        self.localConversations.graphContext = { [weak self] query, now in
+            guard DevFlags.graphConversationContext, let repo = self?.knowledgeGraphRepository else { return nil }
+            return await repo.conversationContext(for: query, asOf: now, maxCharacters: 1_600)
+        }
+        // Voice & chat memory: prefer bounded local knowledge-graph context when enabled,
+        // falling back to current facts from "Memory" (ADR-0164).
         if let proxy = ai as? ProxyAIService {
             proxy.conversationAccountGuard = { [localConversations] uid in try localConversations.accountGuard(for: uid) }
+            proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
             let facts = resolvedUserFacts
-            proxy.memoryContextProvider = { query, now in
-                guard DevFlags.userFacts else { return nil }
-                let current = (try? await facts.all()) ?? []
-                guard let query else { return UserFactsMemory.openingBlock(facts: current, limit: 3) }
-                return UserFactsMemory.conversationBlock(facts: current, query: query, now: now)
+            proxy.memoryContextProvider = { [weak self, facts] query, now in
+                let graphText: String?
+                if DevFlags.graphConversationContext, let repo = self?.knowledgeGraphRepository {
+                    graphText = await repo.conversationContext(for: query, asOf: now, maxCharacters: 1_600)
+                } else {
+                    graphText = nil
+                }
+                let legacyText: String?
+                if DevFlags.userFacts {
+                    let current = (try? await facts.all()) ?? []
+                    if let query {
+                        legacyText = UserFactsMemory.conversationBlock(facts: current, query: query, now: now)
+                    } else {
+                        legacyText = UserFactsMemory.openingBlock(facts: current, limit: 3)
+                    }
+                } else {
+                    legacyText = nil
+                }
+                if let graphText, !graphText.isEmpty {
+                    guard let legacyText, !legacyText.isEmpty else { return graphText }
+                    let combined = "\(graphText)\n\n\(legacyText)"
+                    let limit = 2_400
+                    return combined.count <= limit ? combined : String(combined.prefix(limit))
+                }
+                return legacyText
             }
         }
     }

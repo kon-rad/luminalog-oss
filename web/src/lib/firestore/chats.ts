@@ -6,15 +6,13 @@
 
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
   query,
-  setDoc,
-  updateDoc,
   where,
   writeBatch,
   type DocumentData,
@@ -27,6 +25,7 @@ import {
   encodeChatCreate,
   encodeChatTitle,
 } from '@/lib/firestore/codec'
+import { chatRegistryRef, newGraphSourceIncarnation } from '@/lib/firestore/graphSourceRegistry'
 import type { Chat, ChatKind, ChatMessage } from '@/lib/firestore/models'
 
 const COLLECTION = 'chats'
@@ -78,6 +77,7 @@ export const createChat = async (input: CreateChatInput = {}): Promise<string> =
   const title = input.title ?? 'New chat'
   const id = crypto.randomUUID()
 
+  const incarnation = newGraphSourceIncarnation()
   const map = await encodeChatCreate(
     {
       userId: user.uid,
@@ -89,7 +89,18 @@ export const createChat = async (input: CreateChatInput = {}): Promise<string> =
     dek,
   )
 
-  await setDoc(doc(db, COLLECTION, id), map)
+  const batch = writeBatch(db)
+  batch.set(doc(db, COLLECTION, id), {
+    ...map,
+    graphSourceIncarnation: incarnation,
+    graphSourceGeneration: 1,
+  })
+  batch.set(chatRegistryRef(db, user.uid, id), {
+    incarnation,
+    generation: 1,
+    deleted: false,
+  })
+  await batch.commit()
   if (kind === 'text' && auth.currentUser?.uid === user.uid) freshTextChat = { id, uid: user.uid }
   return id
 }
@@ -181,10 +192,20 @@ export const streamMessages = (
   )
 }
 
-/** Rename a chat: encrypts the new title and patches just that field. */
+/** Rename a chat: encrypts the new title and advances its source generation. */
 export const updateChatTitle = async (chatId: string, title: string): Promise<void> => {
+  const user = requireUser()
   const dek = await requireDEK()
-  await updateDoc(doc(db, COLLECTION, chatId), await encodeChatTitle(title, dek))
+  const batch = writeBatch(db)
+  batch.update(doc(db, COLLECTION, chatId), {
+    ...(await encodeChatTitle(title, dek)),
+    graphSourceGeneration: increment(1),
+  })
+  batch.update(chatRegistryRef(db, user.uid, chatId), {
+    generation: increment(1),
+    deleted: false,
+  })
+  await batch.commit()
 }
 
 /**
@@ -196,6 +217,9 @@ export const updateChatTitle = async (chatId: string, title: string): Promise<vo
  * each loop iteration reads at most one batch, not the entire subcollection.
  */
 export const deleteChat = async (chatId: string): Promise<void> => {
+  const user = requireUser()
+  const chatRef = doc(db, COLLECTION, chatId)
+  const registryRef = chatRegistryRef(db, user.uid, chatId)
   const messagesRef = collection(db, COLLECTION, chatId, MESSAGES_SUBCOLLECTION)
   const messagesPage = query(messagesRef, limit(DELETE_BATCH_SIZE))
 
@@ -204,9 +228,15 @@ export const deleteChat = async (chatId: string): Promise<void> => {
     if (snap.empty) break
     const batch = writeBatch(db)
     snap.docs.forEach((d) => batch.delete(d.ref))
+    // Each page of message deletions and its parent generation rotate atomically.
+    batch.update(chatRef, { graphSourceGeneration: increment(1) })
+    batch.update(registryRef, { generation: increment(1), deleted: false })
     await batch.commit()
     if (snap.docs.length < DELETE_BATCH_SIZE) break
   }
 
-  await deleteDoc(doc(db, COLLECTION, chatId))
+  const finalBatch = writeBatch(db)
+  finalBatch.delete(chatRef)
+  finalBatch.update(registryRef, { generation: increment(1), deleted: true })
+  await finalBatch.commit()
 }

@@ -23,6 +23,7 @@ final class LocalConversationService {
     private let cachedProfile: @MainActor (String) async throws -> UserProfile?
     private let cachedFacts: @MainActor (String) async throws -> [UserFact]
     private let cachedMirror: CachedMirror?
+    var graphContext: (@MainActor (String?, Date) async -> String?)?
     private let manager: any LocalConversationModels
     private let chats: ChatRepository
     private let journals: JournalRepository
@@ -34,13 +35,16 @@ final class LocalConversationService {
     init(manager: any LocalConversationModels, chats: ChatRepository, journals: JournalRepository,
          cachedProfile: @escaping @MainActor (String) async throws -> UserProfile? = { _ in nil },
          cachedFacts: @escaping @MainActor (String) async throws -> [UserFact] = { _ in [] },
-         cachedMirror: CachedMirror? = nil, semantic: LocalSemanticRetriever = LocalSemanticRetriever(),
+         cachedMirror: CachedMirror? = nil,
+         graphContext: (@MainActor (String?, Date) async -> String?)? = nil,
+         semantic: LocalSemanticRetriever = LocalSemanticRetriever(),
          now: @escaping () -> Date = Date.init, currentAccountID: @escaping () -> String?) {
         self.semantic = semantic
         self.now = now
         self.cachedProfile = cachedProfile
         self.cachedFacts = cachedFacts
         self.cachedMirror = cachedMirror
+        self.graphContext = graphContext
         self.manager = manager
         self.chats = chats
         self.journals = journals
@@ -156,6 +160,11 @@ final class LocalConversationService {
         let sessions = (try? await chats.cachedSessionExcerpts(for: chat, matching: query)) ?? []
         try validate(session)
         let now = now()
+        var graphText: String?
+        if DevFlags.graphConversationContext, let graphContext {
+            graphText = await graphContext(message == nil ? nil : query, now)
+            try validate(session)
+        }
         var context: [[String: String]] = []
         if let profile, profile.id == chat.userId {
             let fields = Model1Requests.profileFields(from: profile.details)
@@ -165,6 +174,9 @@ final class LocalConversationService {
             if !profileText.isEmpty {
                 context.append(["source": "profile and biography", "excerpt": EntryRetriever.excerpt(in: profileText, matching: query)])
             }
+        }
+        if let graphText, !graphText.isEmpty {
+            context.append(["source": "knowledge graph", "excerpt": graphText])
         }
         let memory = message == nil ? UserFactsMemory.openingBlock(facts: facts, limit: 3)
             : UserFactsMemory.conversationBlock(facts: facts, query: query, now: now)

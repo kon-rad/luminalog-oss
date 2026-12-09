@@ -27,7 +27,12 @@ final class UserKeyStore {
 
     private let provider: KeyProvider
     private let secrets: SecretStore
-    private(set) var generation = UUID()
+    private(set) var generation = UUID() {
+        didSet {
+            for observer in Array(generationObservers.values) { observer() }
+        }
+    }
+    private var generationObservers: [UUID: @MainActor () -> Void] = [:]
     private var loadingUserID: String?
     private(set) var ownerID: String?
     private var cachedCipher: FieldCipher?
@@ -37,6 +42,15 @@ final class UserKeyStore {
         self.provider = provider
         self.secrets = secrets
     }
+
+    /// Fires synchronously when cached key authority is revoked or replaced.
+    func observeGeneration(_ observer: @escaping @MainActor () -> Void) -> UUID {
+        let id = UUID()
+        generationObservers[id] = observer
+        return id
+    }
+
+    func removeGenerationObserver(_ id: UUID) { generationObservers.removeValue(forKey: id) }
 
     /// The cipher for the currently loaded user, or nil if none is loaded.
     var currentCipher: FieldCipher? { cachedCipher }
@@ -50,11 +64,13 @@ final class UserKeyStore {
     func loadCipher(userId: String) async throws -> FieldCipher {
         if ownerID == userId, let cachedCipher { return cachedCipher }
         if loadingUserID != userId {
-            generation = UUID()
+            let nextGeneration = UUID()
             ownerID = nil
             cachedCipher = nil
             cachedKey = nil
             loadingUserID = userId
+            generation = nextGeneration
+            guard generation == nextGeneration else { throw CancellationError() }
         }
         let request = generation
 
@@ -87,8 +103,13 @@ final class UserKeyStore {
     /// verified — installing first would let the user encrypt data with a key
     /// that has no durable backup.
     func install(dek: SymmetricKey, userId: String) {
-        generation = UUID()
+        let nextGeneration = UUID()
+        ownerID = nil
+        cachedKey = nil
+        cachedCipher = nil
         loadingUserID = userId
+        generation = nextGeneration
+        guard generation == nextGeneration else { return }
         ownerID = userId
         secrets.set(dek.rawData, for: Self.account(for: userId))
         cachedKey = dek
@@ -98,11 +119,13 @@ final class UserKeyStore {
     /// Clear the in-memory cipher and the stored key for the user.
     func signOut(userId: String) {
         if loadingUserID == userId || ownerID == userId {
-            generation = UUID()
+            let nextGeneration = UUID()
             loadingUserID = nil
             ownerID = nil
             cachedCipher = nil
             cachedKey = nil
+            generation = nextGeneration
+            guard generation == nextGeneration else { return }
         }
         secrets.remove(for: Self.account(for: userId))
     }

@@ -41,6 +41,9 @@ final class ProxyAIService: AIService {
     typealias AccountGuard = @MainActor () throws -> Void
     /// Production supplies the same login-revision guard used by local inference.
     var conversationAccountGuard: (@MainActor (String) throws -> AccountGuard)?
+    /// Verifies current AI data-sharing consent before outbound hosted requests
+    /// include personal memory context. Nil in unit tests that omit consent.
+    var aiConsentGuard: (@MainActor () -> Bool)?
     /// A nil query selects important opening memories. Follow-ups use the same
     /// query as journal retrieval to include active memories about this topic.
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
@@ -427,6 +430,7 @@ final class ProxyAIService: AIService {
 
                     try validateSession?()
                     try self.checkAccount(for: chat)
+                    try self.checkConsent()
                     let events = self.api.streamEvents(path: "/v1/ai/chat", body: body, forAccount: chat.userId)
                     for try await payload in events {
                         try validateSession?()
@@ -791,6 +795,12 @@ final class ProxyAIService: AIService {
         }
     }
 
+    private func checkConsent() throws {
+        if let aiConsentGuard, !aiConsentGuard() {
+            throw LocalConversationError.hostedUnavailable
+        }
+    }
+
     /// Load a bounded set of other hosted conversations owned by this account.
     private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> [(Chat, [ChatMessage])] {
         guard (try? validate()) != nil else { return [] }
@@ -816,6 +826,7 @@ final class ProxyAIService: AIService {
         let validate: AccountGuard = {
             try guardRevision?()
             try self.checkAccount(for: chat)
+            try self.checkConsent()
         }
         try validate()
         guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
@@ -838,7 +849,9 @@ final class ProxyAIService: AIService {
         let memoryProvider = memoryContextProvider
         async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: Optional<String>.none) {
             guard (try? await validate()) != nil else { return nil }
-            return await memoryProvider?(followUpQuery, timestamp)
+            let value = await memoryProvider?(followUpQuery, timestamp)
+            guard (try? await validate()) != nil else { return nil }
+            return value
         }
         async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: [(Chat, [ChatMessage])]()) {
             await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
