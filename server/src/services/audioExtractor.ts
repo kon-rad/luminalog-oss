@@ -1,13 +1,21 @@
 import { spawn } from 'child_process'
 import { mkdtemp, writeFile, readFile, rm } from 'fs/promises'
+import { accessSync, constants } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import ffmpegStatic from 'ffmpeg-static'
 
-// Prefer a system ffmpeg when FFMPEG_PATH is set (handy for ops and for local
-// runs where the sandboxed static binary can't be spawned); otherwise fall back
-// to the binary bundled by ffmpeg-static.
-const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic
+// Release artifacts may omit the postinstall-downloaded binary. Preserve an
+// explicit operator override, otherwise use the bundled executable when present
+// and fall back to the system executable on PATH.
+export function selectFfmpegPath(configured: string | undefined, bundled: string | null): string {
+  if (configured) return configured
+  if (bundled) {
+    try { accessSync(bundled, constants.X_OK); return bundled } catch { /* use system ffmpeg */ }
+  }
+  return 'ffmpeg'
+}
+const ffmpegPath = selectFfmpegPath(process.env.FFMPEG_PATH, ffmpegStatic)
 
 // Extract a compact audio track from a video container before sending it to
 // Whisper. Video files are far larger than their audio, and the transcription
@@ -18,8 +26,6 @@ const ffmpegPath = process.env.FFMPEG_PATH || ffmpegStatic
 // trip through temp files because MP4/M4A output needs a seekable sink for its
 // moov atom; the temp dir is always removed, even on failure.
 export async function extractAudio(videoBuffer: Buffer): Promise<Buffer> {
-  if (!ffmpegPath) throw new Error('ffmpeg binary unavailable (ffmpeg-static)')
-
   const dir = await mkdtemp(join(tmpdir(), 'llog-audio-'))
   const inPath = join(dir, 'in')
   const outPath = join(dir, 'out.m4a')
