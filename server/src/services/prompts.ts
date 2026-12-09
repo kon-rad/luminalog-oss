@@ -527,6 +527,7 @@ export function conversationMessages(
   message: string | undefined,
   name: string, bio: string, profile: ProfileFields, journalContext: string, focalEntry?: string,
   now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  kind?: string,
 ) {
   const records = [
     { source: 'current date and time', excerpt: now },
@@ -541,6 +542,42 @@ export function conversationMessages(
   const messages = [{ role: 'system', content: CONVERSATION_INSTRUCTION }]
   if (message === undefined) {
     messages.push({ role: 'user', content: [background, PROMPTS.openConversation].filter(Boolean).join('\n\n') })
+  } else {
+    if (background) messages.push({ role: 'user', content: background })
+    else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
+    messages.push(...history, { role: 'user', content: message })
+  }
+  return messages
+}
+
+/** Rules wrapped around every persona's own system prompt. */
+const PERSONA_FRAME = 'You are playing an AI persona in a private chat inside a journaling app. Stay in character, but never claim to be a real person, never present invented quotes as fact, and never endorse products. If the user seems in crisis or at risk, step out of character and respond with care. Reply in plain conversational text.'
+
+/** Added by the server for every persona based on a real person, whatever the stored prompt says. */
+const PERSONA_REAL_PERSON = 'This persona is an AI simulation inspired by a real person. You are not that person. Never say you are them, never present invented quotes as real, and never endorse products or claim real-world experiences as fact.'
+
+/** Persona chat: the persona prompt leads, the user's shared records follow. Empty records are omitted. */
+export function personaConversationMessages(
+  personaPrompt: string,
+  history: { role: string; content: string }[],
+  message: string | undefined,
+  name: string, bio: string, profile: ProfileFields, journalContext: string, focalEntry?: string,
+  now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  kind?: string,
+) {
+  const records = [
+    { source: 'current date and time', excerpt: now },
+    { source: 'profile and biography', excerpt: [name, bio, profileBlock(profile).trim()].filter(Boolean).join('\n') },
+    { source: 'memories', excerpt: memory },
+    { source: 'previous conversations and recent threads', excerpt: recentThreads },
+    { source: 'linked entry', excerpt: focalEntry },
+    { source: "today's journal", excerpt: todayEntries },
+    { source: 'retrieved journal and conversations', excerpt: journalContext },
+  ].filter(record => record.excerpt)
+  const background = records.length ? 'The user chose to share these personal records with you. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
+  const messages = [{ role: 'system', content: [personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
+  if (message === undefined) {
+    messages.push({ role: 'user', content: [background, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
   } else {
     if (background) messages.push({ role: 'user', content: background })
     else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
