@@ -368,6 +368,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Persona memories: the payload is encrypted on the owner's device.
+    match /personaMemories/{uid}/personas/{personaId}/memories/{memoryId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["payload"])
+        && request.resource.data.payload is map
+        && request.resource.data.payload.keys().hasOnly(["v", "alg", "iv", "ct", "tag"])
+        && request.resource.data.payload.v == 1
+        && request.resource.data.payload.alg == "A256GCM"
+        && request.resource.data.payload.iv is string
+        && request.resource.data.payload.ct is string
+        && request.resource.data.payload.tag is string;
+    }
+
     // AI Personas (dev collection; drop the _dev suffix at go-live). Mirrors /chats.
     match /personaChats_dev/{chatId} {
       allow update: if request.auth != null
