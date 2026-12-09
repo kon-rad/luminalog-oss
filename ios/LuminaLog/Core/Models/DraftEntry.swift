@@ -47,6 +47,8 @@ struct DraftEntry: Codable, Equatable {
     /// retry source for its entry, but is hidden from the Home list (the saved
     /// entry represents it there) and deleted once that entry settles `.ready`.
     var handedOff: Bool = false
+    /// Account that saved the queued entry. Never resume it for another account.
+    var ownerUserId: String? = nil
 
     var createdAt: Date { Date(timeIntervalSince1970: createdAtEpoch) }
     var updatedAt: Date { Date(timeIntervalSince1970: updatedAtEpoch) }
@@ -72,7 +74,7 @@ struct DraftEntry: Codable, Equatable {
 // silently drop the draft. `decodeIfPresent ?? false` migrates them cleanly.
 extension DraftEntry {
     private enum CodingKeys: String, CodingKey {
-        case draftId, text, promptText, createdAtEpoch, updatedAtEpoch, attachments, handwritten, recording, handedOff
+        case draftId, text, promptText, createdAtEpoch, updatedAtEpoch, attachments, handwritten, recording, handedOff, ownerUserId
     }
 
     init(from decoder: Decoder) throws {
@@ -86,5 +88,6 @@ extension DraftEntry {
         handwritten = try c.decodeIfPresent(Bool.self, forKey: .handwritten) ?? false
         recording = try c.decodeIfPresent(DraftRecording.self, forKey: .recording)
         handedOff = try c.decodeIfPresent(Bool.self, forKey: .handedOff) ?? false
+        ownerUserId = try c.decodeIfPresent(String.self, forKey: .ownerUserId)
     }
 }

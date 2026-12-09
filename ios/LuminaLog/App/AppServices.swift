@@ -346,7 +346,7 @@ final class AppServices: ObservableObject {
         let dailyReports = FirestoreDailyReportRepository(auth: auth, keys: keys)
         let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
-        let media = ProxyMediaUploader(api: api, keys: keys)
+        let media = ProxyMediaUploader(api: api, keys: keys, auth: auth)
         let syncStatus = LocalChatSyncStatus()
         let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media, syncStatus: syncStatus)
 
@@ -398,6 +398,8 @@ final class AppServices: ObservableObject {
             journal: uploadJournal,
             transport: transport,
             presign: { [weak media] upload in
+                guard let owner = uploadJournal.entry(draftId: upload.journalId)?.userId,
+                      auth.currentUserId == owner else { throw LocalConversationError.unavailable }
                 guard let media else { throw MediaUploaderError.noUploadURL }
                 let ext = (upload.encryptedPath as NSString).pathExtension
                 // Passing the staged `s3Key` re-presigns the SAME object: the server
@@ -409,7 +411,10 @@ final class AppServices: ObservableObject {
                     bytes: 0, journalId: upload.journalId)
                 return url
             },
-            onFinalize: { pending in await finalizer.finalize(pending) },
+            onFinalize: { pending in
+                guard auth.currentUserId == pending.userId else { return false }
+                return await finalizer.finalize(pending)
+            },
             // When an upload permanently fails (attempt cap hit), flip the entry to
             // `.failed` so it stops lying "Uploading…" and surfaces the Retry button.
             // The durable journal record is retained by UploadManager on this path,

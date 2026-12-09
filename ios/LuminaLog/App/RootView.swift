@@ -83,6 +83,7 @@ struct RootView: View {
                     activity: services.activity,
                     drafts: services.drafts,
                     chats: services.chats,
+                    currentUserId: services.auth.currentUserId,
                     onStartJournaling: { prompt in
                         createRequest = CreateEntryRequest(promptText: prompt)
                     },
@@ -105,6 +106,8 @@ struct RootView: View {
                     profiles: services.profiles,
                     ai: services.ai,
                     media: services.media,
+                    drafts: services.drafts,
+                    currentUserId: services.auth.currentUserId,
                     onPrompt: { request in
                         createRequest = request
                     },

@@ -782,11 +782,8 @@ final class EntryProcessorTests: XCTestCase {
                        "Resume must NOT remove the in-session draft's journal record")
     }
 
-    /// FIX 2: on resume, if a not-yet-uploaded upload's ciphertext temp file was
-    /// purged by iOS, fail fast (mark `.failed`, drop the durable record) instead
-    /// of burning `maxAttempts` PUTs of a missing file. We assert the entry is
-    /// saved `.failed`, the journal no longer lists it, and the transport saw 0
-    /// calls (no upload attempts).
+    /// If a staged file is missing and no retained draft exists, show failure
+    /// without attempting an upload or discarding its durable queue record.
     @MainActor
     func testResumeFailsFastWhenCiphertextMissing() async throws {
         let transport = FakeTransport([200])
@@ -813,8 +810,8 @@ final class EntryProcessorTests: XCTestCase {
         let entry = try XCTUnwrap(harness.journals.store.first(where: { $0.id == draftId }))
         XCTAssertEqual(entry.processingStatus, .failed,
                        "Missing ciphertext on resume saves the entry as failed")
-        XCTAssertTrue(harness.journal.allPending().allSatisfy { $0.draftId != draftId },
-                      "Failed record is dropped so it isn't retried forever")
+        XCTAssertNotNil(harness.journal.entry(draftId: draftId),
+                        "Keep the queue record when the staged file is missing")
         XCTAssertEqual(transport.calls, 0,
                        "Fail-fast must not drive any upload attempts")
         XCTAssertTrue(harness.ai.transcribedJournalIds.isEmpty)

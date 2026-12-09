@@ -48,8 +48,9 @@ final class UploadManager {
     private let journal: UploadJournal
     private let transport: UploadTransport
     private let presign: (PendingUpload) async throws -> URL
-    private let onFinalize: (PendingEntry) async -> Void
+    private let onFinalize: (PendingEntry) async -> Bool
     private let onPermanentFailure: (String) async -> Void
+    private var inFlight: Set<String> = []
     private let maxAttempts: Int
     private let backoff: (Int) -> Double
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "upload")
@@ -57,7 +58,7 @@ final class UploadManager {
     init(journal: UploadJournal,
          transport: UploadTransport,
          presign: @escaping (PendingUpload) async throws -> URL,
-         onFinalize: @escaping (PendingEntry) async -> Void,
+         onFinalize: @escaping (PendingEntry) async -> Bool,
          onPermanentFailure: @escaping (String) async -> Void = { _ in },
          maxAttempts: Int = 5,
          backoff: @escaping (Int) -> Double = { attempt in min(60, pow(2.0, Double(attempt))) }) {
@@ -74,6 +75,8 @@ final class UploadManager {
     /// journal record is RETAINED for caller-driven retry — it is not finalized,
     /// cleaned up, or removed.
     func startAll(for entry: PendingEntry) async {
+        guard inFlight.insert(entry.draftId).inserted else { return }
+        defer { inFlight.remove(entry.draftId) }
         for upload in entry.uploads where upload.state != .uploaded {
             await uploadOne(draftId: entry.draftId, attachmentId: upload.attachmentId)
         }
@@ -82,7 +85,7 @@ final class UploadManager {
             // Await finalize BEFORE cleanup/remove so the record is the durable
             // source of truth until finalization actually completes (and so a
             // caller awaiting startAll knows finalize ran).
-            await onFinalize(refreshed)
+            guard await onFinalize(refreshed) else { return }
             cleanup(refreshed)
             journal.remove(draftId: refreshed.draftId)
             return

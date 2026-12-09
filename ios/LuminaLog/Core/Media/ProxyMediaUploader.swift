@@ -27,6 +27,7 @@ final class ProxyMediaUploader: MediaUploader {
     private let api: ProxyAPIClient
     private let keys: UserKeyStore
     private let session: URLSession
+    private let auth: AuthService?
 
     /// In-memory cache of short-TTL view URLs keyed by s3Key.
     private var viewURLCache: [String: (url: URL, expiresAt: Date)] = [:]
@@ -34,10 +35,18 @@ final class ProxyMediaUploader: MediaUploader {
     /// Decrypts + caches media for display (off the main actor).
     private let contentCache = MediaContentCache()
 
-    init(api: ProxyAPIClient, keys: UserKeyStore, session: URLSession = .shared) {
+    init(api: ProxyAPIClient, keys: UserKeyStore, session: URLSession = .shared, auth: AuthService? = nil) {
         self.api = api
         self.keys = keys
         self.session = session
+        self.auth = auth
+    }
+
+    private func requireOwner(_ owner: String?) throws {
+        guard let auth else { return }
+        guard let owner, auth.currentUserId == owner, keys.ownerID == owner else {
+            throw CryptoUnavailableError.keyNotLoaded
+        }
     }
 
     // MARK: - DTOs
@@ -88,6 +97,8 @@ final class ProxyMediaUploader: MediaUploader {
 
     private func upload(fileURL: URL, kind: MediaKind, journalId: String,
                         reserveKey: ((String) async throws -> Void)?) async throws -> MediaItem {
+        let owner = auth?.currentUserId
+        try requireOwner(owner)
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
         let cipher = MediaCipher(key: dek)
 
@@ -139,6 +150,7 @@ final class ProxyMediaUploader: MediaUploader {
         }
 
         try await reserveKey?(presigned.s3Key)
+        try requireOwner(owner)
         var request = URLRequest(url: presigned.uploadUrl)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
@@ -152,6 +164,7 @@ final class ProxyMediaUploader: MediaUploader {
         // Upload the thumbnail object if we have one (index 1 in the response).
         var thumbnailS3Key: String?
         if let thumbEncryptedURL, response.files.count > 1 {
+            try requireOwner(owner)
             let thumbPresigned = response.files[1]
             var thumbRequest = URLRequest(url: thumbPresigned.uploadUrl)
             thumbRequest.httpMethod = "PUT"
@@ -205,6 +218,8 @@ final class ProxyMediaUploader: MediaUploader {
     }
 
     func prepareUpload(fileURL: URL, kind: MediaKind, journalId: String) async throws -> PreparedUpload {
+        let owner = auth?.currentUserId
+        try requireOwner(owner)
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
         let cipher = MediaCipher(key: dek)
 
@@ -234,6 +249,7 @@ final class ProxyMediaUploader: MediaUploader {
             // Metadata from the plaintext original (audio/video have no thumbnail here).
             let item = await Self.mediaItem(s3Key: s3Key, kind: kind, fileURL: fileURL,
                                             thumbnailS3Key: nil)
+            try requireOwner(owner)
             return PreparedUpload(encryptedFileURL: encryptedURL, s3Key: s3Key, mediaItem: item)
         } catch {
             try? FileManager.default.removeItem(at: encryptedURL)

@@ -399,12 +399,13 @@ final class CreateEntryViewModel: ObservableObject {
     /// Persists the current composition to the durable draft store. Copies any
     /// not-yet-persisted attachment bytes into the draft media dir. Prunes the
     /// draft when there is nothing worth keeping.
-    func persistDraftNow() {
+    @discardableResult
+    func persistDraftNow() -> Bool {
         // Once saved, the entry is durable via the processor; never resurrect a draft.
-        guard !didSave else { return }
+        guard !didSave else { return false }
         guard hasUnsavedContent else {
             deps.drafts.pruneIfDisposable(draftId)
-            return
+            return true
         }
         var descriptors: [DraftAttachment] = []
         var order = 0
@@ -412,7 +413,8 @@ final class CreateEntryViewModel: ObservableObject {
         for photo in attachments.photos {
             let fileName = "\(photo.id.uuidString).jpg"
             if !persistedAttachmentIDs.contains(photo.id) {
-                _ = try? deps.drafts.saveMedia(draftId: draftId, fileName: fileName, data: photo.imageData)
+                do { _ = try deps.drafts.saveMedia(draftId: draftId, fileName: fileName, data: photo.imageData) }
+                catch { attachmentNotice = "Couldn't save the attachment on this device. Please try again."; return false }
                 persistedAttachmentIDs.insert(photo.id)
             }
             descriptors.append(DraftAttachment(id: photo.id, kind: .photo, fileName: fileName,
@@ -423,7 +425,8 @@ final class CreateEntryViewModel: ObservableObject {
         if let video = attachments.video {
             let fileName = "\(video.id.uuidString).\(video.url.pathExtension.isEmpty ? "mov" : video.url.pathExtension)"
             if !persistedAttachmentIDs.contains(video.id) {
-                _ = try? deps.drafts.importMedia(draftId: draftId, fileName: fileName, from: video.url)
+                do { _ = try deps.drafts.importMedia(draftId: draftId, fileName: fileName, from: video.url) }
+                catch { attachmentNotice = "Couldn't save the attachment on this device. Please try again."; return false }
                 persistedAttachmentIDs.insert(video.id)
             }
             descriptors.append(DraftAttachment(id: video.id, kind: .video, fileName: fileName,
@@ -434,7 +437,8 @@ final class CreateEntryViewModel: ObservableObject {
         for audio in attachments.audios {
             let fileName = "\(audio.id.uuidString).m4a"
             if !persistedAttachmentIDs.contains(audio.id) {
-                _ = try? deps.drafts.importMedia(draftId: draftId, fileName: fileName, from: audio.url)
+                do { _ = try deps.drafts.importMedia(draftId: draftId, fileName: fileName, from: audio.url) }
+                catch { attachmentNotice = "Couldn't save the attachment on this device. Please try again."; return false }
                 persistedAttachmentIDs.insert(audio.id)
             }
             descriptors.append(DraftAttachment(id: audio.id, kind: .audio, fileName: fileName,
@@ -443,6 +447,10 @@ final class CreateEntryViewModel: ObservableObject {
             order += 1
         }
 
+        guard descriptors.allSatisfy({ deps.drafts.mediaURL(draftId: draftId, fileName: $0.fileName) != nil }) else {
+            attachmentNotice = "An attachment could not be saved on this device. Please add it again."
+            return false
+        }
         let now = Date()
         let existingRecording = deps.drafts.load(draftId)?.recording
         let draft = DraftEntry(
@@ -455,7 +463,8 @@ final class CreateEntryViewModel: ObservableObject {
             handwritten: attachments.handwritten,
             recording: existingRecording
         )
-        deps.drafts.upsert(draft)
+        do { try deps.drafts.upsertDurably(draft); return true }
+        catch { attachmentNotice = "Couldn't save this entry on this device. Please try again."; return false }
     }
 
     /// Explicit user discard: removes the draft + its durable media, and the
@@ -480,7 +489,11 @@ final class CreateEntryViewModel: ObservableObject {
     /// immediately. Upload, OCR, the Firestore write, and transcription all run
     /// in the background; progress surfaces via the entry's `processingStatus`.
     func save() {
-        guard canSave else { return }
+        guard canSave, !didSave else { return }
+        guard pendingRecordingDuration == nil, !hasInProgressRecording else {
+            attachmentNotice = "Finish the recording before saving."
+            return
+        }
         guard let userId = deps.auth.currentUserId else { return }
 
         stopDictation()
@@ -493,16 +506,14 @@ final class CreateEntryViewModel: ObservableObject {
             text: text,
             createdAt: resumedCreatedAt ?? Date()
         )
+        // Do not enqueue or dismiss until all media and the account-bound handoff
+        // manifest are durable. A failed write leaves the editor open for retry.
+        guard persistDraftNow(), var draft = deps.drafts.load(draftId) else { return }
+        draft.handedOff = true
+        draft.ownerUserId = userId
+        do { try deps.drafts.upsertDurably(draft) }
+        catch { attachmentNotice = "Couldn't save this entry on this device. Please try again."; return }
         deps.entryProcessor.enqueue(job)
-        // Retain the draft as the durable cross-launch retry source (so "Try again"
-        // works after a relaunch) instead of deleting it here. Persist current state
-        // first, then mark it handed-off, which hides it from Home and the processor
-        // deletes it once the entry settles `.ready`.
-        persistDraftNow()
-        if var draft = deps.drafts.load(draftId) {
-            draft.handedOff = true
-            deps.drafts.upsert(draft)
-        }
         Analytics.capture(.entryCreated(kind: analyticsKind))
         didSave = true
     }

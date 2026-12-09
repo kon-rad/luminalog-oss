@@ -12,4 +12,14 @@ final class HomeViewModelMergeTests: XCTestCase {
         let items = HomeViewModel.mergeListItems(entries: [], drafts: [handed, editable])
         XCTAssertEqual(items.map(\.id), ["d2"])
     }
+    func testPendingEntriesAppearOnlyForTheirOwnerAndDoNotDuplicateSavedEntry() {
+        var pending = DraftEntry(draftId: "p", text: "note", promptText: nil,
+                                 createdAtEpoch: 10, updatedAtEpoch: 10, attachments: [])
+        pending.handedOff = true
+        pending.ownerUserId = "owner"
+        XCTAssertEqual(HomeViewModel.mergeListItems(entries: [], drafts: [pending], currentUserId: "owner").map(\.id), ["p"])
+        XCTAssertTrue(HomeViewModel.mergeListItems(entries: [], drafts: [pending], currentUserId: "other").isEmpty)
+        let saved = JournalEntry(id: "p", userId: "owner", type: .text, title: "t", content: "note")
+        XCTAssertEqual(HomeViewModel.mergeListItems(entries: [saved], drafts: [pending], currentUserId: "owner").map(\.id), ["p"])
+    }
 }

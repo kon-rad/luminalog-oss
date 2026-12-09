@@ -5,6 +5,8 @@ import SwiftUI
 struct JournalListView: View {
 
     @StateObject private var viewModel: JournalListViewModel
+    @ObservedObject private var localDrafts: DraftStore
+    private let currentUserId: String?
 
     /// Opens the Create flow from a detail-screen prompt card.
     let onPrompt: (CreateEntryRequest) -> Void
@@ -22,11 +24,15 @@ struct JournalListView: View {
         profiles: ProfileRepository,
         ai: AIService,
         media: MediaUploader,
+        drafts: DraftStore? = nil,
+        currentUserId: String? = nil,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
         onRetryProcessing: ((String) -> Void)? = nil,
         onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: JournalListViewModel(journals: journals))
+        _localDrafts = ObservedObject(wrappedValue: drafts ?? DraftStore())
+        self.currentUserId = currentUserId
         self.journals = journals
         self.profiles = profiles
         self.ai = ai
@@ -50,7 +56,7 @@ struct JournalListView: View {
                     content
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.m)
+                .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Journal")
@@ -123,15 +129,43 @@ struct JournalListView: View {
 
     // MARK: - Content states
 
+    private var pendingDrafts: [DraftEntry] {
+        guard let currentUserId else { return [] }
+        let existing = Set(viewModel.entries.map(\.id))
+        return localDrafts.drafts.filter { draft in
+            guard draft.handedOff, draft.ownerUserId == currentUserId,
+                  !existing.contains(draft.draftId) else { return false }
+            switch viewModel.filter {
+            case .all: return true
+            case .withPrompt: return draft.promptText != nil
+            case .type(let type):
+                let kind: JournalType
+                if draft.attachments.contains(where: { $0.kind == .audio }) { kind = .voice }
+                else if draft.attachments.contains(where: { $0.kind == .video }) { kind = .video }
+                else if draft.handwritten { kind = .hand }
+                else if !draft.attachments.isEmpty { kind = .image }
+                else { kind = .text }
+                return kind == type
+            }
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
+        if !pendingDrafts.isEmpty {
+            SectionHeader(title: "Pending upload")
+                .padding(.top, Spacing.s)
+            ForEach(pendingDrafts, id: \.draftId) { draft in
+                DraftRow(draft: draft)
+            }
+        }
         if viewModel.isLoadingFilter {
             ProgressView("Loading entries…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.m)
         } else if viewModel.isLoadingFirstPage {
             skeletonRows
-        } else if viewModel.loadFailed && viewModel.displayedEntries.isEmpty {
+        } else if viewModel.loadFailed && viewModel.displayedEntries.isEmpty && pendingDrafts.isEmpty {
             EmptyStateView(
                 systemImage: "wifi.exclamationmark",
                 title: "Couldn't load your journal",
@@ -139,13 +173,13 @@ struct JournalListView: View {
                 actionTitle: "Retry",
                 action: { Task { await viewModel.selectFilter(viewModel.filter) } }
             )
-        } else if viewModel.entries.isEmpty {
+        } else if viewModel.entries.isEmpty && pendingDrafts.isEmpty {
             EmptyStateView(
                 systemImage: "book.closed",
                 title: "No entries yet",
                 message: "Your journal is waiting for its first page. Capture a thought, a moment, or a voice note."
             )
-        } else if viewModel.isFilteredEmpty {
+        } else if viewModel.isFilteredEmpty && pendingDrafts.isEmpty {
             EmptyStateView(
                 systemImage: "line.3.horizontal.decrease.circle",
                 title: "No matches",

@@ -69,9 +69,15 @@ final class DraftStore: ObservableObject {
     // MARK: CRUD
 
     func upsert(_ draft: DraftEntry) {
-        guard let url = jsonURL(draft.draftId) else { return }
-        guard let data = try? JSONEncoder().encode(draft) else { return }
-        try? data.write(to: url, options: .atomic)
+        do { try upsertDurably(draft) }
+        catch { Self.logger.error("Draft write failed: \(error.localizedDescription, privacy: .public)") }
+    }
+
+    /// Persist the manifest atomically, reporting failures to the Save action.
+    func upsertDurably(_ draft: DraftEntry) throws {
+        guard let url = jsonURL(draft.draftId) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let data = try JSONEncoder().encode(draft)
+        try data.write(to: url, options: .atomic)
         reload()
     }
 

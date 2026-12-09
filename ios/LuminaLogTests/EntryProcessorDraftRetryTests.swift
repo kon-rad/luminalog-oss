@@ -42,6 +42,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
     /// Yields the current stored entry on `entry(id:)` so `firstEntry` works.
     private final class SpyJournals: JournalRepository {
         var store: [JournalEntry] = []
+        var saveError: Error?
         func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> { AsyncStream { $0.finish() } }
         func entries(after: Date?, limit: Int) async throws -> [JournalEntry] { store }
         func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> { AsyncStream { $0.finish() } }
@@ -50,6 +51,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
             AsyncStream { cont in cont.yield(store.first { $0.id == id }); cont.finish() }
         }
         func save(_ entry: JournalEntry) async throws {
+            if let saveError { throw saveError }
             if let i = store.firstIndex(where: { $0.id == entry.id }) { store[i] = entry } else { store.append(entry) }
         }
         func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
@@ -61,8 +63,13 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         func countEntries(on date: Date, excluding draftId: String) async throws -> Int { 0 }
     }
     private final class SpyMedia: MediaUploader {
-        func upload(fileURL: URL, kind: MediaKind, journalId: String) async throws -> MediaItem { MediaItem(s3Key: "spy/key", kind: kind) }
+        private(set) var payloads: [String: Data] = [:]
+        func upload(fileURL: URL, kind: MediaKind, journalId: String) async throws -> MediaItem {
+            payloads[journalId] = try Data(contentsOf: fileURL)
+            return MediaItem(s3Key: "spy/key", kind: kind)
+        }
         func prepareUpload(fileURL: URL, kind: MediaKind, journalId: String) async throws -> PreparedUpload {
+            payloads[journalId] = try Data(contentsOf: fileURL)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try? Data([0,1,2]).write(to: url)
             return PreparedUpload(encryptedFileURL: url, s3Key: "spy/\(UUID().uuidString)", mediaItem: MediaItem(s3Key: "spy/key", kind: kind))
@@ -71,6 +78,13 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         func viewURL(for s3Key: String) async throws -> URL { URL(fileURLWithPath: "/dev/null") }
         func localFileURL(for s3Key: String) async throws -> URL { URL(fileURLWithPath: "/dev/null") }
     }
+    private final class ParkingProcessor: EntryProcessor {
+        func enqueue(_ job: EntryProcessingJob) {}
+        func retry(draftId: String) {}
+        func resumePendingJobs() async {}
+        func sweepStuckEntries() async {}
+    }
+
     private final class CountingTransport: UploadTransport {
         private(set) var calls = 0
         func put(file: URL, to url: URL) async -> Int { calls += 1; return 200 }
@@ -83,10 +97,11 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
     }
 
     private func makeProcessor(journals: SpyJournals, drafts: DraftStore, ai: SpyAI, transport: CountingTransport,
-                               auth: AuthService? = nil)
+                               auth: AuthService? = nil, media: SpyMedia? = nil,
+                               journal: UploadJournal? = nil)
         -> BackgroundEntryProcessor {
         let profiles = SpyProfiles()
-        let uploadJournal = UploadJournal(directory: tempDir())
+        let uploadJournal = journal ?? UploadJournal(directory: tempDir())
         let finalizer = EntryFinalizer(journals: journals, profiles: profiles, ai: ai, drafts: drafts)
         let uploadManager = UploadManager(
             journal: uploadJournal, transport: transport,
@@ -94,7 +109,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
             onFinalize: { pending in await finalizer.finalize(pending) },
             onPermanentFailure: { _ in }, maxAttempts: 5, backoff: { _ in 0 })
         return BackgroundEntryProcessor(dependencies: BackgroundEntryProcessor.Dependencies(
-            journals: journals, profiles: profiles, ai: ai, auth: auth, media: SpyMedia(), ocr: MockOCRService(),
+            journals: journals, profiles: profiles, ai: ai, auth: auth, media: media ?? SpyMedia(), ocr: MockOCRService(),
             transcoder: VideoTranscoder(), journal: uploadJournal, uploadManager: uploadManager,
             finalizer: finalizer, drafts: drafts))
     }
@@ -147,6 +162,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
             createdAtEpoch: Date().timeIntervalSince1970, updatedAtEpoch: Date().timeIntervalSince1970,
             attachments: [])
         draft.handedOff = true
+        draft.ownerUserId = MockData.userId
         drafts.upsert(draft)
 
         let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
@@ -157,6 +173,144 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         let saved = journals.store.first(where: { $0.id == draftId })
         XCTAssertEqual(saved?.processingStatus, .ready)
         XCTAssertEqual(saved?.userId, MockData.userId)
+    }
+
+    func testLaunchResumesMultipleOfflineMediaEntries() async throws {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        let transport = CountingTransport()
+        let auth = MockAuthService(signedIn: true)
+        let parking = ParkingProcessor()
+        var ids: [String] = []
+        for index in 0..<3 {
+            let vm = CreateEntryViewModel(request: CreateEntryRequest(), dependencies:
+                CreateEntryDependencies(auth: auth, speech: MockSpeechTranscriber(), entryProcessor: parking, drafts: drafts))
+            vm.text = "offline note"
+            if index == 0 {
+                vm.addPhotos([PhotoAttachment(imageData: Data([1, 2, 3]))])
+            } else {
+                let url = tempDir().appendingPathComponent(index == 1 ? "clip.m4a" : "clip.mov")
+                try Data([1, 2, 3]).write(to: url)
+                if index == 1 { vm.attachAudio(AudioAttachment(url: url, durationSec: 5)) }
+                else { vm.attachVideo(VideoAttachment(url: url, durationSec: 5)) }
+            }
+            vm.save()
+            XCTAssertTrue(vm.didSave)
+            ids.append(vm.draftId)
+        }
+        // A fresh store models process termination and relaunch.
+        let relaunchedDrafts = DraftStore(directory: drafts.mediaRoot.deletingLastPathComponent())
+        let media = SpyMedia()
+        let processor = makeProcessor(journals: journals, drafts: relaunchedDrafts, ai: SpyAI(),
+                                      transport: transport, auth: auth, media: media)
+        await processor.resumePendingJobs()
+        for id in ids { await processor.waitForCompletion(draftId: id) }
+        XCTAssertEqual(Set(journals.store.map(\.id)), Set(ids))
+        for id in ids { XCTAssertEqual(media.payloads[id], Data([1, 2, 3])) }
+        XCTAssertTrue(journals.store.allSatisfy { $0.processingStatus == .ready && !$0.media.isEmpty })
+        XCTAssertTrue(ids.allSatisfy { relaunchedDrafts.load($0) == nil })
+    }
+
+    func testMissingStagedCiphertextRebuildsFromRetainedOriginal() async throws {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        let uploadJournal = UploadJournal(directory: tempDir())
+        let id = "recover-original"
+        let attachment = DraftAttachment(id: UUID(), kind: .audio, fileName: "audio.m4a",
+                                         durationSec: 5, pixelWidth: nil, pixelHeight: nil, order: 0)
+        try drafts.saveMedia(draftId: id, fileName: attachment.fileName, data: Data([1, 2, 3]))
+        var draft = DraftEntry(draftId: id, text: "note", promptText: nil,
+                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [attachment])
+        draft.handedOff = true
+        draft.ownerUserId = MockData.userId
+        drafts.upsert(draft)
+        let missing = tempDir().appendingPathComponent("missing").path
+        let pending = PendingEntry(draftId: id, userId: MockData.userId, type: .voice,
+                                   title: "t", content: "note", wordCount: 1,
+                                   transcriptStatus: .processing, createdAtEpoch: 100, promptText: nil,
+                                   uploads: [PendingUpload(attachmentId: attachment.id, kind: .audio,
+                                       journalId: id, s3Key: "key", encryptedPath: missing,
+                                       durationSec: 5, width: nil, height: nil, thumbnailS3Key: nil)])
+        try uploadJournal.upsert(pending)
+        let media = SpyMedia()
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true),
+                                      media: media, journal: uploadJournal)
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: id)
+        XCTAssertEqual(media.payloads[id], Data([1, 2, 3]))
+        XCTAssertEqual(journals.store.first(where: { $0.id == id })?.processingStatus, .ready)
+        XCTAssertNil(drafts.load(id))
+    }
+
+    func testLaunchDoesNotUploadAnotherAccountsDraft() async {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        var draft = DraftEntry(draftId: "other", text: "note", promptText: nil,
+                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [])
+        draft.handedOff = true
+        draft.ownerUserId = "another-account"
+        drafts.upsert(draft)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: "other")
+        XCTAssertTrue(journals.store.isEmpty)
+        XCTAssertNotNil(drafts.load("other"))
+    }
+
+    func testEntryParkedUntilAccountKeyIsAvailableThenResumes() async throws {
+        let journals = SpyJournals()
+        journals.saveError = CryptoUnavailableError.keyNotLoaded
+        let drafts = DraftStore(directory: tempDir())
+        let auth = MockAuthService(signedIn: true)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: auth)
+        let vm = CreateEntryViewModel(request: CreateEntryRequest(), dependencies:
+            CreateEntryDependencies(auth: auth, speech: MockSpeechTranscriber(), entryProcessor: processor, drafts: drafts))
+        vm.addPhotos([PhotoAttachment(imageData: Data([1, 2, 3]))])
+        vm.save()
+        await processor.waitForCompletion(draftId: vm.draftId)
+        XCTAssertTrue(processor.isWaitingForNetwork(draftId: vm.draftId))
+        XCTAssertNotNil(drafts.load(vm.draftId))
+        journals.saveError = nil
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: vm.draftId)
+        XCTAssertEqual(journals.store.first(where: { $0.id == vm.draftId })?.processingStatus, .ready)
+        XCTAssertNil(drafts.load(vm.draftId))
+    }
+
+    func testLegacyDraftWithoutProvenOwnerRemainsOnDevice() async {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        var draft = DraftEntry(draftId: "legacy", text: "note", promptText: nil,
+                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [])
+        draft.handedOff = true
+        drafts.upsert(draft)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: draft.draftId)
+        XCTAssertTrue(journals.store.isEmpty)
+        XCTAssertNotNil(drafts.load(draft.draftId))
+    }
+
+    func testMissingQueuedMediaIsNotSavedAsAnIncompleteEntry() async {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        let attachment = DraftAttachment(id: UUID(), kind: .audio, fileName: "missing.m4a",
+                                         durationSec: 30, pixelWidth: nil, pixelHeight: nil, order: 0)
+        var draft = DraftEntry(draftId: "missing-media", text: "note", promptText: nil,
+                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [attachment])
+        draft.handedOff = true
+        draft.ownerUserId = MockData.userId
+        drafts.upsert(draft)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: draft.draftId)
+        XCTAssertTrue(journals.store.isEmpty)
+        XCTAssertNotNil(drafts.load(draft.draftId))
     }
 
     func testOfflineErrorsAreClassified() {

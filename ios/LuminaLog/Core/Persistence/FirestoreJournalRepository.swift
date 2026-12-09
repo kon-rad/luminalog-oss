@@ -196,7 +196,10 @@ final class FirestoreJournalRepository: JournalRepository {
     }
 
     func save(_ entry: JournalEntry) async throws {
-        guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
+        guard let userId = auth.currentUserId, userId == entry.userId,
+              keys.ownerID == userId, let cipher = keys.currentCipher else {
+            throw CryptoUnavailableError.keyNotLoaded
+        }
         // `merge: true` (not a full replace): the background pipeline re-saves an
         // entry on every status transition with a fresh `JournalEntry` whose AI
         // fields are nil, and `firestoreData` omits `summary`/`insights`/`prompts`

@@ -135,7 +135,10 @@ final class CreateEntryViewModelTests: XCTestCase {
     @MainActor
     func testVoiceSaveEnqueuesVoiceJobWithAudio() throws {
         let harness = Harness()
-        harness.viewModel.attachAudio(AudioAttachment(url: tempAudioURL(), durationSec: 9))
+        let url = tempAudioURL()
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        harness.viewModel.attachAudio(AudioAttachment(url: url, durationSec: 9))
 
         harness.viewModel.save()
 
@@ -174,6 +177,28 @@ final class CreateEntryViewModelTests: XCTestCase {
             "Recording is handed to the processor, not deleted on save"
         )
         try? FileManager.default.removeItem(at: url)
+    }
+
+    @MainActor
+    func testSaveRetainsAccountBoundMediaBeforeEnqueue() throws {
+        let h = Harness()
+        h.viewModel.addPhotos([PhotoAttachment(imageData: Data([1, 2, 3]))])
+        h.viewModel.save()
+        let draft = try XCTUnwrap(h.drafts.load(h.viewModel.draftId))
+        XCTAssertTrue(draft.handedOff)
+        XCTAssertEqual(draft.ownerUserId, MockData.userId)
+        XCTAssertNotNil(h.drafts.mediaURL(draftId: draft.draftId, fileName: try XCTUnwrap(draft.attachments.first).fileName))
+        XCTAssertEqual(h.processor.enqueued.count, 1)
+    }
+
+    @MainActor
+    func testMissingAttachmentDoesNotDismissOrEnqueue() {
+        let h = Harness()
+        h.viewModel.attachAudio(AudioAttachment(url: tempAudioURL(), durationSec: 9))
+        h.viewModel.save()
+        XCTAssertFalse(h.viewModel.didSave)
+        XCTAssertTrue(h.processor.enqueued.isEmpty)
+        XCTAssertNotNil(h.viewModel.attachmentNotice)
     }
 
     @MainActor

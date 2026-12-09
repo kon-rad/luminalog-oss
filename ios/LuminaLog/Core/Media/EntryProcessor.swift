@@ -102,6 +102,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// Drafts whose pipeline stopped because the device is offline. The entry
     /// shows as saved with a pending-upload marker; they restart on reconnect.
     private var waitingForNetwork: Set<String> = []
+    private var rebuildingDrafts: Set<String> = []
+    private var activeDrafts: Set<String> = []
 
     /// Re-entrancy guard for `resumePendingJobs()`. The processor is `@MainActor`,
     /// so a simple bool check-and-set is race-free: two overlapping resume calls
@@ -122,6 +124,18 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// Restarts everything parked offline: in-session jobs, handed-off drafts
     /// whose job was lost (app relaunched while offline), and durable records.
     func resumeAfterReconnect() async {
+        // A network outage must not leave a durable upload capped or delayed
+        // until another launch. Give pending work a fresh opportunity on reconnect.
+        for pending in deps.journal.allPending() {
+            guard deps.auth == nil || deps.auth?.currentUserId == pending.userId else { continue }
+            try? deps.journal.mutate(draftId: pending.draftId) { entry in
+                for i in entry.uploads.indices where entry.uploads[i].state != .uploaded {
+                    entry.uploads[i].state = .pending
+                    entry.uploads[i].attemptCount = 0
+                    entry.uploads[i].nextEarliestAttemptEpoch = 0
+                }
+            }
+        }
         let parked = waitingForNetwork
         for draftId in parked {
             if let job = jobs[draftId] { start(job) }
@@ -146,6 +160,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // `process`/`processAudioVisual` re-mark the entry `.uploading`, so the
         // banner already reflects progress.
         if let job = jobs[draftId] {
+            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { return }
             start(job)
             return
         }
@@ -156,6 +171,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // FRESH attempt budget (reset attemptCount/backoff/state) and flip the entry
         // back to `.uploading` for visible progress, then restart.
         if let pending = deps.journal.entry(draftId: draftId) {
+            guard deps.auth == nil || deps.auth?.currentUserId == pending.userId else { return }
             try? deps.journal.mutate(draftId: draftId) { e in
                 for i in e.uploads.indices where e.uploads[i].state != .uploaded {
                     e.uploads[i].state = .pending
@@ -175,8 +191,11 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // record was already cleaned up): rebuild the whole job from the retained
         // handed-off draft — `process` re-marks `.uploading` for feedback.
         if let draft = deps.drafts.load(draftId) {
+            guard rebuildingDrafts.insert(draftId).inserted else { return }
             tasks[draftId] = Task { [weak self] in
-                await self?.rebuildFromDraft(draftId: draftId, draft: draft)
+                guard let self else { return }
+                defer { self.rebuildingDrafts.remove(draftId) }
+                await self.rebuildFromDraft(draftId: draftId, draft: draft)
             }
             return
         }
@@ -207,15 +226,25 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// already-saved (failed) entry; attachments are re-materialized to temp copies
     /// by `DraftMediaHydrator` (never referencing durable draft media in place).
     private func rebuildFromDraft(draftId: String, draft: DraftEntry) async {
-        // Identity comes from the saved entry when there is one. A save made
-        // offline may never have written it, so fall back to the signed-in user
-        // and the draft's own creation time rather than silently doing nothing.
+        // The account-bound draft supplies identity when an offline save never
+        // reached Firestore; older drafts can use an existing saved entry.
         let savedEntry = await Self.firstEntry(deps.journals.entry(id: draftId), timeout: 3)
-        guard let userId = savedEntry?.userId ?? deps.auth?.currentUserId else {
-            Self.logger.error("retry \(draftId, privacy: .public): no saved entry and no signed-in user")
+        // Legacy drafts without an owner can resume only if a saved entry proves
+        // ownership. A current login alone cannot establish who created a draft.
+        guard let userId = draft.ownerUserId ?? savedEntry?.userId,
+              savedEntry == nil || savedEntry?.userId == userId,
+              deps.auth == nil || deps.auth?.currentUserId == userId else {
+            Self.logger.error("retry: draft owner unavailable or does not match signed-in account")
             return
         }
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
+        let rebuiltCount = hydrated.attachments.photos.count + hydrated.attachments.audios.count
+            + (hydrated.attachments.video == nil ? 0 : 1)
+        guard hydrated.hydratedDescriptorIds.count == draft.attachments.count,
+              rebuiltCount == draft.attachments.count else {
+            Self.logger.error("retry: retained draft has an unreadable or missing attachment")
+            return
+        }
         var attachments = hydrated.attachments
         attachments.handwritten = draft.handwritten
         let job = EntryProcessingJob(
@@ -226,6 +255,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
             text: draft.text,
             createdAt: savedEntry?.createdAt ?? draft.createdAt
         )
+        guard activeDrafts.insert(draftId).inserted else { return }
+        defer { activeDrafts.remove(draftId) }
         jobs[draftId] = job
         await process(job)
     }
@@ -264,13 +295,17 @@ final class BackgroundEntryProcessor: EntryProcessor {
     // MARK: Pipeline
 
     private func start(_ job: EntryProcessingJob) {
+        guard activeDrafts.insert(job.draftId).inserted else { return }
         waitingForNetwork.remove(job.draftId)
         tasks[job.draftId] = Task { [weak self] in
-            await self?.process(job)
+            guard let self else { return }
+            defer { self.activeDrafts.remove(job.draftId) }
+            await self.process(job)
         }
     }
 
     private func process(_ job: EntryProcessingJob) async {
+        guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { return }
         let type = job.type
         let isAudioVisual = (type == .voice || type == .video)
 
@@ -360,10 +395,10 @@ final class BackgroundEntryProcessor: EntryProcessor {
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("Background processing failed for \(job.draftId): \(error)")
-            if ConnectivityMonitor.isOffline(error) {
+            if ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
+                // The durable local draft already represents this pending entry.
+                // Do not await another network write while handling an outage.
                 waitingForNetwork.insert(job.draftId)
-                entry.processingStatus = .uploading
-                try? await deps.journals.save(entry)
                 return
             }
             entry.processingStatus = .failed
@@ -409,6 +444,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             var mediaItems: [MediaItem] = []
 
             if let video = job.attachments.video {
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
                 // Transcode oversized video first; fall back to the original on failure.
                 var sourceURL = video.url
                 var transcodedURL: URL?
@@ -445,6 +481,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             }
 
             for audio in job.attachments.audios {
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
                 let prepared = try await deps.media.prepareUpload(
                     fileURL: audio.url, kind: .audio, journalId: job.draftId)
                 // Ciphertext owned by UploadManager (see video branch above).
@@ -491,12 +528,12 @@ final class BackgroundEntryProcessor: EntryProcessor {
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("AV processing failed for \(job.draftId): \(error)")
-            if ConnectivityMonitor.isOffline(error) {
+            if ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
                 // Offline: the recording is safe on this device. Keep the entry
                 // looking saved (uploading) and restart when the network returns.
+                // The durable local draft already represents this pending entry.
+                // Do not await another network write while handling an outage.
                 waitingForNetwork.insert(job.draftId)
-                entry.processingStatus = .uploading
-                try? await deps.journals.save(entry)
                 return
             }
             entry.processingStatus = .failed
@@ -512,58 +549,50 @@ final class BackgroundEntryProcessor: EntryProcessor {
         isResuming = true
         defer { isResuming = false }
 
-        for pending in deps.journal.allPending() {
-            // FIX 1: Skip any draft that is currently tracked in-session. The
-            // in-session path finalizes via UploadManager.onFinalize once its
-            // uploads complete; resuming the SAME draft here would call
-            // finalize a second time, and `recordEntrySaved` is an
-            // unconditional Firestore increment — double-counting word/entry
-            // stats. The processor tracks in-flight jobs in `jobs`/`tasks`.
-            guard !hasPendingJob(draftId: pending.draftId) else { continue }
+        // Jobs parked while the network or account key was unavailable also
+        // need another chance when the signed-in app finishes unlocking.
+        for draftId in waitingForNetwork {
+            if let job = jobs[draftId] { start(job) }
+        }
+        // Start unprepared drafts first; one slow upload must not block other
+        // locally saved entries from being rebuilt after launch.
+        for draft in deps.drafts.all() where draft.handedOff {
+            guard jobs[draft.draftId] == nil,
+                  deps.journal.entry(draftId: draft.draftId) == nil else { continue }
+            retry(draftId: draft.draftId)
+        }
 
-            // Backoff gating via `nextEarliestAttemptEpoch` is honored at the entry
-            // level below (in the not-yet-uploaded branch) so a persistently-failing
-            // upload doesn't re-attempt on every launch with no inter-launch delay.
-            if pending.allUploaded {
-                await deps.finalizer.finalize(pending)
-                deps.journal.remove(draftId: pending.draftId)
-            } else {
-                // FIX 2: Ciphertext temp files live in the (purgeable) temporary
-                // directory while the journal record is durable (Application
-                // Support). If iOS purged a not-yet-uploaded ciphertext file,
-                // `startAll` would PUT a missing file and burn `maxAttempts`
-                // backed-off attempts before failing. Fail fast instead: if ANY
-                // not-`.uploaded` upload's ciphertext is gone, mark the entry
-                // `.failed` and drop the record so it isn't retried forever. The
-                // user sees a failed entry they can re-record.
-                let missingCiphertext = pending.uploads.contains { upload in
-                    upload.state != .uploaded
-                        && !FileManager.default.fileExists(atPath: upload.encryptedPath)
+        let pendingEntries = deps.journal.allPending().filter { pending in
+            (deps.auth == nil || deps.auth?.currentUserId == pending.userId)
+                && !hasPendingJob(draftId: pending.draftId)
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for pending in pendingEntries {
+                group.addTask { @MainActor [weak self] in
+                    guard let self else { return }
+                    if !pending.allUploaded {
+                        let missing = pending.uploads.contains { upload in
+                            upload.state != .uploaded
+                                && !FileManager.default.fileExists(atPath: upload.encryptedPath)
+                        }
+                        if missing {
+                            // The retained original is the recovery source. Rebuild
+                            // ciphertext rather than discarding the user's media.
+                            if self.deps.drafts.load(pending.draftId) != nil {
+                                self.deps.journal.remove(draftId: pending.draftId)
+                                self.retry(draftId: pending.draftId)
+                            } else {
+                                await self.markPendingFailed(pending)
+                            }
+                            return
+                        }
+                        let remaining = pending.uploads.filter { $0.state != .uploaded }
+                        if !remaining.isEmpty && remaining.allSatisfy({ $0.nextEarliestAttemptEpoch > Date().timeIntervalSince1970 }) {
+                            return
+                        }
+                    }
+                    await self.deps.uploadManager.startAll(for: pending)
                 }
-                if missingCiphertext {
-                    Self.logger.error("Resume fail-fast: missing ciphertext for \(pending.draftId); marking failed")
-                    await markPendingFailed(pending)
-                    deps.journal.remove(draftId: pending.draftId)
-                    continue
-                }
-                // Honor the persisted `nextEarliestAttemptEpoch` backoff gate at the
-                // entry level on launch: `UploadManager.bumpOrFail` stamps each failed
-                // upload with `now + delay`, but without this check `startAll` would
-                // re-attempt on EVERY launch with no inter-launch delay. If EVERY
-                // not-yet-`.uploaded` upload is still within its backoff window, skip
-                // starting this entry this launch — leave the journal record intact so
-                // a later launch (past the gate) picks it up. If at least one upload is
-                // due (gate in the past or zero), proceed to `startAll`. (Entry-level
-                // skip only when ALL pending uploads are gated, so a single due upload
-                // still drives the whole entry forward.)
-                let now = Date().timeIntervalSince1970
-                let pendingUploads = pending.uploads.filter { $0.state != .uploaded }
-                let allGated = !pendingUploads.isEmpty
-                    && pendingUploads.allSatisfy { $0.nextEarliestAttemptEpoch > now }
-                if allGated {
-                    continue
-                }
-                await deps.uploadManager.startAll(for: pending)
             }
         }
     }
@@ -750,6 +779,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         var items: [MediaItem] = []
 
         for photo in job.attachments.photos {
+            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
             if let cached = cache[photo.id] { items.append(cached); continue }
             let fileURL = try photo.writeToTemporaryFile()
             track(fileURL, draftId: draftId)
