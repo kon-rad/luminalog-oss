@@ -293,6 +293,11 @@ describe('resolveProviders', () => {
     expect(primary.chatModel).toBe('claude-opus-4.8')
   })
 
+  it('defaults Venice chat to Gemini 3.5 Flash', () => {
+    config.AI_PROVIDER = 'venice'
+    expect(resolveProviders().primary.chatModel).toBe('gemini-3-5-flash')
+  })
+
   it('resolves Venice as the active provider when AI_PROVIDER=venice', () => {
     config.AI_PROVIDER = 'venice'
     ;(config as any).VENICE_AI_API_KEY = 'vk'
@@ -457,7 +462,7 @@ describe('resolveVoiceProvider', () => {
     ;(config as any).VOICE_AI_PROVIDER = 'venice'
     const p = resolveVoiceProvider()
     expect(p.name).toBe('venice')
-    expect(p.chatModel).toBe('gemini-3-5-flash-lite')
+    expect(p.chatModel).toBe('gemini-3-5-flash')
   })
 
   it('lets VOICE_CHAT_MODEL override the Venice default too', () => {

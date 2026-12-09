@@ -16,7 +16,7 @@ const DEFAULT_MORPHEUS_BASE = 'https://api.mor.org/api/v1'
 const DEFAULT_MORPHEUS_CHAT_MODEL = 'llama-3.3-70b'
 const DEFAULT_MORPHEUS_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 const DEFAULT_VENICE_BASE = 'https://api.venice.ai/api/v1'
-const DEFAULT_VENICE_CHAT_MODEL = 'gemini-4-neon'
+const DEFAULT_VENICE_CHAT_MODEL = 'gemini-3-5-flash'
 const DEFAULT_VENICE_STT_MODEL = 'openai/whisper-large-v3'
 const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 
@@ -30,7 +30,7 @@ const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 // lands in `reasoning_content`, so it would stream an empty reply to Vapi).
 const DEFAULT_VOICE_TOGETHER_MODEL = 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
 const DEFAULT_VOICE_MORPHEUS_MODEL = 'deepseek-v4-flash'
-const DEFAULT_VOICE_VENICE_MODEL = 'gemini-3-5-flash-lite'
+const DEFAULT_VOICE_VENICE_MODEL = DEFAULT_VENICE_CHAT_MODEL
 
 export type AiProviderName = 'together' | 'morpheus' | 'venice' | 'openai' | 'custom'
 export interface AiProvider {

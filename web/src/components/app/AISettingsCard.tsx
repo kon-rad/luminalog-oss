@@ -21,7 +21,7 @@ export function AccountAISettings({ uid }: { uid: string }) {
   const selected = options.find(option => option.id === model)
   const active = options.find(option => option.id === savedModel)
   const dirty = model !== savedModel
-  const label = (value: string, name?: string) => name || value || 'Gemini 4 Neon (recommended)'
+  const label = (value: string, name?: string) => name || value || 'Gemini 3.5 Flash (recommended)'
 
   function save() {
     try {
@@ -55,8 +55,8 @@ export function AccountAISettings({ uid }: { uid: string }) {
         <button type="button" onClick={save} disabled={!dirty} className="rounded-btn px-4 py-2 text-sm font-semibold"
           style={{ background: dirty ? 'var(--accent)' : 'var(--surfaceAlt)', color: dirty ? 'var(--surface)' : 'var(--text2)' }}>Save</button>
       </div>
-      {openChoice && <ChoiceSheet title="Model" selected={model === 'gemini-4-neon' ? '' : model}
-        choices={[{ value: '', label: 'Gemini 4 Neon (recommended)' }, ...options.filter(option => option.id !== 'gemini-4-neon').map(option => ({ value: option.id, label: option.name }))]}
+      {openChoice && <ChoiceSheet title="Model" selected={model === 'gemini-3-5-flash' ? '' : model}
+        choices={[{ value: '', label: 'Gemini 3.5 Flash (recommended)' }, ...options.filter(option => option.id !== 'gemini-3-5-flash').map(option => ({ value: option.id, label: option.name }))]}
         onClose={() => setOpenChoice(false)} onSelect={value => { setModel(value); setStatus('') }} />}
     </section>
   )
