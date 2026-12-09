@@ -293,9 +293,9 @@ describe('resolveProviders', () => {
     expect(primary.chatModel).toBe('claude-opus-4.8')
   })
 
-  it('defaults Venice chat to Gemini 3.5 Flash', () => {
+  it('defaults Venice chat to DeepSeek V4.1 Flash Uncensored', () => {
     config.AI_PROVIDER = 'venice'
-    expect(resolveProviders().primary.chatModel).toBe('gemini-3-5-flash')
+    expect(resolveProviders().primary.chatModel).toBe('deepseek-v4-1-flash-uncensored')
   })
 
   it.each(['gemini-4-neon', 'gemini-3-5-flash-lite'])('maps the Venice model %s to Flash', async model => {
@@ -468,7 +468,7 @@ describe('resolveVoiceProvider', () => {
     ;(config as any).VOICE_AI_PROVIDER = 'venice'
     const p = resolveVoiceProvider()
     expect(p.name).toBe('venice')
-    expect(p.chatModel).toBe('gemini-3-5-flash')
+    expect(p.chatModel).toBe('deepseek-v4-1-flash-uncensored')
   })
 
   it('lets VOICE_CHAT_MODEL override the Venice default too', () => {
