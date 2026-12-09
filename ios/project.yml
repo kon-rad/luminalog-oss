@@ -15,6 +15,12 @@ settings:
     CODE_SIGN_STYLE: Automatic
 
 packages:
+  GRDB:
+    url: https://github.com/sqlcipher/GRDB.swift.git
+    exactVersion: 7.12.1
+  SQLCipher:
+    url: https://github.com/sqlcipher/SQLCipher.swift.git
+    exactVersion: 4.11.0
   ArgoSpeech:
     path: ../ArgoSpeech
   Firebase:
@@ -81,6 +87,10 @@ targets:
       - path: ../web/config/venice-models.json
         buildPhase: resources
     dependencies:
+      - package: GRDB
+        product: GRDB
+      - package: SQLCipher
+        product: SQLCipher
       - package: ArgoSpeech
         product: ArgoSpeech
       - package: Firebase
@@ -208,6 +218,8 @@ targets:
       - path: LuminaLogTests
     dependencies:
       - target: LuminaLog
+      - package: GRDB
+        product: GRDB
       - package: ArgoSpeech
         product: ArgoSpeech
     settings:

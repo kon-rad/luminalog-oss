@@ -129,6 +129,41 @@ final class UserFactMappingTests: XCTestCase {
         XCTAssertEqual(decoded, original)
     }
 
+    func testGraphDecodingRejectsDamagedOptionalFields() throws {
+        let proposal = UserFactProposal(kind: .update, statement: "Updated", validTo: nil,
+                                        reason: nil, evidence: ["entry"])
+        let original = fact(proposal: proposal)
+        let data = try original.firestoreData(cipher: cipher)
+        XCTAssertEqual(try UserFactGraphDecoding.decode(data, id: original.id, cipher: cipher), original)
+
+        var damagedProposal = data
+        damagedProposal["proposal"] = data["statement"]
+        XCTAssertThrowsError(try UserFactGraphDecoding.decode(damagedProposal, id: original.id, cipher: cipher))
+
+        var damagedMetadata = data
+        damagedMetadata["meta"] = data["statement"]
+        XCTAssertThrowsError(try UserFactGraphDecoding.decode(damagedMetadata, id: original.id, cipher: cipher))
+
+        var damagedEvidence = data
+        damagedEvidence["evidence"] = [42]
+        XCTAssertThrowsError(try UserFactGraphDecoding.decode(damagedEvidence, id: original.id, cipher: cipher))
+
+        var futureMetadata = data
+        futureMetadata["meta"] = try cipher.sealed(
+            "{\"v\":2,\"memoryKind\":\"semantic\",\"importance\":5,\"beatLinks\":[]}",
+            UserFact.metaContext
+        )
+        XCTAssertThrowsError(try UserFactGraphDecoding.decode(futureMetadata, id: original.id, cipher: cipher))
+    }
+
+    func testGraphDecodingAcceptsLegacyAbsentOptionalFields() throws {
+        let original = fact()
+        var data = try original.firestoreData(cipher: cipher)
+        data.removeValue(forKey: "meta")
+        data.removeValue(forKey: "proposal")
+        XCTAssertEqual(try UserFactGraphDecoding.decode(data, id: original.id, cipher: cipher).id, original.id)
+    }
+
     func testStateReadsFirestoreNumbers() {
         let data: [String: Any] = [
             "processed": ["e1": NSNumber(value: Int64(1_780_000_000_000))],

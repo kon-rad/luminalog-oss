@@ -30,7 +30,8 @@ struct ChatView: View {
         isNew: Bool = false,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber
+        speech: SpeechTranscriber,
+        persona: PersonaContext? = nil
     ) {
         _viewModel = StateObject(
             wrappedValue: ChatViewModel(
@@ -39,7 +40,8 @@ struct ChatView: View {
                 title: title,
                 chats: chats,
                 ai: ai,
-                speech: speech
+                speech: speech,
+                persona: persona
             )
         )
         self.isNew = isNew
@@ -77,6 +79,7 @@ struct ChatView: View {
                     }
                 }
             }
+            if let persona = viewModel.chat?.persona { PersonaHistoryLink(persona: persona) }
             ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
                                 accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.m)
@@ -175,7 +178,7 @@ struct ChatView: View {
                         }
 
                         if let partial = viewModel.streamingReply {
-                            MessageBubble(text: partial, role: .assistant, isStreaming: true)
+                            MessageBubble(text: partial, role: .assistant, isStreaming: true, persona: viewModel.persona)
                         }
 
                         Color.clear
@@ -223,7 +226,7 @@ struct ChatView: View {
     private var messageRows: some View {
         let messages = viewModel.messages
         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-            MessageBubble(text: message.text, role: message.role)
+            MessageBubble(text: message.text, role: message.role, persona: viewModel.persona)
             if isEndOfGroup(index, in: messages) {
                 BubbleTimestamp(date: message.createdAt, role: message.role)
             }

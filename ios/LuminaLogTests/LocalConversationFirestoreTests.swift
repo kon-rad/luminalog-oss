@@ -34,7 +34,17 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let other = try await firstAuth.signInAnonymously().user.uid
         try await db.enableNetwork()
         let occupied = UUID().uuidString
-        try await db.collection("chats").document(occupied).setData(["userId": other, "kind": "text"])
+        let occupiedIncarnation = GraphSourceRegistry.newIncarnation()
+        let occupiedBatch = db.batch()
+        occupiedBatch.setData([
+            "userId": other,
+            "kind": "text",
+            "graphSourceIncarnation": occupiedIncarnation,
+            "graphSourceGeneration": Int64(1),
+        ], forDocument: db.collection("chats").document(occupied))
+        occupiedBatch.setData(GraphSourceRegistry.createFields(incarnation: occupiedIncarnation),
+                              forDocument: GraphSourceRegistry.chatDocument(db: db, uid: other, chatId: occupied))
+        try await occupiedBatch.commit()
         try firstAuth.signOut()
         let uid = try await firstAuth.createUser(withEmail: email, password: password).user.uid
         let owner = EmulatorIdentity()
@@ -145,10 +155,21 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let local = ChatMessage(role: .user, text: "Local-only fixture")
         for (chat, message) in [(hosted, answer), (mixed, local)] {
             let parent = db.collection("chats").document(chat.id)
+            let registry = GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chat.id)
+            let incarnation = GraphSourceRegistry.newIncarnation()
             var metadata = try chat.firestoreData(cipher: cipher)
             if chat.id == mixed.id { metadata["localModelID"] = NSNull() }
-            try await parent.setData(metadata)
-            try await parent.collection("messages").document(message.id).setData(try message.firestoreData(cipher: cipher))
+            metadata["graphSourceIncarnation"] = incarnation
+            metadata["graphSourceGeneration"] = Int64(1)
+            let createBatch = db.batch()
+            createBatch.setData(metadata, forDocument: parent)
+            createBatch.setData(GraphSourceRegistry.createFields(incarnation: incarnation), forDocument: registry)
+            try await createBatch.commit()
+            let msgBatch = db.batch()
+            msgBatch.setData(try message.firestoreData(cipher: cipher), forDocument: parent.collection("messages").document(message.id))
+            msgBatch.updateData(["graphSourceGeneration": FieldValue.increment(Int64(1))], forDocument: parent)
+            msgBatch.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registry)
+            try await msgBatch.commit()
         }
         let snapshot = try await repo.fetchAllChatsWithSource()
         XCTAssertTrue(snapshot.isFromServer)
@@ -167,6 +188,169 @@ final class LocalConversationFirestoreTests: XCTestCase {
         }
         try await db.terminate()
         try await db.clearPersistence()
+        _ = await app.delete()
+    }
+
+    func testJournalAndHostedChatSourceGenerationsRotateWithWrites() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1", "Requires Auth and Firestore emulators")
+        let app = try emulatorApp(named: "SourceGeneration-" + UUID().uuidString)
+        let firebaseAuth = Auth.auth(app: app)
+        firebaseAuth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let uid = try await firebaseAuth.signInAnonymously().user.uid
+        let owner = EmulatorIdentity(); owner.currentUserId = uid
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        _ = try await keys.loadCipher(userId: uid)
+        let db = try await offlineFirestore(for: app)
+        try await db.enableNetwork()
+        let journal = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
+        let entry = JournalEntry(userId: uid, type: .text, title: "Fixture", content: "Before")
+        try await journal.save(entry)
+        let journalRef = db.collection("journals").document(entry.id)
+        let journalRegistryRef = GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: entry.id)
+        let firstSnapshot = try await journalRef.getDocument(source: .server)
+        let first = try XCTUnwrap(firstSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        let journalIncarnation = try XCTUnwrap(firstSnapshot.data()?["graphSourceIncarnation"] as? String)
+        XCTAssertTrue(GraphSourceRegistry.isValidIncarnation(journalIncarnation))
+        XCTAssertEqual(first, 1)
+        let firstRegistry = try await journalRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(firstRegistry.data()?["incarnation"] as? String, journalIncarnation)
+        XCTAssertEqual(firstRegistry.data()?["generation"] as? Int64, 1)
+        XCTAssertEqual(firstRegistry.data()?["deleted"] as? Bool, false)
+        try await journal.updateContent(id: entry.id, content: "After", wordCount: 1, contentEditedAt: Date(), appendedMedia: [])
+        let secondSnapshot = try await journalRef.getDocument(source: .server)
+        let second = try XCTUnwrap(secondSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertEqual(secondSnapshot.data()?["graphSourceIncarnation"] as? String, journalIncarnation)
+        XCTAssertEqual(second, first + 1)
+        let secondRegistry = try await journalRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(secondRegistry.data()?["incarnation"] as? String, journalIncarnation)
+        XCTAssertEqual(secondRegistry.data()?["generation"] as? Int64, second)
+        XCTAssertEqual(secondRegistry.data()?["deleted"] as? Bool, false)
+        try await journal.delete(id: entry.id)
+        let deletedJournalRegistry = try await journalRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(deletedJournalRegistry.data()?["incarnation"] as? String, journalIncarnation)
+        XCTAssertEqual(deletedJournalRegistry.data()?["generation"] as? Int64, second + 1)
+        XCTAssertEqual(deletedJournalRegistry.data()?["deleted"] as? Bool, true)
+        let chats = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db)
+        let chat = try await chats.createChat(kind: .text, title: "Fixture", journalId: nil, journalTitle: nil, mirrorId: nil)
+        let parent = db.collection("chats").document(chat.id)
+        let chatRegistryRef = GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chat.id)
+        let beforeSnapshot = try await parent.getDocument(source: .server)
+        let before = try XCTUnwrap(beforeSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        let chatIncarnation = try XCTUnwrap(beforeSnapshot.data()?["graphSourceIncarnation"] as? String)
+        XCTAssertTrue(GraphSourceRegistry.isValidIncarnation(chatIncarnation))
+        let message = ChatMessage(role: .user, text: "First")
+        try await chats.appendMessage(message, to: chat.id)
+        let afterSnapshot = try await parent.getDocument(source: .server)
+        let after = try XCTUnwrap(afterSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertEqual(before, 1)
+        XCTAssertEqual(after, before + 1)
+        let afterChatRegistry = try await chatRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(afterChatRegistry.data()?["incarnation"] as? String, chatIncarnation)
+        XCTAssertEqual(afterChatRegistry.data()?["generation"] as? Int64, after)
+        XCTAssertEqual(afterChatRegistry.data()?["deleted"] as? Bool, false)
+        let concurrentOne = ChatMessage(role: .user, text: "Concurrent one")
+        let concurrentTwo = ChatMessage(role: .user, text: "Concurrent two")
+        async let writeOne: Void = chats.appendMessage(concurrentOne, to: chat.id)
+        async let writeTwo: Void = chats.appendMessage(concurrentTwo, to: chat.id)
+        _ = try await (writeOne, writeTwo)
+        let concurrentSnapshot = try await parent.getDocument(source: .server)
+        XCTAssertEqual(concurrentSnapshot.data()?["graphSourceGeneration"] as? Int64, after + 2)
+        let messageRef = parent.collection("messages").document(message.id)
+        let storedMessage = try await messageRef.getDocument(source: .server)
+        XCTAssertTrue(storedMessage.exists)
+        let secondMessage = ChatMessage(role: .assistant, text: "Second")
+        try await chats.appendMessage(secondMessage, to: chat.id)
+        let secondRef = parent.collection("messages").document(secondMessage.id)
+        let beforePage = try await parent.getDocument(source: .server)
+        let beforePageGeneration = try XCTUnwrap(beforePage.data()?["graphSourceGeneration"] as? Int64)
+        try await chats.deleteMessagePage(parent: parent, references: [messageRef])
+        let afterPage = try await parent.getDocument(source: .server)
+        XCTAssertNotEqual(beforePageGeneration, afterPage.data()?["graphSourceGeneration"] as? Int64)
+        let deleted = try await messageRef.getDocument(source: .server)
+        let retained = try await secondRef.getDocument(source: .server)
+        XCTAssertFalse(deleted.exists)
+        XCTAssertTrue(retained.exists)
+        let unrelated = db.collection("chats").document(UUID().uuidString).collection("messages").document("other")
+        do {
+            try await chats.deleteMessagePage(parent: parent, references: [secondRef, unrelated])
+            XCTFail("A mixed-parent page must be rejected atomically")
+        } catch { }
+        let afterRejected = try await parent.getDocument(source: .server)
+        let stillRetained = try await secondRef.getDocument(source: .server)
+        XCTAssertEqual(afterPage.data()?["graphSourceGeneration"] as? Int64, afterRejected.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertTrue(stillRetained.exists)
+        try await chats.deleteMessagePage(parent: parent, references: [secondRef])
+        let finalPage = try await parent.getDocument(source: .server)
+        let finalPageGeneration = try XCTUnwrap(finalPage.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertNotEqual(afterRejected.data()?["graphSourceGeneration"] as? Int64, finalPageGeneration)
+        let finalPageRegistry = try await chatRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(finalPageRegistry.data()?["generation"] as? Int64, finalPageGeneration)
+        XCTAssertEqual(finalPageRegistry.data()?["deleted"] as? Bool, false)
+        try await chats.deleteChat(id: chat.id)
+        let deletedChatRegistry = try await chatRegistryRef.getDocument(source: .server)
+        XCTAssertEqual(deletedChatRegistry.data()?["incarnation"] as? String, chatIncarnation)
+        let deletedChatGeneration = try XCTUnwrap(deletedChatRegistry.data()?["generation"] as? Int64)
+        XCTAssertEqual(deletedChatGeneration, finalPageGeneration + 2)
+        XCTAssertEqual(deletedChatRegistry.data()?["deleted"] as? Bool, true)
+        try await db.terminate()
+        try await db.clearPersistence()
+        _ = await app.delete()
+    }
+
+    func testGraphJournalOfflineFailureUsesReconnectPath() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1", "Requires Auth and Firestore emulators")
+        let app = try emulatorApp(named: "OfflineGraph-" + UUID().uuidString)
+        let firebaseAuth = Auth.auth(app: app)
+        firebaseAuth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let uid = try await firebaseAuth.signInAnonymously().user.uid
+        let owner = EmulatorIdentity(); owner.currentUserId = uid
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        _ = try await keys.loadCipher(userId: uid)
+        let db = try await offlineFirestore(for: app)
+        let journal = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
+        let entry = JournalEntry(userId: uid, type: .voice, title: "Fixture", content: "")
+        var completed = false
+        do {
+            try await journal.save(entry)
+            completed = true
+        } catch {
+            XCTAssertTrue(ConnectivityMonitor.isOffline(error), "Offline transaction must enter the retry path")
+        }
+        try await db.enableNetwork()
+        if !completed { try await journal.save(entry) }
+        let saved = try await db.collection("journals").document(entry.id).getDocument(source: .server)
+        XCTAssertTrue(saved.exists)
+        try await db.terminate()
+        _ = await app.delete()
+    }
+
+    func testPersonaChatDoesNotRequireGraphRegistry() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ARGO_LOCAL_EMULATORS"] == "1", "Requires Auth and Firestore emulators")
+        let app = try emulatorApp(named: "PersonaGraph-" + UUID().uuidString)
+        let firebaseAuth = Auth.auth(app: app)
+        firebaseAuth.useEmulator(withHost: "127.0.0.1", port: 19399)
+        let uid = try await firebaseAuth.signInAnonymously().user.uid
+        let owner = EmulatorIdentity()
+        owner.currentUserId = uid
+        let db = try await offlineFirestore(for: app)
+        try await db.enableNetwork()
+        let keys = UserKeyStore(provider: MockKeyProvider(), secrets: EphemeralSecrets())
+        _ = try await keys.loadCipher(userId: uid)
+        let repository = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db,
+            collectionName: FirestoreChatRepository.personaCollectionName)
+        let chat = try await repository.createPersonaChat(kind: .voice, title: "Fixture", persona: ChatPersona(personaId: "mentor", name: "Fixture"))
+        try await repository.appendMessage(ChatMessage(role: .user, text: "Synthetic fixture"), to: chat.id)
+        try await repository.updateChatTitle(id: chat.id, title: "Updated")
+        try await repository.updateRecording(chatId: chat.id, recordingPath: "fixture", durationSeconds: 1)
+        let registry = try await GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chat.id).getDocument(source: .server)
+        XCTAssertFalse(registry.exists)
+        let messages = try await repository.fetchMessages(chatId: chat.id)
+        XCTAssertEqual(messages.map(\.text), ["Synthetic fixture"])
+        try await repository.deleteChat(id: chat.id)
+        let remaining = try await db.collection(FirestoreChatRepository.personaCollectionName)
+            .whereField("userId", isEqualTo: uid).getDocuments(source: .server)
+        XCTAssertFalse(remaining.documents.contains { $0.documentID == chat.id })
+        try await db.terminate()
         _ = await app.delete()
     }
 
@@ -207,7 +391,15 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let models = IntegrationConversationModels(uid: uid)
         let broker = LocalConversationService(manager: models, chats: repo, journals: journals, currentAccountID: { owner.currentUserId })
         let entry = JournalEntry(userId: uid, type: .text, title: "Practice", content: "Piano on Tuesday")
-        db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
+        var entryData = try entry.firestoreData(cipher: cipher)
+        let entryIncarnation = GraphSourceRegistry.newIncarnation()
+        entryData["graphSourceIncarnation"] = entryIncarnation
+        entryData["graphSourceGeneration"] = Int64(1)
+        let entryBatch = db.batch()
+        entryBatch.setData(entryData, forDocument: db.collection("journals").document(entry.id))
+        entryBatch.setData(GraphSourceRegistry.createFields(incarnation: entryIncarnation),
+                           forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: entry.id))
+        entryBatch.commit(completion: { _ in })
 
         let ai = StubChatAIService()
         let textChat = try await broker.createChat(kind: .text, title: "New", journalId: entry.id)
@@ -232,7 +424,10 @@ final class LocalConversationFirestoreTests: XCTestCase {
         await LocalVoiceCallService.waitForRecordingSave(chatId: voiceChat.id)
         // Both parents and all five messages have receipts while fully offline.
         try await waitUntil { status.pendingCount(accountID: uid) == 7 }
-        XCTAssertTrue(models.prompts.allSatisfy { $0.last?.content.contains("Piano on Tuesday") == true })
+        XCTAssertFalse(models.prompts.isEmpty)
+        XCTAssertTrue(models.prompts.allSatisfy { prompt in
+            prompt.contains { $0.content.contains("Piano on Tuesday") }
+        })
         XCTAssertEqual(ai.streamCalls + ai.voiceContextCalls + ai.voiceTurnContextCalls, 0)
 
         try await db.enableNetwork()
@@ -272,7 +467,15 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let repo = FirestoreChatRepository(auth: owner, keys: keys, media: MockMediaUploader(), db: db, syncStatus: LocalChatSyncStatus(directory: directory))
         let journals = FirestoreJournalRepository(auth: owner, keys: keys, db: db)
         let entry = JournalEntry(userId: uid, type: .text, title: "Focal title", content: "Focal excerpt")
-        db.collection("journals").document(entry.id).setData(try entry.firestoreData(cipher: cipher), completion: { _ in })
+        var entryData = try entry.firestoreData(cipher: cipher)
+        let entryIncarnation = GraphSourceRegistry.newIncarnation()
+        entryData["graphSourceIncarnation"] = entryIncarnation
+        entryData["graphSourceGeneration"] = Int64(1)
+        let entryBatch = db.batch()
+        entryBatch.setData(entryData, forDocument: db.collection("journals").document(entry.id))
+        entryBatch.setData(GraphSourceRegistry.createFields(incarnation: entryIncarnation),
+                           forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: entry.id))
+        entryBatch.commit(completion: { _ in })
         let cached = try await journals.cachedEntries(accountID: uid, focalID: entry.id)
         XCTAssertEqual(cached.map(\.content), ["Focal excerpt"])
 
@@ -299,9 +502,19 @@ final class LocalConversationFirestoreTests: XCTestCase {
         let chat = Chat(userId: uid, kind: .text, title: "Local title", journalId: entry.id,
                         journalTitle: "Focal title", localModelID: "fixture-model")
         try await repo.createLocalChat(chat)
+        let sourceRef = db.collection("chats").document(chat.id)
+        let createdGenerationSnapshot = try await sourceRef.getDocument(source: .cache)
+        let createdGeneration = try XCTUnwrap(createdGenerationSnapshot.data()?["graphSourceGeneration"] as? Int64)
         let message = ChatMessage(role: .user, text: "Private turn")
         try await repo.appendLocalMessage(message, to: chat)
+        let firstGenerationSnapshot = try await sourceRef.getDocument(source: .cache)
+        let firstGeneration = try XCTUnwrap(firstGenerationSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertEqual(createdGeneration, 1)
+        XCTAssertEqual(firstGeneration, createdGeneration + 1)
         try await repo.appendLocalMessage(message, to: chat)
+        let secondGenerationSnapshot = try await sourceRef.getDocument(source: .cache)
+        let secondGeneration = try XCTUnwrap(secondGenerationSnapshot.data()?["graphSourceGeneration"] as? Int64)
+        XCTAssertEqual(secondGeneration, firstGeneration + 1)
         try await repo.updateLocalTitle("Updated title", for: chat)
         let parent = db.collection("chats").document(chat.id)
         let child = parent.collection("messages").document(message.id)

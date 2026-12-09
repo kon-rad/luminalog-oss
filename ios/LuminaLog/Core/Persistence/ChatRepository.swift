@@ -28,6 +28,13 @@ protocol ChatRepository: LocalChatStoring {
     /// Rename a chat (e.g. titling a new chat after its first user message).
     func updateChatTitle(id: String, title: String) async throws
 
+    /// Live persona conversations (`personaChats_dev`), most recent first. Never part of `chats()`.
+    /// Repositories without persona storage finish immediately.
+    func personaChats() -> AsyncStream<[Chat]>
+
+    /// Create a conversation with a persona in the separate persona collection.
+    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat
+
     /// Delete a chat and its messages.
     func deleteChat(id: String) async throws
 
@@ -65,6 +72,12 @@ enum ConversationHistoryError: LocalizedError {
 }
 
 extension ChatRepository {
+    func personaChats() -> AsyncStream<[Chat]> { AsyncStream { $0.finish() } }
+
+    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
+        throw LocalConversationError.unavailable
+    }
+
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {}
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {

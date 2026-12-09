@@ -44,6 +44,7 @@ struct VoiceCallDetailView: View {
             if let chat = viewModel.chat {
                 ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync, messages: viewModel.messages)
             }
+            if let persona = viewModel.chat?.persona { PersonaHistoryLink(persona: persona) }
             ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
                                 title: { $0.rawValue }, accessibilityLabel: "Tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.screenMargin)

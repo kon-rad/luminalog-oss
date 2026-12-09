@@ -17,7 +17,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "Home"
         case .journal: return "Journal"
         case .chats: return "Chats"
-        case .settings: return "Settings"
+        case .settings: return "Menu"
         }
     }
 
@@ -26,7 +26,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "house"
         case .journal: return "book"
         case .chats: return "bubble.left.and.bubble.right"
-        case .settings: return "gear"
+        case .settings: return "line.3.horizontal"
         }
     }
 }
@@ -81,21 +81,25 @@ struct AppTabBar: View {
             .ignoresSafeArea(edges: .bottom)
     }
 
+    private func tabLabel(_ tab: AppTab, isSelected: Bool) -> some View {
+        VStack(spacing: Spacing.xs) {
+            Image(systemName: tab.systemImage)
+                .font(.system(size: 22, weight: isSelected ? .semibold : .regular))
+                .symbolVariant(isSelected ? .fill : .none)
+            Text(tab.title)
+                .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+        }
+        .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
     private func tabButton(_ tab: AppTab) -> some View {
         let isSelected = selectedTab == tab
         return Button {
             selectedTab = tab
         } label: {
-            VStack(spacing: Spacing.xs) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 22, weight: isSelected ? .semibold : .regular))
-                    .symbolVariant(isSelected ? .fill : .none)
-                Text(tab.title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
-            }
-            .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
+            tabLabel(tab, isSelected: isSelected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)

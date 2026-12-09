@@ -101,6 +101,10 @@ final class VoiceCallViewModel: ObservableObject {
     private let mirrorId: String?
     /// Set when this call is one sitting of the Life Story Interview.
     let interview: LifeInterviewSitting?
+    /// Set when this call is with a persona (voice and prompt come from the persona).
+    private let personaContext: PersonaContext?
+    /// Who is on the line: the stored chat's persona, or the start request before the chat exists.
+    var persona: ChatPersona? { chat?.persona ?? personaContext.map(ChatPersona.init) }
 
     private var eventsTask: Task<Void, Never>?
     private var levelsTask: Task<Void, Never>?
@@ -115,7 +119,8 @@ final class VoiceCallViewModel: ObservableObject {
     /// at `.connected` and raised live if the user tops up mid-call.
     private var budgetSeconds = 0
 
-    init(voice: VoiceCallService, chats: ChatRepository, credits: CreditService, journalId: String? = nil, journalTitle: String? = nil, mirrorId: String? = nil, interview: LifeInterviewSitting? = nil) {
+    init(voice: VoiceCallService, chats: ChatRepository, credits: CreditService, journalId: String? = nil, journalTitle: String? = nil, mirrorId: String? = nil, interview: LifeInterviewSitting? = nil, persona: PersonaContext? = nil) {
+        self.personaContext = persona
         self.voice = voice
         self.chats = chats
         self.credits = credits
@@ -178,6 +183,10 @@ final class VoiceCallViewModel: ObservableObject {
                     section: interview.section.key,
                     item: interview.startItem
                 )
+            } else if let personaContext {
+                // Persona calls are hosted (no on-device model) and stored in the persona collection.
+                chat = try await chats.createPersonaChat(kind: .voice, title: personaContext.persona.name,
+                                                        persona: ChatPersona(personaContext))
             } else if let localConversations {
                 chat = try await localConversations.createChat(kind: .voice, title: "Voice call", journalId: journalId,
                                                               journalTitle: journalTitle, mirrorId: mirrorId)

@@ -1,9 +1,33 @@
 import XCTest
+import AVFoundation
 @testable import LuminaLog
 
 /// `AudioChunkPlanner.ranges` cuts an audio timeline into upload-sized windows so
 /// no single `/transcribe-clip` request exceeds the server's 25 MB body limit.
 final class AudioChunkPlannerTests: XCTestCase {
+
+    func testLongAudioExportsEveryTwoMinuteSection() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000)!
+            buffer.frameLength = 16_000
+            for _ in 0..<725 { try file.write(from: buffer) }
+        }
+        let chunks = try await AudioTranscriptionPreparer().prepareChunks(from: url, maxChunkSeconds: 120)
+        defer { chunks.forEach { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertEqual(chunks.count, 7)
+        var total = 0.0
+        for chunk in chunks {
+            let duration = try await AVURLAsset(url: chunk).load(.duration).seconds
+            XCTAssertGreaterThan(duration, 0)
+            XCTAssertLessThanOrEqual(duration, 120.2)
+            total += duration
+        }
+        XCTAssertEqual(total, 725, accuracy: 1.0)
+    }
 
     func testEmptyForNonPositiveDuration() {
         XCTAssertEqual(AudioChunkPlanner.ranges(totalSeconds: 0, maxChunkSeconds: 600), [])

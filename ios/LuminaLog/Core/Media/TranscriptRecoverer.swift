@@ -67,6 +67,9 @@ struct TranscriptRecoverer {
         do {
             var pieces: [String] = []
             for clip in clips {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { print("JOURNAL_DIAG recovery=fetching") }
+                #endif
                 let fileURL = try await media.localFileURL(for: clip.s3Key)
                 let raw: String
                 if useLocal, let localSpeech {
@@ -82,6 +85,9 @@ struct TranscriptRecoverer {
                 // (a lone word for a multi-minute recording is a provider failure, not
                 // a transcript). Leaving the entry untouched keeps its `.failed` state
                 // + Retry affordance rather than saving the garbage as `.ready`.
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { print("JOURNAL_DIAG recovery=recognized words=\(WordCount.of(piece)) plausible=\(TranscriptPlausibility.isPlausible(piece, forDurationSec: clip.durationSec))") }
+                #endif
                 guard TranscriptPlausibility.isPlausible(piece, forDurationSec: clip.durationSec) else { return nil }
                 if !piece.isEmpty { pieces.append(piece) }
             }
@@ -89,6 +95,9 @@ struct TranscriptRecoverer {
             // Non-destructive: never overwrite existing content with a SHORTER
             // result (a re-transcription that came back worse than what we have).
             let existing = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { print("JOURNAL_DIAG recovery=compare new=\(WordCount.of(transcript)) existing=\(WordCount.of(existing))") }
+            #endif
             guard WordCount.of(transcript) >= WordCount.of(existing) else { return nil }
 
             var updated = entry
@@ -106,6 +115,9 @@ struct TranscriptRecoverer {
             }
             return updated
         } catch {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { print("JOURNAL_DIAG recovery=error kind=\(String(describing: type(of: error)))") }
+            #endif
             // A payload-too-large (413) is deterministic: retrying the same clip
             // every launch just re-uploads bytes that always fail. Mark it terminal
             // (`.unsupported`) so the auto-backfill stops; manual Retry still works.

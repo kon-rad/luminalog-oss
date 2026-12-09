@@ -72,6 +72,11 @@ enum Model1Requests {
         var memoryContext: String? = nil
         var recentThreads: String? = nil
         var opening: Bool? = nil
+        /// Persona turns only. All nil for a normal chat, so the encoded JSON has none of these keys.
+        var personaId: String? = nil
+        var shareMemories: Bool? = nil
+        var shareJournal: Bool? = nil
+        var shareBiography: Bool? = nil
 
         struct Turn: Encodable {
             let role: String
