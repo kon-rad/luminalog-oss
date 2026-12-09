@@ -229,6 +229,14 @@ struct JournalListView: View {
         .padding(.vertical, Spacing.m)
     }
 
+    private func filterTint(_ filter: JournalListViewModel.TypeFilter) -> Color {
+        switch filter {
+        case .all: return .accentWarm
+        case .type(let type): return type.tint
+        case .withPrompt: return .accentText
+        }
+    }
+
     // MARK: - Filter chips
 
     private var filterChips: some View {
@@ -236,7 +244,8 @@ struct JournalListView: View {
             HStack(spacing: Spacing.s) {
                 ForEach(JournalListViewModel.TypeFilter.allFilters, id: \.self) { filter in
                     FilterChip(
-                        filter: filter,
+                        title: filter.title,
+                        tint: filterTint(filter),
                         isSelected: viewModel.filter == filter,
                         action: { Task { await viewModel.selectFilter(filter) } }
                     )
@@ -245,41 +254,6 @@ struct JournalListView: View {
             .padding(.vertical, Spacing.xs)
         }
         .scrollClipDisabled()
-    }
-}
-
-// MARK: - Filter chip
-
-/// Capsule chip for the type filter row; uses the entry-type tint.
-private struct FilterChip: View {
-
-    let filter: JournalListViewModel.TypeFilter
-    let isSelected: Bool
-    let action: () -> Void
-
-    private var tint: Color {
-        switch filter {
-        case .all: return .accentWarm
-        case .type(let type): return type.tint
-        case .withPrompt: return .accentText
-        }
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(filter.title)
-                .font(.captionText.weight(.semibold))
-                .foregroundStyle(isSelected ? Color.onAccent : tint)
-                .padding(.horizontal, Spacing.m)
-                .frame(minHeight: 32)
-                .background(
-                    RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(isSelected ? tint : tint.opacity(0.15))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Filter: \(filter.title)")
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 

@@ -6,6 +6,9 @@ struct PersonaDetailView: View {
     @StateObject private var viewModel: PersonaDetailViewModel
     @State private var pendingKind: ChatKind?
     @State private var showAgeConfirmation = false
+    @EnvironmentObject private var services: AppServices
+    @State private var history: [Chat] = []
+    @State private var historyLoaded = false
     private let onChat: (PersonaContext) -> Void
     private let onCall: (PersonaContext) -> Void
 
@@ -85,6 +88,8 @@ struct PersonaDetailView: View {
                     actionButton("Call", systemImage: "phone.fill", prominent: false) { start(.voice) }
                 }
                 .padding(.top, Spacing.s)
+
+                conversationHistory
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
@@ -98,12 +103,71 @@ struct PersonaDetailView: View {
                 }
             }
         }
+        .task(id: services.auth.currentUserId) {
+            history = []
+            historyLoaded = false
+            guard let uid = services.auth.currentUserId else { historyLoaded = true; return }
+            for await chats in services.chats.personaChats() {
+                guard !Task.isCancelled, services.auth.currentUserId == uid else { history = []; return }
+                history = PersonaDetailViewModel.history(chats, personaID: persona.id, userID: uid)
+                historyLoaded = true
+            }
+            if !Task.isCancelled { historyLoaded = true }
+        }
         .alert("Confirm you are 18 or older", isPresented: $showAgeConfirmation) {
             Button("I am 18 or older") { confirmAge() }
             Button("Cancel", role: .cancel) { pendingKind = nil }
         } message: {
             Text("\(persona.name) is an AI companion for adults. You will only be asked once.")
         }
+    }
+
+    private var conversationHistory: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Text("Past conversations")
+                .font(.sectionHeader)
+                .foregroundStyle(Color.textPrimary)
+            if !historyLoaded {
+                ProgressView().tint(Color.accentWarm)
+            } else if history.isEmpty {
+                Text("No chats or calls yet.")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            } else {
+                ForEach(history) { chat in
+                    NavigationLink {
+                        if chat.kind == .voice {
+                            VoiceCallDetailView(chatId: chat.id, repository: services.chats,
+                                                media: services.media, importer: services.voiceRecordingImporter)
+                        } else {
+                            ChatView(chatId: chat.id, kind: chat.kind, title: ChatListViewModel.displayTitle(for: chat),
+                                     chats: services.chats, ai: services.ai, speech: services.speech)
+                        }
+                    } label: {
+                        HStack(spacing: Spacing.s) {
+                            Image(systemName: chat.kind == .voice ? "phone.fill" : "bubble.left.fill")
+                                .foregroundStyle(Color.accentWarm)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(chat.kind == .voice ? "Call" : "Chat")
+                                    .font(.uiBody.weight(.semibold))
+                                    .foregroundStyle(Color.textPrimary)
+                                Text(chat.lastMessageAt, style: .date)
+                                    .font(.captionText)
+                                    .foregroundStyle(Color.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Color.textTertiary)
+                        }
+                        .padding(Spacing.m)
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+                        .overlay(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).stroke(Color.line, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Spacing.s)
     }
 
     private var voiceLabel: String {

@@ -27,6 +27,19 @@ final class PersonaChatListTests: XCTestCase {
         XCTAssertEqual(merged.map(\.id), ["p1", "n1", "p2", "n2"])
     }
 
+    func testPersonaHistoryIncludesOnlySelectedPersonaAndAccountSortedNewestFirst() {
+        let old = persona("old", "Marie Curie", ago: 100)
+        let call = persona("call", "Marie Curie", kind: .voice, ago: 10)
+        var otherPersona = persona("other", "Sherlock", ago: 1)
+        otherPersona.persona?.personaId = "sherlock"
+        var otherOwner = persona("private", "Marie Curie", ago: 2)
+        otherOwner.userId = "different-account"
+        let result = PersonaDetailViewModel.history([old, call, otherPersona, otherOwner, normal("plain", "Other", ago: 0)],
+                                                    personaID: "marie-curie", userID: MockData.userId)
+        XCTAssertEqual(result.map(\.id), ["call", "old"])
+        XCTAssertEqual(result.map(\.kind), [.voice, .text])
+    }
+
     func testRowLabelsUsePersonaNameOnlyForPersonaChats() {
         XCTAssertEqual(ChatListViewModel.displayTitle(for: persona("p", "Marie Curie", ago: 1)), "Marie Curie")
         XCTAssertEqual(ChatListViewModel.displayTitle(for: normal("n", "Morning", ago: 1)), "Morning")
