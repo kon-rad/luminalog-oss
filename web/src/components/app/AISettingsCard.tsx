@@ -21,7 +21,7 @@ export function AccountAISettings({ uid }: { uid: string }) {
   const selected = options.find(option => option.id === model)
   const active = options.find(option => option.id === savedModel)
   const dirty = model !== savedModel
-  const label = (value: string, name?: string) => name || value || 'Gemini 3.5 Flash (recommended)'
+  const label = (value: string, name?: string) => name || value || 'DeepSeek V4.1 Flash Uncensored (recommended)'
 
   function save() {
     try {
@@ -43,20 +43,20 @@ export function AccountAISettings({ uid }: { uid: string }) {
         AI model
       </h2>
       <p className="text-sm" style={{ color: 'var(--text2)' }}>
-        Choose an anonymized Argo Managed model for text chat, summaries and daily prompts. Embeddings and transcription keep their existing configuration.
+        Choose an Argo Managed model for text chat, summaries and daily prompts. Embeddings and transcription keep their existing configuration.
       </p>
       <button type="button" className="rounded-btn p-2 text-left text-sm"
         style={{ background: 'var(--surfaceAlt)', color: 'var(--text)', border: '1px solid var(--hairline2)' }}
         onClick={() => setOpenChoice(true)}>Model · {label(model, selected?.name)}</button>
-      <p className="text-sm" style={{ color: 'var(--text2)' }}>Models checked {VENICE_CATALOG_DATE}. Model privacy: anonymized.</p>
+      <p className="text-sm" style={{ color: 'var(--text2)' }}>Models checked {VENICE_CATALOG_DATE}. Privacy varies by model.</p>
       {error && <p role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
       {status && <p role="status" className="text-sm" style={{ color: 'var(--text2)' }}>{status}</p>}
       <div className="flex justify-end">
         <button type="button" onClick={save} disabled={!dirty} className="rounded-btn px-4 py-2 text-sm font-semibold"
           style={{ background: dirty ? 'var(--accent)' : 'var(--surfaceAlt)', color: dirty ? 'var(--surface)' : 'var(--text2)' }}>Save</button>
       </div>
-      {openChoice && <ChoiceSheet title="Model" selected={model === 'gemini-3-5-flash' ? '' : model}
-        choices={[{ value: '', label: 'Gemini 3.5 Flash (recommended)' }, ...options.filter(option => !['gemini-3-5-flash', 'gemini-4-neon', 'gemini-3-5-flash-lite'].includes(option.id)).map(option => ({ value: option.id, label: option.name }))]}
+      {openChoice && <ChoiceSheet title="Model" selected={model === 'deepseek-v4-1-flash-uncensored' ? '' : model}
+        choices={[{ value: '', label: 'DeepSeek V4.1 Flash Uncensored (recommended)' }, ...options.filter(option => !['gemini-4-neon', 'gemini-3-5-flash-lite'].includes(option.id)).map(option => ({ value: option.id, label: option.name }))]}
         onClose={() => setOpenChoice(false)} onSelect={value => { setModel(value); setStatus('') }} />}
     </section>
   )
