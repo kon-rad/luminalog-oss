@@ -29,7 +29,8 @@ struct EntryFinalizer {
     var aiGenerator: EntryAIGenerator? = nil
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "finalizer")
 
-    func finalize(_ pending: PendingEntry) async {
+    @discardableResult
+    func finalize(_ pending: PendingEntry) async -> Bool {
         // On the zero-knowledge path the audio was already transcribed ON DEVICE during
         // `EntryProcessor.deriveContent`, so there is no server re-transcription to wait
         // on — treat voice/video like any ready entry (else it stays stuck "transcribing").
@@ -85,10 +86,12 @@ struct EntryFinalizer {
             // draft — kept only as the cross-launch retry source — is no longer
             // needed. On the catch path we deliberately KEEP it so Retry can rebuild.
             drafts?.delete(pending.draftId)
+            return true
         } catch {
             Self.logger.error("finalize failed for \(pending.draftId): \(error.localizedDescription)")
             entry.processingStatus = .failed
             try? await journals.save(entry)
+            return false
         }
     }
 

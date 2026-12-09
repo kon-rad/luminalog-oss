@@ -175,18 +175,15 @@ struct LuminaLogApp: App {
                                         }
                                 }
                             }
+                            // Resume after key unlock, even while another gate is visible.
+                            .task(id: uid) {
+                                await services.entryProcessor.resumePendingJobs()
+                                await services.entryProcessor.sweepStuckEntries()
+                            }
                         }
                         .id(uid)
-                        // Once the signed-in user is established, resume any
-                        // durable upload-journal records (finalize completed
-                        // ones, restart the rest). Idempotent/guarded; runs once
-                        // per signed-in user via the stable id.
+                        // Existing transcript and AI maintenance for the signed-in user.
                         .task(id: uid) {
-                            await services.entryProcessor.resumePendingJobs()
-                            // Safety net: flip any entry stranded in a non-terminal
-                            // state (no in-flight job, no durable record) to `.failed`
-                            // so it surfaces Retry instead of "Processing…" forever.
-                            await services.entryProcessor.sweepStuckEntries()
                             // Re-transcribe any voice/video entry whose transcript
                             // failed or came back degenerate (from the durable S3
                             // audio) and refresh its derived AI. Runs after the sweep

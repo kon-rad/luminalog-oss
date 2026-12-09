@@ -55,7 +55,7 @@ final class UploadManagerTests: XCTestCase {
         var finalized: [String] = []
         let mgr = UploadManager(journal: journal, transport: FakeTransport([200]),
                                 presign: { _ in URL(string: "https://signed/put")! },
-                                onFinalize: { finalized.append($0.draftId) },
+                                onFinalize: { finalized.append($0.draftId); return true },
                                 maxAttempts: 5, backoff: { _ in 0 })
         let e = entry("d1"); try journal.upsert(e)
         await mgr.startAll(for: e)
@@ -64,12 +64,25 @@ final class UploadManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedFinalizationKeepsUploadRecordAndCiphertext() async throws {
+        let journal = UploadJournal(directory: dir())
+        let mgr = UploadManager(journal: journal, transport: FakeTransport([200]),
+                                presign: { _ in URL(string: "https://signed/put")! },
+                                onFinalize: { _ in false })
+        let e = entry("retained")
+        try journal.upsert(e)
+        await mgr.startAll(for: e)
+        XCTAssertEqual(journal.entry(draftId: e.draftId)?.uploads.first?.state, .uploaded)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: e.uploads[0].encryptedPath))
+    }
+
+    @MainActor
     func testTransientFailureThenSuccess() async throws {
         let journal = UploadJournal(directory: dir())
         var finalized: [String] = []
         let mgr = UploadManager(journal: journal, transport: FakeTransport([500, 200]),
                                 presign: { _ in URL(string: "https://signed/put")! },
-                                onFinalize: { finalized.append($0.draftId) },
+                                onFinalize: { finalized.append($0.draftId); return true },
                                 maxAttempts: 5, backoff: { _ in 0 })
         let e = entry("d2"); try journal.upsert(e)
         await mgr.startAll(for: e)
@@ -82,7 +95,7 @@ final class UploadManagerTests: XCTestCase {
         var failedDrafts: [String] = []
         let mgr = UploadManager(journal: journal, transport: FakeTransport([500]),
                                 presign: { _ in URL(string: "https://signed/put")! },
-                                onFinalize: { _ in },
+                                onFinalize: { _ in true },
                                 onPermanentFailure: { failedDrafts.append($0) },
                                 maxAttempts: 3, backoff: { _ in 0 })
         let e = entry("d3"); try journal.upsert(e)
@@ -98,7 +111,7 @@ final class UploadManagerTests: XCTestCase {
         var finalized: [String] = []
         let mgr = UploadManager(journal: journal, transport: FakeTransport([403, 200]),
                                 presign: { _ in presignCount += 1; return URL(string: "https://signed/put")! },
-                                onFinalize: { finalized.append($0.draftId) },
+                                onFinalize: { finalized.append($0.draftId); return true },
                                 maxAttempts: 5, backoff: { _ in 0 })
         let e = entry("d4"); try journal.upsert(e)
         await mgr.startAll(for: e)
@@ -115,7 +128,7 @@ final class UploadManagerTests: XCTestCase {
         var failedDrafts: [String] = []
         let mgr = UploadManager(journal: journal, transport: FakeTransport([403]),
                                 presign: { _ in URL(string: "https://signed/put")! },
-                                onFinalize: { _ in },
+                                onFinalize: { _ in true },
                                 onPermanentFailure: { failedDrafts.append($0) },
                                 maxAttempts: 3, backoff: { _ in 0 })
         let e = entry("d5"); try journal.upsert(e)
@@ -138,7 +151,7 @@ final class UploadManagerTests: XCTestCase {
         //   call 2 -> 200 (upload B succeeds)
         let mgr = UploadManager(journal: journal, transport: FakeTransport([500, 500, 200]),
                                 presign: { _ in URL(string: "https://signed/put")! },
-                                onFinalize: { finalized.append($0.draftId) },
+                                onFinalize: { finalized.append($0.draftId); return true },
                                 onPermanentFailure: { failedDrafts.append($0) },
                                 maxAttempts: 2, backoff: { _ in 0 })
         let e = twoUploadEntry("d6"); try journal.upsert(e)

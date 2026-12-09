@@ -243,14 +243,12 @@ struct CreateEntryView: View {
                     // the actual save (including any still-merging audio) finishes
                     // in the background via `EntryProcessor`, which is built to
                     // survive this screen going away.
-                    onSaveStarted()
-                    dismiss()
                     Task {
-                        // If Stop was just tapped, the merge may still be running, so
-                        // await it (and attach the clip) so the save includes the
-                        // audio. Usually already done, so this is instant.
+                        // Keep the editor visible until the recording merge and the
+                        // local durable save have both succeeded.
                         if await attachPendingRecording() {
                             viewModel.save()
+                            if viewModel.didSave { onSaveStarted() }
                         }
                     }
                 } label: {

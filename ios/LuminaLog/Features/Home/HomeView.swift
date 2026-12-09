@@ -45,6 +45,7 @@ struct HomeView: View {
         activity: AppActivityMonitor,
         drafts: DraftStore,
         chats: ChatRepository? = nil,
+        currentUserId: String? = nil,
         onStartJournaling: @escaping (String?) -> Void,
         onShowMore: @escaping () -> Void,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
@@ -54,7 +55,7 @@ struct HomeView: View {
     ) {
         self.activity = activity
         _viewModel = StateObject(
-            wrappedValue: HomeViewModel(journals: journals, profiles: profiles, ai: ai, dailyReports: dailyReports, activity: activity, drafts: drafts, chats: chats)
+            wrappedValue: HomeViewModel(journals: journals, profiles: profiles, ai: ai, dailyReports: dailyReports, activity: activity, drafts: drafts, chats: chats, currentUserId: currentUserId)
         )
         _soulViewModel = StateObject(wrappedValue: SoulViewModel(service: soul))
         self.journals = journals
@@ -363,15 +364,19 @@ struct HomeView: View {
                             }
                         }
                     case .draft(let draft):
-                        Button { onResumeDraft(draft.draftId) } label: {
+                        if draft.handedOff {
                             DraftRow(draft: draft)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                viewModel.discardDraft(draft.draftId)
-                            } label: {
-                                Label("Discard", systemImage: "trash")
+                        } else {
+                            Button { onResumeDraft(draft.draftId) } label: {
+                                DraftRow(draft: draft)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    viewModel.discardDraft(draft.draftId)
+                                } label: {
+                                    Label("Discard", systemImage: "trash")
+                                }
                             }
                         }
                     }

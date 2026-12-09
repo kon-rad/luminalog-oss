@@ -68,6 +68,7 @@ final class HomeViewModel: ObservableObject {
     private let dailyReports: DailyReportRepository
     private let activity: AppActivityMonitor
     private let drafts: DraftStore
+    private let currentUserId: String?
     private let recording = RecordingState.shared
     private var coordinator: MilestoneCoordinator?
     private var recordingCancellable: AnyCancellable?
@@ -96,7 +97,7 @@ final class HomeViewModel: ObservableObject {
     /// emission is in flight (skeleton state).
     @Published private(set) var listItems: [HomeListItem]?
 
-    init(journals: JournalRepository, profiles: ProfileRepository, ai: AIService, dailyReports: DailyReportRepository, activity: AppActivityMonitor, drafts: DraftStore, chats: ChatRepository? = nil, promptNow: @escaping () -> Date = Date.init) {
+    init(journals: JournalRepository, profiles: ProfileRepository, ai: AIService, dailyReports: DailyReportRepository, activity: AppActivityMonitor, drafts: DraftStore, chats: ChatRepository? = nil, currentUserId: String? = nil, promptNow: @escaping () -> Date = Date.init) {
         self.promptNow = promptNow
         self.activity = activity
         self.journals = journals
@@ -105,6 +106,7 @@ final class HomeViewModel: ObservableObject {
         self.ai = ai
         self.dailyReports = dailyReports
         self.drafts = drafts
+        self.currentUserId = currentUserId
     }
 
     deinit {
@@ -249,18 +251,21 @@ final class HomeViewModel: ObservableObject {
     }
 
     /// Merges entries and drafts into one list, newest first.
-    static func mergeListItems(entries: [JournalEntry], drafts: [DraftEntry]) -> [HomeListItem] {
-        // Handed-off drafts are retained only as the cross-launch retry source for
-        // their saved entry — the entry already represents them in the list, so
-        // hide them here to avoid a duplicate row.
-        let items = entries.map(HomeListItem.entry)
-            + drafts.filter { !$0.handedOff }.map(HomeListItem.draft)
-        return items.sorted { $0.sortDate > $1.sortDate }
+    static func mergeListItems(entries: [JournalEntry], drafts: [DraftEntry], currentUserId: String? = nil) -> [HomeListItem] {
+        let entryIds = Set(entries.map(\.id))
+        let visible = drafts.filter { draft in
+            if !draft.handedOff { return true }
+            guard let currentUserId, draft.ownerUserId == currentUserId else { return false }
+            return !entryIds.contains(draft.draftId)
+        }
+        return (entries.map(HomeListItem.entry) + visible.map(HomeListItem.draft))
+            .sorted { $0.sortDate > $1.sortDate }
     }
 
     private func recomputeList() {
-        guard let entries = recentEntries else { return }   // keep skeleton until first entries arrive
-        listItems = Self.mergeListItems(entries: entries, drafts: drafts.drafts)
+        let visibleDrafts = drafts.drafts.contains { $0.handedOff && $0.ownerUserId != nil && $0.ownerUserId == currentUserId }
+        guard recentEntries != nil || visibleDrafts else { return }
+        listItems = Self.mergeListItems(entries: recentEntries ?? [], drafts: drafts.drafts, currentUserId: currentUserId)
     }
 
     /// Discard passthrough used by the Home context menu action.
