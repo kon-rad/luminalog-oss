@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
@@ -722,6 +723,54 @@ export function parseWebhookMessage(body: any): ParsedWebhook {
   }
 }
 
+const GRAPH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+async function updateChatWithGraphRegistry(
+  database: typeof db,
+  chatId: string,
+  expectedUid: string,
+  fields: Record<string, unknown>,
+): Promise<{ ok: true; data: Record<string, any> } | { ok: false }> {
+  const chatRef = database.collection('chats').doc(chatId)
+  const registryRef = database
+    .collection('userFacts')
+    .doc(expectedUid)
+    .collection('graphSourceRegistry')
+    .doc(`chat_${chatId}`)
+
+  return database.runTransaction(async tx => {
+    const [chatSnap, registrySnap] = await Promise.all([tx.get(chatRef), tx.get(registryRef)])
+    const chatData = chatSnap.data()
+    if (!chatData || chatData.userId !== expectedUid) return { ok: false as const }
+    const regData = registrySnap.exists ? registrySnap.data() : undefined
+    if (regData?.deleted === true) return { ok: false as const }
+
+    if (registrySnap.exists) {
+      tx.update(chatRef, {
+        ...fields,
+        graphSourceGeneration: admin.firestore.FieldValue.increment(1),
+      })
+      tx.update(registryRef, {
+        generation: admin.firestore.FieldValue.increment(1),
+      })
+    } else {
+      const incarnation =
+        typeof chatData.graphSourceIncarnation === 'string' && GRAPH_UUID_RE.test(chatData.graphSourceIncarnation)
+          ? chatData.graphSourceIncarnation
+          : crypto.randomUUID().toLowerCase()
+      const prevGen = chatData.graphSourceGeneration
+      const nextGen = Number.isInteger(prevGen) && prevGen >= 1 ? prevGen + 1 : 1
+      tx.update(chatRef, {
+        ...fields,
+        graphSourceIncarnation: incarnation,
+        graphSourceGeneration: nextGen,
+      })
+      tx.set(registryRef, { incarnation, generation: nextGen, deleted: false })
+    }
+    return { ok: true as const, data: chatData }
+  })
+}
+
 export async function webhookHandler(req: Request, res: Response, database = db): Promise<void> {
   // Vapi auth = a shared secret (NOT an HMAC of the body). The end-of-call-report
   // arrives with no custom headers, so accept ?secret= (always sent verbatim),
@@ -770,7 +819,7 @@ export async function webhookHandler(req: Request, res: Response, database = db)
         if (key) {
           const update: Record<string, unknown> = { pendingRecordingKey: key }
           if (parsed.durationSeconds != null) update.recordingDurationSeconds = parsed.durationSeconds
-          await database.collection('chats').doc(parsed.chatId).update(update)
+          await updateChatWithGraphRegistry(database, parsed.chatId, uid, update)
         }
       }
     } catch (err) {
@@ -793,16 +842,13 @@ export async function recordingFinalizeHandler(req: Request, res: Response, data
   // The client may only point recordingPath at its own namespace.
   if (!recordingPath.startsWith(`users/${uid}/`)) { res.status(403).json({ error: 'forbidden' }); return }
 
-  const ref = database.collection('chats').doc(chatId)
-  const snap = await ref.get()
-  const data = snap.data()
-  if (!data || data.userId !== uid) { res.status(403).json({ error: 'forbidden' }); return }
-
-  const stagingPath = data.pendingRecordingKey as string | undefined
-  await ref.update({
+  const result = await updateChatWithGraphRegistry(database, chatId, uid, {
     recordingPath,
     pendingRecordingKey: admin.firestore.FieldValue.delete(),
   })
+  if (!result.ok) { res.status(403).json({ error: 'forbidden' }); return }
+
+  const stagingPath = result.data.pendingRecordingKey as string | undefined
   if (stagingPath) {
     try { await deleteStaging(stagingPath) } catch (err) { console.error('[vapi/recording-finalize] staging delete failed', err) }
   }

@@ -14,6 +14,7 @@ enum DevFlags {
     static let zkMigrationKey = "ll-zk-migration"
     static let userFactsKey = "ll-user-facts"
     static let lifeInterviewKey = "ll-life-interview"
+    static let graphConversationContextKey = "ll-graph-conversation-context"
 
     /// Selects the zero-knowledge AI path. When ON the client decrypts context
     /// locally and sends it as PLAINTEXT to the AI endpoints, and — because the
@@ -63,6 +64,32 @@ enum DevFlags {
     static var lifeInterview: Bool {
         get { UserDefaults.standard.bool(forKey: lifeInterviewKey) }
         set { UserDefaults.standard.set(newValue, forKey: lifeInterviewKey) }
+    }
+
+    /// Candidate extraction applies only to journals created after this rollout.
+    static let graphCandidateReleaseReady = true
+    static let graphCandidateStartDate = Date(timeIntervalSince1970: 1796828286)
+    static let graphCandidateExtractionKey = "ll-graph-candidate-extraction-opt-in"
+    static var graphCandidateExtraction: Bool {
+        get {
+            guard graphCandidateReleaseReady else { return false }
+            return UserDefaults.standard.object(forKey: graphCandidateExtractionKey) == nil
+                ? true
+                : UserDefaults.standard.bool(forKey: graphCandidateExtractionKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: graphCandidateExtractionKey) }
+    }
+
+    /// Reader rollback switch for local knowledge-graph context in Chat & Voice.
+    /// Defaults to `true` when unset; flip to `false` in UserDefaults to
+    /// immediately roll back Chat & Voice to legacy `UserFactsMemory`.
+    static var graphConversationContext: Bool {
+        get {
+            UserDefaults.standard.object(forKey: graphConversationContextKey) == nil
+                ? true
+                : UserDefaults.standard.bool(forKey: graphConversationContextKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: graphConversationContextKey) }
     }
 
     /// Gates "Memory": the extraction reconciler, the Settings row, and the

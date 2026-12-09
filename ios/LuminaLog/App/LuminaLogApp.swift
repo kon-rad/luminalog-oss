@@ -27,11 +27,17 @@ struct LuminaLogApp: App {
 
     init() {
         let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "startup")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { UIApplication.shared.isIdleTimerDisabled = true }
+        #endif
 
         // Zero-knowledge is the ONLY architecture: the client always decrypts locally
         // and the server holds no key (the legacy server-decrypt path was deleted at the
         // Phase-3 cutover — see ADR-0073). So the Model-1 (ZK) path is the default for
         // EVERY build; the non-ZK path no longer exists on the server.
+        // Remove a persisted legacy override too: registration alone does not
+        // override a stored false, but the server no longer supports that path.
+        UserDefaults.standard.removeObject(forKey: DevFlags.aiModel1Key)
         UserDefaults.standard.register(defaults: [DevFlags.aiModel1Key: true])
         UserDefaults.standard.register(defaults: [DevFlags.userFactsKey: true])
 
@@ -82,6 +88,9 @@ struct LuminaLogApp: App {
                 services.voice.invalidateAccount()
                 services.speech.stopLiveTranscription()
                 await services.localModels.setAccount(uid)
+            },
+            changeGraphAccount: {
+                services.graphAccountChanged($0)
             }
         ))
     }
@@ -102,6 +111,18 @@ struct LuminaLogApp: App {
             #endif
         }
     }
+
+    #if DEBUG
+    @MainActor private func reportRecentTranscripts(stage: String) async {
+        do {
+            let entries = try await services.journals.entries(after: nil, limit: 4)
+            for (index, entry) in entries.enumerated() {
+                let duration = entry.media.compactMap(\.durationSec).filter { $0.isFinite && $0 > 0 }.reduce(0, +)
+                print("JOURNAL_DIAG stage=\(stage) rank=\(index + 1) type=\(entry.type.rawValue) duration=\(Int(duration)) words=\(WordCount.of(entry.content)) transcript=\(entry.transcriptStatus?.rawValue ?? "none") needs=\(TranscriptRecoverer.needsTranscript(entry))")
+            }
+        } catch { print("JOURNAL_DIAG stage=\(stage) fetch_failed") }
+    }
+    #endif
 
     @ViewBuilder
     private var liveContent: some View {
@@ -167,10 +188,16 @@ struct LuminaLogApp: App {
                                 ) {
                                     RootView()
                                         .id(uid)
+                                        // Resume only after this account's encryption key is available.
+                                        .task(id: uid) {
+                                            await services.entryProcessor.resumePendingJobs()
+                                            await services.entryProcessor.sweepStuckEntries()
+                                        }
                                         // One-time server-RAG migration: ship the local corpus
                                         // to the server index after key unlock and AI consent
                                         // have both passed. Resumable and a no-op once latched.
                                         .task(id: uid) {
+                                            services.startKnowledgeGraphIfAllowed(accountID: uid)
                                             await services.migrateServerIndexIfNeeded()
                                         }
                                 }
@@ -188,7 +215,22 @@ struct LuminaLogApp: App {
                             // failed or came back degenerate (from the durable S3
                             // audio) and refresh its derived AI. Runs after the sweep
                             // so freshly-stranded entries are eligible too.
+                            #if DEBUG
+                            if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") {
+                                await reportRecentTranscripts(stage: "before")
+                                Task { @MainActor in
+                                    while !Task.isCancelled {
+                                        try? await Task.sleep(nanoseconds: 30_000_000_000)
+                                        if Task.isCancelled { return }
+                                        await reportRecentTranscripts(stage: "progress")
+                                    }
+                                }
+                            }
+                            #endif
                             await services.transcriptBackfiller.backfill()
+                            #if DEBUG
+                            if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { await reportRecentTranscripts(stage: "after") }
+                            #endif
                             // Safety net for headless entry-AI: generate summary/
                             // insights/prompts for any entry that has content but is
                             // still missing them (e.g. generation was interrupted by an

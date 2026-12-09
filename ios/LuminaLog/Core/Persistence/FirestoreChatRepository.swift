@@ -19,8 +19,16 @@ final class FirestoreChatRepository: ChatRepository {
     private var recovery: Task<Void, Never>?
 
     private let media: MediaUploader
+    /// `chats` for normal conversations; `personaChats${PersonaConfig.collectionSuffix}` for personas.
+    let collectionName: String
 
-    init(auth: AuthService, keys: UserKeyStore, media: MediaUploader, db: Firestore = .firestore(), syncStatus: LocalChatSyncStatus? = nil) {
+    static let defaultCollectionName = "chats"
+    static var personaCollectionName: String { "personaChats" + PersonaConfig.collectionSuffix }
+    private var isPersonaCollection: Bool { collectionName == Self.personaCollectionName }
+
+    init(auth: AuthService, keys: UserKeyStore, media: MediaUploader, db: Firestore = .firestore(),
+         syncStatus: LocalChatSyncStatus? = nil, collectionName: String = FirestoreChatRepository.defaultCollectionName) {
+        self.collectionName = collectionName
         self.media = media
         self.auth = auth
         self.keys = keys
@@ -79,7 +87,7 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     private var chatsRef: CollectionReference {
-        db.collection("chats")
+        db.collection(collectionName)
     }
 
     private func messagesRef(chatId: String) -> CollectionReference {
@@ -152,10 +160,17 @@ final class FirestoreChatRepository: ChatRepository {
 
     func createLocalChat(_ chat: Chat) async throws {
         guard chat.localModelID != nil, chat.interviewId == nil else { throw LocalConversationError.unavailable }
-        let data = try chat.firestoreData(cipher: cipher(for: chat.userId))
+        var data = try chat.firestoreData(cipher: cipher(for: chat.userId))
+        let incarnation = GraphSourceRegistry.newIncarnation()
+        data["graphSourceIncarnation"] = incarnation
+        data["graphSourceGeneration"] = Int64(1)
         let parent = chatsRef.document(chat.id)
+        let registry = GraphSourceRegistry.chatDocument(db: db, uid: chat.userId, chatId: chat.id)
+        let batch = db.batch()
+        batch.setData(data, forDocument: parent)
+        batch.setData(GraphSourceRegistry.createFields(incarnation: incarnation), forDocument: registry)
         try await acceptLocalWrite(for: chat, document: parent, field: "title", payload: data) { completion in
-            parent.setData(data, completion: completion)
+            batch.commit(completion: completion)
         }
     }
 
@@ -167,7 +182,10 @@ final class FirestoreChatRepository: ChatRepository {
         let target = messagesRef(chatId: chat.id).document(message.id)
         let batch = db.batch()
         batch.setData(data, forDocument: target)
-        batch.updateData(["lastMessageAt": Timestamp(date: message.createdAt)], forDocument: chatsRef.document(chat.id))
+        batch.updateData(["lastMessageAt": Timestamp(date: message.createdAt),
+                          "graphSourceGeneration": FieldValue.increment(Int64(1))], forDocument: chatsRef.document(chat.id))
+        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
+                         forDocument: GraphSourceRegistry.chatDocument(db: db, uid: chat.userId, chatId: chat.id))
         try await acceptLocalWrite(for: chat, document: target, field: "text", payload: data) { completion in
             batch.commit(completion: completion)
         }
@@ -185,9 +203,16 @@ final class FirestoreChatRepository: ChatRepository {
         guard keys.generation == keyGeneration else { throw CancellationError() }
         let sealed = try cipher(for: chat.userId).encrypt(title, context: "chats.title").firestoreData
         let target = chatsRef.document(chat.id)
-        let data: [String: Any] = ["title": sealed]
+        let registry = GraphSourceRegistry.chatDocument(db: db, uid: chat.userId, chatId: chat.id)
+        let data: [String: Any] = [
+            "title": sealed,
+            "graphSourceGeneration": FieldValue.increment(Int64(1)),
+        ]
+        let batch = db.batch()
+        batch.updateData(data, forDocument: target)
+        batch.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registry)
         try await acceptLocalWrite(for: chat, document: target, field: "title", payload: data) { completion in
-            target.updateData(data, completion: completion)
+            batch.commit(completion: completion)
         }
     }
 
@@ -310,6 +335,22 @@ final class FirestoreChatRepository: ChatRepository {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let cipher = try cipher(for: uid)
         let chat = Chat(userId: uid, kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+        var data = try chat.firestoreData(cipher: cipher)
+        let incarnation = GraphSourceRegistry.newIncarnation()
+        data["graphSourceIncarnation"] = incarnation
+        data["graphSourceGeneration"] = Int64(1)
+        let batch = db.batch()
+        batch.setData(data, forDocument: chatsRef.document(chat.id))
+        batch.setData(GraphSourceRegistry.createFields(incarnation: incarnation),
+                      forDocument: GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chat.id))
+        try await batch.commit()
+        return chat
+    }
+
+    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        let cipher = try cipher(for: uid)
+        let chat = Chat(userId: uid, kind: kind, title: title, persona: persona)
         try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher))
         return chat
     }
@@ -321,16 +362,30 @@ final class FirestoreChatRepository: ChatRepository {
             userId: uid, kind: .voice, title: title,
             interviewId: interviewId, interviewSection: section, interviewItem: item
         )
-        try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher))
+        var data = try chat.firestoreData(cipher: cipher)
+        let incarnation = GraphSourceRegistry.newIncarnation()
+        data["graphSourceIncarnation"] = incarnation
+        data["graphSourceGeneration"] = Int64(1)
+        let batch = db.batch()
+        batch.setData(data, forDocument: chatsRef.document(chat.id))
+        batch.setData(GraphSourceRegistry.createFields(incarnation: incarnation),
+                      forDocument: GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chat.id))
+        try await batch.commit()
         return chat
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         var data: [String: Any] = [:]
         if let item { data["interviewItem"] = item }
         if sectionDone { data["interviewSectionDone"] = true }
         guard !data.isEmpty else { return }
-        try await chatsRef.document(chatId).updateData(data)
+        data["graphSourceGeneration"] = FieldValue.increment(Int64(1))
+        let batch = db.batch()
+        batch.updateData(data, forDocument: chatsRef.document(chatId))
+        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
+                         forDocument: GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chatId))
+        try await batch.commit()
     }
 
     func reserveRecordingKey(chatId: String, key: String) async throws {
@@ -345,14 +400,22 @@ final class FirestoreChatRepository: ChatRepository {
     }
 
     private func updateRecordingMetadata(chatId: String, fields: [String: Any]) async throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let ref = chatsRef.document(chatId)
+        let registry = GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chatId)
+        let personaCollection = isPersonaCollection
+        var updatedFields = fields
+        if !personaCollection { updatedFields["graphSourceGeneration"] = FieldValue.increment(Int64(1)) }
         _ = try await db.runTransaction { transaction, errorPointer in
             do {
                 let snapshot = try transaction.getDocument(ref)
                 guard snapshot.exists, snapshot.data()?["deletingRecording"] as? Bool != true else {
                     throw RecordingSaveError.sourceDeleted
                 }
-                transaction.updateData(fields, forDocument: ref)
+                transaction.updateData(updatedFields, forDocument: ref)
+                if !personaCollection {
+                    transaction.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registry)
+                }
             } catch {
                 errorPointer?.pointee = error as NSError
             }
@@ -524,10 +587,13 @@ final class FirestoreChatRepository: ChatRepository {
         let cipher = try cipher(for: uid)
         let batch = db.batch()
         batch.setData(try message.firestoreData(cipher: cipher), forDocument: messagesRef(chatId: chatId).document(message.id))
-        batch.updateData(
-            ["lastMessageAt": Timestamp(date: message.createdAt)],
-            forDocument: chatsRef.document(chatId)
-        )
+        var fields: [String: Any] = ["lastMessageAt": Timestamp(date: message.createdAt)]
+        if !isPersonaCollection {
+            fields["graphSourceGeneration"] = FieldValue.increment(Int64(1))
+            batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
+                             forDocument: GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: chatId))
+        }
+        batch.updateData(fields, forDocument: chatsRef.document(chatId))
         try await batch.commit()
         let pending = try pendingFolder(uid: uid, chatId: chatId).appendingPathComponent(message.id)
         if FileManager.default.fileExists(atPath: pending.path) { try FileManager.default.removeItem(at: pending) }
@@ -537,19 +603,65 @@ final class FirestoreChatRepository: ChatRepository {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let cipher = try cipher(for: uid)
         let sealed = try cipher.encrypt(title, context: "chats.title").firestoreData
-        try await chatsRef.document(id).updateData(["title": sealed])
+        var fields: [String: Any] = ["title": sealed]
+        let batch = db.batch()
+        if !isPersonaCollection {
+            fields["graphSourceGeneration"] = FieldValue.increment(Int64(1))
+            batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
+                             forDocument: GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: id))
+        }
+        batch.updateData(fields, forDocument: chatsRef.document(id))
+        try await batch.commit()
+    }
+
+    /// The parent read retries concurrent changes during the transaction and
+    /// advances both parent and registry generations atomically while deleting
+    /// each message page. Missing parents permit cleanup only where rules authorize it.
+    func deleteMessagePage(parent: DocumentReference, references: [DocumentReference]) async throws {
+        guard !references.isEmpty, references.count <= 250,
+              references.allSatisfy({ $0.parent.parent?.path == parent.path }) else {
+            throw LocalConversationError.unavailable
+        }
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        if isPersonaCollection {
+            let batch = db.batch()
+            references.forEach { batch.deleteDocument($0) }
+            try await batch.commit()
+            return
+        }
+        let registry = GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: parent.documentID)
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(parent)
+                if snapshot.exists {
+                    transaction.updateData(["graphSourceGeneration": FieldValue.increment(Int64(1))], forDocument: parent)
+                    transaction.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registry)
+                }
+                for reference in references { transaction.deleteDocument(reference) }
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
     }
 
     func deleteChat(id: String) async throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         // A sitting can be deleted from the reader as soon as the call ends,
         // while the recorder is still finalizing and uploading on this phone.
         await LocalVoiceCallService.waitForRecordingSave(chatId: id)
         let ref = chatsRef.document(id)
+        let registry = GraphSourceRegistry.chatDocument(db: db, uid: uid, chatId: id)
+        let personaCollection = isPersonaCollection
         let result = try await db.runTransaction { transaction, errorPointer -> Any? in
             do {
                 let snapshot = try transaction.getDocument(ref)
                 guard let data = snapshot.data(), data["interviewId"] is String else { return [] as [String] }
-                transaction.updateData(["deletingRecording": true], forDocument: ref)
+                var fields: [String: Any] = ["deletingRecording": true]
+                if !personaCollection { fields["graphSourceGeneration"] = FieldValue.increment(Int64(1)) }
+                transaction.updateData(fields, forDocument: ref)
+                if !personaCollection { transaction.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registry) }
                 let storedKeys = ["recordingPath", "pendingRecordingKey"].compactMap { data[$0] as? String }
                 return storedKeys + (data["uploadingRecordingKeys"] as? [String] ?? [])
             } catch {
@@ -565,13 +677,14 @@ final class FirestoreChatRepository: ChatRepository {
         while true {
             let page = try await messagesRef(chatId: id).limit(to: 250).getDocuments(source: .server)
             if page.documents.isEmpty { break }
-            let batch = db.batch()
-            page.documents.forEach { batch.deleteDocument($0.reference) }
-            try await batch.commit()
+            try await deleteMessagePage(parent: ref, references: page.documents.map(\.reference))
             if page.documents.count < 250 { break }
         }
         try clearPendingTranscript(chatId: id)
-        try await ref.delete()
+        let batch = db.batch()
+        batch.deleteDocument(ref)
+        if !personaCollection { batch.updateData(GraphSourceRegistry.updateFields(deleted: true), forDocument: registry) }
+        try await batch.commit()
     }
 }
 

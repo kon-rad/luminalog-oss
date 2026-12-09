@@ -2,6 +2,7 @@
 // validation → process.exit) and every heavy collaborator pulled in by
 // vapi.ts so importing the route has no side effects.
 import { vi, describe, it, expect, beforeEach } from 'vitest'
+import admin from 'firebase-admin'
 
 vi.mock('../config', () => ({
   config: {
@@ -291,23 +292,51 @@ describe('buildFirstMessage', () => {
 import { webhookHandler } from './vapi'
 import { stageRecording, deleteStaging } from '../services/voiceRecordingStore'
 
-function chatDbMock(chatData: any) {
-  const update = vi.fn().mockResolvedValue(undefined)
+function chatDbMock(
+  chatData: any,
+  registryData: any = { incarnation: '11111111-1111-4111-8111-111111111111', generation: 1, deleted: false },
+) {
+  const update = vi.fn()
+  const registryUpdate = vi.fn()
+  const registrySet = vi.fn()
+  const makeRef = (path: string): any => ({
+    path,
+    get: () => {
+      if (path.startsWith('chats/')) return Promise.resolve({ exists: !!chatData, data: () => chatData })
+      if (path.includes('/graphSourceRegistry/')) {
+        return Promise.resolve({ exists: registryData != null, data: () => registryData })
+      }
+      return Promise.resolve({ exists: false, data: () => undefined })
+    },
+    collection: (sub: string) => ({
+      doc: (subId: string) => makeRef(`${path}/${sub}/${subId}`),
+    }),
+  })
   const db: any = {
-    collection: () => ({
-      doc: () => ({
-        get: () => Promise.resolve({ data: () => chatData }),
-        update,
-      }),
+    collection: (name: string) => ({
+      doc: (id: string) => makeRef(`${name}/${id}`),
+    }),
+    runTransaction: vi.fn(async (fn: any) => {
+      const tx = {
+        get: (ref: any) => ref.get(),
+        update: (ref: any, data: any) => {
+          if (ref.path.includes('/graphSourceRegistry/')) registryUpdate(ref.path, data)
+          else update(data)
+        },
+        set: (ref: any, data: any) => {
+          if (ref.path.includes('/graphSourceRegistry/')) registrySet(ref.path, data)
+        },
+      }
+      return fn(tx)
     }),
   }
-  return { db, update }
+  return { db, update, registryUpdate, registrySet }
 }
 
 describe('vapi webhook — recording staging', () => {
-  it('stages the recording and writes pendingRecordingKey + duration', async () => {
+  it('stages the recording and writes pendingRecordingKey + duration + registry increment', async () => {
     ;(stageRecording as any).mockResolvedValue('users/user-1/voice-staging/call_1.wav')
-    const { db, update } = chatDbMock({ userId: 'user-1' })
+    const { db, update, registryUpdate } = chatDbMock({ userId: 'user-1' })
     const req: any = {
       query: { secret: 'secret_test' },
       headers: {},
@@ -321,6 +350,10 @@ describe('vapi webhook — recording staging', () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ pendingRecordingKey: 'users/user-1/voice-staging/call_1.wav', recordingDurationSeconds: 42 }),
     )
+    expect(update.mock.calls[0][0].graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
+    expect(registryUpdate).toHaveBeenCalledTimes(1)
+    expect(registryUpdate.mock.calls[0][0]).toBe('userFacts/user-1/graphSourceRegistry/chat_chat_1')
+    expect(registryUpdate.mock.calls[0][1].generation.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(res.body).toEqual({ ok: true })
   })
 
@@ -367,14 +400,42 @@ describe('vapi webhook — recording staging', () => {
 import { recordingFinalizeHandler } from './vapi'
 
 describe('recording-finalize handler', () => {
-  it('sets recordingPath, clears pendingRecordingKey, deletes staging', async () => {
-    const { db, update } = chatDbMock({ userId: 'user-1', pendingRecordingKey: 'users/user-1/voice-staging/c.wav' })
+  it('sets recordingPath, clears pendingRecordingKey, increments registry, deletes staging', async () => {
+    const { db, update, registryUpdate } = chatDbMock({ userId: 'user-1', pendingRecordingKey: 'users/user-1/voice-staging/c.wav' })
     const req: any = { uid: 'user-1', body: { chatId: 'chat-1', recordingPath: 'users/user-1/voice/c.wav' } }
     const res = mockRes()
     await recordingFinalizeHandler(req, res, db)
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ recordingPath: 'users/user-1/voice/c.wav' }))
+    expect(update.mock.calls[0][0].graphSourceGeneration.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ pendingRecordingKey: expect.anything() }))
+    expect(registryUpdate).toHaveBeenCalledTimes(1)
+    expect(registryUpdate.mock.calls[0][0]).toBe('userFacts/user-1/graphSourceRegistry/chat_chat-1')
+    expect(registryUpdate.mock.calls[0][1].generation.isEqual(admin.firestore.FieldValue.increment(1))).toBe(true)
     expect(deleteStaging).toHaveBeenCalledWith('users/user-1/voice-staging/c.wav')
+    expect(res.body).toEqual({ ok: true })
+  })
+
+  it('initializes incarnation and registry when a legacy chat has no registry doc', async () => {
+    const { db, update, registrySet } = chatDbMock(
+      { userId: 'user-1', pendingRecordingKey: 'users/user-1/voice-staging/c.wav' },
+      null,
+    )
+    const req: any = { uid: 'user-1', body: { chatId: 'chat-legacy', recordingPath: 'users/user-1/voice/c.wav' } }
+    const res = mockRes()
+    await recordingFinalizeHandler(req, res, db)
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      recordingPath: 'users/user-1/voice/c.wav',
+      graphSourceGeneration: 1,
+      graphSourceIncarnation: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    }))
+    expect(registrySet).toHaveBeenCalledWith(
+      'userFacts/user-1/graphSourceRegistry/chat_chat-legacy',
+      {
+        incarnation: update.mock.calls[0][0].graphSourceIncarnation,
+        generation: 1,
+        deleted: false,
+      },
+    )
     expect(res.body).toEqual({ ok: true })
   })
 

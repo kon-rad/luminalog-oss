@@ -1,0 +1,153 @@
+import XCTest
+@testable import LuminaLog
+
+@MainActor
+final class PersonasViewModelTests: XCTestCase {
+
+    private func makeModel(_ personas: [Persona] = PersonaFixtures.all, service: MockPersonaService? = nil) async -> (PersonasViewModel, MockPersonaService) {
+        let svc = service ?? MockPersonaService(personas: personas)
+        let vm = PersonasViewModel(service: svc)
+        await vm.load()
+        return (vm, svc)
+    }
+
+    func testChipsStartWithFavoritesThenSevenCategories() async {
+        let (vm, _) = await makeModel()
+        XCTAssertEqual(vm.chips.first, "Favorites")
+        XCTAssertEqual(Array(vm.chips.dropFirst()), PersonaConfig.categories)
+        XCTAssertEqual(vm.chips.count, 8)
+    }
+
+    func testShortCategoryLabelsPreserveFilteringKeys() {
+        XCTAssertEqual(PersonaConfig.shortCategory("Mentors and Coaches"), "Mentors")
+        XCTAssertEqual(PersonaConfig.shortCategory("Spiritual and Wellness"), "Spiritual")
+        XCTAssertEqual(PersonaConfig.shortCategory("Fictional Characters"), "Fictional")
+        XCTAssertEqual(PersonaConfig.shortCategory("Companions"), "Companions")
+    }
+
+    func testCategoryFiltering() async {
+        let (vm, _) = await makeModel()
+        vm.selectedChip = "Fictional Characters"
+        XCTAssertEqual(vm.filtered.map(\.id), ["sherlock"])
+    }
+
+    func testSortByRatingAndChatsUsesAggregateValues() async {
+        var first = PersonaFixtures.curie
+        first.isFavorite = true
+        first.ratingSum = 9
+        first.ratingCount = 2
+        first.chatCount = 3
+        var second = PersonaFixtures.sherlock
+        second.isFavorite = true
+        second.ratingSum = 4
+        second.ratingCount = 1
+        second.chatCount = 12
+        let (vm, _) = await makeModel([first, second])
+        vm.selectedChip = PersonasViewModel.favoritesChip
+        vm.sort = .rating
+        XCTAssertEqual(vm.filtered.map(\.id), [first.id, second.id])
+        vm.sort = .chats
+        XCTAssertEqual(vm.filtered.map(\.id), [second.id, first.id])
+    }
+
+    func testFavoritesFiltering() async {
+        let (vm, _) = await makeModel()
+        vm.selectedChip = PersonasViewModel.favoritesChip
+        XCTAssertEqual(vm.filtered.map(\.id), ["marcus-aurelius"])
+    }
+
+    func testLoadFallsBackToFirstCategoryWithoutFavorites() async {
+        let plain = PersonaFixtures.all.map { var p = $0; p.isFavorite = false; return p }
+        let (vm, _) = await makeModel(plain)
+        XCTAssertEqual(vm.selectedChip, PersonaConfig.categories[0])
+    }
+
+    func testSearchMatchesNameAndTaglineWithinChip() async {
+        let (vm, _) = await makeModel()
+        vm.selectedChip = "Scientists and Thinkers"
+        vm.searchText = "curie"
+        XCTAssertEqual(vm.filtered.map(\.id), ["marie-curie"])
+        vm.searchText = "laboratory"
+        XCTAssertTrue(vm.filtered.isEmpty)
+        vm.searchText = "LAB"
+        XCTAssertEqual(vm.filtered.map(\.id), ["marie-curie"])
+    }
+
+    func testToggleFavoriteIsOptimisticAndCallsService() async {
+        let (vm, svc) = await makeModel()
+        await vm.toggleFavorite(PersonaFixtures.curie)
+        XCTAssertEqual(vm.persona(id: "marie-curie")?.isFavorite, true)
+        XCTAssertEqual(svc.favoriteCalls.count, 1)
+        XCTAssertEqual(svc.favoriteCalls.first?.isFavorite, true)
+        await vm.toggleFavorite(PersonaFixtures.curie)
+        XCTAssertEqual(vm.persona(id: "marie-curie")?.isFavorite, false)
+        XCTAssertEqual(svc.favoriteCalls.last?.isFavorite, false)
+    }
+
+    func testToggleFavoriteRollsBackOnFailure() async {
+        let svc = MockPersonaService()
+        svc.favoriteError = URLError(.notConnectedToInternet)
+        let (vm, _) = await makeModel(service: svc)
+        await vm.toggleFavorite(PersonaFixtures.curie)
+        XCTAssertEqual(vm.persona(id: "marie-curie")?.isFavorite, false)
+        XCTAssertNotNil(vm.favoriteError)
+    }
+
+    func testLoadErrorSetsMessage() async {
+        let svc = MockPersonaService()
+        svc.listError = URLError(.timedOut)
+        let (vm, _) = await makeModel(service: svc)
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertTrue(vm.personas.isEmpty)
+    }
+}
+
+@MainActor
+final class PersonaDetailViewModelTests: XCTestCase {
+
+    private func defaults() -> UserDefaults {
+        let name = "persona.tests.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    func testSharingDefaultsAllOn() {
+        let vm = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: PersonaSharingStore(defaults: defaults()), noticeStore: PersonaNoticeStore(defaults: defaults()))
+        XCTAssertEqual(vm.sharing, PersonaSharing(memories: true, journalEntries: true, biography: true))
+    }
+
+    func testSharingPersistsPerPersona() {
+        let d = defaults()
+        let store = PersonaSharingStore(defaults: d)
+        let vm = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: store, noticeStore: PersonaNoticeStore(defaults: d))
+        vm.sharing.journalEntries = false
+        let again = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: store, noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertFalse(again.sharing.journalEntries)
+        let other = PersonaDetailViewModel(persona: PersonaFixtures.sherlock, sharingStore: store, noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertTrue(other.sharing.journalEntries)
+    }
+
+    func testDisclaimerByKind() {
+        let d = defaults()
+        let real = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertEqual(real.disclaimer, "AI simulation inspired by Marie Curie, not the real person.")
+        let fiction = PersonaDetailViewModel(persona: PersonaFixtures.sherlock, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertEqual(fiction.disclaimer, "Fictional AI character.")
+    }
+
+    func testAgeGateRequiresOneTimeConfirmation() {
+        let d = defaults()
+        let vm = PersonaDetailViewModel(persona: PersonaFixtures.companion, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertEqual(vm.decide(), .needsAgeConfirmation)
+        guard case .proceed(let ctx) = vm.confirmAge() else { return XCTFail("expected proceed") }
+        XCTAssertEqual(ctx.persona.id, "mia")
+        guard case .proceed = vm.decide() else { return XCTFail("expected proceed after confirmation") }
+    }
+
+    func testNonGatedPersonaProceedsImmediately() {
+        let d = defaults()
+        let vm = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        guard case .proceed = vm.decide() else { return XCTFail("expected proceed") }
+    }
+}

@@ -115,6 +115,19 @@ struct VoiceTurnRequest: Encodable, Equatable {
     var now: String?
     /// Present when the turn belongs to a Life Story Interview sitting.
     var interview: Interview?
+    /// Persona calls only. All nil for a normal call, so the encoded JSON has none of these keys.
+    var personaId: String?
+    var shareMemories: Bool?
+    var shareJournal: Bool?
+    var shareBiography: Bool?
+
+    mutating func applyPersona(_ persona: ChatPersona?) {
+        guard let persona else { return }
+        personaId = persona.personaId
+        shareMemories = persona.shareMemories
+        shareJournal = persona.shareJournal
+        shareBiography = persona.shareBiography
+    }
 
     struct Interview: Encodable, Equatable {
         let section: String

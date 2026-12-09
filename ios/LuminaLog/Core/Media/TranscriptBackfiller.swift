@@ -37,7 +37,7 @@ struct TranscriptBackfiller {
     /// Regenerate the summary/insights/prompts derived from the now-corrected
     /// transcript. Best-effort: on failure the entry keeps its corrected content
     /// and simply shows the normal stale/Regenerate affordance.
-    private func regenerateDerivedAI(for entry: JournalEntry) async {
+    func regenerateDerivedAI(for entry: JournalEntry) async {
         guard DevFlags.aiModel1 else { return }
         do {
             let bundle = try await ai.generateEntryAI(journalId: entry.id)

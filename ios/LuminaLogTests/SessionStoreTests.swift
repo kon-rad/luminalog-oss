@@ -23,7 +23,8 @@ final class SessionStoreTests: XCTestCase {
         transport: KeyMigrationTransport = MockKeyMigrationTransport(),
         profiles: ProfileRepository? = nil,
         onboarding: OnboardingStore? = nil,
-        changeConversationAccount: ((String?) async -> Void)? = nil
+        changeConversationAccount: ((String?) async -> Void)? = nil,
+        changeGraphAccount: ((String?) -> Void)? = nil
     ) -> SessionStore {
         let keys = keys ?? UserKeyStore(provider: MockKeyProvider(), secrets: MemorySecretStore())
         return SessionStore(
@@ -44,7 +45,8 @@ final class SessionStoreTests: XCTestCase {
                 api: SpyPutAPI(),
                 store: ConsentStore(defaults: UserDefaults(suiteName: "test-consent-\(UUID().uuidString)")!)
             ),
-            changeConversationAccount: changeConversationAccount
+            changeConversationAccount: changeConversationAccount,
+            changeGraphAccount: changeGraphAccount
         )
     }
 
@@ -140,6 +142,21 @@ final class SessionStoreTests: XCTestCase {
         try auth.signOut()
         await waitUntil("Sign-out") { identities.count == 3 }
         XCTAssertEqual(identities, [nil, MockData.userId, nil])
+        withExtendedLifetime(store) {}
+    }
+
+    @MainActor
+    func testGraphLifecycleReceivesDirectAccountSwitchAndSignOut() async throws {
+        let auth = MockAuthService(signedIn: true)
+        var identities: [String?] = []
+        let store = makeStore(auth: auth, subscriptions: MockSubscriptionService(),
+                              changeGraphAccount: { identities.append($0) })
+        await waitUntil("Initial graph identity") { identities.count == 1 }
+        try await auth.signInWithWallet()
+        await waitUntil("Direct graph account switch") { identities.count == 2 }
+        try auth.signOut()
+        await waitUntil("Graph sign-out") { identities.count == 3 }
+        XCTAssertEqual(identities, [MockData.userId, "mock-wallet-uid", nil])
         withExtendedLifetime(store) {}
     }
 
