@@ -48,6 +48,12 @@ export interface UserFactsEntry {
   title: string
   text: string
   beats?: EpisodeBeatHint[]
+  /** Source watermark from the client; required only when graph candidates are requested. */
+  sourceRevision?: number
+  /** Full current source digest; revision alone is not a freshness proof. */
+  sourceDigest?: string
+  /** Exact user-role passages provided by the client, never parsed from labels. */
+  userPassages?: string[]
 }
 
 export interface KnownFact {
@@ -65,6 +71,31 @@ export interface UserFactsRequest {
   entries: UserFactsEntry[]
   facts: KnownFact[]
   rejected: RejectedFact[]
+  includeGraphCandidates?: true
+}
+
+export interface GraphMentionCandidate {
+  id: string
+  kind: 'person' | 'project' | 'place' | 'event' | 'other'
+  surface: string
+  excerpt: string
+}
+
+export interface GraphRelationshipCandidate {
+  subjectID: string
+  predicate: string
+  objectID: string
+  excerpt: string
+  status: 'suggested'
+}
+
+export interface GraphCandidateRecord {
+  version: 1
+  sourceID: string
+  sourceRevision: number
+  sourceDigest: string
+  mentions: GraphMentionCandidate[]
+  relationships: GraphRelationshipCandidate[]
 }
 
 export type UserFactOp =
@@ -156,6 +187,7 @@ function parseBeats(value: unknown): EpisodeBeatHint[] | undefined {
 export function parseUserFactsRequest(body: unknown): UserFactsRequest | { error: string } {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
   const rawEntries = Array.isArray(b.entries) ? b.entries : []
+  const includeGraphCandidates = b.includeGraphCandidates === true
   if (rawEntries.length === 0) return { error: 'No entries to read' }
   if (rawEntries.length > USER_FACTS_MAX_ENTRIES) return { error: 'Too many entries' }
 
@@ -163,7 +195,8 @@ export function parseUserFactsRequest(body: unknown): UserFactsRequest | { error
   const ids = new Set<string>()
   for (const raw of rawEntries) {
     const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-    const id = text(r.id, 200)
+    const rawID = typeof r.id === 'string' ? r.id : ''
+    const id = includeGraphCandidates ? rawID : text(rawID, 200)
     const date = text(r.date, 10)
     const sourceKind = parseSourceKind(r.sourceKind)
     const maxChars = sourceKind === 'lifeStory'
@@ -173,6 +206,35 @@ export function parseUserFactsRequest(body: unknown): UserFactsRequest | { error
     if (!id || !DAY.test(date) || !entryText || ids.has(id)) return { error: 'Invalid entry' }
     ids.add(id)
     const entry: UserFactsEntry = { id, date, title: text(r.title, 120), text: entryText }
+    if (includeGraphCandidates) {
+      const match = /^(journal|call|chat|lifeStory):(.+)$/u.exec(id)
+      const expectedKind: Record<string, EpisodeSourceKind> = {
+        journal: 'journal', call: 'voiceCall', chat: 'textChat', lifeStory: 'lifeStory',
+      }
+      if (!match || Buffer.byteLength(id, 'utf8') > 200 || id !== id.trim()
+          || /[\p{Cc}/]/u.test(id) || sourceKind !== expectedKind[match[1]]) {
+        return { error: 'Invalid graph source ID' }
+      }
+      if (!Number.isSafeInteger(r.sourceRevision) || (r.sourceRevision as number) < 0) {
+        return { error: 'Invalid source revision' }
+      }
+      if (typeof r.sourceDigest !== 'string' || !/^[0-9a-f]{64}$/.test(r.sourceDigest)) {
+        return { error: 'Invalid source digest' }
+      }
+      entry.sourceRevision = r.sourceRevision as number
+      entry.sourceDigest = r.sourceDigest
+      if (match[1] !== 'journal') {
+        if (r.userPassages !== undefined && (!Array.isArray(r.userPassages) || r.userPassages.length > 256)) {
+          return { error: 'Invalid graph evidence passages' }
+        }
+        const passages = (r.userPassages ?? []) as unknown[]
+        if (passages.some(p => typeof p !== 'string' || !p.trim() || p.length > maxChars || !entryText.includes(p))
+            || passages.reduce<number>((sum, p) => sum + (typeof p === 'string' ? p.length : 0), 0) > 16000) {
+          return { error: 'Invalid graph evidence passages' }
+        }
+        entry.userPassages = passages as string[]
+      }
+    }
     if (sourceKind) entry.sourceKind = sourceKind
     const beats = parseBeats(r.beats)
     if (beats) entry.beats = beats
@@ -208,7 +270,66 @@ export function parseUserFactsRequest(body: unknown): UserFactsRequest | { error
     rejected.push({ category, statement })
   }
 
-  return { entries, facts, rejected }
+  return includeGraphCandidates ? { entries, facts, rejected, includeGraphCandidates: true } : { entries, facts, rejected }
+}
+
+/**
+ * Returns only suggestions grounded in exact text sent in this batch. The client
+ * must independently validate quotations against its current source revision
+ * and genuine user-role passages before persisting them. IDs are scoped to a
+ * single candidate record and are never graph identity or user decisions.
+ */
+export function parseGraphCandidateRecords(raw: string, entries: UserFactsEntry[]): GraphCandidateRecord[] {
+  const match = raw.match(/\{[\s\S]*\}/)
+  if (!match) return []
+  let value: unknown
+  try { value = JSON.parse(match[0]) } catch { return [] }
+  const input = (value as { graphCandidates?: unknown } | null)?.graphCandidates
+  const sources = new Map(entries.map(entry => [entry.id, entry]))
+  const seen = new Set<string>()
+  const output: GraphCandidateRecord[] = []
+  const kinds = new Set(['person', 'project', 'place', 'event', 'other'])
+  const idPattern = /^[A-Za-z0-9_-]{1,64}$/
+  for (const group of records(input)) {
+    const sourceID = typeof group.sourceID === 'string' ? group.sourceID : ''
+    const source = sources.get(sourceID)
+    if (!source || source.sourceRevision === undefined || !source.sourceDigest || seen.has(sourceID)) continue
+    seen.add(sourceID)
+    const passages = source.sourceKind === 'journal' ? [source.text] : (source.userPassages ?? [])
+    const grounded = (excerpt: string) => passages.some(passage => passage.includes(excerpt))
+    const mentions: GraphMentionCandidate[] = []
+    const byID = new Map<string, GraphMentionCandidate>()
+    for (const item of records(group.mentions)) {
+      if (mentions.length >= 24) break
+      const id = typeof item.id === 'string' ? item.id : ''
+      const kind = typeof item.kind === 'string' ? item.kind : ''
+      const surface = typeof item.surface === 'string' ? item.surface : ''
+      const excerpt = typeof item.excerpt === 'string' ? item.excerpt : ''
+      if (!idPattern.test(id) || byID.has(id) || !kinds.has(kind) || !surface.trim()
+          || surface.length > 120 || !excerpt.trim() || excerpt.length > 500
+          || !excerpt.includes(surface) || !grounded(excerpt)) continue
+      const mention: GraphMentionCandidate = { id, kind: kind as GraphMentionCandidate['kind'], surface, excerpt }
+      mentions.push(mention)
+      byID.set(id, mention)
+    }
+    const relationships: GraphRelationshipCandidate[] = []
+    for (const item of records(group.relationships)) {
+      if (relationships.length >= 24) break
+      const subjectID = typeof item.subjectID === 'string' ? item.subjectID : ''
+      const objectID = typeof item.objectID === 'string' ? item.objectID : ''
+      const predicate = typeof item.predicate === 'string' ? item.predicate.trim() : ''
+      const excerpt = typeof item.excerpt === 'string' ? item.excerpt : ''
+      const subject = byID.get(subjectID)
+      const object = byID.get(objectID)
+      if (!subject || !object || subjectID === objectID || !predicate || predicate.length > 80
+          || !excerpt.trim() || excerpt.length > 500 || !grounded(excerpt)
+          || !excerpt.includes(subject.surface) || !excerpt.includes(object.surface)) continue
+      relationships.push({ subjectID, predicate, objectID, excerpt, status: 'suggested' })
+    }
+    if (mentions.length) output.push({ version: 1, sourceID, sourceRevision: source.sourceRevision,
+      sourceDigest: source.sourceDigest, mentions, relationships })
+  }
+  return output
 }
 
 export function buildEntriesBlock(entries: UserFactsEntry[]): string {
