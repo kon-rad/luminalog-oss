@@ -11,9 +11,10 @@ enum PersonaStartDecision: Equatable {
 final class PersonaDetailViewModel: ObservableObject {
 
     @Published var sharing: PersonaSharing {
-        didSet { sharingStore.save(sharing, for: persona.id) }
+        didSet { sharingStore.save(sharing, for: persona.id, accountID: accountID) }
     }
 
+    private var accountID: String?
     private(set) var persona: Persona
     private let sharingStore: PersonaSharingStore
     private let noticeStore: PersonaNoticeStore
@@ -33,12 +34,16 @@ final class PersonaDetailViewModel: ObservableObject {
 
     func update(persona: Persona) { self.persona = persona }
 
-    var isRealPerson: Bool { persona.kind == "historical" || persona.kind == "living" }
+    func setAccount(_ uid: String?) {
+        guard accountID != uid else { return }
+        accountID = uid
+        sharing = uid == nil ? PersonaSharing() : sharingStore.sharing(for: persona.id, accountID: uid)
+    }
 
-    var disclaimer: String {
-        isRealPerson
-            ? "AI simulation inspired by \(persona.name), not the real person."
-            : "Fictional AI character."
+    var displayDescription: String {
+        persona.description.replacingOccurrences(
+            of: " A fictional AI companion character from the WenGF app.", with: ""
+        )
     }
 
     func decide() -> PersonaStartDecision {

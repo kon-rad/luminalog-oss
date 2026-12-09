@@ -16,9 +16,10 @@ struct ChatPersona: Codable, Equatable, Sendable {
     var shareMemories: Bool
     var shareJournal: Bool
     var shareBiography: Bool
+    var sharePersonaMemories: Bool? = nil
 
     init(personaId: String, name: String, avatarURL: String? = nil, voiceId: String? = nil,
-         shareMemories: Bool = true, shareJournal: Bool = true, shareBiography: Bool = true) {
+         shareMemories: Bool = true, shareJournal: Bool = true, shareBiography: Bool = true, sharePersonaMemories: Bool? = nil) {
         self.personaId = personaId
         self.name = name
         self.avatarURL = avatarURL
@@ -26,12 +27,14 @@ struct ChatPersona: Codable, Equatable, Sendable {
         self.shareMemories = shareMemories
         self.shareJournal = shareJournal
         self.shareBiography = shareBiography
+        self.sharePersonaMemories = sharePersonaMemories
     }
 
     init(_ context: PersonaContext) {
         self.init(personaId: context.persona.id, name: context.persona.name, avatarURL: context.persona.avatarURL,
                   voiceId: context.persona.voiceId, shareMemories: context.sharing.memories,
-                  shareJournal: context.sharing.journalEntries, shareBiography: context.sharing.biography)
+                  shareJournal: context.sharing.journalEntries, shareBiography: context.sharing.biography,
+                  sharePersonaMemories: context.sharing.pastConversations)
     }
 }
 

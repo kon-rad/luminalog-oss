@@ -275,8 +275,17 @@ final class ChatViewModel: ObservableObject {
 
     /// Triggers immediate memory extraction when the user leaves or backgrounds a
     /// text chat session in which they sent new messages.
-    func extractIfNeeded(reconciler: UserFactReconciler?) {
-        guard !isReadOnly, sentUserMessageInSession, let chat, chat.persona == nil, let reconciler else { return }
+    func extractIfNeeded(reconciler: UserFactReconciler?, personaMemories: PersonaMemoryService? = nil) {
+        guard !isReadOnly, sentUserMessageInSession, let chat else { return }
+        if chat.persona != nil {
+            guard let personaMemories else { return }
+            do { try checkAccount?() } catch { return }
+            sentUserMessageInSession = false
+            let transcript = messages
+            Task { try? await personaMemories.extract(chat: chat, messages: transcript) }
+            return
+        }
+        guard let reconciler else { return }
         do { try checkAccount?() } catch { return }
         guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
         sentUserMessageInSession = false

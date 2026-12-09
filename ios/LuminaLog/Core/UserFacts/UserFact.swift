@@ -319,6 +319,7 @@ struct UserFactsRequest: Encodable, Equatable, Sendable {
     let facts: [KnownFactInput]
     let rejected: [RejectedFactInput]
     var includeGraphCandidates: Bool? = nil
+    var personaId: String? = nil
 }
 
 /// One op from the server. `op` and `category` are Strings, not enums, so a newer

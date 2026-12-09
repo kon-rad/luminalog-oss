@@ -128,11 +128,11 @@ struct ChatView: View {
             viewModel.skipOpening()
             viewModel.cancelLocalReply()
             viewModel.stopDictation()
-            viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+            viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+                viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
             }
         }
         .alert("Dictation unavailable", isPresented: $viewModel.showDictationDeniedAlert) {

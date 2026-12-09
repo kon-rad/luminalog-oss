@@ -175,6 +175,7 @@ final class AppServices: ObservableObject {
     /// Keeps `userFacts` caught up (foreground, background refresh, the facts screen).
     /// Nil when the AI service cannot extract (mock wiring).
     let userFactReconciler: UserFactReconciler?
+    let personaMemoryService: PersonaMemoryService?
     /// Re-transcribes voice/video entries whose transcript failed or came back
     /// degenerate, from the durable S3 audio, and refreshes their derived AI.
     /// Run once per signed-in user at launch from `LuminaLogApp`.
@@ -304,6 +305,18 @@ final class AppServices: ObservableObject {
             VoiceRecordingImporter(api: $0, media: media, keys: keys, repository: chats)
         }
         self.userFacts = resolvedUserFacts
+        let resolvedPersonaMemory: PersonaMemoryService?
+        if let extractor = ai as? UserFactExtracting {
+            resolvedPersonaMemory = PersonaMemoryService(
+                store: PersonaMemoryRepository(auth: auth, keys: keys), extractor: extractor,
+                auth: auth, keys: keys, consent: { [consentStore] in consentStore.hasConsentedAI })
+        } else {
+            resolvedPersonaMemory = nil
+        }
+        self.personaMemoryService = resolvedPersonaMemory
+        if let router = chats as? PersonaChatRepository, let personaMemories = resolvedPersonaMemory {
+            router.beforePersonaDelete = { chat in try await personaMemories.removeSource(chat: chat) }
+        }
         if let extractor = ai as? UserFactExtracting {
             let reconciler = UserFactReconciler(
                 extractor: extractor,
@@ -368,6 +381,10 @@ final class AppServices: ObservableObject {
             proxy.conversationAccountGuard = { [localConversations] uid in try localConversations.accountGuard(for: uid) }
             proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
             let facts = resolvedUserFacts
+            let personaMemories = self.personaMemoryService
+            proxy.personaMemoryContextProvider = { uid, personaID, query in
+                try await personaMemories?.context(accountID: uid, personaID: personaID, query: query)
+            }
             proxy.memoryContextProvider = { [weak self, facts] query, now in
                 let graphText: String?
                 if DevFlags.graphConversationContext, let repo = self?.knowledgeGraphRepository {
