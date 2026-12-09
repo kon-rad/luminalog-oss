@@ -149,7 +149,7 @@ struct AIModelSettingsView: View {
         if !model.preference.modelID.isEmpty && !model.veniceModels.contains(where: { $0.id == model.preference.modelID }) {
             choices.append((model.preference.modelID, model.preference.modelID))
         }
-        choices += model.veniceModels.map { ($0.name, $0.id) }
+        choices += model.veniceModels.filter { !["gemini-4-neon", "gemini-3-5-flash-lite"].contains($0.id) }.map { ($0.name, $0.id) }
         return choices
     }
 

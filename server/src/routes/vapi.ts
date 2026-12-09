@@ -7,6 +7,7 @@ import { PROMPTS } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
 import { hostedConversationSnapshot } from '../services/hostedConversation'
 import { config } from '../config'
+import { usageContext } from '../services/usageLog'
 import { createSession, getSession, evictSession, evictByChatId } from '../services/voiceCallSessions'
 import { decryptField } from '../crypto/fieldCipher'
 import { searchChunks } from '../services/ragStore'
@@ -536,7 +537,7 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
     const llmStart = Date.now()
     let aiRes: Awaited<ReturnType<typeof chatCompletion>>
     try {
-      aiRes = await chatCompletion(messages, {
+      aiRes = await usageContext.run({ uid: session.uid, route: '/v1/vapi/llm' }, () => chatCompletion(messages, {
         stream: true,
         provider,
         retry: {
@@ -544,7 +545,7 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
           timeoutMs: VOICE_FETCH_TIMEOUT_MS,
           baseBackoffMs: VOICE_FETCH_BACKOFF_MS,
         },
-      })
+      }))
     } catch (err) {
       console.error(
         `[vapi/llm] turn FAILED provider=${provider.name} model=${provider.chatModel} ` +

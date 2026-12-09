@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import admin from 'firebase-admin'
 import { config } from '../config'
+import { usageContext } from '../services/usageLog'
 
 const serviceAccount = JSON.parse(config.FIREBASE_SERVICE_ACCOUNT_JSON)
 
@@ -29,7 +30,7 @@ export async function firebaseAuth(
     // The full decoded token, so a route that needs verified profile claims
     // (name, picture) can attribute content without trusting the request body.
     ;(req as any).token = decoded
-    next()
+    usageContext.run({ uid: decoded.uid, route: req.baseUrl + req.path }, next)
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' })
   }

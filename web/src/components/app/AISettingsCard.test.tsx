@@ -16,7 +16,7 @@ it('offers one managed model choice and saves only after the selection changes',
   expect(screen.getByText(/Current · Argo Managed · Gemini 3.5 Flash/)).toBeTruthy()
   expect(screen.queryByText(/Venice|API key|Load models|consent/i)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
-  const choice = veniceModelOptions().find(option => option.id !== 'gemini-3-5-flash' && option.privacy === 'anonymized')!
+  const choice = veniceModelOptions().find(option => !['gemini-3-5-flash', 'gemini-4-neon', 'gemini-3-5-flash-lite'].includes(option.id) && option.privacy === 'anonymized')!
   fireEvent.click(screen.getByRole('button', { name: choice.name }))
   expect(save.disabled).toBe(false)
   expect(getAISettings('alice').model).toBe('')
@@ -38,9 +38,9 @@ it('uses managed routing for a previously saved personal provider', () => {
   saveAISettings('alice', { provider: 'venice', model: 'gemini-4-neon', baseURL: '' })
   setAIAccount(null)
   render(<AccountAISettings uid="alice" />)
-  expect(getAISettings('alice')).toEqual({ provider: 'default', model: 'gemini-4-neon', baseURL: '' })
-  expect(aiRequestHeaders('/api/ai/chat', 'alice')).toEqual({ 'X-Argo-AI-Model': 'gemini-4-neon' })
+  expect(getAISettings('alice')).toEqual({ provider: 'default', model: 'gemini-3-5-flash', baseURL: '' })
+  expect(aiRequestHeaders('/api/ai/chat', 'alice')).toEqual({ 'X-Argo-AI-Model': 'gemini-3-5-flash' })
   expect(screen.queryByText(/API key|Venice/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Model ·/ }))
-  expect(screen.getByRole('button', { name: /^Gemini 4 Neon/ }).querySelector('[aria-label="Selected"]')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Gemini 3.5 Flash \(recommended\)/ }).querySelector('[aria-label="Selected"]')).toBeTruthy()
 })

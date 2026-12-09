@@ -3,6 +3,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 vi.mock('./index', () => ({ generateEntryMap: vi.fn() }))
 
 import { generateEntryMap } from './index'
+import { aiSelection } from '../aiSelection'
+import { usageContext } from '../usageLog'
 import {
   startMapJob, getMapJob, reapJobs, resetJobsForTests,
   RESULT_TTL_MS, PENDING_TIMEOUT_MS, MAX_CONCURRENT,
@@ -70,6 +72,21 @@ describe('startMapJob', () => {
     const theirs = startMapJob('u2', 'Some words.')
 
     expect(theirs).not.toBe(mine)
+  })
+
+  it('retains the queued request model and user across another job completion', async () => {
+    const gates = Array.from({ length: MAX_CONCURRENT + 1 }, () => deferred<typeof MAP>())
+    const seen: Array<[string | undefined, string | undefined]> = []
+    vi.mocked(generateEntryMap).mockImplementation(() => {
+      seen.push([aiSelection.getStore()?.model, usageContext.getStore()?.uid])
+      return gates[seen.length - 1].promise as any
+    })
+    for (let i = 0; i <= MAX_CONCURRENT; i++) {
+      aiSelection.run({ model: `model-${i}` }, () => usageContext.run({ uid: `user-${i}`, route: '/v1/ai/entry-map' }, () => startMapJob(`user-${i}`, `entry ${i}`)))
+    }
+    gates[0].resolve(MAP)
+    await vi.waitFor(() => expect(seen).toHaveLength(MAX_CONCURRENT + 1))
+    expect(seen[MAX_CONCURRENT]).toEqual([`model-${MAX_CONCURRENT}`, `user-${MAX_CONCURRENT}`])
   })
 
   it('queues past the concurrency cap and drains as jobs finish', async () => {

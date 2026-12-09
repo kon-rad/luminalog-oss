@@ -11,7 +11,7 @@ function activeSettings(saved: AISettings): AISettings {
   // currently route every account through the managed, curated model list.
   return {
     provider: 'default',
-    model: (saved.provider === 'default' || saved.provider === 'venice') && anonymizedModels.has(saved.model) ? saved.model : '',
+    model: (saved.provider === 'default' || saved.provider === 'venice') && anonymizedModels.has(saved.model) ? (['gemini-4-neon', 'gemini-3-5-flash-lite'].includes(saved.model) ? 'gemini-3-5-flash' : saved.model) : '',
     baseURL: '',
   }
 }

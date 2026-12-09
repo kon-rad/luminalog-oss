@@ -56,7 +56,7 @@ export function AccountAISettings({ uid }: { uid: string }) {
           style={{ background: dirty ? 'var(--accent)' : 'var(--surfaceAlt)', color: dirty ? 'var(--surface)' : 'var(--text2)' }}>Save</button>
       </div>
       {openChoice && <ChoiceSheet title="Model" selected={model === 'gemini-3-5-flash' ? '' : model}
-        choices={[{ value: '', label: 'Gemini 3.5 Flash (recommended)' }, ...options.filter(option => option.id !== 'gemini-3-5-flash').map(option => ({ value: option.id, label: option.name }))]}
+        choices={[{ value: '', label: 'Gemini 3.5 Flash (recommended)' }, ...options.filter(option => !['gemini-3-5-flash', 'gemini-4-neon', 'gemini-3-5-flash-lite'].includes(option.id)).map(option => ({ value: option.id, label: option.name }))]}
         onClose={() => setOpenChoice(false)} onSelect={value => { setModel(value); setStatus('') }} />}
     </section>
   )

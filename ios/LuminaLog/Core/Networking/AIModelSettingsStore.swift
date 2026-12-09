@@ -134,6 +134,7 @@ final class AIModelSettingsStore {
             value.modelID = preserveModel ? selectedModel : ""
             value.baseURL = ""
         }
+        if managedOnly && ["gemini-4-neon", "gemini-3-5-flash-lite"].contains(value.modelID) { value.modelID = "gemini-3-5-flash" }
         if managedOnly && !value.modelID.isEmpty && !VeniceModelCatalog.bundled.models.contains(where: {
             $0.id == value.modelID && $0.privacy == "anonymized" && !$0.name.localizedCaseInsensitiveContains("venice")
         }) { value.modelID = "" }
