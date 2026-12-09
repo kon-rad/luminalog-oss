@@ -103,16 +103,24 @@ struct PersonaDetailView: View {
                 }
             }
         }
-        .task(id: services.auth.currentUserId) {
-            history = []
-            historyLoaded = false
-            guard let uid = services.auth.currentUserId else { historyLoaded = true; return }
-            for await chats in services.chats.personaChats() {
-                guard !Task.isCancelled, services.auth.currentUserId == uid else { history = []; return }
-                history = PersonaDetailViewModel.history(chats, personaID: persona.id, userID: uid)
-                historyLoaded = true
+        .task {
+            var historyTask: Task<Void, Never>?
+            defer { historyTask?.cancel() }
+            for await uid in services.auth.authStateStream() {
+                guard !Task.isCancelled else { return }
+                historyTask?.cancel()
+                history = []
+                historyLoaded = false
+                guard let uid else { historyLoaded = true; continue }
+                historyTask = Task { @MainActor in
+                    for await chats in services.chats.personaChats() {
+                        guard !Task.isCancelled, services.auth.currentUserId == uid else { return }
+                        history = PersonaDetailViewModel.history(chats, personaID: persona.id, userID: uid)
+                        historyLoaded = true
+                    }
+                    if !Task.isCancelled, services.auth.currentUserId == uid { historyLoaded = true }
+                }
             }
-            if !Task.isCancelled { historyLoaded = true }
         }
         .alert("Confirm you are 18 or older", isPresented: $showAgeConfirmation) {
             Button("I am 18 or older") { confirmAge() }
