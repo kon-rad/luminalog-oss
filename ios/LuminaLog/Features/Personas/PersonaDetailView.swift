@@ -159,7 +159,7 @@ struct PersonaDetailView: View {
                                 Text(chat.kind == .voice ? "Call" : "Chat")
                                     .font(.uiBody.weight(.semibold))
                                     .foregroundStyle(Color.textPrimary)
-                                Text(chat.lastMessageAt, style: .date)
+                                Text(chat.lastMessageAt, format: .dateTime.year().month().day().hour().minute())
                                     .font(.captionText)
                                     .foregroundStyle(Color.textSecondary)
                             }
