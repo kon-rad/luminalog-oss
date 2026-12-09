@@ -11,11 +11,11 @@ final class PersonasViewModelTests: XCTestCase {
         return (vm, svc)
     }
 
-    func testChipsStartWithFavoritesThenSevenCategories() async {
+    func testChipsStartWithAllAndFavoritesThenSevenCategories() async {
         let (vm, _) = await makeModel()
-        XCTAssertEqual(vm.chips.first, "Favorites")
-        XCTAssertEqual(Array(vm.chips.dropFirst()), PersonaConfig.categories)
-        XCTAssertEqual(vm.chips.count, 8)
+        XCTAssertEqual(Array(vm.chips.prefix(2)), ["All", "Favorites"])
+        XCTAssertEqual(Array(vm.chips.dropFirst(2)), PersonaConfig.categories)
+        XCTAssertEqual(vm.chips.count, 9)
     }
 
     func testShortCategoryLabelsPreserveFilteringKeys() {
@@ -56,10 +56,18 @@ final class PersonasViewModelTests: XCTestCase {
         XCTAssertEqual(vm.filtered.map(\.id), ["marcus-aurelius"])
     }
 
-    func testLoadFallsBackToFirstCategoryWithoutFavorites() async {
+    func testDefaultShowsAllPersonasWithOrWithoutFavorites() async {
+        let (withFavorites, _) = await makeModel()
+        XCTAssertEqual(withFavorites.selectedChip, PersonasViewModel.allChip)
+        XCTAssertEqual(Set(withFavorites.filtered.map(\.id)), Set(PersonaFixtures.all.map(\.id)))
         let plain = PersonaFixtures.all.map { var p = $0; p.isFavorite = false; return p }
-        let (vm, _) = await makeModel(plain)
-        XCTAssertEqual(vm.selectedChip, PersonaConfig.categories[0])
+        let (withoutFavorites, _) = await makeModel(plain)
+        XCTAssertEqual(withoutFavorites.selectedChip, PersonasViewModel.allChip)
+        XCTAssertEqual(withoutFavorites.filtered.count, plain.count)
+        withoutFavorites.selectedChip = PersonasViewModel.favoritesChip
+        await withoutFavorites.load()
+        XCTAssertTrue(withoutFavorites.filtered.isEmpty)
+        XCTAssertEqual(withoutFavorites.selectedChip, PersonasViewModel.favoritesChip)
     }
 
     func testSearchMatchesNameAndTaglineWithinChip() async {

@@ -7,11 +7,12 @@ final class PersonasViewModel: ObservableObject {
         case new = "New", alphabetical = "A-Z", rating = "Rating", chats = "Chats"
     }
 
-    /// Name of the first chip. Shows starred personas only.
+    static let allChip = "All"
+    /// Shows starred personas only.
     static let favoritesChip = "Favorites"
 
     @Published private(set) var personas: [Persona] = []
-    @Published var selectedChip: String = PersonasViewModel.favoritesChip
+    @Published var selectedChip: String = PersonasViewModel.allChip
     @Published var searchText = ""
     @Published var sort: Sort = .new
     @Published private(set) var isLoading = false
@@ -20,17 +21,18 @@ final class PersonasViewModel: ObservableObject {
 
     private let service: PersonaService
 
-    init(service: PersonaService, initialChip: String = PersonasViewModel.favoritesChip) {
+    init(service: PersonaService, initialChip: String = PersonasViewModel.allChip) {
         self.service = service
         self.selectedChip = initialChip
     }
 
-    var chips: [String] { [Self.favoritesChip] + PersonaConfig.categories }
+    var chips: [String] { [Self.allChip, Self.favoritesChip] + PersonaConfig.categories }
 
     var filtered: [Persona] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return personas
             .filter { persona in
+                if selectedChip == Self.allChip { return true }
                 if selectedChip == Self.favoritesChip { return persona.isFavorite }
                 return persona.category == selectedChip
             }
@@ -66,10 +68,6 @@ final class PersonasViewModel: ObservableObject {
         defer { isLoading = false }
         do {
             personas = try await service.list()
-            // With no stars yet, open on the first category rather than an empty Favorites tab.
-            if selectedChip == Self.favoritesChip, !hasAnyFavorite, let first = PersonaConfig.categories.first {
-                selectedChip = first
-            }
         } catch {
             errorMessage = "Couldn't load personas. Check your connection and try again."
         }
