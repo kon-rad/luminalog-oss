@@ -204,24 +204,6 @@ service cloud.firestore {
     function graphOpaqueUUID(value) {
       return value is string && value.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
     }
-    function graphSourceRegistryExistsAfter(uid, registryId) {
-      return existsAfter(/databases/$(database)/documents/userFacts/$(uid)/graphSourceRegistry/$(registryId));
-    }
-    function graphSourceRegistryAfter(uid, registryId) {
-      return getAfter(/databases/$(database)/documents/userFacts/$(uid)/graphSourceRegistry/$(registryId)).data;
-    }
-    function graphRegistryMatchesCreate(reg, incarnation) {
-      return reg.incarnation == incarnation && reg.generation == 1 && reg.deleted == false;
-    }
-    function graphRegistryMatchesUpdate(reg, incarnation, generation) {
-      return reg.incarnation == incarnation && reg.generation == generation && reg.deleted == false;
-    }
-    function graphRegistryMatchesDeleteExact(reg, incarnation, generation) {
-      return reg.incarnation == incarnation && reg.generation == generation && reg.deleted == true;
-    }
-    function graphRegistryMatchesDeleteAtLeast(reg, incarnation, minGeneration) {
-      return reg.incarnation == incarnation && reg.generation is int && reg.generation >= minGeneration && reg.deleted == true;
-    }
     match /userFacts/{uid}/graphSourceRegistry/{registryId} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow delete: if false;
