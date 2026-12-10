@@ -134,6 +134,28 @@ describe('request provider contract', () => {
 })
 
 describe('mounted settings routes and streaming isolation', () => {
+  it('uses the managed Venice default for an older model-only client, including selected voice', async () => {
+    const previousProvider = config.AI_PROVIDER
+    const previousModel = (config as any).VENICE_CHAT_MODEL
+    config.AI_PROVIDER = 'venice'
+    ;(config as any).VENICE_CHAT_MODEL = 'deepseek-v4-1-flash-uncensored'
+    try {
+      const upstream = vi.fn(async (_url: string, _init: RequestInit) => new Response('data: [DONE]\n\n'))
+      vi.stubGlobal('fetch', upstream)
+      const app = express().use(express.json()).use('/v1/ai', aiSettingsRouter).use('/v1/ai/voice-turn', voiceTurnRouter)
+      const base = await serve(app)
+      const response = await realFetch(`${base}/v1/ai/voice-turn/selected`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer user', 'Content-Type': 'application/json', 'X-Argo-AI-Model': 'abliteration-abliterated-model-large-flash' },
+        body: JSON.stringify({ chatId: 'chat', isOpening: true, useConversationModel: true }),
+      })
+      expect(response.status).toBe(200)
+      expect(JSON.parse(String(upstream.mock.calls[0][1].body)).model).toBe('deepseek-v4-1-flash-uncensored')
+    } finally {
+      config.AI_PROVIDER = previousProvider
+      ;(config as any).VENICE_CHAT_MODEL = previousModel
+    }
+  })
   it('requires authentication and consent before model discovery, without requiring a model', async () => {
     const upstream = vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'one' }] })))
     vi.stubGlobal('fetch', upstream)
