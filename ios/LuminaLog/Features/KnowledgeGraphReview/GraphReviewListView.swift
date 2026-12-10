@@ -153,8 +153,11 @@ struct GraphReviewListView: View {
                         }.frame(minHeight: 44)
                     }
                 }
-            }.padding(.bottom, AppTabBar.scrollBottomPadding)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Review suggestions")
         .task {
             guard !Task.isCancelled else { return }
