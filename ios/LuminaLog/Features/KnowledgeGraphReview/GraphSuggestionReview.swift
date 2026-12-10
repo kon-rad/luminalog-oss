@@ -313,6 +313,7 @@ struct GraphSuggestionReviewView: View {
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Review suggestions")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.reload() }
@@ -409,6 +410,7 @@ struct GraphSuggestionReviewView: View {
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Review suggestion")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { selection = nil } } }

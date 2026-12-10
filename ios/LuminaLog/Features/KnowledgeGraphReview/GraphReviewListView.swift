@@ -158,6 +158,7 @@ struct GraphReviewListView: View {
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Review suggestions")
         .task {
             guard !Task.isCancelled else { return }
