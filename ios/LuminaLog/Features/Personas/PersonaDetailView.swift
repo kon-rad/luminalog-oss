@@ -61,17 +61,19 @@ struct PersonaDetailView: View {
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
 
-                Text(persona.description)
+                Text(viewModel.displayDescription)
                     .font(.journalBody)
                     .foregroundStyle(Color.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Label(viewModel.disclaimer, systemImage: "info.circle")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Spacing.m)
-                    .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentTint))
+                if let disclaimer = viewModel.disclaimer {
+                    Label(disclaimer, systemImage: "info.circle")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Spacing.m)
+                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentTint))
+                }
 
                 HStack(spacing: Spacing.s) {
                     Image(systemName: "waveform").foregroundStyle(Color.tintVoice)

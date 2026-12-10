@@ -141,7 +141,11 @@ final class PersonaDetailViewModelTests: XCTestCase {
         let real = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
         XCTAssertEqual(real.disclaimer, "AI simulation inspired by Marie Curie, not the real person.")
         let fiction = PersonaDetailViewModel(persona: PersonaFixtures.sherlock, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
-        XCTAssertEqual(fiction.disclaimer, "Fictional AI character.")
+        XCTAssertNil(fiction.disclaimer)
+        var companion = PersonaFixtures.sherlock
+        companion.description = "Hello. A fictional AI companion character from the WenGF app."
+        let vm = PersonaDetailViewModel(persona: companion, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        XCTAssertEqual(vm.displayDescription, "Hello.")
     }
 
     func testAgeGateRequiresOneTimeConfirmation() {
