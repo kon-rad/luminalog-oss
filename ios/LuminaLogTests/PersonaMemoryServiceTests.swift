@@ -19,6 +19,9 @@ private final class PersonaTestSecrets: SecretStore {
         records[key, default: []].removeAll { $0.id == memory.id }
         records[key, default: []].append(memory)
     }
+    func saveExtracted(_ memory: PersonaMemory, sourceChatID: String, accountID: String, personaID: String) async throws {
+        try await save(memory, accountID: accountID, personaID: personaID)
+    }
     func delete(memoryID: String, accountID: String, personaID: String) async throws { records[scope(accountID, personaID), default: []].removeAll { $0.id == memoryID } }
     func progress(accountID: String, personaID: String) async throws -> [String: Int64] { checkpoints[scope(accountID, personaID)] ?? [:] }
     func saveProgress(_ progress: [String: Int64], accountID: String, personaID: String) async throws { checkpoints[scope(accountID, personaID)] = progress }

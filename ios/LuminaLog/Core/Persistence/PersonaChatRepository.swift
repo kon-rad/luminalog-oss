@@ -130,7 +130,10 @@ final class PersonaChatRepository: ChatRepository {
 
     func deleteChat(id: String) async throws {
         let chat = try await cachedChat(id: id)
-        if chat.persona != nil { try await beforePersonaDelete?(chat) }
+        if chat.persona != nil {
+            if let firestore = persona as? FirestoreChatRepository { try await firestore.markPersonaMemoryDeleting(chatID: id) }
+            try await beforePersonaDelete?(chat)
+        }
         try await repository(for: id).deleteChat(id: id)
         personaIDs.remove(id)
     }

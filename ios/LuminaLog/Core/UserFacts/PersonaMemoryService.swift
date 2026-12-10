@@ -38,7 +38,7 @@ final class PersonaMemoryService {
         let existing = try await store.all(accountID: chat.userId, personaID: persona.personaId)
         try validate()
         let batch = UserFactPlanner.singleEpisodeBatch(episode: episode, facts: [], now: Date(), timeZone: .current)
-        let current = existing.filter { !$0.isDeleted }
+        let current = existing.filter { !$0.isDeleted && !$0.isInvalidated }
         let known = current.enumerated().map { index, memory in
             KnownFactInput(ref: "f\(index + 1)", category: memory.category, subject: memory.subject,
                            statement: memory.statement, since: nil, userAuthored: memory.userAuthored)
@@ -66,7 +66,7 @@ final class PersonaMemoryService {
                 memory.category = category.rawValue
                 memory.importance = min(10, max(1, operation.importance ?? 5))
                 memory.subject = operation.subject ?? ""
-                try await store.save(memory, accountID: chat.userId, personaID: persona.personaId)
+                try await store.saveExtracted(memory, sourceChatID: chat.id, accountID: chat.userId, personaID: persona.personaId)
             } else if let ref = operation.ref, ref.hasPrefix("f"), let index = Int(ref.dropFirst()),
                       index > 0, index <= current.count {
                 var memory = current[index - 1]
@@ -74,16 +74,17 @@ final class PersonaMemoryService {
                 if !sources.contains(chat.id) { sources.append(chat.id) }
                 memory.sourceChatIDs = sources
                 if operation.op == "confirm" {
-                    try await store.save(memory, accountID: chat.userId, personaID: persona.personaId)
+                    try await store.saveExtracted(memory, sourceChatID: chat.id, accountID: chat.userId, personaID: persona.personaId)
                     continue
                 }
                 guard !memory.userAuthored else { continue }
                 if operation.op == "update", let statement = operation.statement?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !statement.isEmpty, statement.count <= 500 {
                     memory.statement = statement
-                    try await store.save(memory, accountID: chat.userId, personaID: persona.personaId)
+                    try await store.saveExtracted(memory, sourceChatID: chat.id, accountID: chat.userId, personaID: persona.personaId)
                 } else if operation.op == "invalidate" {
-                    try await store.delete(memoryID: memory.id, accountID: chat.userId, personaID: persona.personaId)
+                    memory.isInvalidated = true
+                    try await store.saveExtracted(memory, sourceChatID: chat.id, accountID: chat.userId, personaID: persona.personaId)
                 }
             }
         }
@@ -101,20 +102,13 @@ final class PersonaMemoryService {
         while active.contains(key) { try await Task.sleep(nanoseconds: 100_000_000) }
         active.insert(key)
         defer { active.remove(key) }
-        let memories = try await store.all(accountID: chat.userId, personaID: persona.personaId)
-        for var memory in memories {
+        let memories = try await store.allForDeletion(accountID: chat.userId, personaID: persona.personaId)
+        for memory in memories {
             // Keep rejected memories as encrypted tombstones, as the journal memory flow does.
             if memory.isDeleted { continue }
             let sources = memory.sourceChatIDs ?? [memory.sourceChatID]
             guard sources.contains(chat.id) else { continue }
-            let remaining = sources.filter { $0 != chat.id }
-            if let first = remaining.first {
-                memory.sourceChatID = first
-                memory.sourceChatIDs = remaining
-                try await store.save(memory, accountID: chat.userId, personaID: persona.personaId)
-            } else {
-                try await store.delete(memoryID: memory.id, accountID: chat.userId, personaID: persona.personaId)
-            }
+            try await store.removeSource(from: memory, chatID: chat.id, accountID: chat.userId, personaID: persona.personaId)
         }
         var progress = try await store.progress(accountID: chat.userId, personaID: persona.personaId)
         progress.removeValue(forKey: chat.id)
@@ -135,7 +129,7 @@ final class PersonaMemoryService {
     }
 
     func memories(accountID: String, personaID: String) async throws -> [PersonaMemory] {
-        try await store.all(accountID: accountID, personaID: personaID).filter { !$0.isDeleted }.sorted { $0.createdAt > $1.createdAt }
+        try await store.all(accountID: accountID, personaID: personaID).filter { !$0.isDeleted && !$0.isInvalidated }.sorted { $0.createdAt > $1.createdAt }
     }
 
     func save(memory: PersonaMemory, accountID: String, personaID: String) async throws {
@@ -145,7 +139,7 @@ final class PersonaMemoryService {
         defer { active.remove(key) }
         var edited = memory
         edited.userAuthored = true
-        try await store.save(edited, accountID: accountID, personaID: personaID)
+        try await store.saveExtracted(edited, sourceChatID: edited.sourceChatID, accountID: accountID, personaID: personaID)
     }
 
     func delete(memory: PersonaMemory, accountID: String, personaID: String) async throws {
@@ -156,14 +150,14 @@ final class PersonaMemoryService {
         var deleted = memory
         deleted.isDeleted = true
         deleted.userAuthored = true
-        try await store.save(deleted, accountID: accountID, personaID: personaID)
+        try await store.saveExtracted(deleted, sourceChatID: deleted.sourceChatID, accountID: accountID, personaID: personaID)
     }
 
     func context(accountID: String, personaID: String, query: String? = nil) async throws -> String? {
         guard consent(), sharingEnabled(accountID, personaID), auth.currentUserId == accountID else { return nil }
         let memories = try await store.all(accountID: accountID, personaID: personaID)
         let terms = Set(EntryRetriever.tokenize(query ?? ""))
-        let ranked = memories.filter { !$0.isDeleted }.sorted { a, b in
+        let ranked = memories.filter { !$0.isDeleted && !$0.isInvalidated }.sorted { a, b in
             let aMatches = terms.intersection(EntryRetriever.tokenize(a.subject + " " + a.statement)).count
             let bMatches = terms.intersection(EntryRetriever.tokenize(b.subject + " " + b.statement)).count
             if aMatches != bMatches { return aMatches > bMatches }

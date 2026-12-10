@@ -347,6 +347,14 @@ final class FirestoreChatRepository: ChatRepository {
         return chat
     }
 
+    /// Fence new persona-memory writes before the source is removed.
+    func markPersonaMemoryDeleting(chatID: String) async throws {
+        guard isPersonaCollection, let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        _ = try cipher(for: uid)
+        try await chatsRef.document(chatID).updateData(["personaMemoryDeleting": true])
+        guard auth.currentUserId == uid else { throw LocalConversationError.unavailable }
+    }
+
     func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let cipher = try cipher(for: uid)
