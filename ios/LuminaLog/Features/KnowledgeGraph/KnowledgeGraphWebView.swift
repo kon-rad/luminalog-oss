@@ -21,6 +21,16 @@ struct KnowledgeGraphWebView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.isScrollEnabled = false
+        view.scrollView.bounces = false
+        view.allowsBackForwardNavigationGestures = false
+        // Any touch inside the viewer belongs to the graph: suspend the
+        // navigation swipe-back gesture until the touch ends.
+        let touch = UILongPressGestureRecognizer(target: context.coordinator,
+                                                 action: #selector(Coordinator.touchChanged(_:)))
+        touch.minimumPressDuration = 0
+        touch.cancelsTouchesInView = false
+        touch.delegate = context.coordinator
+        view.addGestureRecognizer(touch)
         if let url = Bundle.main.url(forResource: "knowledge-graph", withExtension: "html") {
             context.coordinator.allowedURL = url.standardizedFileURL
             view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
@@ -45,6 +55,7 @@ struct KnowledgeGraphWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.setSwipeBack(enabled: true, from: view)
         view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "graphSelect")
         view.navigationDelegate = nil
@@ -52,7 +63,7 @@ struct KnowledgeGraphWebView: UIViewRepresentable {
         view.loadHTMLString("", baseURL: nil)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
         var allowedURL: URL?
         var pending: KnowledgeGraphSnapshot?
         var reduceMotion = false
@@ -63,6 +74,29 @@ struct KnowledgeGraphWebView: UIViewRepresentable {
         var isLoaded: Bool { loaded }
         private var rendered: KnowledgeGraphSnapshot?
         private var renderedReduceMotion = false
+
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        @objc func touchChanged(_ g: UILongPressGestureRecognizer) {
+            guard let view = g.view else { return }
+            switch g.state {
+            case .began: setSwipeBack(enabled: false, from: view)
+            case .ended, .cancelled, .failed: setSwipeBack(enabled: true, from: view)
+            default: break
+            }
+        }
+
+        func setSwipeBack(enabled: Bool, from view: UIView) {
+            var responder: UIResponder? = view
+            while let next = responder?.next {
+                if let controller = next as? UIViewController {
+                    controller.navigationController?.interactivePopGestureRecognizer?.isEnabled = enabled
+                    return
+                }
+                responder = next
+            }
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
