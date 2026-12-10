@@ -436,6 +436,13 @@ final class WalletSignInFlow {
         return try await authClient.link(message: message, signature: signature)
     }
 
+    /// Signs a fresh challenge and requests a proof bound to the signed-in UID.
+    func deletionProof() async throws -> String {
+        let address = try await connectedAddress()
+        let (message, signature) = try await signSIWEMessage(address: address)
+        return try await authClient.deletionProof(message: message, signature: signature)
+    }
+
     private func connectedAddress() async throws -> String {
         if let address = wallet.connectedAddress { return address }
         try await wallet.connect()

@@ -115,12 +115,12 @@ protocol AuthService: AnyObject {
     /// Legacy entry point; live deletion is a server-owned account deletion job.
     func deleteAccount() async throws
     var accountDeletionRequiresPassword: Bool { get }
-    func reauthenticateForAccountDeletion(password: String?) async throws
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String?
 }
 
 extension AuthService {
     var accountDeletionRequiresPassword: Bool { false }
-    func reauthenticateForAccountDeletion(password: String?) async throws {
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String? {
         throw AuthServiceError.notImplemented("Account reauthentication")
     }
 }

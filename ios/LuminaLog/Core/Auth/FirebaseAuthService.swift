@@ -191,7 +191,7 @@ final class FirebaseAuthService: AuthService {
         Auth.auth().currentUser?.providerData.contains { $0.providerID == "password" } == true
     }
 
-    func reauthenticateForAccountDeletion(password: String?) async throws {
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String? {
         guard let user = Auth.auth().currentUser else { throw AuthServiceError.notSignedIn }
         let uid = user.uid
         let providers = Set(user.providerData.map(\.providerID))
@@ -219,6 +219,10 @@ final class FirebaseAuthService: AuthService {
             catch let error as NSError where error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue { throw AuthServiceError.cancelled }
             guard let token = result.user.idToken?.tokenString else { throw AuthServiceError.invalidCredential }
             credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
+        } else if providers.isEmpty {
+            let proof = try await walletFlow.deletionProof()
+            guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
+            return proof
         } else {
             throw AuthServiceError.notImplemented("Reauthentication for this sign-in method")
         }
@@ -226,6 +230,7 @@ final class FirebaseAuthService: AuthService {
         catch { throw Self.mapEmailError(error) }
         guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
         _ = try await user.getIDToken(forcingRefresh: true)
+        return nil
     }
 
     func deleteAccount() async throws {

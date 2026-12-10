@@ -1,5 +1,8 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
+vi.mock('../middleware/firebaseAuth', () => ({ db: {} }))
+vi.mock('./accountOperationLease', () => ({ withAccountOperation: (_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work() }))
+
 const col = {
   get: vi.fn(async () => ({ ids: [] as string[], metadatas: [] as any[] })),
   add: vi.fn(async () => {}),

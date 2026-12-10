@@ -1,6 +1,8 @@
 import { Collection } from 'chromadb'
 import { getJournalsCollection, resetJournalsCollection } from '../db/chroma'
 import { embed } from './aiClient'
+import { db } from '../middleware/firebaseAuth'
+import { withAccountOperation } from './accountOperationLease'
 
 /** True for errors indicating our cached collection handle is stale — e.g. the
  *  collection was deleted + recreated (a new UUID) out from under us, so Chroma
@@ -84,31 +86,33 @@ export async function deleteEntryChunks(userId: string, entryId: string): Promis
  * clean replace. Returns the number of chunks indexed.
  */
 export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
-  if (p.chunks.length === 0) {
-    await deleteEntryChunks(p.userId, p.entryId)
-    return 0
-  }
-  // Embed ONCE (expensive) outside the collection retry.
-  const embeddings = await embed(p.chunks)
-  const ids = p.chunks.map((_, i) => chunkId(p.userId, p.entryId, i))
-  const metadatas = p.chunks.map((_, i) => ({
-    userId: p.userId,
-    entryId: p.entryId,
-    chunkIndex: i,
-    chunkerVersion: CHUNKER_VERSION,
-    type: p.type,
-    dayIndex: p.dayIndex,
-    wordCount: p.wordCount,
-  }))
-  // Purge old chunks + add new ones as one unit, so a stale-collection reset
-  // retries both together (a clean replace).
-  await withJournalsCollection(async col => {
-    await col.delete({
-      where: { $and: [{ userId: { $eq: p.userId } }, { entryId: { $eq: p.entryId } }] },
+  return withAccountOperation(db, p.userId, 'rag_index', async () => {
+    if (p.chunks.length === 0) {
+      await deleteEntryChunks(p.userId, p.entryId)
+      return 0
+    }
+    // Embed ONCE (expensive) outside the collection retry.
+    const embeddings = await embed(p.chunks)
+    const ids = p.chunks.map((_, i) => chunkId(p.userId, p.entryId, i))
+    const metadatas = p.chunks.map((_, i) => ({
+      userId: p.userId,
+      entryId: p.entryId,
+      chunkIndex: i,
+      chunkerVersion: CHUNKER_VERSION,
+      type: p.type,
+      dayIndex: p.dayIndex,
+      wordCount: p.wordCount,
+    }))
+    // Purge old chunks + add new ones as one unit, so a stale-collection reset
+    // retries both together (a clean replace).
+    await withJournalsCollection(async col => {
+      await col.delete({
+        where: { $and: [{ userId: { $eq: p.userId } }, { entryId: { $eq: p.entryId } }] },
+      })
+      await col.add({ ids, embeddings, metadatas })
     })
-    await col.add({ ids, embeddings, metadatas })
+    return p.chunks.length
   })
-  return p.chunks.length
 }
 
 /**

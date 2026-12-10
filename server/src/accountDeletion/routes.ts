@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express'
+import { createHash, randomBytes } from 'node:crypto'
 import type { DeletionStore } from './job'
 
 type Identity = { uid: string; auth_time?: number }
@@ -6,7 +7,7 @@ type TokenVerifier = (token: string) => Promise<Identity>
 const RECENT_AUTH_SECONDS = 5 * 60
 
 /** Factory only: do not mount until every deletion adapter and worker is verified. */
-export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVerifier, now: () => number = Date.now): Router {
+export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVerifier, now: () => number = Date.now, consumeProof: (uid: string, proof: unknown) => boolean = () => false): Router {
   const router = Router()
   async function identity(req: Request, res: Response): Promise<Identity | null> {
     const authorization = req.headers.authorization
@@ -18,21 +19,35 @@ export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVer
     const user = await identity(req, res)
     if (!user) return
     const age = Math.floor(now() / 1000) - (user.auth_time ?? 0)
-    if (!Number.isFinite(age) || age < 0 || age > RECENT_AUTH_SECONDS || !user.auth_time) {
+    const recent = Number.isFinite(age) && age >= 0 && age <= RECENT_AUTH_SECONDS && Boolean(user.auth_time)
+    if (!recent && !consumeProof(user.uid, req.body?.deletionProof)) {
       res.status(401).json({ error: 'Recent authentication required' }); return
     }
     try {
-      const job = await store.start(user.uid, now())
-      res.status(202).json({ status: job.state })
+      const receipt = randomBytes(32).toString('base64url')
+      const receiptHash = createHash('sha256').update(receipt).digest('hex')
+      const job = await store.start(user.uid, now(), receiptHash)
+      res.set('Cache-Control', 'no-store').status(202).json({ status: job.state, receipt })
     } catch { res.status(503).json({ error: 'Unable to start deletion' }) }
   })
   router.get('/', async (req, res) => {
+    const receipt = req.get('X-Deletion-Receipt')
+    if (receipt !== undefined) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(receipt)) { res.status(404).json({ error: 'Deletion request not found' }); return }
+      try {
+        const hash = createHash('sha256').update(receipt).digest('hex')
+        const job = await store.getByReceipt(hash, now())
+        if (!job) { res.status(404).json({ error: 'Deletion request not found' }); return }
+        res.set('Cache-Control', 'no-store').json({ status: job.state })
+      } catch { res.status(503).json({ error: 'Deletion status unavailable' }) }
+      return
+    }
     const user = await identity(req, res)
     if (!user) return
     try {
       const job = await store.get(user.uid)
       if (!job) { res.status(404).json({ error: 'Deletion request not found' }); return }
-      res.json({ status: job.state })
+      res.set('Cache-Control', 'no-store').json({ status: job.state })
     } catch { res.status(503).json({ error: 'Deletion status unavailable' }) }
   })
   return router

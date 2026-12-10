@@ -19,8 +19,9 @@ export type DeletionJob = {
 
 export interface DeletionStore {
   get(uid: string): Promise<DeletionJob | null>
+  getByReceipt(hash: string, nowMs: number): Promise<DeletionJob | null>
   /** Marker and job must be created atomically. Existing marker cannot be reset. */
-  start(uid: string, nowMs: number): Promise<DeletionJob>
+  start(uid: string, nowMs: number, receiptHash: string): Promise<DeletionJob>
   claim(uid: string, leaseId: string, nowMs: number, leaseMs: number): Promise<DeletionJob | null>
   updateClaimed(uid: string, leaseId: string, changes: Partial<DeletionJob>): Promise<boolean>
 }
@@ -48,7 +49,7 @@ export async function runDeletionStep(
     const last = job.step === deletionSteps.length - 1
     const saved = await store.updateClaimed(uid, leaseId, {
       state: last ? 'completed' : 'pending', step: job.step + 1,
-      nextAttemptMs: nowMs, attempts: 0, lastError: '', leaseId: '', leaseUntilMs: 0,
+      nextAttemptMs: last ? Number.MAX_SAFE_INTEGER : nowMs, attempts: 0, lastError: '', leaseId: '', leaseUntilMs: 0,
     })
     return saved ? (last ? 'completed' : 'advanced') : 'lease_lost'
   } catch {

@@ -1,10 +1,11 @@
 import Foundation
 import OSLog
+import Security
 
-struct AccountDeletionResponse: Decodable { let status: String }
-private struct AccountDeletionRequest: Encodable {}
+struct AccountDeletionResponse: Decodable { let status: String; var receipt: String? = nil }
+private struct AccountDeletionRequest: Encodable { let deletionProof: String? }
 protocol AccountDeletionAPI {
-    func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse
+    func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse
     func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse
 }
 extension AccountDeletionAPI {
@@ -13,10 +14,14 @@ extension AccountDeletionAPI {
     }
 }
 extension ProxyAPIClient: AccountDeletionAPI {
-    func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse {
-        try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
-            try await post(path: "/v1/account/deletion", body: AccountDeletionRequest())
+    func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse {
+        let response: AccountDeletionResponse = try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
+            try await post(path: "/v1/account/deletion", body: AccountDeletionRequest(deletionProof: deletionProof))
         }
+        guard let receipt = response.receipt, !receipt.isEmpty else { throw AccountDeletionReceiptError.missing }
+        do { try await AccountDeletionReceipts.shared.save(receipt, accountID: accountID) }
+        catch { throw AccountDeletionReceiptError.persistence }
+        return response
     }
     func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
         try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
@@ -288,9 +293,9 @@ final class ProfileViewModel: ObservableObject {
         errorMessage = nil
         do {
             let account = auth.currentUserId
-            try await auth.reauthenticateForAccountDeletion(password: password)
+            let deletionProof = try await auth.reauthenticateForAccountDeletion(password: password)
             guard let account, auth.currentUserId == account else { throw AuthServiceError.notSignedIn }
-            let response = try await api.startAccountDeletion(accountID: account)
+            let response = try await api.startAccountDeletion(accountID: account, deletionProof: deletionProof)
             switch response.status {
             case "completed": deletionStatusMessage = "Your account deletion has completed."
             case "failed": errorMessage = "Your deletion request needs attention. Please contact support."
@@ -299,6 +304,8 @@ final class ProfileViewModel: ObservableObject {
                 startDeletionPolling(api: api, accountID: account)
             default: errorMessage = "Your deletion request returned an unexpected status. Please contact support."
             }
+        } catch is AccountDeletionReceiptError {
+            errorMessage = "Your request may have been accepted, but its status could not be saved on this device. Contact support."
         } catch AuthServiceError.cancelled {
             return
         } catch AuthServiceError.notImplemented(_) {
@@ -372,5 +379,90 @@ final class ProfileViewModel: ObservableObject {
     /// Short git commit SHA embedded at build time ("a1b2c3d" or "unknown").
     var gitCommit: String {
         Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"
+    }
+}
+
+
+/// Status-only deletion capabilities. Stored in device-only Keychain; never logged.
+enum AccountDeletionReceiptError: Error { case missing, persistence, corrupt }
+
+@MainActor
+final class AccountDeletionReceipts {
+    static let shared = AccountDeletionReceipts()
+    private let service = "com.konradgnat.luminalog.deletion.receipts"
+    private let account = "pending"
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    func all() throws -> [String: String] {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let data = item as? Data else { throw AccountDeletionReceiptError.persistence }
+        do { return try JSONDecoder().decode([String: String].self, from: data) }
+        catch { throw AccountDeletionReceiptError.corrupt }
+    }
+
+    private func write(_ records: [String: String]) throws {
+        let data = try JSONEncoder().encode(records)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var q = query
+            q[kSecValueData as String] = data
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw AccountDeletionReceiptError.persistence }
+        } else if status != errSecSuccess { throw AccountDeletionReceiptError.persistence }
+    }
+
+    func save(_ receipt: String, accountID: String) throws {
+        var records = try all(); records[accountID] = receipt; try write(records)
+    }
+    func remove(accountID: String, ifMatching receipt: String) throws {
+        var records = try all()
+        guard records[accountID] == receipt else { return }
+        records.removeValue(forKey: accountID); try write(records)
+    }
+}
+
+private final class RejectDeletionRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+/// Runs on app launch/foreground and uses the status-only receipt after sign-out.
+@MainActor
+enum AccountDeletionRecovery {
+    static func check(services: AppServices) async {
+        guard let records = try? AccountDeletionReceipts.shared.all(), !records.isEmpty else { return }
+        guard AppConfig.proxyBaseURL.scheme?.lowercased() == "https" else { return }
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config, delegate: RejectDeletionRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        for (uid, receipt) in records {
+            var request = URLRequest(url: AppConfig.proxyBaseURL.appendingPathComponent("v1/account/deletion"))
+            request.httpMethod = "GET"
+            request.setValue(receipt, forHTTPHeaderField: "X-Deletion-Receipt")
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      try JSONDecoder().decode(AccountDeletionResponse.self, from: data).status == "completed" else { continue }
+                // Only a confirmed completion may erase the account's device keys.
+                try SyncedKeychainStore().removeChecked(for: SyncedKeychainStore.account(forUserId: uid))
+                services.keys.signOut(userId: uid)
+                for draft in services.drafts.all() where draft.ownerUserId == uid { services.drafts.delete(draft.draftId) }
+                guard !services.drafts.all().contains(where: { $0.ownerUserId == uid }) else { continue }
+                try AccountDeletionReceipts.shared.remove(accountID: uid, ifMatching: receipt)
+            } catch {
+                // Keep the receipt for a future retry; never log the capability.
+                continue
+            }
+        }
     }
 }

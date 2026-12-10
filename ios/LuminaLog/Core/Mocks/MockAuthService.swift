@@ -91,8 +91,9 @@ final class MockAuthService: AuthService {
         setUser(nil)
     }
 
-    func reauthenticateForAccountDeletion(password: String?) async throws {
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String? {
         guard currentUserId != nil else { throw AuthServiceError.notSignedIn }
+        return nil
     }
 
     private func setUser(_ uid: String?) {

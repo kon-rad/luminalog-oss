@@ -9,18 +9,30 @@ export class FirestoreDeletionJobStore implements DeletionStore {
     const snap = await this.db.collection('accountDeletionJobs').doc(uid).get()
     return snap.exists ? snap.data() as DeletionJob : null
   }
-  async start(uid: string, nowMs: number): Promise<DeletionJob> {
-    if (!uid || uid.includes('/')) throw new Error('Invalid UID')
+  async getByReceipt(hash: string, nowMs: number): Promise<DeletionJob | null> {
+    if (!/^[a-f0-9]{64}$/.test(hash)) return null
+    const receipt = await this.db.collection('accountDeletionReceipts').doc(hash).get()
+    const data = receipt.data()
+    if (!data || typeof data.uid !== 'string' || typeof data.expiresAtMs !== 'number' || data.expiresAtMs <= nowMs) return null
+    const job = await this.get(data.uid)
+    return job
+  }
+  async start(uid: string, nowMs: number, receiptHash: string): Promise<DeletionJob> {
+    if (!uid || uid.includes('/') || !/^[a-f0-9]{64}$/.test(receiptHash)) throw new Error('Invalid deletion request')
     const marker = this.db.collection('accountDeletionMarkers').doc(uid)
     const ref = this.db.collection('accountDeletionJobs').doc(uid)
+    const receipt = this.db.collection('accountDeletionReceipts').doc(receiptHash)
     return this.db.runTransaction(async tx => {
       const [existing, marked] = await Promise.all([tx.get(ref), tx.get(marker)])
-      if (existing.exists) return existing.data() as DeletionJob
-      // A marker without a job must be handled by an operator, never silently reset.
-      if (marked.exists) throw new Error('Deletion marker already exists without job')
-      const job: DeletionJob = { uid, step: 0, state: 'pending', requestedAtMs: nowMs, nextAttemptMs: nowMs, attempts: 0 }
-      tx.create(marker, { status: 'deleting', requestedAtMs: nowMs })
-      tx.create(ref, job)
+      // A mismatched job/marker is corrupt state. Never accept, recreate, or
+      // silently remove a fence: an operator must reconcile it safely.
+      if (existing.exists !== marked.exists) throw new Error('Deletion marker and job are inconsistent')
+      const old = existing.exists ? existing.data() as DeletionJob : null
+      const job: DeletionJob = old
+        ?? { uid, step: 0, state: 'pending', requestedAtMs: nowMs, nextAttemptMs: nowMs, attempts: 0 }
+      if (!old) tx.create(marker, { status: 'deleting', requestedAtMs: nowMs })
+      tx.set(ref, job)
+      tx.create(receipt, { uid, expiresAtMs: nowMs + 90 * 24 * 60 * 60 * 1000 })
       return job
     })
   }
@@ -31,8 +43,8 @@ export class FirestoreDeletionJobStore implements DeletionStore {
       if (!doc.exists) return null
       const job = doc.data() as DeletionJob
       if (job.state === 'completed' || job.nextAttemptMs > nowMs || (job.leaseUntilMs ?? 0) > nowMs) return null
-      tx.update(ref, { state: 'running', leaseId, leaseUntilMs: nowMs + leaseMs })
-      return { ...job, state: 'running', leaseId, leaseUntilMs: nowMs + leaseMs }
+      tx.update(ref, { state: 'running', leaseId, leaseUntilMs: nowMs + leaseMs, nextAttemptMs: nowMs + leaseMs })
+      return { ...job, state: 'running', leaseId, leaseUntilMs: nowMs + leaseMs, nextAttemptMs: nowMs + leaseMs }
     })
   }
   async updateClaimed(uid: string, leaseId: string, changes: Partial<DeletionJob>): Promise<boolean> {

@@ -3,6 +3,7 @@ import nacl from 'tweetnacl'
 import bs58 from 'bs58'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
+import { issueDeletionProof } from '../services/deletionProof'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Solana (SIWS). Own nonce map, own domain allowlist, own
@@ -243,7 +244,26 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
   }
 }
 
+/** A fresh Solana signature authorizes only deletion of this existing UID. */
+export async function reauthenticateSolanaForDeletionHandler(req: Request, res: Response): Promise<void> {
+  const uid = (req as any).uid as string
+  const { message, signature, address } = req.body as { message?: unknown; signature?: unknown; address?: unknown }
+  const result = await verifySiwsRequest(message, signature, address)
+  if (!result.ok) { res.status(result.status).json({ error: result.error }); return }
+  try {
+    const snap = await db.collection('users').doc(uid).get()
+    const linked = snap.exists ? snap.get('walletAddressSolana') : undefined
+    if (typeof linked !== 'string' || linked !== result.address) {
+      res.status(403).json({ error: 'Wallet does not match this account' }); return
+    }
+    res.json({ deletionProof: issueDeletionProof(uid) })
+  } catch {
+    res.status(503).json({ error: 'Wallet verification unavailable' })
+  }
+}
+
 export const authSolanaRouter = Router()
 authSolanaRouter.get('/siws/nonce', solanaNonceHandler)
 authSolanaRouter.post('/siws/verify', verifySolanaHandler)
 authSolanaRouter.post('/siws/link', firebaseAuth, linkSolanaHandler)
+authSolanaRouter.post('/siws/reauth', firebaseAuth, reauthenticateSolanaForDeletionHandler)

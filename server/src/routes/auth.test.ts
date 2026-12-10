@@ -66,7 +66,7 @@ vi.mock('viem/siwe', () => ({
   parseSiweMessage: (_message: string) => parseResult,
 }))
 
-import { authRouter, nonceHandler, verifyHandler, linkHandler, issueNonce, consumeNonce } from './auth'
+import { authRouter, nonceHandler, verifyHandler, linkHandler, reauthenticateForDeletionHandler, issueNonce, consumeNonce } from './auth'
 
 function mockRes() {
   const res: any = { statusCode: 200 }
@@ -219,6 +219,29 @@ describe('POST /v1/auth/siwe/link (authenticated)', () => {
   })
 })
 
+describe('wallet reauthentication for account deletion', () => {
+  it('issues a one-use proof for the existing authenticated wallet only', async () => {
+    store.set('caller-uid', { walletAddress: FIXED_ADDRESS_LOWER })
+    const nonce = issueNonce()
+    parseResult = { address: FIXED_ADDRESS, nonce, chainId: 1, domain: 'myargoquest.com' }
+    const res = mockRes()
+    await reauthenticateForDeletionHandler({ uid: 'caller-uid', body: { message: 'siwe-message', signature: '0xsig' } } as any, res)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.deletionProof).toMatch(/^[0-9a-f]{64}$/)
+    expect(authMock.createUser).not.toHaveBeenCalled()
+    expect(authMock.createCustomToken).not.toHaveBeenCalled()
+  })
+  it('rejects a different wallet without minting a proof', async () => {
+    store.set('caller-uid', { walletAddress: '0x1111111111111111111111111111111111111111' })
+    const nonce = issueNonce()
+    parseResult = { address: FIXED_ADDRESS, nonce, chainId: 1, domain: 'myargoquest.com' }
+    const res = mockRes()
+    await reauthenticateForDeletionHandler({ uid: 'caller-uid', body: { message: 'siwe-message', signature: '0xsig' } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.deletionProof).toBeUndefined()
+  })
+})
+
 describe('router wiring', () => {
   it('requires firebaseAuth only on /siwe/link', () => {
     const layerFor = (path: string) => (authRouter as any).stack.find((l: any) => l.route?.path === path)
@@ -226,5 +249,6 @@ describe('router wiring', () => {
     expect(namesFor('/siwe/nonce')).toEqual(['nonceHandler'])
     expect(namesFor('/siwe/verify')).toEqual(['verifyHandler'])
     expect(namesFor('/siwe/link')).toEqual(['firebaseAuth', 'linkHandler'])
+    expect(namesFor('/siwe/reauth')).toEqual(['firebaseAuth', 'reauthenticateForDeletionHandler'])
   })
 })

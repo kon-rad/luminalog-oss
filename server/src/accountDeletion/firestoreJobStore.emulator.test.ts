@@ -18,11 +18,14 @@ describe.skipIf(!local)('Firestore deletion job transactions', () => {
       await db.collection('accountDeletionMarkers').doc(id).delete()
       await db.collection('accountDeletionJobs').doc(id).delete()
     }
+    await db.collection('accountDeletionReceipts').doc('a'.repeat(64)).delete()
+    await db.collection('accountDeletionReceipts').doc('b'.repeat(64)).delete()
     await deleteApp(app)
   })
   it('atomically creates one marker and one job under concurrent requests', async () => {
-    const [one, two] = await Promise.all([store.start(uid, 1), store.start(uid, 1)])
-    expect(one).toEqual(two)
+    const [one, two] = await Promise.all([store.start(uid, 1, 'a'.repeat(64)), store.start(uid, 1, 'b'.repeat(64))])
+    expect(one.uid).toBe(two.uid)
+    expect(one.state).toBe(two.state)
     expect((await db.collection('accountDeletionMarkers').doc(uid).get()).data()?.status).toBe('deleting')
     expect((await db.collection('accountDeletionJobs').doc(uid).get()).data()?.uid).toBe(uid)
     expect((await db.collection('accountDeletionJobs').doc(other).get()).exists).toBe(false)

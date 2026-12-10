@@ -4,7 +4,8 @@ import { deletionSteps, runDeletionStep, UPLOAD_WINDOW_MS, type DeletionActions,
 class Store implements DeletionStore {
   job: DeletionJob | null = null
   async get(uid: string) { return this.job?.uid === uid ? this.job : null }
-  async start(uid: string, nowMs: number) {
+  async getByReceipt() { return null }
+  async start(uid: string, nowMs: number, _receiptHash: string) {
     return this.job ??= { uid, step: 0, state: 'pending', requestedAtMs: nowMs, nextAttemptMs: nowMs, attempts: 0 }
   }
   async claim(uid: string, leaseId: string, nowMs: number, leaseMs: number) {
@@ -28,7 +29,7 @@ const actions = () => ({
 describe('durable account deletion job', () => {
   it('runs each step once, waits for signed URLs and deletes auth last', async () => {
     const store = new Store(), calls = actions(), start = 1000
-    await store.start('alice', start)
+    await store.start('alice', start, 'a'.repeat(64))
     for (let n = 0; n < 4; n++) expect(await runDeletionStep(store, calls, 'alice', `lease${n}`, start)).toBe('advanced')
     expect(await runDeletionStep(store, calls, 'alice', 'wait', start)).toBe('waiting')
     expect(calls.delete_auth).not.toHaveBeenCalled()
@@ -42,7 +43,7 @@ describe('durable account deletion job', () => {
   })
   it('retries a failed step without leaking its provider error or deleting auth', async () => {
     const store = new Store(), calls = actions()
-    await store.start('alice', 0)
+    await store.start('alice', 0, 'a'.repeat(64))
     calls.mark_revenuecat.mockRejectedValueOnce(new Error('private customer data'))
     expect(await runDeletionStep(store, calls, 'alice', 'first', 0)).toBe('failed')
     expect(store.job?.lastError).toBe('step_failed:mark_revenuecat')
@@ -52,7 +53,7 @@ describe('durable account deletion job', () => {
   })
   it('recovers from a crashed worker after lease expiry', async () => {
     const store = new Store(), calls = actions()
-    await store.start('alice', 0)
+    await store.start('alice', 0, 'a'.repeat(64))
     await store.claim('alice', 'crashed', 0, 100)
     expect(await runDeletionStep(store, calls, 'alice', 'other', 99)).toBe('not_due')
     expect(await runDeletionStep(store, calls, 'alice', 'other', 100)).toBe('advanced')

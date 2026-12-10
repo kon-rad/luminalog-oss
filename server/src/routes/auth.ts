@@ -5,6 +5,7 @@ import { generateSiweNonce, parseSiweMessage } from 'viem/siwe'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { writeIfAccountActive } from '../services/accountWriteFence'
+import { issueDeletionProof } from '../services/deletionProof'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Ethereum (EIP-4361). Two signatures, not one: SIWE sign-in
@@ -203,7 +204,27 @@ export async function linkHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
+/** Fresh wallet verification authorizes account deletion only; it never mints
+ * a Firebase custom token, which could recreate a deleted Auth identity. */
+export async function reauthenticateForDeletionHandler(req: Request, res: Response): Promise<void> {
+  const uid = (req as any).uid as string
+  const { message, signature } = req.body as { message?: unknown; signature?: unknown }
+  const result = await verifySiweRequest(message, signature)
+  if (!result.ok) { res.status(result.status).json({ error: result.error }); return }
+  try {
+    const snap = await db.collection('users').doc(uid).get()
+    const linked = snap.exists ? snap.get('walletAddress') : undefined
+    if (typeof linked !== 'string' || linked.toLowerCase() !== result.address) {
+      res.status(403).json({ error: 'Wallet does not match this account' }); return
+    }
+    res.json({ deletionProof: issueDeletionProof(uid) })
+  } catch {
+    res.status(503).json({ error: 'Wallet verification unavailable' })
+  }
+}
+
 export const authRouter = Router()
 authRouter.get('/siwe/nonce', nonceHandler)
 authRouter.post('/siwe/verify', verifyHandler)
 authRouter.post('/siwe/link', firebaseAuth, linkHandler)
+authRouter.post('/siwe/reauth', firebaseAuth, reauthenticateForDeletionHandler)

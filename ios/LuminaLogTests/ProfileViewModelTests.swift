@@ -287,7 +287,7 @@ final class ProfileViewModelTests: XCTestCase {
 
     private struct DeletionAPIStub: AccountDeletionAPI {
         let status: String
-        func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse {
+        func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse {
             AccountDeletionResponse(status: status)
         }
         func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
