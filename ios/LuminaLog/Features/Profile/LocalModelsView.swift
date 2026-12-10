@@ -165,7 +165,7 @@ struct ConversationModelLabel: View {
             if let id = chat.localModelID {
                 let model = models.models.first { $0.id == id }
                 Label("On device · " + (model?.title ?? "Unavailable model"), systemImage: "iphone")
-                if showsManagementAction && (model == nil || models.state(for: id) != .installed ||
+                if DevFlags.aiSettings && showsManagementAction && (model == nil || models.state(for: id) != .installed ||
                     models.eligibility(for: id, workload: chat.kind == .voice ? .voice : .text).inferenceIssue != nil) {
                     Button("Manage local models") { showingModels = true }
                 }
