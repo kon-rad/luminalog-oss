@@ -397,9 +397,13 @@ service cloud.firestore {
     match /personaChats_dev/{chatId} {
       allow update: if request.auth != null
         && resource.data.userId == request.auth.uid
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["userId", "localModelID"]);
-      allow read, delete: if request.auth != null
-        && resource.data.userId == request.auth.uid;
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["userId", "localModelID"])
+        && (!("personaMemoryDeleting" in resource.data) || request.resource.data.personaMemoryDeleting == true)
+        && (!("personaMemoryDeleting" in request.resource.data) || request.resource.data.personaMemoryDeleting == true);
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      // A marker fences concurrent memory writes before source deletion.
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid
+        && resource.data.personaMemoryDeleting == true;
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid;
 

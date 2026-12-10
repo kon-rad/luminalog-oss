@@ -73,7 +73,7 @@ beforeEach(() => { chatCompletion.mockReset(); getAll.mockReset() })
 describe('userFactsHandler', () => {
   it('only extracts persona memories for the authenticated owner and selected persona', async () => {
     const request = { personaId: 'curie', entries: [{ id: 'call:c1', sourceKind: 'voiceCall', date: '2026-09-21', title: 'Call', text: '[User]: I like chess.' }], facts: [], rejected: [] }
-    for (const record of [{ userId: 'other', personaId: 'curie' }, { userId: 'u1', personaId: 'other' }, { userId: 'u1', personaId: 'curie', localModelID: 'local' }]) {
+    for (const record of [{ userId: 'other', personaId: 'curie' }, { userId: 'u1', personaId: 'other' }, { userId: 'u1', personaId: 'curie', localModelID: 'local' }, { userId: 'u1', personaId: 'curie', personaMemoryDeleting: true }]) {
       getAll.mockResolvedValueOnce([{ data: () => record }])
       const denied = mockRes()
       await userFactsHandler({ uid: 'u1', body: request } as any, denied)

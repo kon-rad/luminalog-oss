@@ -51,9 +51,9 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
     const allowed = await Promise.all(Array.from(chatIds, async id => {
       if (personaId === undefined) return permitsHostedConversation((req as any).uid, id)
       if (!id || id.includes('/')) return false
-      const [snap] = await db.getAll(db.collection(personaChatsCollection()).doc(id), { fieldMask: ['userId', 'personaId', 'localModelID'] })
+      const [snap] = await db.getAll(db.collection(personaChatsCollection()).doc(id), { fieldMask: ['userId', 'personaId', 'localModelID', 'personaMemoryDeleting'] })
       const data = snap.data()
-      return data?.userId === (req as any).uid && data?.personaId === personaId && !Object.prototype.hasOwnProperty.call(data, 'localModelID')
+      return data?.userId === (req as any).uid && data?.personaId === personaId && data?.personaMemoryDeleting !== true && !Object.prototype.hasOwnProperty.call(data, 'localModelID')
     }))
     if (allowed.includes(false)) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
