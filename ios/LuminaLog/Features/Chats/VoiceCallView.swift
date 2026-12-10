@@ -383,7 +383,7 @@ struct VoiceCallView: View {
             Button { showVoicePicker = true } label: {
                 Label("Call voice", systemImage: "waveform")
             }
-            if viewModel.chat?.localModelID != nil {
+            if DevFlags.aiSettings, viewModel.chat?.localModelID != nil {
                 Button { showingModels = true } label: {
                     Label("Manage local models", systemImage: "iphone")
                 }
@@ -557,7 +557,7 @@ struct VoiceCallView: View {
                     .multilineTextAlignment(.center)
             }
 
-            if case .local = services.localModels.selection {
+            if DevFlags.aiSettings, case .local = services.localModels.selection {
                 Button("Manage local models") { showingModels = true }
             }
 
