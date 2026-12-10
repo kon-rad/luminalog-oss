@@ -144,8 +144,9 @@ export async function revenueCatWebhookHandler(
     const eventRef = database.collection('revenuecatEvents').doc(eventIdAny)
     await database.runTransaction(async (tx) => {
       // Firestore requires ALL reads before ANY writes in a transaction.
-      const [seen, userSnap] = await Promise.all([tx.get(eventRef), tx.get(userRef)])
-      if (seen.exists) return
+      const markerRef = database.collection("accountDeletionMarkers").doc(uidAny)
+      const [seen, userSnap, marker] = await Promise.all([tx.get(eventRef), tx.get(userRef), tx.get(markerRef)])
+      if (seen.exists || marker.exists) return
       // RevenueCat delivers at-least-once with NO ordering guarantee: a delayed/
       // retried older event (smaller proExpiresAtMs, distinct event id so dedup
       // misses it) must not clobber a newer expiry already on the user doc.
@@ -184,8 +185,9 @@ export async function revenueCatWebhookHandler(
   const eventRef = database.collection('revenuecatEvents').doc(eventIdAny)
 
   await database.runTransaction(async (tx) => {
-    const seen = await tx.get(eventRef)
-    if (seen.exists) return // already processed — credit nothing
+    const markerRef = database.collection("accountDeletionMarkers").doc(uidAny)
+    const [seen, marker] = await Promise.all([tx.get(eventRef), tx.get(markerRef)])
+    if (seen.exists || marker.exists) return // duplicate or deleted account
     tx.set(
       userRef,
       { voiceCredits: admin.firestore.FieldValue.increment(credits) },

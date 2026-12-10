@@ -26,6 +26,17 @@ export async function firebaseAuth(
   const token = authHeader.slice(7)
   try {
     const decoded = await admin.auth().verifyIdToken(token)
+    let marker: FirebaseFirestore.DocumentSnapshot
+    try {
+      marker = await db.collection('accountDeletionMarkers').doc(decoded.uid).get()
+    } catch {
+      res.status(503).json({ error: 'Account status unavailable' })
+      return
+    }
+    if (marker.exists) {
+      res.status(403).json({ error: 'Account deletion in progress' })
+      return
+    }
     ;(req as any).uid = decoded.uid
     // The full decoded token, so a route that needs verified profile claims
     // (name, picture) can attribute content without trusting the request body.

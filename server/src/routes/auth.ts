@@ -4,6 +4,7 @@ import * as chains from 'viem/chains'
 import { generateSiweNonce, parseSiweMessage } from 'viem/siwe'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
+import { writeIfAccountActive } from '../services/accountWriteFence'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Ethereum (EIP-4361). Two signatures, not one: SIWE sign-in
@@ -190,7 +191,9 @@ export async function linkHandler(req: Request, res: Response): Promise<void> {
       res.status(409).json({ error: 'Wallet already linked to a different account' })
       return
     }
-    await db.collection('users').doc(uid).set({ walletAddress: result.address }, { merge: true })
+    const ref = db.collection('users').doc(uid)
+    const saved = await writeIfAccountActive(db, uid, tx => tx.set(ref, { walletAddress: result.address }, { merge: true }))
+    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     const user = await admin.auth().getUser(uid)
     await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims ?? {}), walletAddress: result.address })
     res.json({ walletAddress: result.address })

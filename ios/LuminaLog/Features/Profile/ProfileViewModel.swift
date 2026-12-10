@@ -1,6 +1,30 @@
 import Foundation
 import OSLog
 
+struct AccountDeletionResponse: Decodable { let status: String }
+private struct AccountDeletionRequest: Encodable {}
+protocol AccountDeletionAPI {
+    func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse
+    func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse
+}
+extension AccountDeletionAPI {
+    func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
+        throw AuthServiceError.notImplemented("Account deletion status")
+    }
+}
+extension ProxyAPIClient: AccountDeletionAPI {
+    func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse {
+        try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
+            try await post(path: "/v1/account/deletion", body: AccountDeletionRequest())
+        }
+    }
+    func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
+        try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
+            try await get(path: "/v1/account/deletion")
+        }
+    }
+}
+
 /// Drives the Profile & Settings screen (design §9): live profile with
 /// editable name/bio/avatar, the subscription row, and the sign-out /
 /// delete-account flows.
@@ -28,6 +52,8 @@ final class ProfileViewModel: ObservableObject {
     // MARK: Activity & errors
 
     @Published private(set) var isDeletingAccount = false
+    @Published var deletionStatusMessage: String?
+    var accountDeletionRequiresPassword: Bool { auth.accountDeletionRequiresPassword }
     @Published var errorMessage: String?
 
     // MARK: Dependencies
@@ -39,6 +65,7 @@ final class ProfileViewModel: ObservableObject {
     private let media: MediaUploader
     private let speech: SpeechTranscriber
 
+    private var deletionPollingTask: Task<Void, Never>?
     private var profileTask: Task<Void, Never>?
     private var entitlementTask: Task<Void, Never>?
     private var creditsTask: Task<Void, Never>?
@@ -71,6 +98,7 @@ final class ProfileViewModel: ObservableObject {
     }
 
     deinit {
+        deletionPollingTask?.cancel()
         profileTask?.cancel()
         entitlementTask?.cancel()
         creditsTask?.cancel()
@@ -249,17 +277,69 @@ final class ProfileViewModel: ObservableObject {
         }
     }
 
-    func deleteAccount() async {
+    func deleteAccount(api: AccountDeletionAPI?, password: String?) async {
         guard !isDeletingAccount else { return }
+        guard let api else {
+            errorMessage = "Account deletion is unavailable. Please try again later."
+            return
+        }
         isDeletingAccount = true
         defer { isDeletingAccount = false }
         errorMessage = nil
         do {
-            try await auth.deleteAccount()
+            let account = auth.currentUserId
+            try await auth.reauthenticateForAccountDeletion(password: password)
+            guard let account, auth.currentUserId == account else { throw AuthServiceError.notSignedIn }
+            let response = try await api.startAccountDeletion(accountID: account)
+            switch response.status {
+            case "completed": deletionStatusMessage = "Your account deletion has completed."
+            case "failed": errorMessage = "Your deletion request needs attention. Please contact support."
+            case "pending", "running", "waiting":
+                deletionStatusMessage = "Your deletion request has been received and is being processed. Some data may take longer to remove."
+                startDeletionPolling(api: api, accountID: account)
+            default: errorMessage = "Your deletion request returned an unexpected status. Please contact support."
+            }
+        } catch AuthServiceError.cancelled {
+            return
+        } catch AuthServiceError.notImplemented(_) {
+            errorMessage = "Reauthentication for this sign-in method isn't available yet. Please contact support."
         } catch {
-            Self.logger.error("Account deletion failed: \(error.localizedDescription, privacy: .public)")
-            errorMessage = "Your account couldn't be deleted. Please try again or contact support."
+            Self.logger.error("Account deletion request failed")
+            errorMessage = "Your deletion request couldn't be started. Please try again or contact support."
         }
+    }
+
+    /// Poll only while this account remains signed in. Status lookup does not
+    /// delete local data; completion may happen after the session ends.
+    private func startDeletionPolling(api: AccountDeletionAPI, accountID: String) {
+        deletionPollingTask?.cancel()
+        deletionPollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { return }
+                guard let self, self.auth.currentUserId == accountID else { return }
+                if await self.refreshDeletionStatus(api: api, accountID: accountID) { return }
+            }
+        }
+    }
+
+    @discardableResult
+    func refreshDeletionStatus(api: AccountDeletionAPI, accountID: String) async -> Bool {
+        guard auth.currentUserId == accountID else { return true }
+        do {
+            let response = try await api.accountDeletionStatus(accountID: accountID)
+            guard auth.currentUserId == accountID else { return true }
+            if response.status == "completed" {
+                deletionStatusMessage = "Your account deletion has completed."
+                return true
+            }
+            if response.status == "failed" {
+                errorMessage = "Your deletion request needs attention. Please contact support."
+                return true
+            }
+        } catch {
+            // No completion claim when status cannot be verified.
+        }
+        return false
     }
 
     // MARK: - Storage & Time

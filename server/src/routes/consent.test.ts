@@ -1,8 +1,9 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
 // Shared in-memory `users` store + a mutable enforcement flag.
-const { store, db, state } = vi.hoisted(() => {
+const { store, db, state, markers } = vi.hoisted(() => {
   const store = new Map<string, Record<string, any>>()
+  const markers = new Set<string>()
   const state = { enforce: false }
 
   function isPlainObject(x: any): x is Record<string, any> {
@@ -25,8 +26,8 @@ const { store, db, state } = vi.hoisted(() => {
     return out
   }
   const db = {
-    collection: (_n: string) => ({
-      doc: (id: string) => ({
+    collection: (name: string) => ({
+      doc: (id: string) => name === 'accountDeletionMarkers' ? { get: async () => ({ exists: markers.has(id) }) } : ({
         id,
         async set(data: Record<string, any>, opts?: { merge?: boolean }) {
           const existing = opts?.merge ? store.get(id) ?? {} : {}
@@ -38,8 +39,9 @@ const { store, db, state } = vi.hoisted(() => {
         },
       }),
     }),
+    runTransaction: async (fn: any) => fn({ get: (ref: any) => ref.get(), set: (ref: any, data: any, opts: any) => ref.set(data, opts) }),
   }
-  return { store, db, state }
+  return { store, db, state, markers }
 })
 
 vi.mock('../middleware/firebaseAuth', () => ({
@@ -66,9 +68,17 @@ function mockRes() {
   return res
 }
 
-beforeEach(() => { store.clear(); state.enforce = false })
+beforeEach(() => { store.clear(); markers.clear(); state.enforce = false })
 
 describe('consent PUT then GET round-trip (userId-scoped)', () => {
+  it('rejects a delayed consent write after deletion starts', async () => {
+    markers.add('u')
+    const res = mockRes()
+    await putConsentHandler({ uid: 'u', body: { aiDataSharing: true, version: 'fixture' } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(store.has('u')).toBe(false)
+  })
+
   it('records and reads back consent', async () => {
     const putRes = mockRes()
     await putConsentHandler({ uid: 'u', body: { aiDataSharing: true, version: '2026-07-09' } } as any, putRes)

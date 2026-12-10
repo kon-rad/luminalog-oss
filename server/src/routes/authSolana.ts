@@ -218,45 +218,22 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
     return
   }
   try {
-    // Reject linking a different wallet on top of one already linked: without
-    // this, users/{uid}.walletAddressSolana would silently be overwritten
-    // while the OLD address's walletLinksSolana claim doc kept pointing at
-    // this uid, leaving two addresses resolving to the same account with only
-    // one of them named on the user doc.
-    const callerDoc = await db.collection('users').doc(uid).get()
-    const callerWalletAddressSolana = callerDoc.exists ? (callerDoc.get('walletAddressSolana') as string | undefined) : undefined
-    if (callerWalletAddressSolana && callerWalletAddressSolana !== result.address) {
-      res.status(409).json({ error: 'A different Solana wallet is already linked to this account' })
-      return
-    }
-
+    const userRef = db.collection('users').doc(uid)
     const linkRef = db.collection('walletLinksSolana').doc(result.address)
-    const existing = await linkRef.get()
-    if (existing.exists && readClaimUid(existing) !== uid) {
-      res.status(409).json({ error: 'Wallet already linked to a different account' })
-      return
-    }
-    if (!existing.exists) {
-      try {
-        await linkRef.create({ uid })
-      } catch (e: any) {
-        // TOCTOU: two callers raced to claim the same never-before-seen
-        // address between the .get() above and this .create(). Same
-        // already-exists shape resolveOrCreateUid handles above.
-        if (e.code === 6 || e.code === 'already-exists') {
-          const winner = await linkRef.get()
-          if (readClaimUid(winner) !== uid) {
-            res.status(409).json({ error: 'Wallet already linked to a different account' })
-            return
-          }
-          // The race resolved in the caller's own favor (their own concurrent
-          // request won): fall through as the idempotent success case.
-        } else {
-          throw e
-        }
-      }
-    }
-    await db.collection('users').doc(uid).set({ walletAddressSolana: result.address }, { merge: true })
+    const markerRef = db.collection('accountDeletionMarkers').doc(uid)
+    const outcome = await db.runTransaction(async tx => {
+      const [caller, link, marker] = await Promise.all([tx.get(userRef), tx.get(linkRef), tx.get(markerRef)])
+      if (marker.exists) return 'deleting'
+      const current = caller.exists ? (caller.get('walletAddressSolana') as string | undefined) : undefined
+      if (current && current !== result.address) return 'different_wallet'
+      if (link.exists && readClaimUid(link) !== uid) return 'claimed'
+      if (!link.exists) tx.create(linkRef, { uid })
+      tx.set(userRef, { walletAddressSolana: result.address }, { merge: true })
+      return 'ok'
+    })
+    if (outcome === 'deleting') { res.status(403).json({ error: 'Account deletion in progress' }); return }
+    if (outcome === 'different_wallet') { res.status(409).json({ error: 'A different Solana wallet is already linked to this account' }); return }
+    if (outcome === 'claimed') { res.status(409).json({ error: 'Wallet already linked to a different account' }); return }
     const user = await admin.auth().getUser(uid)
     await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims ?? {}), walletAddressSolana: result.address })
     res.json({ walletAddressSolana: result.address })

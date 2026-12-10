@@ -285,13 +285,44 @@ final class ProfileViewModelTests: XCTestCase {
         XCTAssertNil(harness.viewModel.errorMessage)
     }
 
+    private struct DeletionAPIStub: AccountDeletionAPI {
+        let status: String
+        func startAccountDeletion(accountID: String) async throws -> AccountDeletionResponse {
+            AccountDeletionResponse(status: status)
+        }
+        func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
+            AccountDeletionResponse(status: status)
+        }
+    }
+
     @MainActor
-    func testDeleteAccountDeletesViaAuth() async {
+    func testPendingDeletionDoesNotClaimCompletionOrDeleteLogin() async {
+        let harness = await makeStarted()
+        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "pending"), password: nil)
+        XCTAssertNotNil(harness.auth.currentUserId)
+        XCTAssertTrue(harness.viewModel.deletionStatusMessage?.contains("being processed") == true)
+        XCTAssertNil(harness.viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testDeletionStatusOnlyReportsConfirmedCompletionForCurrentAccount() async {
+        let harness = await makeStarted()
+        let account = try! XCTUnwrap(harness.auth.currentUserId)
+        let wrong = await harness.viewModel.refreshDeletionStatus(api: DeletionAPIStub(status: "completed"), accountID: "different")
+        XCTAssertTrue(wrong)
+        XCTAssertNil(harness.viewModel.deletionStatusMessage)
+        let finished = await harness.viewModel.refreshDeletionStatus(api: DeletionAPIStub(status: "completed"), accountID: account)
+        XCTAssertTrue(finished)
+        XCTAssertTrue(harness.viewModel.deletionStatusMessage?.contains("completed") == true)
+    }
+
+    @MainActor
+    func testDeleteAccountWithoutServiceKeepsUserSignedIn() async {
         let harness = await makeStarted()
 
-        await harness.viewModel.deleteAccount()
+        await harness.viewModel.deleteAccount(api: nil, password: nil)
 
-        XCTAssertNil(harness.auth.currentUserId)
-        XCTAssertNil(harness.viewModel.errorMessage)
+        XCTAssertNotNil(harness.auth.currentUserId)
+        XCTAssertNotNil(harness.viewModel.errorMessage)
     }
 }

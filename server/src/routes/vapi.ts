@@ -739,7 +739,9 @@ async function updateChatWithGraphRegistry(
     .doc(`chat_${chatId}`)
 
   return database.runTransaction(async tx => {
-    const [chatSnap, registrySnap] = await Promise.all([tx.get(chatRef), tx.get(registryRef)])
+    const markerRef = database.collection('accountDeletionMarkers').doc(expectedUid)
+    const [chatSnap, registrySnap, marker] = await Promise.all([tx.get(chatRef), tx.get(registryRef), tx.get(markerRef)])
+    if (marker.exists) return { ok: false as const }
     const chatData = chatSnap.data()
     if (!chatData || chatData.userId !== expectedUid) return { ok: false as const }
     const regData = registrySnap.exists ? registrySnap.data() : undefined

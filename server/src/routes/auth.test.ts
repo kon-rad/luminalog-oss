@@ -3,7 +3,8 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 // In-memory Firestore stand-in supporting doc().get()/set({merge}) and
 // collection().where(field, '==', value).limit(n).get(), mirroring the style
 // established in keys.test.ts and nft.test.ts.
-const { store, db } = vi.hoisted(() => {
+const { store, db, markers } = vi.hoisted(() => {
+  const markers = new Set<string>()
   const store = new Map<string, Record<string, any>>()
   function makeDocRef(id: string) {
     return {
@@ -20,7 +21,7 @@ const { store, db } = vi.hoisted(() => {
   }
   const db = {
     collection: (_name: string) => ({
-      doc: (id: string) => makeDocRef(id),
+      doc: (id: string) => _name === 'accountDeletionMarkers' ? { get: async () => ({ exists: markers.has(id) }) } : makeDocRef(id),
       where: (field: string, _op: string, value: unknown) => ({
         limit: (_n: number) => ({
           async get() {
@@ -33,7 +34,8 @@ const { store, db } = vi.hoisted(() => {
       }),
     }),
   }
-  return { store, db }
+  ;(db as any).runTransaction = async (fn: any) => fn({ get: (ref: any) => ref.get(), set: (ref: any, data: any, opts: any) => ref.set(data, opts) })
+  return { store, db, markers }
 })
 
 vi.mock('../middleware/firebaseAuth', () => ({
@@ -78,6 +80,7 @@ const FIXED_ADDRESS_LOWER = '0xabc1230000000000000000000000000000000f'
 
 beforeEach(() => {
   store.clear()
+  markers.clear()
   nonceCounter = 0
   parseResult = { address: FIXED_ADDRESS, nonce: '', chainId: 1, domain: 'myargoquest.com' }
   verifyMessageMock.mockReset()
@@ -173,6 +176,16 @@ describe('POST /v1/auth/siwe/verify', () => {
 })
 
 describe('POST /v1/auth/siwe/link (authenticated)', () => {
+  it('does not link a wallet after deletion begins', async () => {
+    markers.add('caller-uid')
+    const nonce = issueNonce()
+    parseResult = { address: FIXED_ADDRESS, nonce, chainId: 1, domain: 'myargoquest.com' }
+    const res = mockRes()
+    await linkHandler({ uid: 'caller-uid', body: { message: 'siwe-message', signature: '0xsig' } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(store.has('caller-uid')).toBe(false)
+  })
+
   it('links a fresh wallet to the caller uid', async () => {
     const nonce = issueNonce()
     parseResult = { address: FIXED_ADDRESS, nonce, chainId: 1, domain: 'myargoquest.com' }
