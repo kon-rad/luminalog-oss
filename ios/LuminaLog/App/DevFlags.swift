@@ -16,6 +16,9 @@ enum DevFlags {
     static let lifeInterviewKey = "ll-life-interview"
     static let graphConversationContextKey = "ll-graph-conversation-context"
 
+    /// Model selection is available only when developer mode is enabled.
+    static var aiSettings: Bool { devMode }
+
     /// Selects the zero-knowledge AI path. When ON the client decrypts context
     /// locally and sends it as PLAINTEXT to the AI endpoints, and — because the
     /// server no longer persists chat messages — persists + re-encrypts chat

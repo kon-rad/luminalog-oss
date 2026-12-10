@@ -93,7 +93,7 @@ struct ChatListView: View {
                 .alert("Couldn’t start chat", isPresented: Binding(
                     get: { viewModel.creationError != nil }, set: { if !$0 { viewModel.creationError = nil } }
                 )) {
-                    if case .local = services.localModels.selection {
+                    if DevFlags.aiSettings, case .local = services.localModels.selection {
                         Button("Manage local models") { showingModels = true }
                     }
                     Button("OK") {}
