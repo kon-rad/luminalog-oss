@@ -35,10 +35,16 @@ final class PersonaDetailViewModel: ObservableObject {
 
     var isRealPerson: Bool { persona.kind == "historical" || persona.kind == "living" }
 
-    var disclaimer: String {
-        isRealPerson
-            ? "AI simulation inspired by \(persona.name), not the real person."
-            : "Fictional AI character."
+    /// Shown for real-person simulations only. Fictional personas carry no label.
+    var disclaimer: String? {
+        isRealPerson ? "AI simulation inspired by \(persona.name), not the real person." : nil
+    }
+
+    /// The catalogue text with the source-app sentence removed.
+    var displayDescription: String {
+        persona.description
+            .replacingOccurrences(of: " A fictional AI companion character from the WenGF app.", with: "")
+            .replacingOccurrences(of: " A fictional AI companion character from the WenGF dating app.", with: "")
     }
 
     func decide() -> PersonaStartDecision {
