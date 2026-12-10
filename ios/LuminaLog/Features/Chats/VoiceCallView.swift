@@ -9,7 +9,6 @@ struct VoiceCallView: View {
     @State private var transcriptTab: TranscriptTab = .transcript
     @State private var showingModels = false
     @State private var showVoicePicker = false
-    @State private var showingModelDetails = false
     @State private var showPersonaRating = false
     @State private var personaRating = 0
 
@@ -130,13 +129,6 @@ struct VoiceCallView: View {
             }
             .padding(Spacing.l)
             .presentationDetents([.medium])
-        }
-        .sheet(isPresented: $showingModelDetails) {
-            ConversationModelDetailsView(details: ConversationModelDetails(
-                chat: viewModel.chat, messages: viewModel.transcript,
-                liveSpeech: viewModel.phase == .active && viewModel.usesOnDeviceSpeech,
-                effectiveVoice: voicePreference.effective
-            ))
         }
         .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .sheet(isPresented: $showVoicePicker) {
@@ -376,9 +368,6 @@ struct VoiceCallView: View {
                 viewModel.displayMode = .transcript
             } label: {
                 Label("Prompt details", systemImage: "list.bullet")
-            }
-            Button { showingModelDetails = true } label: {
-                Label("Models used", systemImage: "cpu")
             }
             Button { showVoicePicker = true } label: {
                 Label("Call voice", systemImage: "waveform")

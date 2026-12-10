@@ -15,7 +15,6 @@ struct ChatView: View {
     /// True when the user is scrolled near the bottom — only then does new
     /// content auto-scroll (respects reading back through history).
     @State private var isNearBottom = true
-    @State private var showingModelDetails = false
 
     private enum Tab: String, CaseIterable { case messages = "Messages", details = "Details" }
     @State private var tab: Tab = .messages
@@ -104,23 +103,6 @@ struct ChatView: View {
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showingModelDetails = true } label: {
-                        Label("Models used", systemImage: "cpu")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Color.accentWarm)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Chat options")
-            }
-        }
-        .sheet(isPresented: $showingModelDetails) {
-            ConversationModelDetailsView(details: ConversationModelDetails(chat: viewModel.chat, messages: viewModel.messages))
-        }
         .task {
             await viewModel.start(localConversations: isPreview ? nil : services.localConversations, generateOpening: isNew)
         }

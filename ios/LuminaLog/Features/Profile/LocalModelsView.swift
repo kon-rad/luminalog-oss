@@ -164,19 +164,12 @@ struct ConversationModelLabel: View {
         VStack(spacing: 3) {
             if let id = chat.localModelID {
                 let model = models.models.first { $0.id == id }
-                Label("On device · " + (model?.title ?? "Unavailable model"), systemImage: "iphone")
+                Label("On device", systemImage: "iphone")
                 if DevFlags.aiSettings && showsManagementAction && (model == nil || models.state(for: id) != .installed ||
                     models.eligibility(for: id, workload: chat.kind == .voice ? .voice : .text).inferenceIssue != nil) {
                     Button("Manage local models") { showingModels = true }
                 }
                 if let issue = sync.issue(accountID: chat.userId, chatID: chat.id) { Text(issue) }
-            } else {
-                if let reply = messages.last(where: { $0.role == .assistant }), let modelID = reply.modelUsage?.textModelID {
-                    let requestOnly = reply.promptDetails?.requestedTextModelID != nil && reply.promptDetails?.reportedTextModelID == nil
-                    Label((requestOnly ? "Requested · " : "Last reply · ") + modelID, systemImage: "cloud")
-                } else {
-                    Label(hostedPreference?.conversationLabel ?? "Hosted AI", systemImage: "cloud")
-                }
             }
         }
         .font(.caption)
