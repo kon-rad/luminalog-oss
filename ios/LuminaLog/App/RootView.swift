@@ -252,6 +252,7 @@ struct RootView: View {
                 Task { await encouragements?.runCycle(profile: latestProfile) }
                 // "Memory" catch-up. Throttled inside the reconciler (30 min).
                 Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
+                Task { await services.personaMemoryService?.reconcile(chats: services.chats) }
                 services.drafts.reload()
             }
         }

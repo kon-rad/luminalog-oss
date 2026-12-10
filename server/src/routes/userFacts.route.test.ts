@@ -3,10 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // Same minimal-mock approach as `dailyMirror.route.test.ts`: the wiring test imports
 // `ai.ts`, which pulls in a wide service graph purely to be importable.
 const chatCompletion = vi.fn()
+const getAll = vi.fn()
 
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (req: any, _res: any, next: any) => { req.uid = 'u'; next() },
-  db: { collection: () => ({ doc: () => ({ async get() { return { exists: false } } }) }) },
+  db: { collection: () => ({ doc: () => ({ async get() { return { exists: false } } }) }), getAll: (...args: any[]) => getAll(...args) },
 }))
 vi.mock('../config', () => ({
   config: {},
@@ -67,9 +68,25 @@ const goodReply = JSON.stringify({ ops: [
   { op: 'add', category: 'place', memoryKind: 'semantic', importance: 8, subject: 'Forest City', statement: 'You live in Forest City.', evidence: ['e1'] },
 ] })
 
-beforeEach(() => { chatCompletion.mockReset() })
+beforeEach(() => { chatCompletion.mockReset(); getAll.mockReset() })
 
 describe('userFactsHandler', () => {
+  it('only extracts persona memories for the authenticated owner and selected persona', async () => {
+    const request = { personaId: 'curie', entries: [{ id: 'call:c1', sourceKind: 'voiceCall', date: '2026-09-21', title: 'Call', text: '[User]: I like chess.' }], facts: [], rejected: [] }
+    for (const record of [{ userId: 'other', personaId: 'curie' }, { userId: 'u1', personaId: 'other' }, { userId: 'u1', personaId: 'curie', localModelID: 'local' }, { userId: 'u1', personaId: 'curie', personaMemoryDeleting: true }]) {
+      getAll.mockResolvedValueOnce([{ data: () => record }])
+      const denied = mockRes()
+      await userFactsHandler({ uid: 'u1', body: request } as any, denied)
+      expect(denied.statusCode).toBe(403)
+    }
+    expect(chatCompletion).not.toHaveBeenCalled()
+    getAll.mockResolvedValueOnce([{ data: () => ({ userId: 'u1', personaId: 'curie' }) }])
+    chatCompletion.mockResolvedValueOnce(modelReply('{"ops":[]}'))
+    const allowed = mockRes()
+    await userFactsHandler({ uid: 'u1', body: request } as any, allowed)
+    expect(allowed.statusCode).toBe(200)
+  })
+
   it('returns source-bound candidates only when explicitly requested', async () => {
     const quote = 'I signed the lease in Forest City.'
     const reply = JSON.stringify({ ops: [], graphCandidates: [{ sourceID: 'journal:e1',
