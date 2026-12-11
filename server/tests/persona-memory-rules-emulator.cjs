@@ -43,21 +43,3 @@ test('deletion marker cannot be reverted and unmarked deletion is rejected', asy
   await assertSucceeds(updateDoc(ordinary, { title: 'synthetic' }))
   await assertSucceeds(deleteDoc(ordinary))
 })
-
-test('account deletion marker blocks writes but not reads or other users', async () => {
-  const alice = env.authenticatedContext('delete-user').firestore()
-  const bob = env.authenticatedContext('other-user').firestore()
-  const journal = doc(alice, 'journals/deletion-fixture')
-  const other = doc(bob, 'journals/deletion-other')
-  await assertSucceeds(setDoc(journal, { userId: 'delete-user', title: 'fixture' }))
-  await assertSucceeds(setDoc(other, { userId: 'other-user', title: 'fixture' }))
-  await assertFails(setDoc(doc(alice, 'accountDeletionMarkers/delete-user'), { status: 'deleting' }))
-  await env.withSecurityRulesDisabled(async context => {
-    await setDoc(doc(context.firestore(), 'accountDeletionMarkers/delete-user'), { status: 'deleting' })
-  })
-  await assertSucceeds(getDoc(journal))
-  await assertFails(updateDoc(journal, { title: 'late' }))
-  await assertFails(deleteDoc(journal))
-  await assertFails(setDoc(doc(alice, 'chats/deletion-fixture'), { userId: 'delete-user' }))
-  await assertSucceeds(updateDoc(other, { title: 'still active' }))
-})

@@ -1,6 +1,5 @@
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
-import { writeIfAccountActive } from '../services/accountWriteFence'
 import {
   personasCollection, personaFavoritesCollection, personaChatsCollection, PERSONA_COLLECTION_SUFFIX, toPublicPersona, PERSONA_CATEGORIES, type Persona,
 } from '../personas/schema'
@@ -61,9 +60,9 @@ export async function putFavoriteHandler(req: Request, res: Response): Promise<v
   try {
     const persona = await loadAvailable(String(req.params.id))
     if (!persona) { res.status(404).json({ error: 'Persona not found' }); return }
-    const ref = db.collection(personaFavoritesCollection()).doc(favoriteId(uid, persona.id))
-    const saved = await writeIfAccountActive(db, uid, tx => tx.set(ref, { uid, personaId: persona.id, createdAt: new Date().toISOString() }))
-    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
+    await db.collection(personaFavoritesCollection()).doc(favoriteId(uid, persona.id)).set({
+      uid, personaId: persona.id, createdAt: new Date().toISOString(),
+    })
     res.json({ isFavorite: true })
   } catch (err) {
     console.error('[personas]', err)
@@ -98,9 +97,7 @@ export async function recordPersonaConversationHandler(req: Request, res: Respon
     const chatRef = db.collection(personaChatsCollection()).doc(chatId)
     const receiptRef = db.collection(`personaConversationStats${PERSONA_COLLECTION_SUFFIX}`).doc(chatId)
     const outcome = await db.runTransaction(async tx => {
-      const markerRef = db.collection('accountDeletionMarkers').doc(uid)
-      const [personaDoc, chatDoc, receiptDoc, marker] = await Promise.all([tx.get(personaRef), tx.get(chatRef), tx.get(receiptRef), tx.get(markerRef)])
-      if (marker.exists) return 'forbidden'
+      const [personaDoc, chatDoc, receiptDoc] = await Promise.all([tx.get(personaRef), tx.get(chatRef), tx.get(receiptRef)])
       const persona = personaDoc.data() as Persona | undefined, chat = chatDoc.data(), receipt = receiptDoc.data()
       if (!available(persona)) return 'missing'
       if (!chat || chat.userId !== uid || chat.personaId !== id || (score !== undefined && chat.kind !== 'voice')) return 'forbidden'

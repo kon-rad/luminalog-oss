@@ -1,4 +1,3 @@
-vi.mock('../accountOperationLease', () => ({ withAccountOperation: async (_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work() }))
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { chainEnabled } = vi.hoisted(() => ({ chainEnabled: vi.fn(() => true) }))

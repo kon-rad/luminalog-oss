@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express'
 import { randomUUID } from 'crypto'
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { db, firebaseAuth } from '../middleware/firebaseAuth'
+import { firebaseAuth } from '../middleware/firebaseAuth'
 import { config } from '../config'
 import { s3 } from '../services/s3'
 
@@ -64,18 +64,6 @@ export async function uploadUrlsHandler(req: Request, res: Response): Promise<vo
         return { s3Key: key, uploadUrl }
       }),
     )
-    // The URLs are minted before this transaction, but are not returned until
-    // issuance is serialized with creation of the account deletion marker.
-    // The lease write makes Firestore retry if marker creation races this read.
-    const marker = db.collection('accountDeletionMarkers').doc(uid)
-    const lease = db.collection('accountUploadLeases').doc(uid)
-    const permitted = await db.runTransaction(async tx => {
-      const snapshot = await tx.get(marker)
-      if (snapshot.exists) return false
-      tx.set(lease, { lastIssuedAt: Date.now() }, { merge: true })
-      return true
-    })
-    if (!permitted) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ files: result })
   } catch (err) {
     if ((err as any)?.httpStatus === 403) {

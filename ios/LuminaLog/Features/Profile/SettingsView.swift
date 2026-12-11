@@ -313,7 +313,7 @@ struct SettingsView: View {
                 if viewModel.accountDeletionRequiresPassword {
                     showDeletionPasswordAlert = true
                 } else {
-                    Task { await viewModel.deleteAccount(api: services.api, password: nil) }
+                    Task { await viewModel.deleteAccount(api: services.api, password: nil, afterDeletion: { await AccountDeletionLocalCleanup.run(uid: $0, services: services) }) }
                 }
             }
             Button("Keep My Account", role: .cancel) {}
@@ -325,19 +325,11 @@ struct SettingsView: View {
             Button("Continue", role: .destructive) {
                 let password = deletionPassword
                 deletionPassword = ""
-                Task { await viewModel.deleteAccount(api: services.api, password: password) }
+                Task { await viewModel.deleteAccount(api: services.api, password: password, afterDeletion: { await AccountDeletionLocalCleanup.run(uid: $0, services: services) }) }
             }
             Button("Cancel", role: .cancel) { deletionPassword = "" }
         } message: {
             Text("Sign in again to confirm account deletion.")
-        }
-        .alert("Account deletion", isPresented: Binding(
-            get: { viewModel.deletionStatusMessage != nil },
-            set: { if !$0 { viewModel.deletionStatusMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { viewModel.deletionStatusMessage = nil }
-        } message: {
-            Text(viewModel.deletionStatusMessage ?? "")
         }
         #if DEBUG
         .modifier(DeveloperToolsPresentation(

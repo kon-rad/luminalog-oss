@@ -1,7 +1,6 @@
 import { CdpClient } from '@coinbase/cdp-sdk'
 import { config, chainEnabled } from '../../config'
 import { db } from '../../middleware/firebaseAuth'
-import { withAccountOperation } from '../accountOperationLease'
 
 let _loggedDisabled = false
 function logDisabledOnce(): void {
@@ -65,7 +64,6 @@ export async function ensureUserWallet(uid: string): Promise<string | undefined>
     return undefined
   }
 
-  return withAccountOperation(db, uid, 'wallet-provision', async () => {
   const userRef = db.collection('users').doc(uid)
   const snap = await userRef.get()
   const existing = snap.data()?.wallet as UserWallet | undefined
@@ -76,5 +74,4 @@ export async function ensureUserWallet(uid: string): Promise<string | undefined>
   const wallet: UserWallet = { provider: 'cdp', address: account.address, accountName }
   await userRef.set({ wallet }, { merge: true })
   return account.address
-  })
 }
