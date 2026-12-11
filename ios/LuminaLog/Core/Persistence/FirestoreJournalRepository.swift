@@ -255,7 +255,8 @@ final class FirestoreJournalRepository: JournalRepository {
         // inside the transaction distinguishes initial creation from subsequent
         // status saves without reading a non-existent `journals/{id}` doc (which
         // Firestore rules deny) and prevents resurrecting a tombstoned entry.
-        let data = try entry.firestoreData(cipher: cipher)
+        var data = try entry.firestoreData(cipher: cipher)
+        if entry.processingError == nil { data["processingError"] = FieldValue.delete() }
         let journalRef = journals.document(entry.id)
         let registryRef = GraphSourceRegistry.journalDocument(db: db, uid: entry.userId, journalId: entry.id)
         _ = try await db.runTransaction { transaction, errorPointer -> Any? in

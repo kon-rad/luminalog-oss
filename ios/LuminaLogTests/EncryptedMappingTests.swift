@@ -7,6 +7,13 @@ final class EncryptedMappingTests: XCTestCase {
     private let cipher = FieldCipher(key: SymmetricKey(size: .bits256))
     private let created = Date(timeIntervalSince1970: 1_760_000_000)
 
+    func testProcessingErrorIsEncryptedAndRoundTrips() throws {
+        let entry = JournalEntry(userId: "u", type: .hand, title: "t", processingError: "Page 2: network error")
+        let data = try entry.firestoreData(cipher: cipher)
+        XCTAssertNotNil(EncryptedField(data: data["processingError"]))
+        XCTAssertEqual(JournalEntry(documentId: entry.id, data: data, cipher: cipher)?.processingError, "Page 2: network error")
+    }
+
     func testPromptAttributionIsEncryptedAndLegacyTextStillReadable() throws {
         let question = StoryPromptType.scene.fallback.entryPrompt
         let entry = JournalEntry(id: "e", userId: "u", type: .text, title: "t", content: "c", promptText: question)

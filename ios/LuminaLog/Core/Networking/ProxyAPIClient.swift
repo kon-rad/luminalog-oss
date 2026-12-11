@@ -247,7 +247,9 @@ final class ProxyAPIClient {
         // Transcribing a whole recording can legitimately take longer than the 60s
         // URLRequest default; bound it generously so a slow-but-working request
         // isn't cut short into a spurious timeout.
-        request.timeoutInterval = 120
+        // The handwriting provider has a 120-second server deadline. Allow time
+        // for its response to reach the client instead of racing that deadline.
+        request.timeoutInterval = path == "/v1/ai/transcribe-handwriting" ? 150 : 120
         let token = try await tokenProvider.idToken(forceRefresh: forceRefresh)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.httpBody = body
