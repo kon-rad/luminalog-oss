@@ -309,8 +309,11 @@ struct GraphSuggestionReviewView: View {
                     if let snapshot = model.snapshot { suggestions(snapshot) }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Review suggestions")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.reload() }
@@ -402,8 +405,12 @@ struct GraphSuggestionReviewView: View {
                         relationshipReview(snapshot.record.relationships[index], index: index, snapshot: snapshot)
                     }
                 }
-            }.padding(.bottom, AppTabBar.scrollBottomPadding)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Review suggestion")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { selection = nil } } }

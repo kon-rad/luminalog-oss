@@ -414,9 +414,13 @@ struct SettingsView: View {
         case .speechSettings:
             ArgoSpeechSettingsView(auth: services.auth)
         case .localModels:
-            AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels, initialPanel: .local)
+            if DevFlags.aiSettings {
+                AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels, initialPanel: .local)
+            }
         case .aiModels:
-            AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels)
+            if DevFlags.aiSettings {
+                AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels)
+            }
         case .messageHistory:
             DailyMessagesHistoryView(repository: services.encouragements)
         case .appearance:
@@ -1084,12 +1088,16 @@ struct SettingsView: View {
                 rowDivider
                 speechSettingsRow
                 rowDivider
-                aiModelsRow
-                rowDivider
+                if DevFlags.aiSettings {
+                    aiModelsRow
+                    rowDivider
+                }
                 subscriptionRow
                 rowDivider
-                aiConfigRow
-                rowDivider
+                if DevFlags.aiSettings {
+                    aiConfigRow
+                    rowDivider
+                }
                 callVoiceRow
                 rowDivider
                 // Voice Credits are paused. Keep the row and purchase sheet

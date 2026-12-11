@@ -20,6 +20,9 @@ struct KnowledgeGraphView: View {
     @State private var startDate = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
     @State private var endDate = Date()
     @State private var selectedEntity: KnowledgeGraphEntity?
+    @State private var showFullScreen = false
+    /// Hidden on this branch; a later task modifies or removes both links.
+    private let showsWikiAndReviewLinks = false
 
     init(repository: any KnowledgeGraphRepository, auth: AuthService, keys: UserKeyStore,
          currentScope: @escaping @MainActor () -> KnowledgeGraphScope?,
@@ -33,29 +36,38 @@ struct KnowledgeGraphView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                switch model.status {
-                case .loading:
-                    ProgressView("Loading your graph")
-                        .frame(maxWidth: .infinity, minHeight: 240)
-                case .indexing:
-                    state("Your graph is being prepared", "Your journal is being indexed.", retry: true)
-                case .locked:
-                    state("Graph locked", "Unlock your journal to view your graph.", retry: true)
-                case .failed:
-                    #if DEBUG
-                    state("Couldn't load your graph", model.lastErrorDetail ?? "Please try again.", retry: true)
-                    #else
-                    state("Couldn't load your graph", "Please try again.", retry: true)
-                    #endif
-                case .ready:
-                    readyContent
-                }
+        VStack(spacing: 0) {
+            if model.status == .ready, let graph = model.graph, graph.totalEntities > 0 {
+                graphViewer(graph, height: 280)
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.top, Spacing.s)
+                graphToolbar(graph)
+                    .padding(.horizontal, Spacing.screenMargin)
             }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, Spacing.s)
-            .padding(.bottom, AppTabBar.scrollBottomPadding)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    switch model.status {
+                    case .loading:
+                        ProgressView("Loading your graph")
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                    case .indexing:
+                        state("Your graph is being prepared", "Your journal is being indexed.", retry: true)
+                    case .locked:
+                        state("Graph locked", "Unlock your journal to view your graph.", retry: true)
+                    case .failed:
+                        #if DEBUG
+                        state("Couldn't load your graph", model.lastErrorDetail ?? "Please try again.", retry: true)
+                        #else
+                        state("Couldn't load your graph", "Please try again.", retry: true)
+                        #endif
+                    case .ready:
+                        readyContent
+                    }
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.s)
+                .padding(.bottom, AppTabBar.scrollBottomPadding)
+            }
         }
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Knowledge Graph")
@@ -85,6 +97,22 @@ struct KnowledgeGraphView: View {
             if available == false { useDateRange = false }
         }
         .onDisappear { model.stop() }
+        .fullScreenCover(isPresented: $showFullScreen) {
+            if let graph = model.graph {
+                ZStack(alignment: .topTrailing) {
+                    Color(red: 0.043, green: 0.043, blue: 0.071).ignoresSafeArea()
+                    graphViewer(graph, height: nil).ignoresSafeArea()
+                    Button { showFullScreen = false } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.headline).foregroundStyle(Color.onAccent)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.accentWarm))
+                    }
+                    .padding(Spacing.m)
+                    .accessibilityLabel("Exit full screen")
+                }
+            }
+        }
         .sheet(item: $selectedEntity) { entity in
             KnowledgeGraphEntityDetailView(
                 entity: entity,
@@ -111,7 +139,7 @@ struct KnowledgeGraphView: View {
     @ViewBuilder
     private var readyContent: some View {
         if let graph = model.graph {
-            if let wikiGraph {
+            if showsWikiAndReviewLinks, let wikiGraph {
                 NavigationLink {
                     PersonalWikiView(provider: GroundedPersonalWikiProvider(graph: wikiGraph))
                 } label: {
@@ -120,14 +148,15 @@ struct KnowledgeGraphView: View {
                 }
                 .accessibilityIdentifier("knowledgeGraph.openPersonalWiki")
             }
-            NavigationLink {
-                GraphReviewListView(auth: auth, keys: keys, accountID: graph.scope.accountID)
-            } label: {
-                Label("Review suggestions", systemImage: "checkmark.bubble")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            if showsWikiAndReviewLinks {
+                NavigationLink {
+                    GraphReviewListView(auth: auth, keys: keys, accountID: graph.scope.accountID)
+                } label: {
+                    Label("Review suggestions", systemImage: "checkmark.bubble")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .accessibilityIdentifier("knowledgeGraph.reviewSuggestions")
             }
-            .accessibilityIdentifier("knowledgeGraph.reviewSuggestions")
-            filterControls(evidenceDatesAvailable: graph.evidenceDateFilterAvailable)
             if let count = graph.uncertainRelationshipCount, count > 0 {
                 Text(count == 1
                      ? "1 relationship is hidden because its dates are uncertain."
@@ -140,40 +169,22 @@ struct KnowledgeGraphView: View {
                     .accessibilityIdentifier("knowledgeGraph.temporalUncertainty")
             }
             if graph.totalEntities == 0 {
+                typeChips
+                filterControls(evidenceDatesAvailable: graph.evidenceDateFilterAvailable)
                 if model.filter == KnowledgeGraphFilter() {
                     state("No graph yet", "Memories from your journal will appear here.", retry: false)
                 } else {
                     state("No matching entities", "Change the filters to see more of your graph.", retry: false)
                 }
             } else {
-                KnowledgeGraphWebView(snapshot: graph, reduceMotion: reduceMotion,
-                                      resetToken: resetToken,
-                                      onEntity: { id in
-                                          if let tapped = graph.entities.first(where: { $0.id == id })
-                                              ?? model.entities.first(where: { $0.id == id }) {
-                                              selectedEntity = tapped
-                                          } else {
-                                              Task { await model.focus(id) }
-                                          }
-                                      },
-                                      onEdge: { id in Task { await model.inspect(id) } })
-                    .frame(height: 320)
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
-                    .accessibilityHidden(true)
-                HStack {
-                    Text("Showing \(graph.entities.count) of \(graph.totalEntities) entities")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
-                    Spacer()
-                    Button("Reset view") { resetToken += 1 }
-                        .frame(minHeight: 44)
-                }
                 if model.isFocused {
                     Button("Show all") { Task { await model.loadOverview() } }
                         .frame(minHeight: 44)
                 }
-                TextField("Search people, places and topics", text: $model.searchText)
-                    .textFieldStyle(.roundedBorder)
+                ThemedSearchField(placeholder: "Search people, places and topics", text: $model.searchText)
                     .accessibilityIdentifier("knowledgeGraph.search")
+                typeChips
+                filterControls(evidenceDatesAvailable: graph.evidenceDateFilterAvailable)
                 Text("Entities")
                     .font(.headline).foregroundStyle(Color.textPrimary)
                 ForEach(model.entities) { entity in
@@ -230,15 +241,64 @@ struct KnowledgeGraphView: View {
         }
     }
 
-    private func filterControls(evidenceDatesAvailable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Picker("Entity type", selection: $model.filter.kind) {
-                Text("All types").tag(Optional<String>.none)
+    private func graphViewer(_ graph: KnowledgeGraphSnapshot, height: CGFloat?) -> some View {
+        KnowledgeGraphWebView(snapshot: graph, reduceMotion: reduceMotion,
+                              resetToken: resetToken,
+                              onEntity: { id in
+                                  if let tapped = graph.entities.first(where: { $0.id == id })
+                                      ?? model.entities.first(where: { $0.id == id }) {
+                                      showFullScreen = false
+                                      selectedEntity = tapped
+                                  } else {
+                                      Task { await model.focus(id) }
+                                  }
+                              },
+                              onEdge: { id in Task { await model.inspect(id) } })
+            .frame(height: height)
+            .frame(maxHeight: height == nil ? .infinity : nil)
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private func graphToolbar(_ graph: KnowledgeGraphSnapshot) -> some View {
+        HStack(spacing: Spacing.m) {
+            Text("Showing \(graph.entities.count) of \(graph.totalEntities) entities")
+                .font(.captionText).foregroundStyle(Color.textSecondary)
+            Spacer()
+            Button("Reset view") { resetToken += 1 }
+                .font(.captionText.weight(.semibold))
+                .foregroundStyle(Color.accentWarm)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("knowledgeGraph.resetView")
+            Button { showFullScreen = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.captionText.weight(.semibold))
+                    .foregroundStyle(Color.accentWarm)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Full screen")
+            .accessibilityIdentifier("knowledgeGraph.fullScreen")
+        }
+    }
+
+    private var typeChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s) {
+                FilterChip(title: "All", isSelected: model.filter.kind == nil,
+                           action: { model.filter.kind = nil })
                 ForEach(model.availableKinds, id: \.self) { kind in
-                    Text(kind).tag(Optional(kind))
+                    FilterChip(title: kind.capitalized, isSelected: model.filter.kind == kind,
+                               action: { model.filter.kind = kind })
                 }
             }
-            .accessibilityIdentifier("knowledgeGraph.typeFilter")
+            .padding(.vertical, Spacing.xs)
+        }
+        .scrollClipDisabled()
+        .accessibilityIdentifier("knowledgeGraph.typeFilter")
+    }
+
+    private func filterControls(evidenceDatesAvailable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             if evidenceDatesAvailable {
                 Toggle("Filter by recorded source date", isOn: $useDateRange)
                     .accessibilityIdentifier("knowledgeGraph.evidenceDateFilter")

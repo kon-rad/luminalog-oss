@@ -41,9 +41,9 @@ final class PersonaDetailViewModel: ObservableObject {
     }
 
     var displayDescription: String {
-        persona.description.replacingOccurrences(
-            of: " A fictional AI companion character from the WenGF app.", with: ""
-        )
+        persona.description
+            .replacingOccurrences(of: " A fictional AI companion character from the WenGF app.", with: "")
+            .replacingOccurrences(of: " A fictional AI companion character from the WenGF dating app.", with: "")
     }
 
     func decide() -> PersonaStartDecision {

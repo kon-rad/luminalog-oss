@@ -24,8 +24,7 @@ export const schema = z.object({
   AI_PROVIDER: z.enum(['together', 'morpheus', 'venice']).default('venice'),
   MORPHEUS_API_KEY: z.string().optional(),
   MORPHEUS_BASE_URL: z.string().default('https://api.mor.org/api/v1'),
-  // Venice AI (ADR-0138). DeepSeek V4.1 Flash Uncensored is the managed conversation default.
-  // Review privacy and cost when updating this setting.
+  // Venice AI (ADR-0138). Review privacy and cost when updating the managed default.
   // VENICE_STT_MODEL is Venice's OpenAI-compatible Whisper-large-v3 endpoint, used
   // by transcribeAudio() only when AI_PROVIDER=venice.
   VENICE_AI_API_KEY: z.string().optional(),
