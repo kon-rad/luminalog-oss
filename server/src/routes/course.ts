@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { mintCourseBadge } from '../services/chain/courseBadgeService'
+import { writeIfAccountActive } from '../services/accountWriteFence'
 
 export interface QuizQuestion {
   id: string
@@ -85,15 +86,13 @@ courseRouter.post('/:classId/submit', async (req: Request, res: Response) => {
     const userDoc = await db.collection('users').doc(uid).get()
     const displayName = ((userDoc.data()?.displayName as string) ?? '').trim()
 
-    await db
-      .collection('courseBadges')
-      .doc(String(req.params.classId))
-      .collection('participants')
-      .doc(uid)
-      .set(
-        { displayName, answers, submittedAt: admin.firestore.FieldValue.serverTimestamp() },
-        { merge: true },
-      )
+    const participant = db.collection('courseBadges').doc(String(req.params.classId)).collection('participants').doc(uid)
+    const saved = await writeIfAccountActive(db, uid, tx => tx.set(
+      participant,
+      { displayName, answers, submittedAt: admin.firestore.FieldValue.serverTimestamp() },
+      { merge: true },
+    ))
+    if (!saved) return res.status(403).json({ error: 'Account deletion in progress' })
     res.json({ ok: true })
   } catch (err) {
     console.error('[course] submit failed', err)

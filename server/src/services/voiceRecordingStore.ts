@@ -1,6 +1,8 @@
 import { PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { s3 } from './s3'
 import { config } from '../config'
+import { db } from '../middleware/firebaseAuth'
+import { withAccountOperation } from './accountOperationLease'
 
 // Plaintext staging (transient) lives under the user's own prefix so the existing
 // media presign authorization (users/<uid>/) covers the client's GET/PUT. The client
@@ -46,12 +48,16 @@ export async function stageRecording(uid: string, callId: string): Promise<strin
   }
   const body = Buffer.from(await res.arrayBuffer())
   const Key = stagingKey(uid, callId)
-  await s3.send(new PutObjectCommand({
-    Bucket: config.AWS_S3_BUCKET,
-    Key,
-    Body: body,
-    ContentType: res.headers.get('content-type') ?? 'audio/wav',
-  }))
+  // Admission and deletion marker creation serialize in Firestore. Keep the
+  // durable lease until S3 confirms the PUT, so cleanup waits for this writer.
+  await withAccountOperation(db, uid, 'voice_recording_stage', async () => {
+    await s3.send(new PutObjectCommand({
+      Bucket: config.AWS_S3_BUCKET,
+      Key,
+      Body: body,
+      ContentType: res.headers.get('content-type') ?? 'audio/wav',
+    }))
+  })
   return Key
 }
 

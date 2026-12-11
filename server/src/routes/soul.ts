@@ -133,10 +133,17 @@ export async function putConstellationHandler(req: Request, res: Response): Prom
   const userRef = db.collection('users').doc(uid)
   let version: number
   try {
-    const snap = await userRef.get()
-    const prevVersion = ((snap.data()?.constellation as Constellation | undefined)?.version) ?? 0
-    version = prevVersion + 1
-    await userRef.set({ constellation: { version, points: sanitized } }, { merge: true })
+    const result = await db.runTransaction(async tx => {
+      const markerRef = db.collection('accountDeletionMarkers').doc(uid)
+      const [marker, snap] = await Promise.all([tx.get(markerRef), tx.get(userRef)])
+      if (marker.exists) return null
+      const prevVersion = ((snap.data()?.constellation as Constellation | undefined)?.version) ?? 0
+      const nextVersion = prevVersion + 1
+      tx.set(userRef, { constellation: { version: nextVersion, points: sanitized } }, { merge: true })
+      return nextVersion
+    })
+    if (result === null) { res.status(403).json({ error: 'Account deletion in progress' }); return }
+    version = result
   } catch (err) {
     console.error('[soul] failed to persist constellation', err)
     res.status(500).json({ error: 'internal' })

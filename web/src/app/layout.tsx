@@ -3,6 +3,7 @@ import './globals.css'
 import { AuthProvider } from '@/lib/auth-context'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import SolanaWalletProvider from '@/lib/wallet/WalletProvider'
+import DeletionRecovery from '@/components/DeletionRecovery'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://myargoquest.com'),
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             AuthProvider's body can call useWallet() directly. */}
         <SolanaWalletProvider>
           <AuthProvider>
+            <DeletionRecovery />
             {children}
           </AuthProvider>
         </SolanaWalletProvider>

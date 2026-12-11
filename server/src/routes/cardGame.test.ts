@@ -35,7 +35,7 @@ const store = vi.hoisted(() => {
   const makeDoc = (path: string): any => ({
     path,
     get: async () => ({
-      exists: state.existsOverride ? state.existsOverride(path) : docs.has(path),
+      exists: state.existsOverride && path.startsWith('cardGameRooms/') ? state.existsOverride(path) : docs.has(path),
       id: path.split('/').pop(),
       data: () => docs.get(path),
     }),
@@ -47,7 +47,14 @@ const store = vi.hoisted(() => {
   return {
     docs,
     state,
-    db: { collection: (name: string) => makeCollection(name) },
+    db: {
+      collection: (name: string) => makeCollection(name),
+      runTransaction: async (fn: any) => fn({
+        get: (ref: any) => ref.get(),
+        set: (ref: any, value: any) => ref.set(value),
+        update: (ref: any, value: any) => ref.update(value),
+      }),
+    },
   }
 })
 
@@ -122,6 +129,15 @@ describe('createRoomHandler', () => {
     expect(room.status).toBe('active')
     expect(room.drawn).toBe(0)
     expect(room.revealed).toBe(false)
+  })
+
+  it('refuses to create rooms for a deleting account', async () => {
+    docs.set('accountDeletionMarkers/u1', { status: 'deleting' })
+    const req: any = { uid: 'u1', token: TOKEN, body: { deckId: 'bridging-generations', cardCount: 10 } }
+    const res = mockRes()
+    await createRoomHandler(req, res)
+    expect(res.statusCode).toBe(403)
+    expect([...docs.keys()].some(key => key.startsWith('cardGameRooms/'))).toBe(false)
   })
 
   it('shuffles a full permutation of the deck', async () => {
@@ -211,6 +227,19 @@ describe('createAnswerHandler', () => {
     expect(saved.transcript).toBe('whisper transcript')
     expect(saved.transcriptStatus).toBe('ready')
     expect(saved.prompt).toBe('What did you believe at 25?')
+  })
+
+  it('refuses to save an answer when account deletion began during transcription', async () => {
+    seedRoom('ABC234')
+    transcribeAudio.mockImplementationOnce(async () => {
+      docs.set('accountDeletionMarkers/u1', { status: 'deleting' })
+      return 'delayed transcription'
+    })
+    const req: any = { uid: 'u1', token: TOKEN, params: { code: 'ABC234' }, body }
+    const res = mockRes()
+    await createAnswerHandler(req, res)
+    expect(res.statusCode).toBe(403)
+    expect(docs.has(`cardGameRooms/ABC234/answers/${answerId}`)).toBe(false)
   })
 
   // Attribution is the whole value of the archive, so it comes from the verified

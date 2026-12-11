@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
-import { cryptoShredUser } from '../crypto/keyService'
+import { writeIfAccountActive } from '../services/accountWriteFence'
 
 export const keysRouter = Router()
 
@@ -81,10 +81,9 @@ export async function putWrappedKeysHandler(req: Request, res: Response): Promis
 
   try {
     // Merge so a caller can add/replace one slot without clobbering the other.
-    await db
-      .collection('users')
-      .doc(uid) // ownership from the token — NEVER from the request body
-      .set({ wrappedKeys: clean, zkKeyVersion: keyVersion }, { merge: true })
+    const ref = db.collection('users').doc(uid)
+    const saved = await writeIfAccountActive(db, uid, tx => tx.set(ref, { wrappedKeys: clean, zkKeyVersion: keyVersion }, { merge: true }))
+    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ ok: true, methods: Object.keys(clean), zkKeyVersion: keyVersion })
   } catch (e) {
     console.error('[keys/wrapped/put]', e)
@@ -115,13 +114,9 @@ export async function deleteWrappedKeyHandler(req: Request, res: Response): Prom
     return
   }
   try {
-    await db
-      .collection('users')
-      .doc(uid)
-      .set(
-        { wrappedKeys: { [method]: admin.firestore.FieldValue.delete() } },
-        { merge: true },
-      )
+    const ref = db.collection('users').doc(uid)
+    const saved = await writeIfAccountActive(db, uid, tx => tx.set(ref, { wrappedKeys: { [method]: admin.firestore.FieldValue.delete() } }, { merge: true }))
+    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ deleted: true, method })
   } catch (e) {
     console.error('[keys/wrapped/delete]', e)
@@ -137,7 +132,7 @@ keysRouter.delete('/wrapped/:method', firebaseAuth, deleteWrappedKeyHandler)
 // GUARDED, IRREVERSIBLE finalize step (increment 1d).
 //
 // Deletes the legacy server-held `wrappedDEK` (crypto-shredding it via
-// `cryptoShredUser`) — but ONLY once the caller has already uploaded BOTH
+// a Firestore update) — but ONLY once the caller has already uploaded BOTH
 // client-held wraps (`wrappedKeys.icloud` and `.recovery`). After this call
 // the server holds no key material capable of recovering the DEK on its own;
 // recovery is possible ONLY from a client-held KEK (iCloud Keychain) or the
@@ -145,24 +140,25 @@ keysRouter.delete('/wrapped/:method', firebaseAuth, deleteWrappedKeyHandler)
 // (409) rather than ever deleting `wrappedDEK` speculatively.
 //
 // Idempotent: if `wrappedDEK` is already gone but `wrappedKeys` is present,
-// this still returns 200 `{finalized:true}` (cryptoShredUser deleting an
+// this still returns 200 `{finalized:true}` (deleting an
 // already-absent field is a no-op). Ownership is ALWAYS the auth-token uid
 // — never the request body.
 // ---------------------------------------------------------------------------
 export async function finalizeMigrationHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
   try {
-    const snap = await db.collection('users').doc(uid).get()
-    const wk = snap.exists ? snap.get('wrappedKeys') : undefined
-    if (!(isEnvelope(wk?.icloud) && isEnvelope(wk?.recovery))) {
-      res.status(409).json({ error: 'Not migrated: client wraps not present' })
-      return
-    }
-    await cryptoShredUser(uid)
-    await db
-      .collection('users')
-      .doc(uid)
-      .set({ zkMigratedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })
+    const ref = db.collection('users').doc(uid)
+    const markerRef = db.collection('accountDeletionMarkers').doc(uid)
+    const outcome = await db.runTransaction(async tx => {
+      const [marker, snap] = await Promise.all([tx.get(markerRef), tx.get(ref)])
+      if (marker.exists) return 'deleting'
+      const wk = snap.exists ? snap.get('wrappedKeys') : undefined
+      if (!(isEnvelope(wk?.icloud) && isEnvelope(wk?.recovery))) return 'not_migrated'
+      tx.update(ref, { wrappedDEK: admin.firestore.FieldValue.delete(), zkMigratedAt: admin.firestore.FieldValue.serverTimestamp() })
+      return 'ok'
+    })
+    if (outcome === 'deleting') { res.status(403).json({ error: 'Account deletion in progress' }); return }
+    if (outcome === 'not_migrated') { res.status(409).json({ error: 'Not migrated: client wraps not present' }); return }
     res.json({ finalized: true })
   } catch (e) {
     console.error('[keys/finalize-migration]', e)

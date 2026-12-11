@@ -8,7 +8,8 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 // collection().where('userId','==',uid).get(), and db.batch(). `set` simulates
 // Firestore resolving a serverTimestamp sentinel into a readable Timestamp.
 // ---------------------------------------------------------------------------
-const { store, db } = vi.hoisted(() => {
+const { store, db, markers } = vi.hoisted(() => {
+  const markers = new Set<string>()
   const store = new Map<string, Record<string, any>>()
 
   function resolveTimestamps(data: Record<string, any>): Record<string, any> {
@@ -50,7 +51,15 @@ const { store, db } = vi.hoisted(() => {
   }
 
   const db = {
-    collection: (_name: string) => collectionRef,
+    collection: (name: string) => name === 'accountDeletionMarkers'
+      ? { doc: (uid: string) => ({ get: async () => ({ exists: markers.has(uid) }) }) }
+      : collectionRef,
+    runTransaction: async (fn: any) => {
+      const ops: Array<() => Promise<void>> = []
+      const result = await fn({ get: (ref: any) => ref.get(), set: (ref: any, data: any) => ops.push(() => ref.set(data)) })
+      for (const op of ops) await op()
+      return result
+    },
     batch: () => {
       const ops: Array<() => void> = []
       return {
@@ -64,7 +73,7 @@ const { store, db } = vi.hoisted(() => {
     },
   }
 
-  return { store, db }
+  return { store, db, markers }
 })
 
 vi.mock('../middleware/firebaseAuth', () => ({
@@ -97,9 +106,18 @@ function mockRes() {
 
 beforeEach(() => {
   store.clear()
+  markers.clear()
 })
 
 describe('putVectorHandler + listVectorsHandler', () => {
+  it('does not write a vector after deletion begins', async () => {
+    markers.add('u')
+    const res = mockRes()
+    await putVectorHandler({ uid: 'u', params: { entryId: 'e1' }, body: { blob: 'fixture', dim: 768 } } as any, res)
+    expect(res.statusCode).toBe(500)
+    expect(store.size).toBe(0)
+  })
+
   it('round-trips the blob VERBATIM for the same uid', async () => {
     const blob = 'BASE64_OPAQUE_CIPHERTEXT_==' // stand-in for {v,iv,ct,tag}
     const putReq: any = { uid: 'u', params: { entryId: 'e1' }, body: { blob, dim: 768, model: 'embeddinggemma-300m' } }

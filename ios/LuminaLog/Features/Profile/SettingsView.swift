@@ -62,6 +62,8 @@ struct SettingsView: View {
     @State private var showSignOutDialog = false
     @State private var showDeleteExplainerAlert = false
     @State private var showDeleteFinalAlert = false
+    @State private var showDeletionPasswordAlert = false
+    @State private var deletionPassword = ""
     /// DEBUG-only: drives the onboarding-replay full-screen cover.
     @State private var showOnboardingPreview = false
     /// DEBUG-only: drives the Hermes Bridge developer panel sheet.
@@ -304,15 +306,38 @@ struct SettingsView: View {
             Button("Continue", role: .destructive) { showDeleteFinalAlert = true }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes your account, every journal entry, all photos, videos and recordings, your chats, and your AI companion's memory. This cannot be undone.")
+            Text("Your journal and account data will no longer be available after deletion. Billing information is retained by RevenueCat. Subscriptions may need to be cancelled separately. This cannot be undone.")
         }
         .alert("Are you absolutely sure?", isPresented: $showDeleteFinalAlert) {
             Button("Delete Everything", role: .destructive) {
-                Task { await viewModel.deleteAccount() }
+                if viewModel.accountDeletionRequiresPassword {
+                    showDeletionPasswordAlert = true
+                } else {
+                    Task { await viewModel.deleteAccount(api: services.api, password: nil) }
+                }
             }
             Button("Keep My Account", role: .cancel) {}
         } message: {
             Text("There's no way to recover your journal after this.")
+        }
+        .alert("Confirm your password", isPresented: $showDeletionPasswordAlert) {
+            SecureField("Password", text: $deletionPassword)
+            Button("Continue", role: .destructive) {
+                let password = deletionPassword
+                deletionPassword = ""
+                Task { await viewModel.deleteAccount(api: services.api, password: password) }
+            }
+            Button("Cancel", role: .cancel) { deletionPassword = "" }
+        } message: {
+            Text("Sign in again to confirm account deletion.")
+        }
+        .alert("Account deletion", isPresented: Binding(
+            get: { viewModel.deletionStatusMessage != nil },
+            set: { if !$0 { viewModel.deletionStatusMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.deletionStatusMessage = nil }
+        } message: {
+            Text(viewModel.deletionStatusMessage ?? "")
         }
         #if DEBUG
         .modifier(DeveloperToolsPresentation(

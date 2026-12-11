@@ -125,6 +125,20 @@ final class PersonaDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.sharing, PersonaSharing(memories: true, journalEntries: true, biography: true))
     }
 
+    func testLegacySharingDefaultsPastConversationsOff() throws {
+        let raw = Data(#"{"memories":true,"journalEntries":true,"biography":true}"#.utf8)
+        let sharing = try JSONDecoder().decode(PersonaSharing.self, from: raw)
+        XCTAssertFalse(sharing.pastConversations)
+        XCTAssertTrue(sharing.memories)
+    }
+
+    func testPastConversationConsentIsAccountScoped() {
+        let store = PersonaSharingStore(defaults: defaults())
+        store.save(PersonaSharing(pastConversations: true), for: "curie", accountID: "alice")
+        XCTAssertTrue(store.sharing(for: "curie", accountID: "alice").pastConversations)
+        XCTAssertFalse(store.sharing(for: "curie", accountID: "bob").pastConversations)
+    }
+
     func testSharingPersistsPerPersona() {
         let d = defaults()
         let store = PersonaSharingStore(defaults: d)
@@ -136,15 +150,11 @@ final class PersonaDetailViewModelTests: XCTestCase {
         XCTAssertTrue(other.sharing.journalEntries)
     }
 
-    func testDisclaimerByKind() {
+    func testCompanionDescriptionOmitsCatalogueFooter() {
         let d = defaults()
-        let real = PersonaDetailViewModel(persona: PersonaFixtures.curie, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
-        XCTAssertEqual(real.disclaimer, "AI simulation inspired by Marie Curie, not the real person.")
-        let fiction = PersonaDetailViewModel(persona: PersonaFixtures.sherlock, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
-        XCTAssertNil(fiction.disclaimer)
-        var companion = PersonaFixtures.sherlock
-        companion.description = "Hello. A fictional AI companion character from the WenGF app."
-        let vm = PersonaDetailViewModel(persona: companion, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
+        var persona = PersonaFixtures.companion
+        persona.description = "Hello. A fictional AI companion character from the WenGF app."
+        let vm = PersonaDetailViewModel(persona: persona, sharingStore: PersonaSharingStore(defaults: d), noticeStore: PersonaNoticeStore(defaults: d))
         XCTAssertEqual(vm.displayDescription, "Hello.")
     }
 

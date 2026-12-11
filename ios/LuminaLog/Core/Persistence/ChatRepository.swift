@@ -31,6 +31,7 @@ protocol ChatRepository: LocalChatStoring {
     /// Live persona conversations (`personaChats_dev`), most recent first. Never part of `chats()`.
     /// Repositories without persona storage finish immediately.
     func personaChats() -> AsyncStream<[Chat]>
+    func fetchPersonaChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
 
     /// Create a conversation with a persona in the separate persona collection.
     func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat
@@ -73,6 +74,7 @@ enum ConversationHistoryError: LocalizedError {
 
 extension ChatRepository {
     func personaChats() -> AsyncStream<[Chat]> { AsyncStream { $0.finish() } }
+    func fetchPersonaChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) { ([], false) }
 
     func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
         throw LocalConversationError.unavailable

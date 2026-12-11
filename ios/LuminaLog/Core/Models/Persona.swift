@@ -68,6 +68,19 @@ struct PersonaSharing: Codable, Equatable, Sendable {
     var memories = true
     var journalEntries = true
     var biography = true
+    var pastConversations = false
+
+    init(memories: Bool = true, journalEntries: Bool = true, biography: Bool = true, pastConversations: Bool = false) {
+        self.memories = memories; self.journalEntries = journalEntries; self.biography = biography; self.pastConversations = pastConversations
+    }
+    private enum CodingKeys: String, CodingKey { case memories, journalEntries, biography, pastConversations }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        memories = try values.decodeIfPresent(Bool.self, forKey: .memories) ?? true
+        journalEntries = try values.decodeIfPresent(Bool.self, forKey: .journalEntries) ?? true
+        biography = try values.decodeIfPresent(Bool.self, forKey: .biography) ?? true
+        pastConversations = try values.decodeIfPresent(Bool.self, forKey: .pastConversations) ?? false
+    }
 }
 
 /// Carried into chat and call screens when a conversation is with a persona.

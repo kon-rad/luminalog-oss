@@ -494,7 +494,8 @@ extension Chat {
                             avatarURL: data["personaAvatarURL"] as? String, voiceId: data["personaVoiceId"] as? String,
                             shareMemories: data["shareMemories"] as? Bool ?? true,
                             shareJournal: data["shareJournal"] as? Bool ?? true,
-                            shareBiography: data["shareBiography"] as? Bool ?? true)
+                            shareBiography: data["shareBiography"] as? Bool ?? true,
+                            sharePersonaMemories: data["sharePersonaMemories"] as? Bool ?? false)
             }
         )
     }
@@ -526,6 +527,7 @@ extension Chat {
             data["shareMemories"] = persona.shareMemories
             data["shareJournal"] = persona.shareJournal
             data["shareBiography"] = persona.shareBiography
+            data["sharePersonaMemories"] = persona.sharePersonaMemories ?? false
         }
         return data
     }

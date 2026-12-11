@@ -12,6 +12,7 @@ struct PersonaSharingNoticeSheet: View {
         if context.sharing.memories { items.append("Your memories") }
         if context.sharing.journalEntries { items.append("Your journal entries") }
         if context.sharing.biography { items.append("Your biography") }
+        if context.sharing.pastConversations { items.append("Memories from your past conversations with this persona") }
         return items
     }
 

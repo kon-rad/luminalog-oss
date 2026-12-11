@@ -68,8 +68,9 @@ export async function scoreEntryEmotion(args: ScoreEntryArgs): Promise<void> {
         .doc(ownerUid)
         .collection('graphSourceRegistry')
         .doc(`journal_${args.journalId}`)
-      const registrySnap = await tx.get(registryRef)
-      if (registrySnap.exists && registrySnap.data()?.deleted === true) return
+      const markerRef = db.collection('accountDeletionMarkers').doc(ownerUid)
+      const [registrySnap, marker] = await Promise.all([tx.get(registryRef), tx.get(markerRef)])
+      if (marker.exists || (registrySnap.exists && registrySnap.data()?.deleted === true)) return
 
       if (registrySnap.exists) {
         tx.update(journalRef, {

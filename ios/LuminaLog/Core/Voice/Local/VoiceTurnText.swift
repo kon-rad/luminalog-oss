@@ -124,7 +124,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
     mutating func applyPersona(_ persona: ChatPersona?) {
         guard let persona else { return }
         personaId = persona.personaId
-        shareMemories = persona.shareMemories
+        shareMemories = persona.shareMemories || (persona.sharePersonaMemories ?? false)
         shareJournal = persona.shareJournal
         shareBiography = persona.shareBiography
     }

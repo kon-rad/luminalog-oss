@@ -9,17 +9,25 @@ struct PersonaSharingStore {
         self.defaults = defaults
     }
 
-    func sharing(for personaId: String) -> PersonaSharing {
-        guard let data = defaults.data(forKey: prefix + personaId),
-              let saved = try? JSONDecoder().decode(PersonaSharing.self, from: data) else {
-            return PersonaSharing()
-        }
-        return saved
+    private func key(_ personaId: String, accountID: String?) -> String {
+        guard let accountID else { return prefix + personaId }
+        return prefix + Data(accountID.utf8).base64EncodedString() + "." + personaId
     }
 
-    func save(_ sharing: PersonaSharing, for personaId: String) {
+    func sharing(for personaId: String, accountID: String? = nil) -> PersonaSharing {
+        if let data = defaults.data(forKey: key(personaId, accountID: accountID)),
+           let saved = try? JSONDecoder().decode(PersonaSharing.self, from: data) { return saved }
+        if accountID != nil, let data = defaults.data(forKey: key(personaId, accountID: nil)),
+           var legacy = try? JSONDecoder().decode(PersonaSharing.self, from: data) {
+            legacy.pastConversations = false
+            return legacy
+        }
+        return PersonaSharing()
+    }
+
+    func save(_ sharing: PersonaSharing, for personaId: String, accountID: String? = nil) {
         guard let data = try? JSONEncoder().encode(sharing) else { return }
-        defaults.set(data, forKey: prefix + personaId)
+        defaults.set(data, forKey: key(personaId, accountID: accountID))
     }
 }
 

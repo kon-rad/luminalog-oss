@@ -41,6 +41,8 @@ export async function updateConstellationForDay(userId: string, dayIndex: number
 
   await db.runTransaction(async (tx) => {
     // Reads first (Firestore transaction rule): all gets before any writes.
+    const marker = await tx.get(db.collection('accountDeletionMarkers').doc(userId))
+    if (marker.exists) return
     const userSnap = await tx.get(userRef)
     const centroidsSnap = await tx.get(centroidsRef.orderBy('dayIndex'))
 

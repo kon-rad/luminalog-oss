@@ -187,13 +187,55 @@ final class FirebaseAuthService: AuthService {
         try Auth.auth().signOut()
     }
 
-    func deleteAccount() async throws {
-        // Full cleanup (Firestore docs, Chroma vectors, S3 prefix, RevenueCat)
-        // moves to the proxy `/v1/account/delete` route in a later task.
-        guard let user = Auth.auth().currentUser else {
-            throw AuthServiceError.notSignedIn
+    var accountDeletionRequiresPassword: Bool {
+        Auth.auth().currentUser?.providerData.contains { $0.providerID == "password" } == true
+    }
+
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String? {
+        guard let user = Auth.auth().currentUser else { throw AuthServiceError.notSignedIn }
+        let uid = user.uid
+        let providers = Set(user.providerData.map(\.providerID))
+        let credential: AuthCredential
+        if providers.contains("password") {
+            guard let email = user.email, let password, !password.isEmpty else { throw AuthServiceError.wrongCredentials }
+            credential = EmailAuthProvider.credential(withEmail: email, password: password)
+        } else if providers.contains("apple.com") {
+            let rawNonce = Self.randomNonceString()
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.nonce = Self.sha256(rawNonce)
+            guard let anchor = Self.keyWindow() else { throw AuthServiceError.missingPresenter }
+            let coordinator = AppleSignInCoordinator(anchor: anchor)
+            let authorization: ASAuthorization
+            do { authorization = try await coordinator.performRequest(request) }
+            catch let error as ASAuthorizationError where error.code == .canceled { throw AuthServiceError.cancelled }
+            guard let apple = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let data = apple.identityToken, let token = String(data: data, encoding: .utf8) else { throw AuthServiceError.invalidCredential }
+            credential = OAuthProvider.appleCredential(withIDToken: token, rawNonce: rawNonce, fullName: apple.fullName)
+        } else if providers.contains("google.com") {
+            guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.keyWindow()?.rootViewController else { throw AuthServiceError.missingPresenter }
+            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+            let result: GIDSignInResult
+            do { result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter) }
+            catch let error as NSError where error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue { throw AuthServiceError.cancelled }
+            guard let token = result.user.idToken?.tokenString else { throw AuthServiceError.invalidCredential }
+            credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
+        } else if providers.isEmpty {
+            let proof = try await walletFlow.deletionProof()
+            guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
+            return proof
+        } else {
+            throw AuthServiceError.notImplemented("Reauthentication for this sign-in method")
         }
-        try await user.delete()
+        do { _ = try await user.reauthenticate(with: credential) }
+        catch { throw Self.mapEmailError(error) }
+        guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
+        _ = try await user.getIDToken(forcingRefresh: true)
+        return nil
+    }
+
+    func deleteAccount() async throws {
+        // The deletion job owns identity deletion; never delete the login alone.
+        throw AuthServiceError.notImplemented("Account deletion service")
     }
 
     // MARK: - Helpers

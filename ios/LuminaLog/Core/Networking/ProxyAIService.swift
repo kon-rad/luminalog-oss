@@ -46,6 +46,7 @@ final class ProxyAIService: AIService {
     var aiConsentGuard: (@MainActor () -> Bool)?
     /// A nil query selects important opening memories. Follow-ups use the same
     /// query as journal retrieval to include active memories about this topic.
+    var personaMemoryContextProvider: (@MainActor (String, String, String?) async throws -> String?)?
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
@@ -789,7 +790,7 @@ final class ProxyAIService: AIService {
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
             opening: message == nil ? true : nil,
             personaId: chat.persona?.personaId,
-            shareMemories: chat.persona?.shareMemories,
+            shareMemories: chat.persona.map { $0.shareMemories || ($0.sharePersonaMemories ?? false) },
             shareJournal: chat.persona?.shareJournal,
             shareBiography: chat.persona?.shareBiography
         )
@@ -902,7 +903,13 @@ final class ProxyAIService: AIService {
         try validate()
         // A slow or empty semantic index still leaves the relevant on-device passage.
         let rag = semantic ?? Model1Requests.conversationKeywordContext(from: corpus, query: query, now: timestamp)
-        let memoryContext = await memory
+        var memoryContext = await memory
+        if let persona = stored.persona, persona.sharePersonaMemories == true, let personaMemoryContextProvider {
+            try validate()
+            let personaContext = try await personaMemoryContextProvider(stored.userId, persona.personaId, followUpQuery)
+            try validate()
+            memoryContext = [memoryContext, personaContext].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
         let verified = try await chats.cachedChat(id: chat.id)
         try validate()
         guard verified.userId == stored.userId, verified.localModelID == nil else {
@@ -912,7 +919,7 @@ final class ProxyAIService: AIService {
             name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             todayContext: Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal),
-            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: recentThreads
+            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil
         )
     }
 

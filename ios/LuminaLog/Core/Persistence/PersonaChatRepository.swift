@@ -17,6 +17,7 @@ final class PersonaChatRepository: ChatRepository {
     /// Ids known to live in the persona collection. Filled by creation, the persona
     /// stream and `cachedChat`, which every screen calls before touching a chat by id.
     private var personaIDs: Set<String> = []
+    var beforePersonaDelete: (@MainActor (Chat) async throws -> Void)?
 
     init(standard: ChatRepository, persona: ChatRepository) {
         self.standard = standard
@@ -46,6 +47,12 @@ final class PersonaChatRepository: ChatRepository {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    func fetchPersonaChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
+        let result = try await persona.fetchAllChatsWithSource()
+        personaIDs.formUnion(result.chats.map(\.id))
+        return result
     }
 
     func createPersonaChat(kind: ChatKind, title: String, persona chatPersona: ChatPersona) async throws -> Chat {
@@ -122,6 +129,11 @@ final class PersonaChatRepository: ChatRepository {
     }
 
     func deleteChat(id: String) async throws {
+        let chat = try await cachedChat(id: id)
+        if chat.persona != nil {
+            if let firestore = persona as? FirestoreChatRepository { try await firestore.markPersonaMemoryDeleting(chatID: id) }
+            try await beforePersonaDelete?(chat)
+        }
         try await repository(for: id).deleteChat(id: id)
         personaIDs.remove(id)
     }

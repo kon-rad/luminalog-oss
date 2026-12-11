@@ -16,6 +16,13 @@ protocol SIWEAuthClient {
     /// `POST /v1/auth/siwe/link`. Attaches the wallet to the CALLER's already
     /// signed-in account. Returns the linked address.
     func link(message: String, signature: String) async throws -> String
+    func deletionProof(message: String, signature: String) async throws -> String
+}
+
+extension SIWEAuthClient {
+    func deletionProof(message: String, signature: String) async throws -> String {
+        throw AuthServiceError.notImplemented("Wallet deletion verification")
+    }
 }
 
 enum SIWEAuthClientError: LocalizedError {
@@ -66,6 +73,15 @@ final class LiveSIWEAuthClient: SIWEAuthClient {
             body: LinkBody(message: message, signature: signature)
         )
         return response.walletAddress
+    }
+
+    func deletionProof(message: String, signature: String) async throws -> String {
+        struct Body: Encodable { let message: String; let signature: String }
+        struct Response: Decodable { let deletionProof: String }
+        let response: Response = try await authenticatedClient.post(
+            path: "/v1/auth/siwe/reauth", body: Body(message: message, signature: signature)
+        )
+        return response.deletionProof
     }
 
     // MARK: - Unauthenticated helpers

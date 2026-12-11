@@ -82,8 +82,11 @@ struct VoiceCallView: View {
         }
         .task {
             viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
-                // A persona conversation never feeds the user's Memory.
-                guard chat.persona == nil,
+                if chat.persona != nil {
+                    Task { try? await services.personaMemoryService?.extract(chat: chat, messages: messages) }
+                    return
+                }
+                guard
                       let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
                 Task { await reconciler?.extractNow(episode: episode) }
             }

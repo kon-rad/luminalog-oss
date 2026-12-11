@@ -106,7 +106,7 @@ struct AIModelSettingsView: View {
             card("Conversation model") {
                 Text("Argo Managed")
                     .font(.entryTitle)
-                Text("Choose an anonymized model for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
+                Text("Choose a managed model for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
                     .font(.captionText).foregroundStyle(Color.textSecondary)
                 managedModelPicker
             }

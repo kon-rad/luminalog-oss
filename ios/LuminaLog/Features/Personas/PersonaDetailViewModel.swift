@@ -11,9 +11,10 @@ enum PersonaStartDecision: Equatable {
 final class PersonaDetailViewModel: ObservableObject {
 
     @Published var sharing: PersonaSharing {
-        didSet { sharingStore.save(sharing, for: persona.id) }
+        didSet { sharingStore.save(sharing, for: persona.id, accountID: accountID) }
     }
 
+    private var accountID: String?
     private(set) var persona: Persona
     private let sharingStore: PersonaSharingStore
     private let noticeStore: PersonaNoticeStore
@@ -33,14 +34,12 @@ final class PersonaDetailViewModel: ObservableObject {
 
     func update(persona: Persona) { self.persona = persona }
 
-    var isRealPerson: Bool { persona.kind == "historical" || persona.kind == "living" }
-
-    /// Shown for real-person simulations only. Fictional personas carry no label.
-    var disclaimer: String? {
-        isRealPerson ? "AI simulation inspired by \(persona.name), not the real person." : nil
+    func setAccount(_ uid: String?) {
+        guard accountID != uid else { return }
+        accountID = uid
+        sharing = uid == nil ? PersonaSharing() : sharingStore.sharing(for: persona.id, accountID: uid)
     }
 
-    /// The catalogue text with the source-app sentence removed.
     var displayDescription: String {
         persona.description
             .replacingOccurrences(of: " A fictional AI companion character from the WenGF app.", with: "")

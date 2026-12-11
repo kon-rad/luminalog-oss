@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const store: Record<string, any> = {}
 const centroidDocs: Record<string, any> = {}
+const deletionMarkers = new Set<string>()
 
 const userDoc = (uid: string) => ({
   async get() { return { data: () => store[uid] } },
@@ -44,7 +45,7 @@ const tx = {
 
 vi.mock('../../middleware/firebaseAuth', () => ({
   db: {
-    collection: () => ({ doc: (uid: string) => userDoc(uid) }),
+    collection: (name: string) => ({ doc: (uid: string) => name === 'accountDeletionMarkers' ? { get: async () => ({ exists: deletionMarkers.has(uid) }) } : userDoc(uid) }),
     runTransaction: (fn: any) => fn(tx),
   },
 }))
@@ -56,10 +57,19 @@ import { updateConstellationForDay, getConstellation } from './constellationServ
 beforeEach(() => {
   for (const k of Object.keys(store)) delete store[k]
   for (const k of Object.keys(centroidDocs)) delete centroidDocs[k]
+  deletionMarkers.clear()
   computeDayCentroid.mockReset()
 })
 
 describe('updateConstellationForDay', () => {
+  it('does not recreate a deleted account after centroid computation', async () => {
+    deletionMarkers.add('u1')
+    computeDayCentroid.mockResolvedValue({ centroid: [1, 2, 3], wordTotal: 900 })
+    await updateConstellationForDay('u1', 100)
+    expect(store['u1']).toBeUndefined()
+    expect(Object.keys(centroidDocs)).toHaveLength(0)
+  })
+
   it('no-ops when the day has no indexed chunks', async () => {
     computeDayCentroid.mockResolvedValue(null)
     await updateConstellationForDay('u1', 100)

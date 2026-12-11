@@ -143,6 +143,33 @@ final class PersonaChatRequestTests: XCTestCase {
         XCTAssertEqual(context2?.bio, "Builder from Zion.")
     }
 
+    func testPersonaMemoriesAreIndependentFromGeneralMemories() async throws {
+        var chat = personaChat(memories: false, journal: false, bio: false)
+        chat.persona?.sharePersonaMemories = true
+        let calls = MemoryCalls()
+        let svc = service(chat: chat, searcher: CountingSearcher(), memory: calls)
+        svc.personaMemoryContextProvider = { uid, persona, _ in
+            XCTAssertEqual(uid, MockData.userId)
+            XCTAssertEqual(persona, "marie-curie")
+            return "Persona memory: likes chess."
+        }
+        let body = try await svc.buildModel1ChatBody(chat: chat, message: "hello", messageId: nil,
+                                                     chats: MockChatRepository(chats: [chat], messages: [:]))
+        let sent = try json(body)
+        XCTAssertEqual(calls.value, 0)
+        XCTAssertEqual(sent["shareMemories"] as? Bool, true)
+        XCTAssertEqual(sent["memoryContext"] as? String, "Persona memory: likes chess.")
+        XCTAssertNil(sent["recentThreads"])
+    }
+
+    func testDisabledPersonaMemoryIsNotLoaded() async throws {
+        let chat = personaChat(memories: false, journal: false, bio: false)
+        let svc = service(chat: chat, searcher: CountingSearcher(), memory: MemoryCalls())
+        svc.personaMemoryContextProvider = { _, _, _ in XCTFail("disabled persona memory was read"); return nil }
+        let context = try await svc.hostedConversationContext(for: chat, message: "hello", history: [], interview: false)
+        XCTAssertNil(context?.memoryContext)
+    }
+
     func testPersonaChatViewModelUsesOpeningLineAndKeepsPersonaTitle() async throws {
         let persona = PersonaFixtures.curie
         let context = PersonaContext(persona: persona, sharing: PersonaSharing())

@@ -4,8 +4,9 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 // In-memory Firestore stand-in for the `users` collection, supporting the
 // merge + FieldValue.delete + serverTimestamp semantics keys.ts relies on.
 // ---------------------------------------------------------------------------
-const { store, db } = vi.hoisted(() => {
+const { store, db, markers } = vi.hoisted(() => {
   const store = new Map<string, Record<string, any>>()
+  const markers = new Set<string>()
 
   const DELETE = '__delete__'
   function isPlainObject(x: any): x is Record<string, any> {
@@ -51,9 +52,10 @@ const { store, db } = vi.hoisted(() => {
   }
 
   const db = {
-    collection: (_name: string) => ({ doc: (id: string) => makeDocRef(id) }),
+    collection: (name: string) => name === 'accountDeletionMarkers' ? { doc: (uid: string) => ({ get: async () => ({ exists: markers.has(uid) }) }) } : { doc: (id: string) => makeDocRef(id) },
+    runTransaction: async (fn: any) => fn({ get: (ref: any) => ref.get(), set: (ref: any, data: any, opts: any) => ref.set(data, opts), update: (ref: any, data: any) => ref.set(data, { merge: true }) }),
   }
-  return { store, db, DELETE }
+  return { store, db, DELETE, markers }
 })
 
 vi.mock('../middleware/firebaseAuth', () => ({
@@ -85,9 +87,6 @@ import {
   deleteWrappedKeyHandler,
   finalizeMigrationHandler,
 } from './keys'
-import { cryptoShredUser } from '../crypto/keyService'
-
-const shredSpy = vi.mocked(cryptoShredUser)
 
 function mockRes() {
   const res: any = { statusCode: 200 }
@@ -98,9 +97,17 @@ function mockRes() {
 
 const env = () => ({ v: 1, iv: 'aXY=', ct: 'Y3Q=', tag: 'dGFn' })
 
-beforeEach(() => { store.clear() })
+beforeEach(() => { store.clear(); markers.clear() })
 
 describe('wrapped-key storage: PUT then GET round-trips (userId-scoped)', () => {
+  it('rejects a delayed key write after deletion starts', async () => {
+    markers.add('u')
+    const res = mockRes()
+    await putWrappedKeysHandler({ uid: 'u', body: { wraps: { icloud: env() } } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(store.has('u')).toBe(false)
+  })
+
   it('stores both slots and returns them verbatim to the same uid', async () => {
     const putReq: any = { uid: 'u', body: { wraps: { icloud: env(), recovery: env() }, keyVersion: 2 } }
     const putRes = mockRes()
@@ -226,7 +233,15 @@ describe('DELETE one wrap slot', () => {
 })
 
 describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => {
-  beforeEach(() => { shredSpy.mockClear() })
+  it('does not shred a key when deletion begins', async () => {
+    markers.add('u')
+    store.set('u', { wrappedDEK: { fixture: true }, wrappedKeys: { icloud: env(), recovery: env() } })
+    const res = mockRes()
+    await finalizeMigrationHandler({ uid: 'u' } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(store.get('u')?.wrappedDEK).toBeDefined()
+  })
+
 
   it('409 + does NOT shred when wrappedKeys is absent', async () => {
     store.set('u', { wrappedDEK: { v: 1, iv: 'x', ct: 'y', tag: 'z' } })
@@ -234,7 +249,6 @@ describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => 
     await finalizeMigrationHandler({ uid: 'u' } as any, res)
     expect(res.statusCode).toBe(409)
     expect(res.body).toEqual({ error: 'Not migrated: client wraps not present' })
-    expect(shredSpy).not.toHaveBeenCalled()
     expect(store.get('u')?.wrappedDEK).toBeDefined()
   })
 
@@ -243,7 +257,6 @@ describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => 
     const res = mockRes()
     await finalizeMigrationHandler({ uid: 'u' } as any, res)
     expect(res.statusCode).toBe(409)
-    expect(shredSpy).not.toHaveBeenCalled()
   })
 
   it('200 + deletes wrappedDEK + sets zkMigratedAt when both envelopes present', async () => {
@@ -255,7 +268,6 @@ describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => 
     await finalizeMigrationHandler({ uid: 'u' } as any, res)
     expect(res.statusCode).toBe(200)
     expect(res.body).toEqual({ finalized: true })
-    expect(shredSpy).toHaveBeenCalledWith('u')
     expect(store.get('u')?.wrappedDEK).toBeUndefined()
     expect(store.get('u')?.zkMigratedAt).toEqual({ toDate: expect.any(Function) })
   })
@@ -266,7 +278,6 @@ describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => 
     await finalizeMigrationHandler({ uid: 'u' } as any, res)
     expect(res.statusCode).toBe(200)
     expect(res.body).toEqual({ finalized: true })
-    expect(shredSpy).toHaveBeenCalledWith('u')
   })
 
   it('ownership comes from req.uid, never the request body', async () => {
@@ -275,8 +286,6 @@ describe('POST /finalize-migration (guarded, irreversible crypto-shred)', () => 
     const res = mockRes()
     await finalizeMigrationHandler({ uid: 'u', body: { uid: 'other' } } as any, res)
     expect(res.statusCode).toBe(200)
-    expect(shredSpy).toHaveBeenCalledWith('u')
-    expect(shredSpy).not.toHaveBeenCalledWith('other')
   })
 
   it('route is registered on keysRouter', () => {

@@ -66,24 +66,13 @@ struct PersonaDetailView: View {
                     .foregroundStyle(Color.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let disclaimer = viewModel.disclaimer {
-                    Label(disclaimer, systemImage: "info.circle")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Spacing.m)
-                        .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentTint))
-                }
-
-                HStack(spacing: Spacing.s) {
-                    Image(systemName: "waveform").foregroundStyle(Color.tintVoice)
-                    Text("Voice: \(voiceLabel)")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textSecondary)
-                    Spacer()
-                }
-
                 sharingSection
+                NavigationLink {
+                    PersonaMemoriesView(personaID: persona.id, personaName: persona.name)
+                } label: {
+                    Label("Persona memories", systemImage: "brain.head.profile")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
 
                 HStack(spacing: Spacing.s) {
                     actionButton("Chat", systemImage: "bubble.left.fill", prominent: true) { start(.text) }
@@ -111,6 +100,7 @@ struct PersonaDetailView: View {
             for await uid in services.auth.authStateStream() {
                 guard !Task.isCancelled else { return }
                 historyTask?.cancel()
+                viewModel.setAccount(uid)
                 history = []
                 historyLoaded = false
                 guard let uid else { historyLoaded = true; continue }
@@ -123,6 +113,9 @@ struct PersonaDetailView: View {
                     if !Task.isCancelled, services.auth.currentUserId == uid { historyLoaded = true }
                 }
             }
+        }
+        .onChange(of: viewModel.sharing.pastConversations) { _, enabled in
+            if enabled { Task { await services.personaMemoryService?.reconcile(chats: services.chats) } }
         }
         .alert("Confirm you are 18 or older", isPresented: $showAgeConfirmation) {
             Button("I am 18 or older") { confirmAge() }
@@ -180,10 +173,6 @@ struct PersonaDetailView: View {
         .padding(.top, Spacing.s)
     }
 
-    private var voiceLabel: String {
-        persona.voiceId.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ").capitalized
-    }
-
     private var sharingSection: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text("Share with \(persona.name)")
@@ -192,8 +181,12 @@ struct PersonaDetailView: View {
             Toggle("Memories", isOn: $viewModel.sharing.memories)
             Toggle("Journal entries", isOn: $viewModel.sharing.journalEntries)
             Toggle("Biography", isOn: $viewModel.sharing.biography)
+            Toggle("Past conversations", isOn: $viewModel.sharing.pastConversations)
+            Text("Share memories from your earlier conversations with this persona.")
+                .font(.captionText).foregroundStyle(Color.textSecondary)
         }
         .font(.uiBody)
+        .foregroundStyle(Color.textPrimary)
         .tint(Color.accentWarm)
         .padding(Spacing.m)
         .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
