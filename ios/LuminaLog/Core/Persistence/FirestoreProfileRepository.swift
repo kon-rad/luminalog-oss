@@ -54,14 +54,6 @@ final class FirestoreProfileRepository: ProfileRepository {
         }
     }
 
-    func cachedProfile(accountID: String) async throws -> UserProfile? {
-        guard auth.currentUserId == accountID, keys.ownerID == accountID else { throw LocalModelError.signedOut }
-        let snapshot = try await userRef(accountID).getDocument(source: .cache)
-        guard auth.currentUserId == accountID, keys.ownerID == accountID,
-              let cipher = keys.currentCipher else { throw LocalModelError.signedOut }
-        return snapshot.data().flatMap { UserProfile(documentId: accountID, data: $0, cipher: cipher) }
-    }
-
     func update(_ profile: UserProfile) async throws {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }

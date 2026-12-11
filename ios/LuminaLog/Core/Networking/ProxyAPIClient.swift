@@ -106,22 +106,6 @@ final class ProxyAPIClient {
 
     // MARK: - Request / response
 
-    /// Check a draft selection without activating it for inference.
-    func loadAIModels(preference: AIModelPreference, accountID: String?) async throws -> AIModelsResponse {
-        let path = "/v1/ai/models"
-        let request = try await makeBodylessRequest(path: path, method: "GET", expectedAccountID: accountID,
-                                                   modelPreference: preference)
-        var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
-        if (response as? HTTPURLResponse)?.statusCode == 401 {
-            let retry = try await makeBodylessRequest(path: path, method: "GET", forceRefresh: true,
-                                                     expectedAccountID: accountID, modelPreference: preference)
-            (data, response) = try await session.data(for: retry, delegate: Self.modelRedirectDelegate(for: retry))
-        }
-        try checkAccount(accountID)
-        try Self.validate(response: response, data: data)
-        return try decoder.decode(AIModelsResponse.self, from: data)
-    }
-
     /// POST a JSON body and decode a JSON response.
     func post<T: Decodable>(path: String, body: some Encodable) async throws -> T {
         let data = try await postData(path: path, body: body)
@@ -411,8 +395,7 @@ final class ProxyAPIClient {
         path: String,
         method: String,
         forceRefresh: Bool = false,
-        expectedAccountID: String?,
-        modelPreference: AIModelPreference? = nil
+        expectedAccountID: String?
     ) async throws -> URLRequest {
         let url = try proxyURL(path: path)
         var request = URLRequest(url: url)
@@ -423,7 +406,7 @@ final class ProxyAPIClient {
         try checkAccount(expectedAccountID)
         let token = try await tokenProvider.idToken(forceRefresh: forceRefresh)
         try checkAccount(expectedAccountID)
-        try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID, preference: modelPreference)
+        try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
@@ -453,16 +436,10 @@ final class ProxyAPIClient {
                 "/v1/ai/voice-turn", "/v1/ai/voice-turn/full", "/v1/ai/chat", "/v1/chat"].contains(parts.path)
     }
 
-    private func attachModelHeaders(to request: inout URLRequest, path: String, accountID: String?, preference: AIModelPreference? = nil) throws {
+    private func attachModelHeaders(to request: inout URLRequest, path: String, accountID: String?) throws {
         guard Self.isModelSettingsRoute(path: path, method: request.httpMethod ?? "GET"),
               let modelSettings else { return }
-        let route = URLComponents(string: path)?.path
-        let voiceTurn = route == "/v1/ai/voice-turn" || route == "/v1/ai/voice-turn/full"
-        let headers = try modelSettings.headers(for: accountID, preference: preference,
-                                               catalogOnly: request.httpMethod == "GET", voiceTurn: voiceTurn)
-        if voiceTurn, !headers.isEmpty {
-            request.url = try proxyURL(path: "/v1/ai/voice-turn/selected")
-        }
+        let headers = try modelSettings.headers(for: accountID)
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }

@@ -29,8 +29,7 @@ struct ChatView: View {
         isNew: Bool = false,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber,
-        persona: PersonaContext? = nil
+        speech: SpeechTranscriber
     ) {
         _viewModel = StateObject(
             wrappedValue: ChatViewModel(
@@ -39,8 +38,7 @@ struct ChatView: View {
                 title: title,
                 chats: chats,
                 ai: ai,
-                speech: speech,
-                persona: persona
+                speech: speech
             )
         )
         self.isNew = isNew
@@ -62,14 +60,7 @@ struct ChatView: View {
             if viewModel.isReadOnly {
                 transcriptBanner
             }
-            if let chat = viewModel.chat {
-                ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync,
-                                       messages: viewModel.messages,
-                                       hostedPreference: viewModel.isReadOnly ? nil : try? services.api?.modelSettings?.preference(for: chat.userId))
-                if chat.localModelID != nil, viewModel.isResponding, !viewModel.isOpening {
-                    Button("Stop reply") { viewModel.cancelLocalReply() }.font(.caption)
-                }
-            } else if let error = viewModel.metadataError {
+            if viewModel.chat == nil, let error = viewModel.metadataError {
                 Text(error).font(.caption)
                 Button("Retry") {
                     Task {
@@ -78,7 +69,6 @@ struct ChatView: View {
                     }
                 }
             }
-            if let persona = viewModel.chat?.persona { PersonaHistoryLink(persona: persona) }
             ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
                                 accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.m)
@@ -104,17 +94,16 @@ struct ChatView: View {
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await viewModel.start(localConversations: isPreview ? nil : services.localConversations, generateOpening: isNew)
+            await viewModel.start(generateOpening: isNew)
         }
         .onDisappear {
             viewModel.skipOpening()
-            viewModel.cancelLocalReply()
             viewModel.stopDictation()
-            viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
+            viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
+                viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
             }
         }
         .alert("Dictation unavailable", isPresented: $viewModel.showDictationDeniedAlert) {
@@ -160,7 +149,7 @@ struct ChatView: View {
                         }
 
                         if let partial = viewModel.streamingReply {
-                            MessageBubble(text: partial, role: .assistant, isStreaming: true, persona: viewModel.persona)
+                            MessageBubble(text: partial, role: .assistant, isStreaming: true)
                         }
 
                         Color.clear
@@ -208,7 +197,7 @@ struct ChatView: View {
     private var messageRows: some View {
         let messages = viewModel.messages
         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-            MessageBubble(text: message.text, role: message.role, persona: viewModel.persona)
+            MessageBubble(text: message.text, role: message.role)
             if isEndOfGroup(index, in: messages) {
                 BubbleTimestamp(date: message.createdAt, role: message.role)
             }

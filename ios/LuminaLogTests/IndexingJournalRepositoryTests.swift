@@ -43,21 +43,15 @@ final class IndexingJournalRepositoryTests: XCTestCase {
 
     // MARK: - Flag ON
 
-    func testBothChatWritePathsExcludeLocalTranscriptsFromIndexing() async throws {
+    func testChatWritePathsIndexAndRemoveHostedTranscripts() async throws {
         DevFlags.aiModel1 = true
-        let chat = Chat(id: "local", userId: "u", localModelID: "retired")
         let hosted = Chat(id: "hosted", userId: "u")
-        let base = MockChatRepository(chats: [chat, hosted], messages: [:])
+        let base = MockChatRepository(chats: [hosted], messages: [:])
         let coordinator = RecordingCoordinator()
         let repo = IndexingChatRepository(base: base, coordinator: coordinator)
-        try await repo.appendLocalMessage(.init(role: .user, text: "Private"), to: chat)
-        try await repo.appendMessage(.init(role: .user, text: "Private fallback caller"), to: chat.id)
         try await repo.appendMessage(.init(role: .user, text: "Hosted"), to: hosted.id)
         await waitUntil { coordinator.indexed.contains { $0.id == "chat:hosted" } }
         XCTAssertEqual(coordinator.indexed.map(\.id), ["chat:hosted"])
-        let stored = try await base.cachedMessages(for: chat)
-        XCTAssertEqual(stored.count, 2)
-        try await repo.deleteChat(id: chat.id)
         try await repo.deleteChat(id: hosted.id)
         await waitUntil { coordinator.removed.contains("chat:hosted") }
         XCTAssertEqual(coordinator.removed, ["chat:hosted"])

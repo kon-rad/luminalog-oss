@@ -445,7 +445,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             var mediaItems: [MediaItem] = []
 
             if let video = job.attachments.video {
-                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
                 // Transcode oversized video first; fall back to the original on failure.
                 var sourceURL = video.url
                 var transcodedURL: URL?
@@ -482,7 +482,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             }
 
             for audio in job.attachments.audios {
-                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
                 let prepared = try await deps.media.prepareUpload(
                     fileURL: audio.url, kind: .audio, journalId: job.draftId)
                 // Ciphertext owned by UploadManager (see video branch above).
@@ -779,7 +779,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         var items: [MediaItem] = []
 
         for photo in job.attachments.photos {
-            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw LocalConversationError.unavailable }
+            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
             if let cached = cache[photo.id] { items.append(cached); continue }
             let fileURL = try photo.writeToTemporaryFile()
             track(fileURL, draftId: draftId)

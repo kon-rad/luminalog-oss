@@ -318,8 +318,6 @@ struct UserFactsRequest: Encodable, Equatable, Sendable {
     let entries: [UserFactsEntryInput]
     let facts: [KnownFactInput]
     let rejected: [RejectedFactInput]
-    var includeGraphCandidates: Bool? = nil
-    var personaId: String? = nil
 }
 
 /// One op from the server. `op` and `category` are Strings, not enums, so a newer
@@ -341,7 +339,6 @@ struct UserFactOperation: Decodable, Equatable, Sendable {
 struct UserFactsResponse: Decodable, Equatable, Sendable {
     let ops: [UserFactOperation]
     let model: String
-    var graphCandidates: [GraphCandidateRecord]? = nil
 }
 
 /// The one AI call the reconciler needs. Narrow so tests stub one method.

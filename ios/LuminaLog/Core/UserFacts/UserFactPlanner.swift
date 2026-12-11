@@ -101,7 +101,6 @@ enum UserFactPlanner {
         now: Date = Date(),
         requireSettled: Bool = true
     ) -> MemoryEpisode? {
-        guard chat.localModelID == nil else { return nil }
         let sortedMessages = messages.sorted { $0.createdAt < $1.createdAt }
         let userTurns = sortedMessages.filter {
             $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

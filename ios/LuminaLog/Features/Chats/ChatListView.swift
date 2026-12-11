@@ -42,7 +42,6 @@ struct ChatListView: View {
     private let media: MediaUploader
     private let voiceRecordingImporter: VoiceRecordingImporter?
 
-    @State private var showingModels = false
     @State private var path = NavigationPath()
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
@@ -85,17 +84,9 @@ struct ChatListView: View {
                     }
                 }
                 .background(Color.appBackground.ignoresSafeArea())
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if let uid = services.auth.currentUserId {
-                        LocalSyncSummary(status: services.localChatSync, accountID: uid)
-                    }
-                }
                 .alert("Couldn’t start chat", isPresented: Binding(
                     get: { viewModel.creationError != nil }, set: { if !$0 { viewModel.creationError = nil } }
                 )) {
-                    if DevFlags.aiSettings, case .local = services.localModels.selection {
-                        Button("Manage local models") { showingModels = true }
-                    }
                     Button("OK") {}
                 } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
@@ -131,7 +122,7 @@ struct ChatListView: View {
                                 isVoiceCallPresented = true
                             } else {
                                 Task {
-                                    guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle, localConversations: services.localConversations) else { return }
+                                    guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle) else { return }
                                     path.append(ChatRoute(chat: chat, isNew: true))
                                 }
                             }
@@ -150,7 +141,6 @@ struct ChatListView: View {
         .onDisappear {
             chrome.tabBarHidden = false
         }
-        .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .fullScreenCover(isPresented: $isVoiceCallPresented, onDismiss: {
             pendingVoiceJournalId = nil
             pendingVoiceJournalTitle = nil
@@ -335,7 +325,7 @@ struct ChatListView: View {
     }
 
     private func startTextChat() async {
-        guard let chat = await viewModel.startTextChat(localConversations: services.localConversations) else { return }
+        guard let chat = await viewModel.startTextChat() else { return }
         path.append(ChatRoute(chat: chat, isNew: true))
     }
 }
@@ -355,17 +345,13 @@ private struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            if let persona = chat.persona {
-                ChatPersonaAvatar(name: persona.name, avatarURL: persona.avatarURL, size: iconSize)
-            } else {
-                Image(systemName: isVoice ? "waveform" : "bubble.left")
-                    .font(.system(size: iconSize * 0.45, weight: .medium))
-                    .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
-                    .frame(width: iconSize, height: iconSize)
-                    .background(
-                        Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
-                    )
-            }
+            Image(systemName: isVoice ? "waveform" : "bubble.left")
+                .font(.system(size: iconSize * 0.45, weight: .medium))
+                .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
+                .frame(width: iconSize, height: iconSize)
+                .background(
+                    Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
+                )
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(ChatListViewModel.displayTitle(for: chat))

@@ -28,8 +28,6 @@ final class SpyChatRepository: ChatRepository {
         backing = MockChatRepository(chats: chats, messages: messages)
     }
 
-    func cachedChat(id: String) async throws -> Chat { try await backing.cachedChat(id: id) }
-
     func chats() -> AsyncStream<[Chat]> { backing.chats() }
 
     func messages(chatId: String) -> AsyncStream<[ChatMessage]> {

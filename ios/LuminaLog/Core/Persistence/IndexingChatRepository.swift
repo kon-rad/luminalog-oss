@@ -52,30 +52,6 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Reads (pure pass-through)
 
-    func cachedSessionExcerpts(for chat: Chat, matching query: String) async throws -> [String] {
-        try await base.cachedSessionExcerpts(for: chat, matching: query)
-    }
-
-    func cachedChat(id: String) async throws -> Chat {
-        try await base.cachedChat(id: id)
-    }
-
-    func cachedMessages(for chat: Chat) async throws -> [ChatMessage] {
-        try await base.cachedMessages(for: chat)
-    }
-
-    func createLocalChat(_ chat: Chat) async throws {
-        try await base.createLocalChat(chat)
-    }
-
-    func appendLocalMessage(_ message: ChatMessage, to chat: Chat) async throws {
-        try await base.appendLocalMessage(message, to: chat)
-    }
-
-    func updateLocalTitle(_ title: String, for chat: Chat) async throws {
-        try await base.updateLocalTitle(title, for: chat)
-    }
-
     func chats() -> AsyncStream<[Chat]> {
         base.chats()
     }
@@ -132,14 +108,8 @@ final class IndexingChatRepository: ChatRepository {
     }
 
     func deleteChat(id: String) async throws {
-        let hosted: Bool
-        if DevFlags.aiModel1 {
-            hosted = (try? await base.requireHostedChat(id: id)) != nil
-        } else {
-            hosted = false
-        }
         try await base.deleteChat(id: id)
-        if hosted { remove(chatId: id) }
+        remove(chatId: id)
     }
 
     // MARK: - Indexing hooks
@@ -150,12 +120,11 @@ final class IndexingChatRepository: ChatRepository {
         let vectorId = Self.vectorId(for: chatId)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            guard (try? await self.base.requireHostedChat(id: chatId)) != nil else { return }
             let messages = (try? await self.base.fetchMessages(chatId: chatId)) ?? []
             let hasUserTurn = messages.contains {
                 $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
-            guard hasUserTurn, (try? await self.base.requireHostedChat(id: chatId)) != nil else { return }
+            guard hasUserTurn else { return }
             let formatted = Self.formatForIndexing(messages)
             guard !formatted.isEmpty else { return }
             let createdAt = messages.first?.createdAt ?? Date()

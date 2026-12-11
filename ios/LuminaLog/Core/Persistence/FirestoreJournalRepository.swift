@@ -12,54 +12,6 @@ enum CryptoUnavailableError: LocalizedError {
     }
 }
 
-/// Shared contract for `userFacts/{uid}/graphSourceRegistry/{registryId}`.
-/// Pairs every journal and chat document with a durable incarnation + monotonic
-/// generation + tombstone record so deleted/recreated IDs can never match stale
-/// graph evidence or candidates.
-enum GraphSourceRegistry {
-    static let collectionName = "graphSourceRegistry"
-
-    static func journalRegistryID(_ journalId: String) -> String {
-        "journal_" + journalId
-    }
-
-    static func chatRegistryID(_ chatId: String) -> String {
-        "chat_" + chatId
-    }
-
-    static func journalDocument(db: Firestore, uid: String, journalId: String) -> DocumentReference {
-        db.collection("userFacts").document(uid).collection(collectionName).document(journalRegistryID(journalId))
-    }
-
-    static func chatDocument(db: Firestore, uid: String, chatId: String) -> DocumentReference {
-        db.collection("userFacts").document(uid).collection(collectionName).document(chatRegistryID(chatId))
-    }
-
-    static func newIncarnation() -> String {
-        UUID().uuidString.lowercased()
-    }
-
-    static func isValidIncarnation(_ value: String) -> Bool {
-        guard let uuid = UUID(uuidString: value) else { return false }
-        return uuid.uuidString.lowercased() == value
-    }
-
-    static func createFields(incarnation: String, generation: Int64 = 1) -> [String: Any] {
-        [
-            "incarnation": incarnation,
-            "generation": generation,
-            "deleted": false,
-        ]
-    }
-
-    static func updateFields(deleted: Bool = false) -> [String: Any] {
-        [
-            "generation": FieldValue.increment(Int64(1)),
-            "deleted": deleted,
-        ]
-    }
-}
-
 /// `JournalRepository` backed by the top-level `journals` collection,
 /// always filtered by the signed-in user's id (spec §3).
 ///
@@ -172,24 +124,6 @@ final class FirestoreJournalRepository: JournalRepository {
         }
     }
 
-    func cachedEntries(accountID: String, focalID: String?) async throws -> [JournalEntry] {
-        guard auth.currentUserId == accountID, keys.ownerID == accountID else { throw LocalConversationError.unavailable }
-        let recent = try await journals.whereField("userId", isEqualTo: accountID)
-            .order(by: "createdAt", descending: true).getDocuments(source: .cache)
-        var documents: [DocumentSnapshot] = recent.documents
-        if let focalID, !focalID.isEmpty, !focalID.contains("/"), !documents.contains(where: { $0.documentID == focalID }),
-           let focal = try? await journals.document(focalID).getDocument(source: .cache) {
-            documents.append(focal)
-        }
-        guard auth.currentUserId == accountID, keys.ownerID == accountID, let cipher = keys.currentCipher else {
-            throw LocalConversationError.unavailable
-        }
-        return documents.compactMap { doc in
-            guard let data = doc.data(), data["userId"] as? String == accountID else { return nil }
-            return JournalEntry(documentId: doc.documentID, data: data, cipher: cipher)
-        }
-    }
-
     func fetchAllEntries() async throws -> [JournalEntry] {
         guard let uid = auth.currentUserId else { return [] }
         guard let cipher = keys.currentCipher else { return [] }
@@ -251,37 +185,9 @@ final class FirestoreJournalRepository: JournalRepository {
         // `merge: true` on updates (not a full replace): the background pipeline
         // re-saves an entry on every status transition with a fresh `JournalEntry`
         // whose AI fields are nil, and `firestoreData` omits `summary`/`insights`/
-        // `prompts` when nil. Checking the owner-scoped `graphSourceRegistry` doc
-        // inside the transaction distinguishes initial creation from subsequent
-        // status saves without reading a non-existent `journals/{id}` doc (which
-        // Firestore rules deny) and prevents resurrecting a tombstoned entry.
+        // `prompts` when nil.
         let data = try entry.firestoreData(cipher: cipher)
-        let journalRef = journals.document(entry.id)
-        let registryRef = GraphSourceRegistry.journalDocument(db: db, uid: entry.userId, journalId: entry.id)
-        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
-            do {
-                let registrySnapshot = try transaction.getDocument(registryRef)
-                var payload = data
-                if registrySnapshot.exists {
-                    if registrySnapshot.data()?["deleted"] as? Bool == true {
-                        throw JournalRepositoryError.entryNotFound(id: entry.id)
-                    }
-                    payload["graphSourceGeneration"] = FieldValue.increment(Int64(1))
-                    transaction.setData(payload, forDocument: journalRef, merge: true)
-                    transaction.updateData(GraphSourceRegistry.updateFields(deleted: false), forDocument: registryRef)
-                } else {
-                    let incarnation = GraphSourceRegistry.newIncarnation()
-                    payload["graphSourceIncarnation"] = incarnation
-                    payload["graphSourceGeneration"] = Int64(1)
-                    transaction.setData(payload, forDocument: journalRef)
-                    transaction.setData(GraphSourceRegistry.createFields(incarnation: incarnation), forDocument: registryRef)
-                }
-                return nil
-            } catch {
-                errorPointer?.pointee = error as NSError
-                return nil
-            }
-        }
+        try await journals.document(entry.id).setData(data, merge: true)
     }
 
     func updateAIFields(
@@ -292,14 +198,13 @@ final class FirestoreJournalRepository: JournalRepository {
         prompts: AIPrompts?
     ) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         var payload: [String: Any] = [:]
         if let title, !title.isEmpty { payload["title"] = try cipher.sealed(title, "journals.title") }
         if let summary { payload["summary"] = try summary.firestoreData(cipher: cipher, context: "journals.summary") }
         if let insights { payload["insights"] = try insights.firestoreData(cipher: cipher, context: "journals.insights") }
         if let prompts { payload["prompts"] = try prompts.firestoreData(cipher: cipher) }
         guard !payload.isEmpty else { return }
-        payload["graphSourceGeneration"] = FieldValue.increment(Int64(1))
         // Apply the write locally and return WITHOUT awaiting the backend ack.
         // Firestore applies the mutation to the local cache synchronously and fires
         // local snapshot listeners immediately; only durability is asynchronous.
@@ -314,8 +219,6 @@ final class FirestoreJournalRepository: JournalRepository {
         // write whose UI gates on the ack.
         let batch = db.batch()
         batch.updateData(payload, forDocument: journals.document(id))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: id))
         batch.commit { error in
             if let error {
                 Self.logger.error("""
@@ -328,10 +231,9 @@ final class FirestoreJournalRepository: JournalRepository {
 
     func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         let payload: [String: Any] = [
             "cognitiveMap": try map.firestoreData(cipher: cipher),
-            "graphSourceGeneration": FieldValue.increment(Int64(1)),
         ]
         // Same fire-and-forget shape as updateAIFields: Firestore applies the mutation
         // to the local cache synchronously and fires local listeners immediately, so
@@ -340,8 +242,6 @@ final class FirestoreJournalRepository: JournalRepository {
         // generation is async and the entry can be deleted while a map is in flight.
         let batch = db.batch()
         batch.updateData(payload, forDocument: journals.document(id))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: id))
         batch.commit { error in
             if let error {
                 Self.logger.error("""
@@ -360,10 +260,9 @@ final class FirestoreJournalRepository: JournalRepository {
         appendedMedia: [MediaItem]
     ) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         var payload: [String: Any] = [
             "content": try cipher.sealed(content, "journals.content"),
-            "graphSourceGeneration": FieldValue.increment(Int64(1)),
             "wordCount": wordCount,
             "contentEditedAt": Timestamp(date: contentEditedAt),
             "updatedAt": FieldValue.serverTimestamp(),
@@ -375,8 +274,6 @@ final class FirestoreJournalRepository: JournalRepository {
         }
         let batch = db.batch()
         batch.updateData(payload, forDocument: journals.document(id))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: id))
         do {
             try await batch.commit()
         } catch let error as NSError
@@ -395,11 +292,10 @@ final class FirestoreJournalRepository: JournalRepository {
         edit: EditRecord
     ) async throws {
         guard let cipher = keys.currentCipher else { throw CryptoUnavailableError.keyNotLoaded }
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         var payload: [String: Any] = [
             "title": try cipher.sealed(title, "journals.title"),
             "content": try cipher.sealed(content, "journals.content"),
-            "graphSourceGeneration": FieldValue.increment(Int64(1)),
             "wordCount": wordCount,
             "updatedAt": FieldValue.serverTimestamp(),
             "editHistory": FieldValue.arrayUnion([edit.firestoreData]),
@@ -409,8 +305,6 @@ final class FirestoreJournalRepository: JournalRepository {
         }
         let batch = db.batch()
         batch.updateData(payload, forDocument: journals.document(id))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: id))
         do {
             try await batch.commit()
         } catch let error as NSError
@@ -421,23 +315,18 @@ final class FirestoreJournalRepository: JournalRepository {
     }
 
     func delete(id: String) async throws {
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         let batch = db.batch()
         batch.deleteDocument(journals.document(id))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: true),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: id))
         try await batch.commit()
     }
 
     func setExcludeFromShare(entryId: String, value: Bool) async throws {
-        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        guard auth.currentUserId != nil else { throw AuthServiceError.notSignedIn }
         let batch = db.batch()
         batch.updateData([
             "excludeFromShare": value,
-            "graphSourceGeneration": FieldValue.increment(Int64(1)),
         ], forDocument: journals.document(entryId))
-        batch.updateData(GraphSourceRegistry.updateFields(deleted: false),
-                         forDocument: GraphSourceRegistry.journalDocument(db: db, uid: uid, journalId: entryId))
         try await batch.commit()
     }
 

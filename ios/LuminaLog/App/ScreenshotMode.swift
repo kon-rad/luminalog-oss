@@ -55,7 +55,7 @@ struct ScreenshotHost: View {
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
-            if services.localModels.accountID == MockData.userId {
+            do {
                 if MockData.requestedFixtureUnavailable {
                 ContentUnavailableView("Demo fixture unavailable", systemImage: "doc.badge.ellipsis",
                                        description: Text("Import a compatible fixture into this simulator and relaunch."))
@@ -115,8 +115,7 @@ struct ScreenshotHost: View {
             ChatMessage(role: .assistant, text: "Would you like to make that part of your next practice?"),
         ]
         vm.setPreviewState(phase: .active, transcript: messages, elapsedSeconds: 83, displayMode: .transcript,
-                           chat: Chat(id: "preview-call", userId: MockData.userId, kind: .voice,
-                                      localModelID: "qwen3-0.6b-4bit"))
+                           chat: Chat(id: "preview-call", userId: MockData.userId, kind: .voice))
         // Reuse the synthetic call route for contrast checks of every phase.
         let args = CommandLine.arguments
         if let index = args.firstIndex(of: "-shot-call-state"), index + 1 < args.count {
@@ -159,24 +158,9 @@ struct ScreenshotHost: View {
 
         // MARK: Tabs
         case "home": tabShell(.home)
-        case "personas": PersonasListView(service: MockPersonaService(), onChat: { _ in }, onCall: { _ in })
-        case "personas-filtered": PersonasListView(service: MockPersonaService(), initialChip: "Fictional Characters", onChat: { _ in }, onCall: { _ in })
-        case "persona-detail":
-            NavigationStack {
-                PersonaDetailView(persona: PersonaFixtures.curie, listViewModel: PersonasViewModel(service: MockPersonaService()), onChat: { _ in }, onCall: { _ in })
-            }
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
-        case "local-models", "ai-settings-local", "ai-settings-provider":
-            NavigationStack {
-                AIModelSettingsView(
-                    auth: services.auth, api: nil, manager: services.localModels,
-                    initialPanel: route == "ai-settings-provider" ? .provider : .local,
-                    store: AIModelSettingsStore(defaults: UserDefaults(suiteName: "screenshots.ai-settings")!,
-                                                secrets: ScreenshotSecretStore(), currentUserID: { MockData.userId })
-                )
-            }
         case "reflection-cards":
             HStack(spacing: Spacing.s) {
                 ReflectionThumbnailCard(report: .init(date: "2026-06-22", findings: "", gem: "", emotionSummary: "", totalWords: 847, streakCount: 14, emotions: [.init(name: "Calm", score: 0.72)]), badge: "NEW")
@@ -216,11 +200,6 @@ struct ScreenshotHost: View {
                           onViewTranscript: { _ in })
         case "voice-call-messages":
             VoiceCallView(previewViewModel: Self.callTranscriptPreview())
-        case "conversation-model-details":
-            ConversationModelDetailsView(details: ConversationModelDetails(
-                chat: Chat(userId: MockData.userId, kind: .voice, localModelID: "qwen3-0.6b-4bit"),
-                liveSpeech: true, effectiveVoice: .heart
-            ))
         case "voice-call-detail":
             NavigationStack {
                 VoiceCallDetailView(chatId: "demo-chat-02", repository: services.chats,

@@ -84,13 +84,8 @@ struct LuminaLogApp: App {
             onboarding: onboarding,
             consentService: services.consentService,
             changeConversationAccount: { uid in
-                services.localConversations.invalidate()
                 services.voice.invalidateAccount()
                 services.speech.stopLiveTranscription()
-                await services.localModels.setAccount(uid)
-            },
-            changeGraphAccount: {
-                services.graphAccountChanged($0)
             }
         ))
     }
@@ -197,7 +192,6 @@ struct LuminaLogApp: App {
                                         // to the server index after key unlock and AI consent
                                         // have both passed. Resumable and a no-op once latched.
                                         .task(id: uid) {
-                                            services.startKnowledgeGraphIfAllowed(accountID: uid)
                                             await services.migrateServerIndexIfNeeded()
                                         }
                                 }

@@ -17,9 +17,6 @@ final class ChatListViewModel: ObservableObject {
 
     private let repository: ChatRepository
     private var liveTask: Task<Void, Never>?
-    private var personaTask: Task<Void, Never>?
-    private var standardChats: [Chat] = []
-    private var personaChats: [Chat] = []
     private var hasStarted = false
 
     init(chats: ChatRepository) {
@@ -28,7 +25,6 @@ final class ChatListViewModel: ObservableObject {
 
     deinit {
         liveTask?.cancel()
-        personaTask?.cancel()
     }
 
     // MARK: - Lifecycle
@@ -52,37 +48,16 @@ final class ChatListViewModel: ObservableObject {
                 self.apply(chats)
             }
         }
-        // Persona chats come from their own collection. A repository without one finishes at once.
-        personaTask = Task { [weak self] in
-            guard let stream = self?.repository.personaChats() else { return }
-            for await chats in stream {
-                guard let self, !Task.isCancelled else { return }
-                self.applyPersona(chats)
-            }
-        }
     }
 
-    /// Defensive sort — repositories already order by `lastMessageAt`
+    /// Defensive sort: repositories already order by `lastMessageAt`
     /// descending, but the list owns its display invariant.
     private func apply(_ chats: [Chat]) {
-        standardChats = chats
-        self.chats = Self.merged(standardChats, personaChats)
+        self.chats = chats.sorted { $0.lastMessageAt > $1.lastMessageAt }
     }
 
-    private func applyPersona(_ chats: [Chat]) {
-        personaChats = chats
-        self.chats = Self.merged(standardChats, personaChats)
-    }
-
-    /// Normal chats and persona chats in one list, newest activity first.
-    nonisolated static func merged(_ standard: [Chat], _ persona: [Chat]) -> [Chat] {
-        (standard + persona).sorted { $0.lastMessageAt > $1.lastMessageAt }
-    }
-
-    /// What a row calls itself: the persona's name for a persona chat, otherwise the chat title.
     nonisolated static func displayTitle(for chat: Chat) -> String {
-        if let persona = chat.persona, !persona.name.isEmpty { return persona.name }
-        return chat.title.isEmpty ? "New chat" : chat.title
+        chat.title.isEmpty ? "New chat" : chat.title
     }
 
     // MARK: - Intents
@@ -91,13 +66,8 @@ final class ChatListViewModel: ObservableObject {
     /// titled from its first user message later (`ChatViewModel`).
     @Published var creationError: String?
 
-    func startTextChat(journalId: String? = nil, journalTitle: String? = nil,
-                       localConversations: LocalConversationService? = nil) async -> Chat? {
+    func startTextChat(journalId: String? = nil, journalTitle: String? = nil) async -> Chat? {
         do {
-            if let localConversations {
-                return try await localConversations.createChat(kind: .text, title: "New chat", journalId: journalId,
-                                                               journalTitle: journalTitle)
-            }
             return try await repository.createChat(kind: .text, title: "New chat", journalId: journalId, journalTitle: journalTitle)
         } catch {
             creationError = error.localizedDescription

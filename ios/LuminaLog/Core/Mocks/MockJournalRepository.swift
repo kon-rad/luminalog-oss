@@ -68,10 +68,6 @@ final class MockJournalRepository: JournalRepository {
         return Array(page)
     }
 
-    func cachedEntries(accountID: String, focalID: String?) async throws -> [JournalEntry] {
-        store.filter { $0.userId == accountID }
-    }
-
     func fetchAllEntries() async throws -> [JournalEntry] {
         // `store` is kept sorted newest-first.
         store

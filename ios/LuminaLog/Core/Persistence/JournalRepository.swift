@@ -17,7 +17,7 @@ enum JournalRepositoryError: LocalizedError {
 /// Read/write access to the user's journal entries
 /// (`journals` top-level collection, filtered by `userId`).
 @MainActor
-protocol JournalRepository: LocalJournalReading {
+protocol JournalRepository {
 
     /// Live-updating stream of the most recent entries (newest first).
     /// Emits the current value immediately, then on every change.

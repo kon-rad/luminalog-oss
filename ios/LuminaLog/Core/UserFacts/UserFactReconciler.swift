@@ -26,7 +26,6 @@ final class UserFactReconciler {
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "user-facts")
 
     private let extractor: UserFactExtracting
-    private let extractGraphCandidate: (@MainActor (MemoryEpisode, @escaping @MainActor () throws -> Void, @escaping @MainActor () throws -> Void) async throws -> Bool)?
     private let repository: UserFactRepository
     private let loadEntries: @MainActor () async throws -> (entries: [JournalEntry], isFromServer: Bool)
     private let loadChats: (@MainActor () async throws -> (chats: [(Chat, [ChatMessage])], isFromServer: Bool))?
@@ -44,7 +43,6 @@ final class UserFactReconciler {
 
     init(
         extractor: UserFactExtracting,
-        extractGraphCandidate: (@MainActor (MemoryEpisode, @escaping @MainActor () throws -> Void, @escaping @MainActor () throws -> Void) async throws -> Bool)? = nil,
         repository: UserFactRepository,
         loadEntries: @escaping @MainActor () async throws -> (entries: [JournalEntry], isFromServer: Bool),
         loadChats: (@MainActor () async throws -> (chats: [(Chat, [ChatMessage])], isFromServer: Bool))? = nil,
@@ -55,7 +53,6 @@ final class UserFactReconciler {
         makeId: @escaping () -> String = { UUID().uuidString }
     ) {
         self.extractor = extractor
-        self.extractGraphCandidate = extractGraphCandidate
         self.repository = repository
         self.loadEntries = loadEntries
         self.loadChats = loadChats
@@ -137,11 +134,6 @@ final class UserFactReconciler {
             }
             latestState.promptVersion = UserFactPlanner.promptVersion
             try await repository.saveExtractionProgress(latestState)
-            if episode.sourceKind == .journal, let extractGraphCandidate {
-                _ = try? await extractGraphCandidate(episode, {}, {
-                    guard self.pauseEpoch == epoch, self.hasConsent(), self.isEnabled() else { throw GraphCandidateError.staleSession }
-                })
-            }
             result.batches = 1
             result.added = outcome.added
         } catch {
@@ -305,23 +297,6 @@ final class UserFactReconciler {
                 Self.logger.error("user facts: save failed: \(error.localizedDescription, privacy: .public)")
                 result.aborted = true
                 break batches
-            }
-        }
-        // Independently scan already-processed journals as well as new fact
-        // batches. Existing encrypted candidate records are skipped. Bound
-        // newly submitted requests per pass; the source list is server-read.
-        if journalsFromServer, let extractGraphCandidate, !isPaused {
-            var attempts = 0
-            for episode in journalEpisodes where attempts < budget {
-                guard !isPaused, hasConsent(), isEnabled() else { break }
-                do {
-                    _ = try await extractGraphCandidate(episode, {
-                        guard attempts < budget else { throw GraphCandidateError.unavailable }
-                        attempts += 1
-                    }, {
-                        guard self.pauseEpoch == epoch, self.hasConsent(), self.isEnabled() else { throw GraphCandidateError.staleSession }
-                    })
-                } catch { continue }
             }
         }
         Self.logger.info("user facts: batches \(result.batches) failed \(result.failed) added \(result.added) pruned \(result.pruned)")

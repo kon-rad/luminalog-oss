@@ -31,7 +31,6 @@ final class SessionStore: ObservableObject {
     private let consentService: ConsentService
 
     private var conversationAuthTask: Task<Void, Never>?
-    private var graphAuthTask: Task<Void, Never>?
     private var authTask: Task<Void, Never>?
     private var profileTask: Task<Void, Never>?
     /// The user whose post-key bootstrap has already run, so a later
@@ -46,8 +45,7 @@ final class SessionStore: ObservableObject {
         subscriptions: SubscriptionService,
         onboarding: OnboardingStore,
         consentService: ConsentService,
-        changeConversationAccount: ((String?) async -> Void)? = nil,
-        changeGraphAccount: ((String?) -> Void)? = nil
+        changeConversationAccount: ((String?) async -> Void)? = nil
     ) {
         self.auth = auth
         self.keys = keys
@@ -56,15 +54,6 @@ final class SessionStore: ObservableObject {
         self.subscriptions = subscriptions
         self.onboarding = onboarding
         self.consentService = consentService
-        if let changeGraphAccount {
-            let changes = auth.authStateStream()
-            graphAuthTask = Task {
-                for await uid in changes {
-                    guard !Task.isCancelled else { return }
-                    changeGraphAccount(uid)
-                }
-            }
-        }
         // Profile creation, key enrollment and consent may be waiting for a
         // network response. Audio and inference must stop as soon as auth changes.
         if let changeConversationAccount {
@@ -94,7 +83,6 @@ final class SessionStore: ObservableObject {
     deinit {
         authTask?.cancel()
         conversationAuthTask?.cancel()
-        graphAuthTask?.cancel()
         profileTask?.cancel()
     }
 

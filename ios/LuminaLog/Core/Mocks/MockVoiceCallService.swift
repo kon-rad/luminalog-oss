@@ -51,7 +51,6 @@ final class MockVoiceCallService: VoiceCallService {
     }
 
     func startCall(conversation: VoiceCallConversation, interview: LifeInterviewSitting?) async throws {
-        guard conversation.chat.localModelID == nil else { throw LocalConversationError.unavailable }
         let chatId = conversation.chat.id
         scriptTask?.cancel()
         broadcaster.send(.connecting)

@@ -20,34 +20,6 @@ final class MockChatRepository: ChatRepository {
 
     // MARK: - ChatRepository
 
-    func cachedChat(id: String) async throws -> Chat {
-        guard let chat = chatStore.first(where: { $0.id == id }) else { throw LocalConversationError.unavailable }
-        return chat
-    }
-
-    func cachedMessages(for chat: Chat) async throws -> [ChatMessage] {
-        _ = try await requireLocalChat(chat)
-        return messageStore[chat.id] ?? []
-    }
-
-    func createLocalChat(_ chat: Chat) async throws {
-        guard chat.localModelID != nil else { throw LocalConversationError.unavailable }
-        chatStore.insert(chat, at: 0)
-        messageStore[chat.id] = []
-        broadcastChats()
-    }
-
-    func appendLocalMessage(_ message: ChatMessage, to chat: Chat) async throws {
-        _ = try await requireLocalChat(chat)
-        messageStore[chat.id]?.removeAll { $0.id == message.id }
-        try await appendMessage(message, to: chat.id)
-    }
-
-    func updateLocalTitle(_ title: String, for chat: Chat) async throws {
-        _ = try await requireLocalChat(chat)
-        try await updateChatTitle(id: chat.id, title: title)
-    }
-
     func chats() -> AsyncStream<[Chat]> {
         AsyncStream { continuation in
             let key = UUID()
@@ -84,14 +56,6 @@ final class MockChatRepository: ChatRepository {
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         let chat = Chat(userId: MockData.userId, kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
-        chatStore.insert(chat, at: 0)
-        messageStore[chat.id] = []
-        broadcastChats()
-        return chat
-    }
-
-    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
-        let chat = Chat(userId: MockData.userId, kind: kind, title: title, persona: persona)
         chatStore.insert(chat, at: 0)
         messageStore[chat.id] = []
         broadcastChats()
