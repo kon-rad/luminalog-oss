@@ -1,4 +1,5 @@
 import XCTest
+import FirebaseFirestore
 @testable import LuminaLog
 
 /// Verifies the rewritten `retry`: with no in-session job and no durable upload
@@ -43,6 +44,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
     private final class SpyJournals: JournalRepository {
         var store: [JournalEntry] = []
         var saveError: Error?
+        var firestoreUnavailable = false
         func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> { AsyncStream { $0.finish() } }
         func entries(after: Date?, limit: Int) async throws -> [JournalEntry] { store }
         func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> { AsyncStream { $0.finish() } }
@@ -52,6 +54,7 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         }
         func save(_ entry: JournalEntry) async throws {
             if let saveError { throw saveError }
+            if firestoreUnavailable { throw NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.unavailable.rawValue) }
             if let i = store.firstIndex(where: { $0.id == entry.id }) { store[i] = entry } else { store.append(entry) }
         }
         func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {}
@@ -195,6 +198,30 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         XCTAssertEqual(saved?.userId, MockData.userId)
     }
 
+    func testAudioRetriesAfterFirestoreTransactionUnavailable() async throws {
+        let journals = SpyJournals()
+        journals.firestoreUnavailable = true
+        let transport = CountingTransport()
+        let processor = makeProcessor(journals: journals, drafts: DraftStore(directory: tempDir()),
+                                      ai: SpyAI(), transport: transport, auth: MockAuthService(signedIn: true))
+        let audio = tempDir().appendingPathComponent("fixture.m4a")
+        try Data([1, 2, 3]).write(to: audio)
+        var attachments = AttachmentSet()
+        attachments.addAudio(AudioAttachment(url: audio, durationSec: 3))
+        let id = UUID().uuidString
+        processor.enqueue(EntryProcessingJob(draftId: id, userId: MockData.userId, promptText: nil,
+            attachments: attachments, text: "", createdAt: Date()))
+        await processor.task(for: id)?.value
+        XCTAssertTrue(processor.isWaitingForNetwork(draftId: id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audio.path))
+        XCTAssertEqual(transport.calls, 0)
+        journals.firestoreUnavailable = false
+        await processor.resumeAfterReconnect()
+        await processor.task(for: id)?.value
+        XCTAssertGreaterThan(transport.calls, 0)
+        XCTAssertFalse(processor.isWaitingForNetwork(draftId: id))
+    }
+
     func testLaunchResumesMultipleOfflineMediaEntries() async throws {
         let journals = SpyJournals()
         let drafts = DraftStore(directory: tempDir())
@@ -279,6 +306,24 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         XCTAssertNotNil(drafts.load("other"))
     }
 
+    func testMissingQueuedMediaIsNotSavedAsAnIncompleteEntry() async {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        let attachment = DraftAttachment(id: UUID(), kind: .audio, fileName: "missing.m4a",
+                                         durationSec: 30, pixelWidth: nil, pixelHeight: nil, order: 0)
+        var draft = DraftEntry(draftId: "missing-media", text: "note", promptText: nil,
+                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [attachment])
+        draft.handedOff = true
+        draft.ownerUserId = MockData.userId
+        drafts.upsert(draft)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
+                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
+        await processor.resumePendingJobs()
+        await processor.waitForCompletion(draftId: draft.draftId)
+        XCTAssertTrue(journals.store.isEmpty)
+        XCTAssertNotNil(drafts.load(draft.draftId))
+    }
+
     func testEntryParkedUntilAccountKeyIsAvailableThenResumes() async throws {
         let journals = SpyJournals()
         journals.saveError = CryptoUnavailableError.keyNotLoaded
@@ -315,27 +360,12 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         XCTAssertNotNil(drafts.load(draft.draftId))
     }
 
-    func testMissingQueuedMediaIsNotSavedAsAnIncompleteEntry() async {
-        let journals = SpyJournals()
-        let drafts = DraftStore(directory: tempDir())
-        let attachment = DraftAttachment(id: UUID(), kind: .audio, fileName: "missing.m4a",
-                                         durationSec: 30, pixelWidth: nil, pixelHeight: nil, order: 0)
-        var draft = DraftEntry(draftId: "missing-media", text: "note", promptText: nil,
-                               createdAtEpoch: 100, updatedAtEpoch: 100, attachments: [attachment])
-        draft.handedOff = true
-        draft.ownerUserId = MockData.userId
-        drafts.upsert(draft)
-        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(),
-                                      transport: CountingTransport(), auth: MockAuthService(signedIn: true))
-        await processor.resumePendingJobs()
-        await processor.waitForCompletion(draftId: draft.draftId)
-        XCTAssertTrue(journals.store.isEmpty)
-        XCTAssertNotNil(drafts.load(draft.draftId))
-    }
-
     func testOfflineErrorsAreClassified() {
         XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.notConnectedToInternet)))
         XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.networkConnectionLost)))
         XCTAssertFalse(ConnectivityMonitor.isOffline(URLError(.badServerResponse)))
+        XCTAssertTrue(ConnectivityMonitor.isOffline(NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.unavailable.rawValue)))
+        XCTAssertTrue(ConnectivityMonitor.isOffline(NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.deadlineExceeded.rawValue)))
+        XCTAssertFalse(ConnectivityMonitor.isOffline(NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.permissionDenied.rawValue)))
     }
 }

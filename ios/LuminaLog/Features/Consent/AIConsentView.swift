@@ -31,7 +31,7 @@ struct AIConsentView: View {
                         .font(.captionText)
                         .foregroundStyle(Color.textSecondary)
 
-                    Text("**Voice conversations on this iPhone.** Speech recognition and speech playback run on this device. When you choose a local model, it also generates your replies here. For hosted replies, your phone decrypts relevant journal context and sends that text and your conversation through Argo’s proxy to the provider configured in AI settings. Your journal encryption key stays on your device.")
+                    Text("**Voice conversations on this iPhone.** Speech recognition and speech playback run on this device. For hosted replies, your phone decrypts relevant journal context and sends that text and your conversation through Argo’s proxy to its configured AI provider. Your journal encryption key stays on your device.")
                         .font(.captionText)
                         .foregroundStyle(Color.textSecondary)
 

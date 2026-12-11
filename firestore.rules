@@ -2,7 +2,6 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
     // Each user owns their own profile document.
     match /users/{userId} {
       allow read, delete: if request.auth != null && request.auth.uid == userId;
@@ -182,6 +181,113 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Compatibility phase: graph collections are owner-scoped, but journal and chat
+    // writes still accept legacy clients. Do not treat source generations as a
+    // complete cross-client integrity fence until the coordinated cutover.
+    // Graph suggestions and source tombstones are independently encrypted;
+    // older clients replacing a fact cannot erase them. Suggestions are not
+    // owner decisions. Reject plaintext and unexpected fields at the boundary.
+    function graphEnvelopeValid(payload) {
+      return payload is map
+        && payload.keys().hasAll(['v', 'alg', 'iv', 'ct', 'tag'])
+        && payload.keys().hasOnly(['v', 'alg', 'iv', 'ct', 'tag'])
+        && payload.v == 1 && payload.alg == 'A256GCM'
+        && payload.iv is string && payload.iv.matches('^[A-Za-z0-9+/]{16}$')
+        && payload.tag is string && payload.tag.matches('^[A-Za-z0-9+/]{22}==$')
+        && payload.ct is string && payload.ct.size() > 0 && payload.ct.size() <= 250000
+        && payload.ct.size() % 4 == 0 && payload.ct.matches('^[A-Za-z0-9+/]+={0,2}$');
+    }
+    function graphOpaqueId(value) {
+      return value is string && value.matches('^[0-9a-f]{64}$');
+    }
+    function graphOpaqueUUID(value) {
+      return value is string && value.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+    }
+    match /userFacts/{uid}/graphSourceRegistry/{registryId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if false;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['incarnation', 'generation', 'deleted'])
+        && request.resource.data.keys().hasAll(['incarnation', 'generation', 'deleted'])
+        && graphOpaqueUUID(request.resource.data.incarnation)
+        && request.resource.data.generation is int
+        && request.resource.data.generation == 1
+        && request.resource.data.deleted == false;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['incarnation', 'generation', 'deleted'])
+        && request.resource.data.keys().hasAll(['incarnation', 'generation', 'deleted'])
+        && resource.data.deleted == false
+        && request.resource.data.incarnation == resource.data.incarnation
+        && resource.data.generation is int
+        && request.resource.data.generation is int
+        && request.resource.data.generation == resource.data.generation + 1
+        && request.resource.data.deleted is bool;
+    }
+    function graphOwnerEnvelopeValid(data) {
+      return data.keys().hasAll(['payload', 'etag', 'prior'])
+        && data.keys().hasOnly(['payload', 'etag', 'prior'])
+        && graphEnvelopeValid(data.payload) && graphOpaqueUUID(data.etag)
+        && data.prior is string;
+    }
+    match /userFacts/{uid}/graphCandidates/{candidateId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(candidateId)
+        && request.resource.data.keys().hasAll(['sourceKey', 'payload'])
+        && request.resource.data.keys().hasOnly(['sourceKey', 'payload'])
+        && graphOpaqueId(request.resource.data.sourceKey)
+        && graphEnvelopeValid(request.resource.data.payload);
+    }
+    match /userFacts/{uid}/graphCandidateTombstones/{sourceId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if false;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(sourceId)
+        && request.resource.data.keys().hasAll(['payload'])
+        && request.resource.data.keys().hasOnly(['payload'])
+        && graphEnvelopeValid(request.resource.data.payload);
+    }
+    // Owner decisions and personal wiki notes are separate from the
+    // rebuildable index and use encrypted versioned tombstones, not deletes.
+    match /userFacts/{uid}/{ownerKind}/{recordId} {
+      allow read: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes'];
+      allow create: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes']
+        && graphOpaqueUUID(recordId) && graphOwnerEnvelopeValid(request.resource.data)
+        && (ownerKind == 'graphOwnerNotes' || request.resource.data.payload.ct.size() <= 100000)
+        && request.resource.data.prior == '';
+      allow update: if request.auth != null && request.auth.uid == uid
+        && ownerKind in ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes']
+        && graphOpaqueUUID(recordId) && graphOwnerEnvelopeValid(request.resource.data)
+        && (ownerKind == 'graphOwnerNotes' || request.resource.data.payload.ct.size() <= 100000)
+        && request.resource.data.prior == resource.data.etag
+        && request.resource.data.etag != resource.data.etag;
+      allow delete: if false;
+    }
+    // Mention mappings can refresh only through an opaque CAS fence. The
+    // encrypted payload limits refresh to the same owner identity.
+    match /userFacts/{uid}/graphOwnerMentionDecisions/{decisionId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId) && graphOwnerEnvelopeValid(request.resource.data)
+        && request.resource.data.prior == '';
+      allow update: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId) && graphOwnerEnvelopeValid(request.resource.data)
+        && request.resource.data.prior == resource.data.etag
+        && request.resource.data.etag != resource.data.etag;
+      allow delete: if false;
+    }
+    match /userFacts/{uid}/graphOwnerRelationDecisions/{decisionId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && graphOpaqueId(decisionId)
+        && request.resource.data.keys().hasAll(['payload'])
+        && request.resource.data.keys().hasOnly(['payload'])
+        && graphEnvelopeValid(request.resource.data.payload);
+      allow update, delete: if false;
+    }
+
     // Course badge class definitions — world-readable (the /badge/{classId} claim
     // page renders them; the quiz carries no answer keys, completion-only). Writes
     // are server-only (Admin SDK bypasses rules).
@@ -260,5 +366,52 @@ service cloud.firestore {
     match /infoRequests/{requestId} {
       allow read, write: if false;
     }
+
+    // Persona memories: the payload is encrypted on the owner's device.
+    match /personaMemories/{uid}/personas/{personaId}/memories/{memoryId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["payload"])
+        && request.resource.data.payload is map
+        && request.resource.data.payload.keys().hasOnly(["v", "alg", "iv", "ct", "tag"])
+        && request.resource.data.payload.v == 1
+        && request.resource.data.payload.alg == "A256GCM"
+        && request.resource.data.payload.iv is string
+        && request.resource.data.payload.ct is string
+        && request.resource.data.payload.tag is string;
+    }
+
+    match /personaMemories/{uid}/personas/{personaId}/state/{stateId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["payload"])
+        && request.resource.data.payload is map
+        && request.resource.data.payload.keys().hasOnly(["v", "alg", "iv", "ct", "tag"])
+        && request.resource.data.payload.v == 1 && request.resource.data.payload.alg == "A256GCM"
+        && request.resource.data.payload.iv is string && request.resource.data.payload.ct is string
+        && request.resource.data.payload.tag is string;
+    }
+
+    // AI Personas (dev collection; drop the _dev suffix at go-live). Mirrors /chats.
+    match /personaChats_dev/{chatId} {
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["userId", "localModelID"])
+        && (!("personaMemoryDeleting" in resource.data) || request.resource.data.personaMemoryDeleting == true)
+        && (!("personaMemoryDeleting" in request.resource.data) || request.resource.data.personaMemoryDeleting == true);
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      // A marker fences concurrent memory writes before source deletion.
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid
+        && resource.data.personaMemoryDeleting == true;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid;
+
+      // Messages subcollection: inherit ownership from the parent chat.
+      match /messages/{messageId} {
+        allow read, write: if request.auth != null
+          && get(/databases/$(database)/documents/personaChats_dev/$(chatId)).data.userId == request.auth.uid;
+      }
+    }
+
   }
 }

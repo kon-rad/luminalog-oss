@@ -285,13 +285,41 @@ final class ProfileViewModelTests: XCTestCase {
         XCTAssertNil(harness.viewModel.errorMessage)
     }
 
+    private struct DeletionAPIStub: AccountDeletionAPI {
+        let status: String
+        func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse {
+            AccountDeletionResponse(status: status)
+        }
+    }
+
     @MainActor
-    func testDeleteAccountDeletesViaAuth() async {
+    func testCompletedDeletionCleansUpThisDeviceAndSignsOut() async {
         let harness = await makeStarted()
-
-        await harness.viewModel.deleteAccount()
-
+        let account = try! XCTUnwrap(harness.auth.currentUserId)
+        var cleaned: String?
+        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "completed"), password: nil, afterDeletion: { cleaned = $0 })
+        XCTAssertEqual(cleaned, account)
         XCTAssertNil(harness.auth.currentUserId)
         XCTAssertNil(harness.viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testUnfinishedDeletionKeepsUserSignedInAndShowsError() async {
+        let harness = await makeStarted()
+        var cleaned = false
+        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "pending"), password: nil, afterDeletion: { _ in cleaned = true })
+        XCTAssertFalse(cleaned)
+        XCTAssertNotNil(harness.auth.currentUserId)
+        XCTAssertNotNil(harness.viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testDeleteAccountWithoutServiceKeepsUserSignedIn() async {
+        let harness = await makeStarted()
+
+        await harness.viewModel.deleteAccount(api: nil, password: nil)
+
+        XCTAssertNotNil(harness.auth.currentUserId)
+        XCTAssertNotNil(harness.viewModel.errorMessage)
     }
 }

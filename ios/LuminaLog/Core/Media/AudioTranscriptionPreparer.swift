@@ -47,8 +47,8 @@ struct AudioTranscriptionPreparer: AudioTranscriptionPreparing {
             for (index, range) in ranges.enumerated() {
                 let out = FileManager.default.temporaryDirectory
                     .appendingPathComponent("clip-\(UUID().uuidString)-\(index).m4a")
-                try await export(asset: asset, track: track, range: range, to: out)
                 outputs.append(out)
+                try await export(asset: asset, track: track, range: range, to: out)
             }
         } catch {
             // Don't leak partial chunks if a later export fails.
@@ -110,6 +110,9 @@ struct AudioTranscriptionPreparer: AudioTranscriptionPreparing {
             queue: DispatchQueue(label: "audio-prepare.pump"))
 
         await writer.finishWriting()
+        guard reader.status == .completed else {
+            throw reader.error ?? AudioPreparationError.exportFailed
+        }
         guard writer.status == .completed else {
             throw writer.error ?? reader.error ?? AudioPreparationError.exportFailed
         }

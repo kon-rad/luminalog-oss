@@ -6,7 +6,6 @@ struct VoiceCallDetailView: View {
     @StateObject private var audio = AudioPlayerController()
     @State private var selectedTab: DetailTab = Self.initialTab
     @State private var isConfirmingDelete = false
-    @State private var showingModelDetails = false
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -44,6 +43,7 @@ struct VoiceCallDetailView: View {
             if let chat = viewModel.chat {
                 ConversationModelLabel(chat: chat, models: services.localModels, sync: services.localChatSync, messages: viewModel.messages)
             }
+            if let persona = viewModel.chat?.persona { PersonaHistoryLink(persona: persona) }
             ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
                                 title: { $0.rawValue }, accessibilityLabel: "Tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.screenMargin)
@@ -68,10 +68,6 @@ struct VoiceCallDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { showingModelDetails = true } label: {
-                        Label("Models used", systemImage: "cpu")
-                    }
-                    Divider()
                     Button {
                         UIPasteboard.general.string = transcriptText
                     } label: {
@@ -91,9 +87,6 @@ struct VoiceCallDetailView: View {
                 }
                 .accessibilityLabel("Call options")
             }
-        }
-        .sheet(isPresented: $showingModelDetails) {
-            ConversationModelDetailsView(details: ConversationModelDetails(chat: viewModel.chat, messages: viewModel.messages))
         }
         .confirmationDialog(
             "Delete this call?",
@@ -417,12 +410,6 @@ struct ConversationPromptDetailsView: View {
                 ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
                     DisclosureGroup {
                         if let details = reply.promptDetails {
-                            if let requested = details.requestedTextModelID {
-                                LabeledContent("Requested model", value: requested)
-                                LabeledContent("Provider reported", value: details.reportedTextModelID ?? "Unavailable")
-                            } else if let model = details.textModelID {
-                                LabeledContent("Reply model", value: model)
-                            }
                             rawSection("System prompt", details.systemPrompt)
                             DisclosureGroup("Injected context") {
                                 if details.context.isEmpty {

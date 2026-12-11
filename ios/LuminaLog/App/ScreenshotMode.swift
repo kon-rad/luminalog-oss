@@ -159,6 +159,12 @@ struct ScreenshotHost: View {
 
         // MARK: Tabs
         case "home": tabShell(.home)
+        case "personas": PersonasListView(service: MockPersonaService(), onChat: { _ in }, onCall: { _ in })
+        case "personas-filtered": PersonasListView(service: MockPersonaService(), initialChip: "Fictional Characters", onChat: { _ in }, onCall: { _ in })
+        case "persona-detail":
+            NavigationStack {
+                PersonaDetailView(persona: PersonaFixtures.curie, listViewModel: PersonasViewModel(service: MockPersonaService()), onChat: { _ in }, onCall: { _ in })
+            }
         case "journal-list": tabShell(.journal)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)

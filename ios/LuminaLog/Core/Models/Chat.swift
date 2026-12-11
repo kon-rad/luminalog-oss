@@ -6,6 +6,38 @@ enum ChatKind: String, Codable, CaseIterable, Sendable {
     case voice
 }
 
+/// Who a persona conversation is with and what the user chose to share.
+/// Only conversations stored in `personaChats${PersonaConfig.collectionSuffix}` carry one.
+struct ChatPersona: Codable, Equatable, Sendable {
+    var personaId: String
+    var name: String
+    var avatarURL: String?
+    var voiceId: String?
+    var shareMemories: Bool
+    var shareJournal: Bool
+    var shareBiography: Bool
+    var sharePersonaMemories: Bool? = nil
+
+    init(personaId: String, name: String, avatarURL: String? = nil, voiceId: String? = nil,
+         shareMemories: Bool = true, shareJournal: Bool = true, shareBiography: Bool = true, sharePersonaMemories: Bool? = nil) {
+        self.personaId = personaId
+        self.name = name
+        self.avatarURL = avatarURL
+        self.voiceId = voiceId
+        self.shareMemories = shareMemories
+        self.shareJournal = shareJournal
+        self.shareBiography = shareBiography
+        self.sharePersonaMemories = sharePersonaMemories
+    }
+
+    init(_ context: PersonaContext) {
+        self.init(personaId: context.persona.id, name: context.persona.name, avatarURL: context.persona.avatarURL,
+                  voiceId: context.persona.voiceId, shareMemories: context.sharing.memories,
+                  shareJournal: context.sharing.journalEntries, shareBiography: context.sharing.biography,
+                  sharePersonaMemories: context.sharing.pastConversations)
+    }
+}
+
 /// A conversation — `chats/{chatId}` in Firestore.
 struct Chat: Codable, Equatable, Identifiable, Sendable {
     /// Present for on-device conversations. Unknown model IDs remain local.
@@ -42,6 +74,8 @@ struct Chat: Codable, Equatable, Identifiable, Sendable {
     var interviewItem: String?
     /// True once the interviewer closed the section in this sitting.
     var interviewSectionDone: Bool?
+    /// Set only for persona conversations (`personaChats_dev`); nil for every normal chat.
+    var persona: ChatPersona?
 
     init(
         id: String = UUID().uuidString,
@@ -64,8 +98,10 @@ struct Chat: Codable, Equatable, Identifiable, Sendable {
         interviewSection: String? = nil,
         interviewItem: String? = nil,
         interviewSectionDone: Bool? = nil,
-        localModelID: String? = nil
+        localModelID: String? = nil,
+        persona: ChatPersona? = nil
     ) {
+        self.persona = persona
         self.localModelID = localModelID
         self.id = id
         self.userId = userId

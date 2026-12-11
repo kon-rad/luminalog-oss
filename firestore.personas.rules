@@ -1,0 +1,35 @@
+// Rules snippet for the persona conversation collection. NOT deployed and NOT merged into
+// firestore.rules: review it, then paste the `match` block below inside
+// `match /databases/{database}/documents { ... }` of firestore.rules when Konrad approves a rules deploy.
+//
+// `personaChats_dev` mirrors the existing `chats` rules exactly: owner-only by the `userId`
+// field, `userId` and `localModelID` immutable on update, messages inherit ownership from the
+// parent chat. Persona fields (personaId, personaName, personaAvatarURL, shareMemories,
+// shareJournal, shareBiography) are plain structure, never message text, and need no extra rule.
+// Dropping the `_dev` suffix is the go-live step (PersonaConfig.collectionSuffix on iOS,
+// PERSONA_COLLECTION_SUFFIX on the server).
+//
+// Until this is deployed, persona conversation history needs the Firestore emulator on a device.
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /personaChats_dev/{chatId} {
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["userId", "localModelID"]);
+      allow read, delete: if request.auth != null
+        && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid;
+
+      // Messages subcollection: inherit ownership from the parent chat.
+      match /messages/{messageId} {
+        allow read, write: if request.auth != null
+          && get(/databases/$(database)/documents/personaChats_dev/$(chatId)).data.userId == request.auth.uid;
+      }
+    }
+  }
+}

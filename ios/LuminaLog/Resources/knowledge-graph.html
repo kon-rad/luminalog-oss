@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'">
+<style>html,body,#graph{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0b12;touch-action:none;overscroll-behavior:none;-webkit-user-select:none}</style>
+<script src="./constellation.min.js"></script>
+</head><body><div id="graph"></div>
+<script>
+const graph = ForceGraph3D()(document.getElementById('graph'))
+  .backgroundColor('#0b0b12')
+  .nodeColor(() => '#9ad0ff')
+  .nodeThreeObjectExtend(true)
+  .nodeThreeObject(node => {
+    const label = new SpriteText(node.title || '');
+    label.textHeight = 5; label.color = '#ffffff'; label.position.set(0, 7, 0);
+    return label;
+  })
+  .linkColor(() => 'rgba(154,208,255,0.45)')
+  .linkDirectionalArrowLength(4)
+  .linkDirectionalArrowRelPos(1)
+  .onNodeClick(node => window.webkit.messageHandlers.graphSelect.postMessage({kind:'entity', id:node.id}))
+  .onLinkClick(link => window.webkit.messageHandlers.graphSelect.postMessage({kind:'edge', id:link.id}));
+let reduceMotion = false;
+window.renderKnowledgeGraph = data => {
+  reduceMotion = data.reduceMotion;
+  graph.graphData({nodes:data.nodes, links:data.links});
+  if (data.reduceMotion) graph.cooldownTicks(0);
+  else graph.cooldownTicks(100);
+};
+window.resetKnowledgeGraph = () => graph.zoomToFit(reduceMotion ? 0 : 400, 30);
+</script></body></html>

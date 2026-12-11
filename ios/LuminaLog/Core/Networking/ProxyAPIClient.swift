@@ -160,7 +160,7 @@ final class ProxyAPIClient {
     /// GET a path (query string allowed) and decode a JSON response.
     /// Retries exactly once with a force-refreshed token on HTTP 401.
     func get<T: Decodable>(path: String) async throws -> T {
-        let accountID = modelSettings?.accountID
+        let accountID = Self.retrievalAccount ?? modelSettings?.accountID
         let request = try await makeBodylessRequest(path: path, method: "GET", expectedAccountID: accountID)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
         if (response as? HTTPURLResponse)?.statusCode == 401 {

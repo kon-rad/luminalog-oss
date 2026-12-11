@@ -90,6 +90,14 @@ final class MockChatRepository: ChatRepository {
         return chat
     }
 
+    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
+        let chat = Chat(userId: MockData.userId, kind: kind, title: title, persona: persona)
+        chatStore.insert(chat, at: 0)
+        messageStore[chat.id] = []
+        broadcastChats()
+        return chat
+    }
+
     func createInterviewChat(title: String, interviewId: String, section: String, item: String) async throws -> Chat {
         let chat = Chat(
             userId: MockData.userId, kind: .voice, title: title,

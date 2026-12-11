@@ -1,5 +1,20 @@
 import Foundation
 import OSLog
+import Security
+
+struct AccountDeletionResponse: Decodable { let status: String }
+private struct AccountDeletionRequest: Encodable { let deletionProof: String? }
+protocol AccountDeletionAPI {
+    func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse
+}
+extension ProxyAPIClient: AccountDeletionAPI {
+    /// One request: the server deletes the sign-in, then the account's data, and answers "completed".
+    func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse {
+        try await ProxyAPIClient.$retrievalAccount.withValue(accountID) {
+            try await post(path: "/v1/account/deletion", body: AccountDeletionRequest(deletionProof: deletionProof))
+        }
+    }
+}
 
 /// Drives the Profile & Settings screen (design §9): live profile with
 /// editable name/bio/avatar, the subscription row, and the sign-out /
@@ -28,6 +43,7 @@ final class ProfileViewModel: ObservableObject {
     // MARK: Activity & errors
 
     @Published private(set) var isDeletingAccount = false
+    var accountDeletionRequiresPassword: Bool { auth.accountDeletionRequiresPassword }
     @Published var errorMessage: String?
 
     // MARK: Dependencies
@@ -249,16 +265,34 @@ final class ProfileViewModel: ObservableObject {
         }
     }
 
-    func deleteAccount() async {
+    func deleteAccount(api: AccountDeletionAPI?, password: String?, afterDeletion: ((String) async -> Void)? = nil) async {
         guard !isDeletingAccount else { return }
+        guard let api else {
+            errorMessage = "Account deletion is unavailable. Please try again later."
+            return
+        }
         isDeletingAccount = true
         defer { isDeletingAccount = false }
         errorMessage = nil
         do {
-            try await auth.deleteAccount()
+            let account = auth.currentUserId
+            let deletionProof = try await auth.reauthenticateForAccountDeletion(password: password)
+            guard let account, auth.currentUserId == account else { throw AuthServiceError.notSignedIn }
+            let response = try await api.startAccountDeletion(accountID: account, deletionProof: deletionProof)
+            guard response.status == "completed" else {
+                errorMessage = "Your account could not be deleted. Please try again or contact support."
+                return
+            }
+            // The server has removed the sign-in and the account's data. Remove what this device holds.
+            await afterDeletion?(account)
+            try? auth.signOut()
+        } catch AuthServiceError.cancelled {
+            return
+        } catch AuthServiceError.notImplemented(_) {
+            errorMessage = "Reauthentication for this sign-in method isn't available yet. Please contact support."
         } catch {
-            Self.logger.error("Account deletion failed: \(error.localizedDescription, privacy: .public)")
-            errorMessage = "Your account couldn't be deleted. Please try again or contact support."
+            Self.logger.error("Account deletion request failed")
+            errorMessage = "Your account could not be deleted. Please try again or contact support."
         }
     }
 
@@ -292,5 +326,21 @@ final class ProfileViewModel: ObservableObject {
     /// Short git commit SHA embedded at build time ("a1b2c3d" or "unknown").
     var gitCommit: String {
         Bundle.main.object(forInfoDictionaryKey: "GitCommitHash") as? String ?? "unknown"
+    }
+}
+
+
+/// Removes what this device holds for an account the server has finished deleting.
+@MainActor
+enum AccountDeletionLocalCleanup {
+    static func run(uid: String, services: AppServices) async {
+        do {
+            try SyncedKeychainStore().removeChecked(for: SyncedKeychainStore.account(forUserId: uid))
+            services.keys.signOut(userId: uid)
+            try services.uploads.removeOwned(userId: uid, stagingDirectory: ProxyMediaUploader.stagingDirectory())
+            for draft in services.drafts.all() where draft.ownerUserId == uid { services.drafts.delete(draft.draftId) }
+        } catch {
+            Logger(subsystem: "com.konradgnat.luminalog", category: "AccountDeletion").error("Local cleanup after deletion failed")
+        }
     }
 }

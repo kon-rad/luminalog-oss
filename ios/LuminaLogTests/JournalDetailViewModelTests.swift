@@ -3,6 +3,31 @@ import XCTest
 
 final class JournalDetailViewModelTests: XCTestCase {
 
+    @MainActor
+    private final class RejectingDeleteRepository: JournalRepository {
+        let base: MockJournalRepository
+        init(entry: JournalEntry) { base = MockJournalRepository(entries: [entry]) }
+        func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> { base.recentEntries(limit: limit) }
+        func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> { base.entriesToday(timezone: timezone) }
+        func entries(after: Date?, limit: Int) async throws -> [JournalEntry] { try await base.entries(after: after, limit: limit) }
+        func fetchAllEntries() async throws -> [JournalEntry] { try await base.fetchAllEntries() }
+        func entry(id: String) -> AsyncStream<JournalEntry?> { base.entry(id: id) }
+        func save(_ entry: JournalEntry) async throws { try await base.save(entry) }
+        func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {
+            try await base.updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
+        }
+        func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws { try await base.updateCognitiveMap(id: id, map: map) }
+        func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {
+            try await base.updateContent(id: id, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, appendedMedia: appendedMedia)
+        }
+        func applyEntryEdit(id: String, title: String, content: String, wordCount: Int, contentEditedAt: Date?, edit: EditRecord) async throws {
+            try await base.applyEntryEdit(id: id, title: title, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, edit: edit)
+        }
+        func delete(id: String) async throws { throw JournalRepositoryError.entryNotFound(id: id) }
+        func setExcludeFromShare(entryId: String, value: Bool) async throws { try await base.setExcludeFromShare(entryId: entryId, value: value) }
+        func countEntries(on date: Date, excluding draftId: String) async throws -> Int { try await base.countEntries(on: date, excluding: draftId) }
+    }
+
     // MARK: - Spy AI service
 
     /// Counts calls and supports a controllable delay + failure injection so
@@ -619,6 +644,27 @@ final class JournalDetailViewModelTests: XCTestCase {
     }
 
     // MARK: - Delete
+
+    @MainActor
+    func testRejectedDeletePreservesEntryDraftAndRemoteArtifacts() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let drafts = DraftStore(directory: dir)
+        var draft = DraftEntry(draftId: "entry-1", text: "keeper", promptText: nil,
+                               createdAtEpoch: 1, updatedAtEpoch: 1, attachments: [])
+        draft.handedOff = true
+        drafts.upsert(draft)
+        let repo = RejectingDeleteRepository(entry: makeEntry())
+        let ai = SpyAIService()
+        let model = JournalDetailViewModel(entryId: "entry-1", journals: repo, ai: ai, drafts: drafts)
+        await model.start()
+        await model.delete()
+        XCTAssertTrue(model.deleteFailed)
+        XCTAssertFalse(model.didDelete)
+        XCTAssertNotNil(drafts.load("entry-1"))
+        let stored = try await storedEntry(id: "entry-1", in: repo.base)
+        XCTAssertNotNil(stored)
+        XCTAssertEqual(ai.deleteCalls, 0)
+    }
 
     @MainActor
     func testDeleteCallsRemoteThenRemovesRecord() async throws {

@@ -15,7 +15,6 @@ struct ChatView: View {
     /// True when the user is scrolled near the bottom — only then does new
     /// content auto-scroll (respects reading back through history).
     @State private var isNearBottom = true
-    @State private var showingModelDetails = false
 
     private enum Tab: String, CaseIterable { case messages = "Messages", details = "Details" }
     @State private var tab: Tab = .messages
@@ -30,7 +29,8 @@ struct ChatView: View {
         isNew: Bool = false,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber
+        speech: SpeechTranscriber,
+        persona: PersonaContext? = nil
     ) {
         _viewModel = StateObject(
             wrappedValue: ChatViewModel(
@@ -39,7 +39,8 @@ struct ChatView: View {
                 title: title,
                 chats: chats,
                 ai: ai,
-                speech: speech
+                speech: speech,
+                persona: persona
             )
         )
         self.isNew = isNew
@@ -77,6 +78,7 @@ struct ChatView: View {
                     }
                 }
             }
+            if let persona = viewModel.chat?.persona { PersonaHistoryLink(persona: persona) }
             ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
                                 accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
                 .padding(.horizontal, Spacing.m)
@@ -101,23 +103,6 @@ struct ChatView: View {
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showingModelDetails = true } label: {
-                        Label("Models used", systemImage: "cpu")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Color.accentWarm)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Chat options")
-            }
-        }
-        .sheet(isPresented: $showingModelDetails) {
-            ConversationModelDetailsView(details: ConversationModelDetails(chat: viewModel.chat, messages: viewModel.messages))
-        }
         .task {
             await viewModel.start(localConversations: isPreview ? nil : services.localConversations, generateOpening: isNew)
         }
@@ -125,11 +110,11 @@ struct ChatView: View {
             viewModel.skipOpening()
             viewModel.cancelLocalReply()
             viewModel.stopDictation()
-            viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+            viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                viewModel.extractIfNeeded(reconciler: services.userFactReconciler)
+                viewModel.extractIfNeeded(reconciler: services.userFactReconciler, personaMemories: services.personaMemoryService)
             }
         }
         .alert("Dictation unavailable", isPresented: $viewModel.showDictationDeniedAlert) {
@@ -175,7 +160,7 @@ struct ChatView: View {
                         }
 
                         if let partial = viewModel.streamingReply {
-                            MessageBubble(text: partial, role: .assistant, isStreaming: true)
+                            MessageBubble(text: partial, role: .assistant, isStreaming: true, persona: viewModel.persona)
                         }
 
                         Color.clear
@@ -223,7 +208,7 @@ struct ChatView: View {
     private var messageRows: some View {
         let messages = viewModel.messages
         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-            MessageBubble(text: message.text, role: message.role)
+            MessageBubble(text: message.text, role: message.role, persona: viewModel.persona)
             if isEndOfGroup(index, in: messages) {
                 BubbleTimestamp(date: message.createdAt, role: message.role)
             }

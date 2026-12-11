@@ -76,6 +76,7 @@ final class EntryAIGenerator {
         guard
             let entry = await firstEmission(journals.entry(id: entryID)).flatMap({ $0 }),
             !entry.content.isEmpty,
+            !Self.awaitingTranscript(entry),
             Self.needsAI(entry)
         else { return false }
 
@@ -129,6 +130,13 @@ final class EntryAIGenerator {
         }
     }
 
+    /// Never derive analysis from a known failed or unfinished media transcript.
+    static func awaitingTranscript(_ entry: JournalEntry) -> Bool {
+        guard entry.type == .voice || entry.type == .video else { return false }
+        return (entry.transcriptStatus != nil && entry.transcriptStatus != .ready)
+            || TranscriptRecoverer.needsTranscript(entry)
+    }
+
     // MARK: - Cognitive map
 
     /// How many un-mapped entries the launch sweep will backfill per launch.
@@ -155,7 +163,8 @@ final class EntryAIGenerator {
 
         guard
             let entry = await firstEmission(journals.entry(id: entryID)).flatMap({ $0 }),
-            entry.needsCognitiveMap
+            entry.needsCognitiveMap,
+            !Self.awaitingTranscript(entry)
         else { return false }
 
         do {

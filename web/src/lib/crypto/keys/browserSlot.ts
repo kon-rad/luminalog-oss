@@ -111,6 +111,13 @@ export async function clearSlot(uid: string): Promise<void> {
   }
 }
 
+/** Account deletion must not silently declare local cleanup complete. */
+export async function clearSlotVerified(uid: string): Promise<void> {
+  const db = await getDB()
+  await db.delete(STORE, uid)
+  if (await db.get(STORE, uid)) throw new Error('Browser key removal could not be verified')
+}
+
 /**
  * Ask the browser to exempt this origin from routine storage eviction. Reduces,
  * but cannot eliminate, Safari's ITP purge of script-writable storage after

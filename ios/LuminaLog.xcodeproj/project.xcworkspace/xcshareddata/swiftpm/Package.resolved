@@ -1,5 +1,5 @@
 {
-  "originHash" : "fd2484b04884353b68e2ef9a87a2bc50b9a454ea18fc6b5c80040d5a7b9823ab",
+  "originHash" : "02817c69508770be6cd05690949612bc949af3d77fd538066db877ab617347d3",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -107,6 +107,15 @@
       "state" : {
         "revision" : "60da361632d0de02786f709bdc0c4df340f7613e",
         "version" : "8.1.0"
+      }
+    },
+    {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sqlcipher/GRDB.swift.git",
+      "state" : {
+        "revision" : "c609cb3b7e1cfe2959cd05852186975725f10339",
+        "version" : "7.12.1"
       }
     },
     {
@@ -224,6 +233,15 @@
       "state" : {
         "revision" : "62cda54f04f8013766d380e314e7e7ece7407232",
         "version" : "1.8.0"
+      }
+    },
+    {
+      "identity" : "sqlcipher.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sqlcipher/SQLCipher.swift.git",
+      "state" : {
+        "revision" : "247b042574b4838c7eefdb95d6a250a843dcf1ad",
+        "version" : "4.11.0"
       }
     },
     {

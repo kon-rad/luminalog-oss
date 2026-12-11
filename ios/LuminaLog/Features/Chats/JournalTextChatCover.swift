@@ -54,7 +54,7 @@ struct JournalTextChatCover: View {
                 Text(failure)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
-                if case .local = services.localModels.selection {
+                if DevFlags.aiSettings, case .local = services.localModels.selection {
                     Button("Manage local models") { showingModels = true }
                 }
                 Button("Retry") { self.failure = nil }

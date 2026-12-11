@@ -32,6 +32,99 @@ final class UserKeyStoreTests: XCTestCase {
 
     private let rawKey = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
 
+    func testGenerationObserversFireSynchronouslyAndCanBeRemoved() {
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: InMemorySecretStore())
+        var changes = 0
+        let token = store.observeGeneration { changes += 1 }
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        XCTAssertEqual(changes, 1)
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        XCTAssertEqual(changes, 2, "Replacing the same account's key must revoke old views")
+        store.signOut(userId: "alice")
+        XCTAssertEqual(changes, 3)
+        store.removeGenerationObserver(token)
+        store.install(dek: SymmetricKey(size: .bits256), userId: "bob")
+        XCTAssertEqual(changes, 3)
+    }
+
+    func testGenerationObserverCannotAccessReplacedOrSignedOutKey() {
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: InMemorySecretStore())
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        var observedRevokedStates = 0
+        let token = store.observeGeneration {
+            XCTAssertNil(store.ownerID)
+            XCTAssertNil(store.currentCipher)
+            XCTAssertNil(store.currentDataKey)
+            observedRevokedStates += 1
+        }
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        store.signOut(userId: "alice")
+        XCTAssertEqual(observedRevokedStates, 2)
+        store.removeGenerationObserver(token)
+    }
+
+    func testReentrantInstallCannotBeOverwrittenByOuterInstall() {
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: InMemorySecretStore())
+        var entered = false
+        let token = store.observeGeneration {
+            guard !entered else { return }
+            entered = true
+            store.install(dek: SymmetricKey(size: .bits256), userId: "bob")
+        }
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        XCTAssertEqual(store.ownerID, "bob")
+        store.removeGenerationObserver(token)
+    }
+
+    func testReentrantInstallCancelsOuterLoad() async {
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: InMemorySecretStore())
+        var entered = false
+        let token = store.observeGeneration {
+            guard !entered else { return }
+            entered = true
+            store.install(dek: SymmetricKey(size: .bits256), userId: "bob")
+        }
+        do {
+            _ = try await store.loadCipher(userId: "alice")
+            XCTFail("Reentrant key replacement must cancel the older load")
+        } catch is CancellationError { } catch { XCTFail("Unexpected error: \(error)") }
+        XCTAssertEqual(store.ownerID, "bob")
+        store.removeGenerationObserver(token)
+    }
+
+    func testReentrantSameAccountInstallSurvivesOuterSignOut() {
+        let secrets = InMemorySecretStore()
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: secrets)
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        var entered = false
+        let token = store.observeGeneration {
+            guard !entered else { return }
+            entered = true
+            store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        }
+        store.signOut(userId: "alice")
+        XCTAssertEqual(store.ownerID, "alice")
+        XCTAssertNotNil(secrets.data(for: "dek.alice"))
+        store.removeGenerationObserver(token)
+    }
+
+    func testReentrantSignOutCancelsIncomingAccountInstall() {
+        let secrets = InMemorySecretStore()
+        let store = UserKeyStore(provider: StubKeyProvider(key: rawKey), secrets: secrets)
+        store.install(dek: SymmetricKey(size: .bits256), userId: "alice")
+        var entered = false
+        let token = store.observeGeneration {
+            guard !entered else { return }
+            entered = true
+            store.signOut(userId: "bob")
+        }
+        store.install(dek: SymmetricKey(size: .bits256), userId: "bob")
+        XCTAssertNil(store.ownerID)
+        XCTAssertNil(store.currentCipher)
+        XCTAssertNil(secrets.data(for: "dek.bob"))
+        store.removeGenerationObserver(token)
+    }
+
     func testLoadFetchesAndCachesInSecretStore() async throws {
         let secrets = InMemorySecretStore()
         let provider = StubKeyProvider(key: rawKey)

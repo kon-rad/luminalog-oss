@@ -88,9 +88,9 @@ struct AIModelSettingsView: View {
             case .hosted:
                 if let saved = model.savedPreference {
                     let provider = saved.provider == .managed ? "Argo Managed" : saved.provider.title
-                    Label(provider + " · " + (saved.modelID.isEmpty ? "Gemini 3.5 Flash" : saved.modelID), systemImage: "cloud")
+                    Label(provider + " · " + (saved.modelID.isEmpty ? "DeepSeek V4.1 Flash Uncensored" : saved.modelID), systemImage: "cloud")
                         .font(.entryTitle).foregroundStyle(Color.textPrimary)
-                    Text(saved.modelID.isEmpty ? "Text and voice replies use Gemini 3.5 Flash."
+                    Text(saved.modelID.isEmpty ? "Text and voice replies use DeepSeek V4.1 Flash Uncensored."
                          : "Text and voice replies use \(saved.modelID).")
                         .font(.captionText).foregroundStyle(Color.textSecondary)
                 } else {
@@ -106,7 +106,7 @@ struct AIModelSettingsView: View {
             card("Conversation model") {
                 Text("Argo Managed")
                     .font(.entryTitle)
-                Text("Choose an anonymized model for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
+                Text("Choose a managed model for hosted text chats, spoken replies, journal analysis and prompts. Calls recognize and play speech on this device.")
                     .font(.captionText).foregroundStyle(Color.textSecondary)
                 managedModelPicker
             }
@@ -126,7 +126,7 @@ struct AIModelSettingsView: View {
     private var managedModelPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
             choiceButton("Model", value: model.veniceModels.first(where: { $0.id == model.preference.modelID })?.name
-                         ?? (model.preference.modelID.isEmpty ? "Gemini 3.5 Flash (recommended)" : model.preference.modelID)) {
+                         ?? (model.preference.modelID.isEmpty ? "DeepSeek V4.1 Flash Uncensored (recommended)" : model.preference.modelID)) {
                 showingModelChoices = true
             }
             .accessibilityIdentifier("aiModels.managedModel")
@@ -145,7 +145,7 @@ struct AIModelSettingsView: View {
     }
 
     private var modelChoices: [(String, String)] {
-        var choices = [("Gemini 3.5 Flash (recommended)", "")]
+        var choices = [("DeepSeek V4.1 Flash Uncensored (recommended)", "")]
         if !model.preference.modelID.isEmpty && !model.veniceModels.contains(where: { $0.id == model.preference.modelID }) {
             choices.append((model.preference.modelID, model.preference.modelID))
         }

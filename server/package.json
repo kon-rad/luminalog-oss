@@ -6,7 +6,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:graph-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-graph-candidates --config tests/firebase-emulator.json --only firestore 'node --test tests/graph-candidate-rules-emulator.cjs'"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
@@ -25,9 +26,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "4.0.1",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/node": "^20.11.0",
+    "firebase": "11.10.0",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3",
     "vitest": "^1.6.0"

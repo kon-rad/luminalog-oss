@@ -13,7 +13,7 @@ struct ChatRoute: Hashable {
         self.isNew = isNew
         chatId = chat.id
         kind = chat.kind
-        title = chat.title.isEmpty ? "New chat" : chat.title
+        title = ChatListViewModel.displayTitle(for: chat)
         journalTitle = chat.journalTitle
     }
 }
@@ -93,7 +93,7 @@ struct ChatListView: View {
                 .alert("Couldn’t start chat", isPresented: Binding(
                     get: { viewModel.creationError != nil }, set: { if !$0 { viewModel.creationError = nil } }
                 )) {
-                    if case .local = services.localModels.selection {
+                    if DevFlags.aiSettings, case .local = services.localModels.selection {
                         Button("Manage local models") { showingModels = true }
                     }
                     Button("OK") {}
@@ -355,16 +355,20 @@ private struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: isVoice ? "waveform" : "bubble.left")
-                .font(.system(size: iconSize * 0.45, weight: .medium))
-                .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
-                .frame(width: iconSize, height: iconSize)
-                .background(
-                    Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
-                )
+            if let persona = chat.persona {
+                ChatPersonaAvatar(name: persona.name, avatarURL: persona.avatarURL, size: iconSize)
+            } else {
+                Image(systemName: isVoice ? "waveform" : "bubble.left")
+                    .font(.system(size: iconSize * 0.45, weight: .medium))
+                    .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
+                    .frame(width: iconSize, height: iconSize)
+                    .background(
+                        Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
+                    )
+            }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(chat.title.isEmpty ? "New chat" : chat.title)
+                Text(ChatListViewModel.displayTitle(for: chat))
                     .font(.uiBody.weight(.semibold))
                     .foregroundStyle(Color.textPrimary)
                     .lineLimit(1)

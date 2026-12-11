@@ -9,6 +9,7 @@ final class WalletSignInFlowTests: XCTestCase {
         var linkResult: Result<String, Error> = .success("0xlinked")
         private(set) var verifiedMessages: [String] = []
         private(set) var linkedMessages: [String] = []
+        private(set) var proofMessages: [String] = []
 
         func fetchNonce() async throws -> String { nonce }
         func verify(message: String, signature: String) async throws -> String {
@@ -18,6 +19,10 @@ final class WalletSignInFlowTests: XCTestCase {
         func link(message: String, signature: String) async throws -> String {
             linkedMessages.append(message)
             return try linkResult.get()
+        }
+        func deletionProof(message: String, signature: String) async throws -> String {
+            proofMessages.append(message)
+            return "one-use-proof"
         }
     }
 
@@ -45,6 +50,18 @@ final class WalletSignInFlowTests: XCTestCase {
 
         XCTAssertEqual(address, "0xlinked")
         XCTAssertEqual(auth.linkedMessages.count, 1)
+    }
+
+    @MainActor
+    func testDeletionProofUsesFreshWalletChallengeWithoutSigningIntoAnotherAccount() async throws {
+        let wallet = MockWalletConnectService()
+        let auth = RecordingSIWEAuthClient()
+        let flow = WalletSignInFlow(wallet: wallet, authClient: auth, chainId: 1)
+        let proof = try await flow.deletionProof()
+        XCTAssertEqual(proof, "one-use-proof")
+        XCTAssertEqual(auth.proofMessages, wallet.signedMessages)
+        XCTAssertTrue(auth.verifiedMessages.isEmpty)
+        XCTAssertTrue(auth.linkedMessages.isEmpty)
     }
 
     @MainActor

@@ -15,6 +15,8 @@ struct MessageBubble: View {
     var isFailed: Bool = false
     /// Tighter spacing for the voice call Messages tab.
     var compact: Bool = false
+    /// Set in a persona chat: assistant bubbles then show the persona's avatar.
+    var persona: ChatPersona? = nil
 
     private var isUser: Bool { role == .user }
 
@@ -26,6 +28,11 @@ struct MessageBubble: View {
     var body: some View {
         HStack {
             if isUser { Spacer(minLength: 48) }
+
+            if !isUser, let persona {
+                ChatPersonaAvatar(name: persona.name, avatarURL: persona.avatarURL, size: 28)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
 
             HStack(alignment: .bottom, spacing: Spacing.xs) {
                 bubbleContent

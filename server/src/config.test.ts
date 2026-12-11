@@ -30,6 +30,11 @@ describe('config schema defaults (ADR-0138)', () => {
     expect(parsed.AI_PROVIDER).toBe('venice')
   })
 
+  it('defaults the Venice chat model to DeepSeek V4.1 Flash Uncensored', async () => {
+    const { schema } = await import('./config.js')
+    expect(schema.parse(minimalEnv).VENICE_CHAT_MODEL).toBe('deepseek-v4-1-flash-uncensored')
+  })
+
   it('defaults VOICE_AI_PROVIDER to venice as of ADR-0138', async () => {
     const { schema } = await import('./config.js')
     const parsed = schema.parse(minimalEnv)

@@ -17,7 +17,7 @@ const DEFAULT_MORPHEUS_BASE = 'https://api.mor.org/api/v1'
 const DEFAULT_MORPHEUS_CHAT_MODEL = 'llama-3.3-70b'
 const DEFAULT_MORPHEUS_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 const DEFAULT_VENICE_BASE = 'https://api.venice.ai/api/v1'
-const DEFAULT_VENICE_CHAT_MODEL = 'gemini-3-5-flash'
+const DEFAULT_VENICE_CHAT_MODEL = 'deepseek-v4-1-flash-uncensored'
 const DEFAULT_VENICE_STT_MODEL = 'openai/whisper-large-v3'
 const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 
@@ -108,7 +108,12 @@ export function resolveProviders(): { primary: AiProvider } {
         apiKey: '', chatModel: '', embeddingModel: '',
       }
   }
-  primary = { ...primary, apiKey: selected.key ?? primary.apiKey, chatModel: selected.model ?? primary.chatModel }
+  // Older clients can send a saved managed model without naming a provider.
+  // Keep the request selected for the legacy voice endpoint, while routing it
+  // to the managed Venice default. Explicit personal-provider routes retain
+  // their own selected model and key.
+  const model = !selected.provider && primary.name === 'venice' ? primary.chatModel : (selected.model ?? primary.chatModel)
+  primary = { ...primary, apiKey: selected.key ?? primary.apiKey, chatModel: model }
   if (primary.name === 'venice') primary.chatModel = veniceModel(primary.chatModel)
   if (!primary.apiKey) throw new AiSelectionError('No API key available for selected provider')
   return { primary }
@@ -441,7 +446,7 @@ export async function chatCompletion(
   if (!p.apiKey) {
     throw new Error(`chatCompletion: no API key for provider=${p.name}`)
   }
-  const requestedModel = hasAiSelection() ? (aiSelection.getStore()?.model ?? p.chatModel) : (opts.model ?? p.chatModel)
+  const requestedModel = hasAiSelection() ? p.chatModel : (opts.model ?? p.chatModel)
   const model = p.name === 'venice' ? veniceModel(requestedModel) : requestedModel
   if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }

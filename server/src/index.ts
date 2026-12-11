@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express'
 import { config } from './config'
 import { healthRouter } from './routes/health'
 import { chatRouter } from './routes/chat'
+import { personasRouter } from './routes/personas'
 import { voiceTurnRouter } from './routes/voiceTurn'
 import { aiRouter } from './routes/ai'
 import { vapiRouter } from './routes/vapi'
@@ -25,6 +26,17 @@ import { analyticsRouter } from './routes/analytics'
 import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
+import { createDeletionRouter } from './accountDeletion/routes'
+import { createUserDataDeleter } from './accountDeletion/deleteUserData'
+import { deleteFirebaseIdentity } from './accountDeletion/authAdapter'
+import { consumeDeletionProof } from './services/deletionProof'
+import { markAccountDeleted } from './services/deletedAccounts'
+import { db } from './middleware/firebaseAuth'
+import admin from 'firebase-admin'
+import { s3 } from './services/s3'
+import { getJournalsCollection, getSummariesCollection } from './db/chroma'
+import { PERSONA_COLLECTION_SUFFIX } from './personas/schema'
+import type { AccountVectorCollection } from './accountDeletion/storageAdapters'
 
 import { aiSettingsRouter } from './routes/aiSettings'
 import { aiCors } from './middleware/aiCors'
@@ -38,9 +50,21 @@ app.use('/v1/ai', aiCors)
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)
+// One request deletes the Auth user, then the user's Firestore data, vectors and S3 media.
+app.use('/v1/account/deletion', createDeletionRouter({
+  verifyToken: token => admin.auth().verifyIdToken(token),
+  consumeProof: consumeDeletionProof,
+  deleteAuthUser: uid => deleteFirebaseIdentity(admin.auth(), uid),
+  deleteUserData: createUserDataDeleter({
+    db, s3, bucket: config.AWS_S3_BUCKET, personaSuffix: PERSONA_COLLECTION_SUFFIX,
+    vectorCollections: async () => [await getJournalsCollection(), await getSummariesCollection()] as unknown as AccountVectorCollection[],
+  }),
+  onAuthDeleted: markAccountDeleted,
+}))
 app.use('/v1/ai', aiSettingsRouter)
 app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
 app.use('/v1/ai/chat', chatRouter)
+app.use('/v1/personas', personasRouter) // AI persona catalogue + favorites (personas_dev collections)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
 app.use('/v1/ai', aiRouter)
 app.use('/v1/vapi', vapiRouter)

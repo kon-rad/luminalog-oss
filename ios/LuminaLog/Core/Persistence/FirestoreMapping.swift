@@ -490,7 +490,15 @@ extension Chat {
             interviewSection: data["interviewSection"] as? String,
             interviewItem: data["interviewItem"] as? String,
             interviewSectionDone: data["interviewSectionDone"] as? Bool,
-            localModelID: data["localModelID"].map { $0 as? String ?? "" }
+            localModelID: data["localModelID"].map { $0 as? String ?? "" },
+            persona: (data["personaId"] as? String).map {
+                ChatPersona(personaId: $0, name: data["personaName"] as? String ?? "",
+                            avatarURL: data["personaAvatarURL"] as? String, voiceId: data["personaVoiceId"] as? String,
+                            shareMemories: data["shareMemories"] as? Bool ?? true,
+                            shareJournal: data["shareJournal"] as? Bool ?? true,
+                            shareBiography: data["shareBiography"] as? Bool ?? true,
+                            sharePersonaMemories: data["sharePersonaMemories"] as? Bool ?? false)
+            }
         )
     }
 
@@ -512,6 +520,17 @@ extension Chat {
         if let interviewSection { data["interviewSection"] = interviewSection }
         if let interviewItem { data["interviewItem"] = interviewItem }
         if let interviewSectionDone { data["interviewSectionDone"] = interviewSectionDone }
+        // Persona conversations only; a normal chat document gains no key.
+        if let persona {
+            data["personaId"] = persona.personaId
+            data["personaName"] = persona.name
+            if let avatarURL = persona.avatarURL { data["personaAvatarURL"] = avatarURL }
+            if let voiceId = persona.voiceId { data["personaVoiceId"] = voiceId }
+            data["shareMemories"] = persona.shareMemories
+            data["shareJournal"] = persona.shareJournal
+            data["shareBiography"] = persona.shareBiography
+            data["sharePersonaMemories"] = persona.sharePersonaMemories ?? false
+        }
         return data
     }
 }

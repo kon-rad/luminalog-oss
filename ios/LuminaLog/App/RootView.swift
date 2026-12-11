@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var selectedTab: AppTab = .home
     @State private var createRequest: CreateEntryRequest?
     @State private var journalChatRequest: JournalChatRequest?
+    /// The persona conversation presented over the navigation shell.
+    @State private var presentedPersonaConversation: PersonaConversationRequest?
     @ObservedObject private var mirrorRouter = MirrorRouter.shared
     @State private var mirrorRoute: MirrorRoute?
     @State private var isKeyboardVisible = false
@@ -35,6 +37,13 @@ struct RootView: View {
         { journalId, journalTitle, kind in
             journalChatRequest = JournalChatRequest(journalId: journalId, journalTitle: journalTitle, kind: kind)
         }
+    }
+
+    /// STUB for the persona chat/call integration (package D): records the request.
+    /// D replaces the body to open the persona chat or call, and should present
+    /// `PersonaSharingNoticeSheet` first when `PersonaNoticeStore().hasSeenSharingNotice` is false.
+    private func startPersonaConversation(_ ctx: PersonaContext, kind: ChatKind) {
+        presentedPersonaConversation = PersonaConversationRequest(context: ctx, kind: kind)
     }
 
     private struct MirrorRoute: Identifiable { let id: String }
@@ -148,15 +157,17 @@ struct RootView: View {
                     },
                     onPrompt: { request in
                         createRequest = request
-                    }
+                    },
+                    onOpenPersonas: { context, kind in startPersonaConversation(context, kind: kind) }
                 )
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardVisible && !chrome.tabBarHidden {
-                AppTabBar(selectedTab: $selectedTab) {
-                    createRequest = CreateEntryRequest()
-                }
+                AppTabBar(
+                    selectedTab: $selectedTab,
+                    onCreateTapped: { createRequest = CreateEntryRequest() }
+                )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -176,6 +187,9 @@ struct RootView: View {
             .tracksInterruptionSurface(services.activity)
         }
         .toast(message: $toastMessage)
+        .fullScreenCover(item: $presentedPersonaConversation) { request in
+            PersonaConversationCover(request: request)
+        }
         .fullScreenCover(item: $journalChatRequest, onDismiss: presentPendingAfterCover) { request in
             switch request.kind {
             case .text:
@@ -238,6 +252,7 @@ struct RootView: View {
                 Task { await encouragements?.runCycle(profile: latestProfile) }
                 // "Memory" catch-up. Throttled inside the reconciler (30 min).
                 Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
+                Task { await services.personaMemoryService?.reconcile(chats: services.chats) }
                 services.drafts.reload()
             }
         }

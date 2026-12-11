@@ -43,12 +43,52 @@ final class ArgoSpeechDeviceSmokeTests: XCTestCase {
                              "The opt-in host path returned too little text: \(text)")
     }
 
-    private func synthesizeFixture() async throws -> URL {
+    @MainActor
+    func testLongRecordingIncludesSpeechAfterTwelveMinutes() async throws {
+        let first = try await synthesizeFixture(text: "The lighthouse shines on the harbor tonight.")
+        let last = try await synthesizeFixture(text: "The telescope reveals a distant purple planet.")
+        let combined = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer { [first, last, combined].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let source = try AVAudioFile(forReading: first)
+        let format = source.processingFormat
+        do {
+            let output = try AVAudioFile(forWriting: combined, settings: format.settings)
+            func append(_ file: AVAudioFile) throws {
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096)!
+                while file.framePosition < file.length {
+                    try file.read(into: buffer)
+                    if buffer.frameLength == 0 { break }
+                    try output.write(from: buffer)
+                }
+            }
+            try append(source)
+            let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate))!
+            silence.frameLength = silence.frameCapacity
+            for channel in 0..<Int(format.channelCount) {
+                silence.floatChannelData?[channel].initialize(repeating: 0, count: Int(silence.frameCapacity))
+            }
+            for _ in 0..<721 { try output.write(from: silence) }
+            try append(AVAudioFile(forReading: last))
+        }
+        let flag = "argospeech.localFilePilot"
+        let previous = UserDefaults.standard.object(forKey: flag)
+        UserDefaults.standard.set(true, forKey: flag)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: flag) }
+            else { UserDefaults.standard.removeObject(forKey: flag) }
+        }
+        let transcriber = ArgoSpeechFeatureTranscriber(auth: MockAuthService(signedIn: true))
+        let result = try await transcriber.transcribeFile(url: combined).lowercased()
+        XCTAssertTrue(result.contains("lighthouse"), "Beginning speech missing")
+        XCTAssertTrue(result.contains("telescope"), "Speech after twelve minutes missing")
+    }
+
+    private func synthesizeFixture(text: String = "Hello Argo. This is a private local speech test.") async throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("caf")
         let synthesizer = AVSpeechSynthesizer()
-        let utterance = AVSpeechUtterance(string: "Hello Argo. This is a private local speech test.")
+        let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
 
         return try await withCheckedThrowingContinuation { continuation in

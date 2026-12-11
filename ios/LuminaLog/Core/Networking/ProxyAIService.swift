@@ -41,8 +41,12 @@ final class ProxyAIService: AIService {
     typealias AccountGuard = @MainActor () throws -> Void
     /// Production supplies the same login-revision guard used by local inference.
     var conversationAccountGuard: (@MainActor (String) throws -> AccountGuard)?
+    /// Verifies current AI data-sharing consent before outbound hosted requests
+    /// include personal memory context. Nil in unit tests that omit consent.
+    var aiConsentGuard: (@MainActor () -> Bool)?
     /// A nil query selects important opening memories. Follow-ups use the same
     /// query as journal retrieval to include active memories about this topic.
+    var personaMemoryContextProvider: (@MainActor (String, String, String?) async throws -> String?)?
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
@@ -419,6 +423,9 @@ final class ProxyAIService: AIService {
                         body = try await self.buildModel1ChatBody(
                             chat: chat, message: message, messageId: messageId, chats: chats
                         )
+                    } else if chat.persona != nil {
+                        // Persona turns need the zero-knowledge body: the share flags ride on it.
+                        throw AIServiceError.unavailable
                     } else if let message {
                         body = ChatBody(chatId: chatId, message: message)
                     } else {
@@ -427,6 +434,7 @@ final class ProxyAIService: AIService {
 
                     try validateSession?()
                     try self.checkAccount(for: chat)
+                    try self.checkConsent()
                     let events = self.api.streamEvents(path: "/v1/ai/chat", body: body, forAccount: chat.userId)
                     for try await payload in events {
                         try validateSession?()
@@ -765,7 +773,7 @@ final class ProxyAIService: AIService {
 
     // MARK: - Model 1 helpers
 
-    private func buildModel1ChatBody(
+    func buildModel1ChatBody(
         chat: Chat, message: String?, messageId: String?, chats: ChatRepository
     ) async throws -> Model1Requests.ChatBody {
         let saved = try await chats.conversationHistory(chatId: chat.id, interviewId: nil)
@@ -780,7 +788,11 @@ final class ProxyAIService: AIService {
             journalContext: context.ragContext, focalEntry: context.focalEntry,
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
-            opening: message == nil ? true : nil
+            opening: message == nil ? true : nil,
+            personaId: chat.persona?.personaId,
+            shareMemories: chat.persona.map { $0.shareMemories || ($0.sharePersonaMemories ?? false) },
+            shareJournal: chat.persona?.shareJournal,
+            shareBiography: chat.persona?.shareBiography
         )
     }
 
@@ -788,6 +800,12 @@ final class ProxyAIService: AIService {
         try Task.checkCancellation()
         if let settings = api.modelSettings, settings.accountID != chat.userId {
             throw AIModelSettingsError.accountChanged
+        }
+    }
+
+    private func checkConsent() throws {
+        if let aiConsentGuard, !aiConsentGuard() {
+            throw LocalConversationError.hostedUnavailable
         }
     }
 
@@ -816,6 +834,7 @@ final class ProxyAIService: AIService {
         let validate: AccountGuard = {
             try guardRevision?()
             try self.checkAccount(for: chat)
+            try self.checkConsent()
         }
         try validate()
         guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
@@ -825,7 +844,12 @@ final class ProxyAIService: AIService {
             throw LocalConversationError.hostedUnavailable
         }
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
-        let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
+        // Persona conversations gather only what the user shared. A flag that is off means the
+        // data is never read, not read and dropped later. Normal chats have no persona: all true.
+        let shareMemories = stored.persona?.shareMemories ?? true
+        let shareJournal = stored.persona?.shareJournal ?? true
+        let shareBiography = stored.persona?.shareBiography ?? true
+        let profileValue = shareBiography ? await firstEmission(profiles.profile()).flatMap { $0 } : nil
         try validate()
         let profile = profileValue?.id == chat.userId ? profileValue : nil
         let name = profile?.displayName ?? ""
@@ -837,16 +861,21 @@ final class ProxyAIService: AIService {
         let followUpQuery = message.map { Model1Requests.conversationQuery(message: $0, history: history) }
         let memoryProvider = memoryContextProvider
         async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: Optional<String>.none) {
+            guard shareMemories, (try? await validate()) != nil else { return nil }
+            let value = await memoryProvider?(followUpQuery, timestamp)
             guard (try? await validate()) != nil else { return nil }
-            return await memoryProvider?(followUpQuery, timestamp)
+            return value
         }
         async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: [(Chat, [ChatMessage])]()) {
-            await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
+            guard shareJournal else { return [] }
+            return await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
         }
-        let entries = ((try? await journals.fetchAllEntries()) ?? []).filter { $0.userId == chat.userId }
+        let entries = shareJournal ? ((try? await journals.fetchAllEntries()) ?? []).filter { $0.userId == chat.userId } : []
         try validate()
         let focalEntry: String?
-        if let mirrorId = stored.mirrorId {
+        if !shareJournal {
+            focalEntry = nil
+        } else if let mirrorId = stored.mirrorId {
             focalEntry = await mirrorFocalProvider?(mirrorId)
         } else {
             focalEntry = entries.first { $0.id == stored.journalId }?.content
@@ -874,7 +903,13 @@ final class ProxyAIService: AIService {
         try validate()
         // A slow or empty semantic index still leaves the relevant on-device passage.
         let rag = semantic ?? Model1Requests.conversationKeywordContext(from: corpus, query: query, now: timestamp)
-        let memoryContext = await memory
+        var memoryContext = await memory
+        if let persona = stored.persona, persona.sharePersonaMemories == true, let personaMemoryContextProvider {
+            try validate()
+            let personaContext = try await personaMemoryContextProvider(stored.userId, persona.personaId, followUpQuery)
+            try validate()
+            memoryContext = [memoryContext, personaContext].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
         let verified = try await chats.cachedChat(id: chat.id)
         try validate()
         guard verified.userId == stored.userId, verified.localModelID == nil else {
@@ -884,7 +919,7 @@ final class ProxyAIService: AIService {
             name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             todayContext: Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal),
-            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: recentThreads
+            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil
         )
     }
 

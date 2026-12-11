@@ -9,7 +9,8 @@ struct VoiceCallView: View {
     @State private var transcriptTab: TranscriptTab = .transcript
     @State private var showingModels = false
     @State private var showVoicePicker = false
-    @State private var showingModelDetails = false
+    @State private var showPersonaRating = false
+    @State private var personaRating = 0
 
     /// "View transcript" after the call: the parent dismisses this cover
     /// and pushes the saved `.voice` chat.
@@ -31,10 +32,11 @@ struct VoiceCallView: View {
         journalTitle: String? = nil,
         mirrorId: String? = nil,
         interview: LifeInterviewSitting? = nil,
+        persona: PersonaContext? = nil,
         onViewTranscript: @escaping (Chat) -> Void,
         onInsufficientCredits: (() -> Void)? = nil
     ) {
-        _viewModel = StateObject(wrappedValue: VoiceCallViewModel(voice: voice, chats: chats, credits: credits, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId, interview: interview))
+        _viewModel = StateObject(wrappedValue: VoiceCallViewModel(voice: voice, chats: chats, credits: credits, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId, interview: interview, persona: persona))
         self.onViewTranscript = onViewTranscript
         self.onInsufficientCredits = onInsufficientCredits
     }
@@ -80,7 +82,12 @@ struct VoiceCallView: View {
         }
         .task {
             viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
-                guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
+                if chat.persona != nil {
+                    Task { try? await services.personaMemoryService?.extract(chat: chat, messages: messages) }
+                    return
+                }
+                guard
+                      let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
                 Task { await reconciler?.extractNow(episode: episode) }
             }
             await viewModel.start(localConversations: services.localConversations)
@@ -89,18 +96,42 @@ struct VoiceCallView: View {
             // Safety net: re-enable auto-lock even if the call ended abnormally.
             viewModel.releaseScreenWake()
         }
+        .onChange(of: viewModel.chat?.id) { _, _ in
+            if let chat = viewModel.chat, let persona = chat.persona {
+                Task { await services.personaService.recordConversation(personaID: persona.personaId,
+                    chatID: chat.id, owner: chat.userId, rating: nil) }
+            }
+        }
         .onChange(of: viewModel.phase) { _, phase in
+            if case .ended = phase, viewModel.chat?.persona != nil { showPersonaRating = true }
             if case .insufficientCredits = phase {
                 dismiss()
                 onInsufficientCredits?()
             }
         }
-        .sheet(isPresented: $showingModelDetails) {
-            ConversationModelDetailsView(details: ConversationModelDetails(
-                chat: viewModel.chat, messages: viewModel.transcript,
-                liveSpeech: viewModel.phase == .active && viewModel.usesOnDeviceSpeech,
-                effectiveVoice: voicePreference.effective
-            ))
+        .sheet(isPresented: $showPersonaRating) {
+            VStack(spacing: Spacing.l) {
+                Text("Rate your call").font(.journalTitle)
+                Text("How was your conversation?").font(.uiBody)
+                HStack(spacing: Spacing.s) {
+                    ForEach(1...5, id: \.self) { score in
+                        Button { personaRating = score } label: {
+                            Image(systemName: score <= personaRating ? "star.fill" : "star")
+                                .font(.title).frame(width: 44, height: 44)
+                        }.accessibilityLabel("\(score) stars")
+                    }
+                }
+                Button("Save rating") {
+                    guard let chat = viewModel.chat, let persona = chat.persona else { return }
+                    let score = personaRating
+                    showPersonaRating = false
+                    Task { await services.personaService.recordConversation(personaID: persona.personaId,
+                        chatID: chat.id, owner: chat.userId, rating: score) }
+                }.disabled(personaRating == 0)
+                Button("Not now") { showPersonaRating = false }
+            }
+            .padding(Spacing.l)
+            .presentationDetents([.medium])
         }
         .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         .sheet(isPresented: $showVoicePicker) {
@@ -132,7 +163,14 @@ struct VoiceCallView: View {
 
     private var connectingContent: some View {
         VStack(spacing: Spacing.l) {
-            BreathingOrb(state: .listening, dimmed: true)
+            if let persona = viewModel.persona {
+                VStack(spacing: Spacing.s) {
+                    ChatPersonaAvatar(name: persona.name, avatarURL: persona.avatarURL, size: 96)
+                    Text(persona.name).font(.journalDetailTitle).foregroundStyle(Color.textPrimary)
+                }
+            } else {
+                BreathingOrb(state: .listening, dimmed: true)
+            }
             journalContextLabel
             HStack(spacing: Spacing.s) {
                 ProgressView()
@@ -162,8 +200,11 @@ struct VoiceCallView: View {
     private var activeContent: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Spacing.s) {
+                if let persona = viewModel.persona {
+                    ChatPersonaAvatar(name: persona.name, avatarURL: persona.avatarURL, size: 40)
+                }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.journalTitle ?? "Argo Journal")
+                    Text(viewModel.persona?.name ?? viewModel.journalTitle ?? "Argo Journal")
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.textPrimary)
                         .lineLimit(1)
@@ -331,13 +372,10 @@ struct VoiceCallView: View {
             } label: {
                 Label("Prompt details", systemImage: "list.bullet")
             }
-            Button { showingModelDetails = true } label: {
-                Label("Models used", systemImage: "cpu")
-            }
             Button { showVoicePicker = true } label: {
                 Label("Call voice", systemImage: "waveform")
             }
-            if viewModel.chat?.localModelID != nil {
+            if DevFlags.aiSettings, viewModel.chat?.localModelID != nil {
                 Button { showingModels = true } label: {
                     Label("Manage local models", systemImage: "iphone")
                 }
@@ -511,7 +549,7 @@ struct VoiceCallView: View {
                     .multilineTextAlignment(.center)
             }
 
-            if case .local = services.localModels.selection {
+            if DevFlags.aiSettings, case .local = services.localModels.selection {
                 Button("Manage local models") { showingModels = true }
             }
 

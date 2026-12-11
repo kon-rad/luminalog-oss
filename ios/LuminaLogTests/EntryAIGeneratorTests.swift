@@ -7,8 +7,16 @@ import XCTest
 @MainActor
 final class EntryAIGeneratorTests: XCTestCase {
 
-    override func setUp() { super.setUp(); DevFlags.aiModel1 = true }
-    override func tearDown() { DevFlags.aiModel1 = false; super.tearDown() }
+    private var previousModel1: Bool = true
+    override func setUp() {
+        super.setUp()
+        previousModel1 = DevFlags.aiModel1
+        DevFlags.aiModel1 = true
+    }
+    override func tearDown() {
+        DevFlags.aiModel1 = previousModel1
+        super.tearDown()
+    }
 
     // A minimal AIService that records generate calls and can delay / throw.
     private final class SpyAI: AIService {
@@ -71,6 +79,19 @@ final class EntryAIGeneratorTests: XCTestCase {
         XCTAssertEqual(stored?.summary?.text, "fresh summary")
         XCTAssertEqual(stored?.insights?.text, "fresh insights")
         XCTAssertEqual(stored?.prompts?.items, ["What next?"])
+    }
+
+    func testDoesNotGenerateAnalysisForFailedVoiceTranscriptWithText() async {
+        let voice = JournalEntry(id: "voice", userId: "u", type: .voice, title: "t",
+                                 content: "The first sentence was saved.",
+                                 transcriptStatus: .failed)
+        let journals = MockJournalRepository(entries: [voice])
+        let ai = SpyAI()
+        let gen = EntryAIGenerator(journals: journals, ai: ai)
+
+        let generated = await gen.ensureAI(for: "voice")
+        XCTAssertFalse(generated)
+        XCTAssertTrue(ai.generateEntryAICalls.isEmpty)
     }
 
     func testSkipsEmptyContent() async {
@@ -179,5 +200,12 @@ final class EntryAIGeneratorTests: XCTestCase {
         await finalizer.finalize(pending)
 
         XCTAssertEqual(ai.generateEntryAICalls, [draftId])
+    }
+}
+
+@MainActor
+final class RequiredAIModeTests: XCTestCase {
+    func testSupportedPrivateAIModeIsEnabledAtStartup() {
+        XCTAssertTrue(DevFlags.aiModel1)
     }
 }

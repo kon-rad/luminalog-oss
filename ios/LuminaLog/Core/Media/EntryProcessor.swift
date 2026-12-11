@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseFirestore
 import Network
 import OSLog
 import UIKit
@@ -590,8 +591,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         isResuming = true
         defer { isResuming = false }
 
-        // Jobs parked while the network or account key was unavailable also
-        // need another chance when the signed-in app finishes unlocking.
+        // Retry in-session work parked while the network or account key was unavailable.
         for draftId in waitingForNetwork {
             if let job = jobs[draftId] { start(job) }
         }
@@ -810,7 +810,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     }
                     Self.logger.error("clip transcription failed: \(error.localizedDescription)")
                     // Keep any typed text; the user can re-transcribe from the transcript editor.
-                    return (typed, typed.isEmpty ? .failed : .ready)
+                    return (typed, .failed)
                 }
             }
             // Server-side Whisper transcribes after save; typed text saves now.
@@ -984,6 +984,11 @@ final class ConnectivityMonitor: ObservableObject {
     nonisolated static func isOffline(_ error: Error) -> Bool {
         var current: Error? = error
         while let e = current {
+            let nsError = e as NSError
+            if nsError.domain == FirestoreErrorDomain &&
+                (nsError.code == FirestoreErrorCode.unavailable.rawValue || nsError.code == FirestoreErrorCode.deadlineExceeded.rawValue) {
+                return true
+            }
             if let url = e as? URLError {
                 switch url.code {
                 case .notConnectedToInternet, .networkConnectionLost, .timedOut,

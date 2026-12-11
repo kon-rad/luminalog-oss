@@ -1,11 +1,13 @@
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
-import { firebaseAuth } from '../middleware/firebaseAuth'
+import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { conversationMessages } from '../services/prompts'
+import { conversationMessages, personaConversationMessages } from '../services/prompts'
+import { personaChatsCollection } from '../personas/schema'
+import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import type { ProfileFields } from '../services/profileContext'
 
 export const chatRouter = Router()
@@ -31,6 +33,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       history?: Array<{ role?: string; content?: string }>
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
+      personaId?: unknown; shareMemories?: unknown; shareJournal?: unknown; shareBiography?: unknown
     }
 
     // Zero-knowledge: the client sends every piece of context as PLAINTEXT (bio,
@@ -41,27 +44,51 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: 'Missing client context (history)' })
       return
     }
-    if (!(await permitsHostedConversation(uid, chatId))) {
+    if (!(await permitsHostedConversation(uid, chatId, body.personaId === undefined ? 'chats' : personaChatsCollection()))) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
-    const name = body.name ?? ''
-    const bio = body.bio ?? ''
-    const profile: ProfileFields = body.profile ?? {}
+    let name = body.name ?? ''
+    let bio = body.bio ?? ''
+    let profile: ProfileFields = body.profile ?? {}
     const history = body.history.map(m => ({
       role: String(m.role ?? 'user'),
       content: String(m.content ?? ''),
     }))
-    const journalContext = body.journalContext ?? ''
-    const focalEntry = body.focalEntry || undefined
+    let journalContext = body.journalContext ?? ''
+    let focalEntry = body.focalEntry || undefined
     const now = body.now || undefined
-    const todayContext = body.todayContext || undefined
-    const memoryContext = body.memoryContext || undefined
-    const recentThreads = body.recentThreads || undefined
+    let todayContext = body.todayContext || undefined
+    let memoryContext = body.memoryContext || undefined
+    let recentThreads = body.recentThreads || undefined
 
-    const messages = conversationMessages(history, opening ? undefined : message,
-      name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
-    )
+    let messages
+    if (body.personaId === undefined) {
+      messages = conversationMessages(history, opening ? undefined : message,
+        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
+      )
+    } else {
+      // Persona turn. Unknown, hidden or held-for-review personas look the same: 404.
+      if (![body.shareMemories, body.shareJournal, body.shareBiography].every(f => typeof f === 'boolean')) {
+        res.status(400).json({ error: 'Persona turns must state every sharing choice' })
+        return
+      }
+      const persona = await loadAvailablePersona(body.personaId)
+      if (!persona) {
+        res.status(404).json({ error: 'Persona not found' })
+        return
+      }
+      const shared = applyShareFlags({ name, bio, profile, journalContext, focalEntry, todayContext, memoryContext, recentThreads }, {
+        shareMemories: body.shareMemories as boolean | undefined,
+        shareJournal: body.shareJournal as boolean | undefined,
+        shareBiography: body.shareBiography as boolean | undefined,
+      })
+      ;({ name, bio, profile, journalContext, focalEntry, memoryContext, recentThreads } = shared)
+      todayContext = shared.todayContext
+      messages = personaConversationMessages(persona.systemPrompt, history, opening ? undefined : message,
+        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind,
+      )
+    }
 
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {

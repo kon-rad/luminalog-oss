@@ -3,6 +3,7 @@ import nacl from 'tweetnacl'
 import bs58 from 'bs58'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
+import { issueDeletionProof } from '../services/deletionProof'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Solana (SIWS). Own nonce map, own domain allowlist, own
@@ -218,45 +219,19 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
     return
   }
   try {
-    // Reject linking a different wallet on top of one already linked: without
-    // this, users/{uid}.walletAddressSolana would silently be overwritten
-    // while the OLD address's walletLinksSolana claim doc kept pointing at
-    // this uid, leaving two addresses resolving to the same account with only
-    // one of them named on the user doc.
-    const callerDoc = await db.collection('users').doc(uid).get()
-    const callerWalletAddressSolana = callerDoc.exists ? (callerDoc.get('walletAddressSolana') as string | undefined) : undefined
-    if (callerWalletAddressSolana && callerWalletAddressSolana !== result.address) {
-      res.status(409).json({ error: 'A different Solana wallet is already linked to this account' })
-      return
-    }
-
+    const userRef = db.collection('users').doc(uid)
     const linkRef = db.collection('walletLinksSolana').doc(result.address)
-    const existing = await linkRef.get()
-    if (existing.exists && readClaimUid(existing) !== uid) {
-      res.status(409).json({ error: 'Wallet already linked to a different account' })
-      return
-    }
-    if (!existing.exists) {
-      try {
-        await linkRef.create({ uid })
-      } catch (e: any) {
-        // TOCTOU: two callers raced to claim the same never-before-seen
-        // address between the .get() above and this .create(). Same
-        // already-exists shape resolveOrCreateUid handles above.
-        if (e.code === 6 || e.code === 'already-exists') {
-          const winner = await linkRef.get()
-          if (readClaimUid(winner) !== uid) {
-            res.status(409).json({ error: 'Wallet already linked to a different account' })
-            return
-          }
-          // The race resolved in the caller's own favor (their own concurrent
-          // request won): fall through as the idempotent success case.
-        } else {
-          throw e
-        }
-      }
-    }
-    await db.collection('users').doc(uid).set({ walletAddressSolana: result.address }, { merge: true })
+    const outcome = await db.runTransaction(async tx => {
+      const [caller, link] = await Promise.all([tx.get(userRef), tx.get(linkRef)])
+      const current = caller.exists ? (caller.get('walletAddressSolana') as string | undefined) : undefined
+      if (current && current !== result.address) return 'different_wallet'
+      if (link.exists && readClaimUid(link) !== uid) return 'claimed'
+      if (!link.exists) tx.create(linkRef, { uid })
+      tx.set(userRef, { walletAddressSolana: result.address }, { merge: true })
+      return 'ok'
+    })
+    if (outcome === 'different_wallet') { res.status(409).json({ error: 'A different Solana wallet is already linked to this account' }); return }
+    if (outcome === 'claimed') { res.status(409).json({ error: 'Wallet already linked to a different account' }); return }
     const user = await admin.auth().getUser(uid)
     await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims ?? {}), walletAddressSolana: result.address })
     res.json({ walletAddressSolana: result.address })
@@ -266,7 +241,26 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
   }
 }
 
+/** A fresh Solana signature authorizes only deletion of this existing UID. */
+export async function reauthenticateSolanaForDeletionHandler(req: Request, res: Response): Promise<void> {
+  const uid = (req as any).uid as string
+  const { message, signature, address } = req.body as { message?: unknown; signature?: unknown; address?: unknown }
+  const result = await verifySiwsRequest(message, signature, address)
+  if (!result.ok) { res.status(result.status).json({ error: result.error }); return }
+  try {
+    const snap = await db.collection('users').doc(uid).get()
+    const linked = snap.exists ? snap.get('walletAddressSolana') : undefined
+    if (typeof linked !== 'string' || linked !== result.address) {
+      res.status(403).json({ error: 'Wallet does not match this account' }); return
+    }
+    res.json({ deletionProof: issueDeletionProof(uid) })
+  } catch {
+    res.status(503).json({ error: 'Wallet verification unavailable' })
+  }
+}
+
 export const authSolanaRouter = Router()
 authSolanaRouter.get('/siws/nonce', solanaNonceHandler)
 authSolanaRouter.post('/siws/verify', verifySolanaHandler)
 authSolanaRouter.post('/siws/link', firebaseAuth, linkSolanaHandler)
+authSolanaRouter.post('/siws/reauth', firebaseAuth, reauthenticateSolanaForDeletionHandler)

@@ -1,9 +1,12 @@
 import { permitsHostedConversation } from '../services/hostedConversation'
+import { db } from '../middleware/firebaseAuth'
+import { personaChatsCollection } from '../personas/schema'
 import { Request, Response } from 'express'
 import { chatCompletion, activeChatModel } from '../services/aiClient'
 import { PROMPTS } from '../services/prompts'
 import {
   parseUserFactsRequest, buildEntriesBlock, buildKnownFactsBlock, buildRejectedBlock, parseUserFactOps,
+  parseGraphCandidateRecords,
 } from '../services/userFacts'
 
 async function complete(systemPrompt: string): Promise<string> {
@@ -41,7 +44,17 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       if (ref) chatIds.add(ref[1])
       else if (entry.sourceKind && entry.sourceKind !== 'journal') chatIds.add(entry.id)
     }
-    const allowed = await Promise.all(Array.from(chatIds, id => permitsHostedConversation((req as any).uid, id)))
+    const personaId = req.body?.personaId
+    if (personaId !== undefined && (typeof personaId !== 'string' || !personaId || personaId.includes('/') || parsed.entries.some(e => !/^(chat|call):/.test(e.id)) || parsed.includeGraphCandidates)) {
+      res.status(400).json({ error: 'Invalid persona memory request' }); return
+    }
+    const allowed = await Promise.all(Array.from(chatIds, async id => {
+      if (personaId === undefined) return permitsHostedConversation((req as any).uid, id)
+      if (!id || id.includes('/')) return false
+      const [snap] = await db.getAll(db.collection(personaChatsCollection()).doc(id), { fieldMask: ['userId', 'personaId', 'localModelID', 'personaMemoryDeleting'] })
+      const data = snap.data()
+      return data?.userId === (req as any).uid && data?.personaId === personaId && data?.personaMemoryDeleting !== true && !Object.prototype.hasOwnProperty.call(data, 'localModelID')
+    }))
     if (allowed.includes(false)) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
@@ -50,6 +63,7 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       entriesBlock: buildEntriesBlock(parsed.entries),
       knownFactsBlock: buildKnownFactsBlock(parsed.facts),
       rejectedBlock: buildRejectedBlock(parsed.rejected),
+      includeGraphCandidates: parsed.includeGraphCandidates,
     })
     const beatIdsByEntry = new Map<string, Set<string>>()
     for (const entry of parsed.entries) {
@@ -62,12 +76,18 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       refs: new Set(parsed.facts.map(f => f.ref)),
       beatIdsByEntry,
     }
-    let ops = parseUserFactOps(await complete(systemPrompt), ctx)
-    if (!ops) ops = parseUserFactOps(await complete(systemPrompt), ctx)
+    let reply = await complete(systemPrompt)
+    let ops = parseUserFactOps(reply, ctx)
+    if (!ops) {
+      reply = await complete(systemPrompt)
+      ops = parseUserFactOps(reply, ctx)
+    }
     if (!ops) {
       res.status(502).json({ error: 'User facts extraction failed' }); return
     }
-    res.json({ ops, model: activeChatModel() })
+    res.json(parsed.includeGraphCandidates
+      ? { ops, model: activeChatModel(), graphCandidates: parseGraphCandidateRecords(reply, parsed.entries) }
+      : { ops, model: activeChatModel() })
   } catch (err: any) {
     // Message only: never the request, which is the user's journal in plaintext.
     console.error('[ai/user-facts]', err?.message ?? 'unknown error')

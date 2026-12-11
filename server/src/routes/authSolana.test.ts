@@ -57,6 +57,13 @@ vi.mock('../middleware/firebaseAuth', () => {
       doc: (id: string) => (name === 'walletLinksSolana' ? makeLinkDoc(id) : makeUserDoc(id)),
     }),
   }
+  ;(db as any).runTransaction = async (fn: any) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ops: Array<() => Promise<void>> = []
+      const result = await fn({ get: (ref: any) => ref.get(), create: (ref: any, data: any) => ops.push(() => ref.create(data)), set: (ref: any, data: any, opts: any) => ops.push(() => ref.set(data, opts)) })
+      try { for (const op of ops) await op(); return result } catch (error: any) { if (error.code !== 6 || attempt) throw error }
+    }
+  }
   return {
     firebaseAuth: (req: any, _res: any, next: any) => { req.uid = 'caller-uid'; next() },
     db,
@@ -80,6 +87,7 @@ import {
   ALLOWED_SIWS_DOMAINS,
   verifySolanaHandler,
   linkSolanaHandler,
+  reauthenticateSolanaForDeletionHandler,
   authSolanaRouter,
 } from './authSolana'
 
@@ -277,6 +285,7 @@ describe('POST /v1/auth/siws/verify', () => {
     expect(userStore.get('new-uid')?.walletAddressSolana).toBe(ADDRESS)
   })
 
+
   it('401s on an invalid signature', async () => {
     vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(false)
     const nonce = issueSolanaNonce()
@@ -288,6 +297,7 @@ describe('POST /v1/auth/siws/verify', () => {
 })
 
 describe('POST /v1/auth/siws/link (authenticated)', () => {
+
   beforeEach(() => {
     linkStore.clear()
     userStore.clear()
@@ -361,6 +371,25 @@ describe('POST /v1/auth/siws/link (authenticated)', () => {
   })
 })
 
+describe('Solana reauthentication for account deletion', () => {
+  beforeEach(() => { userStore.clear(); authMock.createCustomToken.mockClear(); vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(true) })
+  it('issues a deletion proof only for the authenticated linked wallet', async () => {
+    userStore.set('caller-uid', { walletAddressSolana: ADDRESS })
+    const nonce = issueSolanaNonce(), res = mockRes()
+    await reauthenticateSolanaForDeletionHandler({ uid: 'caller-uid', body: { message: siwsMessage('myargoquest.com', nonce), signature: SIGNATURE_B58, address: ADDRESS } } as any, res)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.deletionProof).toMatch(/^[0-9a-f]{64}$/)
+    expect(authMock.createCustomToken).not.toHaveBeenCalled()
+  })
+  it('rejects a valid signature from a different wallet', async () => {
+    userStore.set('caller-uid', { walletAddressSolana: bs58.encode(new Uint8Array(32).fill(3)) })
+    const nonce = issueSolanaNonce(), res = mockRes()
+    await reauthenticateSolanaForDeletionHandler({ uid: 'caller-uid', body: { message: siwsMessage('myargoquest.com', nonce), signature: SIGNATURE_B58, address: ADDRESS } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.deletionProof).toBeUndefined()
+  })
+})
+
 describe('authSolanaRouter wiring', () => {
   it('requires firebaseAuth only on /siws/link', () => {
     const layerFor = (path: string) => (authSolanaRouter as any).stack.find((l: any) => l.route?.path === path)
@@ -368,5 +397,6 @@ describe('authSolanaRouter wiring', () => {
     expect(namesFor('/siws/nonce')).toEqual(['solanaNonceHandler'])
     expect(namesFor('/siws/verify')).toEqual(['verifySolanaHandler'])
     expect(namesFor('/siws/link')).toEqual(['firebaseAuth', 'linkSolanaHandler'])
+    expect(namesFor('/siws/reauth')).toEqual(['firebaseAuth', 'reauthenticateSolanaForDeletionHandler'])
   })
 })

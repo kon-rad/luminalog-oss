@@ -75,6 +75,9 @@ final class ChatViewModel: ObservableObject {
     private let repository: ChatRepository
     private let ai: AIService
     private let speech: SpeechTranscriber
+    /// Set when this screen was opened to start a persona conversation; carries the opening line.
+    /// An existing persona chat reopened from the list needs none: its stored `chat.persona` is enough.
+    private let personaContext: PersonaContext?
 
     private var liveTask: Task<Void, Never>?
     private var hasStarted = false
@@ -97,8 +100,10 @@ final class ChatViewModel: ObservableObject {
         title: String,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber
+        speech: SpeechTranscriber,
+        persona: PersonaContext? = nil
     ) {
+        self.personaContext = persona
         self.chatId = chatId
         self.isReadOnly = kind == .voice
         self.title = title
@@ -115,6 +120,11 @@ final class ChatViewModel: ObservableObject {
     }
 
     // MARK: - Derived state
+
+    /// Who the assistant is in this chat, from the stored chat or, before it loads, the start request.
+    var persona: ChatPersona? {
+        chat?.persona ?? personaContext.map(ChatPersona.init)
+    }
 
     var isResponding: Bool {
         isAwaitingFirstToken || streamingReply != nil
@@ -159,6 +169,14 @@ final class ChatViewModel: ObservableObject {
         guard let chat, !isReadOnly, hasLoaded, messages.isEmpty, !isResponding,
               !sentUserMessageInSession, !Task.isCancelled else { return }
         openingFailed = false
+        if chat.persona != nil, let line = personaContext?.persona.openingLine,
+           !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // A persona greets with its own authored line: no model call.
+            let opener = ChatMessage(id: "opening", role: .assistant, text: line, createdAt: chat.createdAt)
+            do { try await repository.appendMessage(opener, to: chat.id) }
+            catch { openingFailed = messages.isEmpty }
+            return
+        }
         isOpening = true
         isAwaitingFirstToken = true
         let task = Task { @MainActor in
@@ -257,8 +275,17 @@ final class ChatViewModel: ObservableObject {
 
     /// Triggers immediate memory extraction when the user leaves or backgrounds a
     /// text chat session in which they sent new messages.
-    func extractIfNeeded(reconciler: UserFactReconciler?) {
-        guard !isReadOnly, sentUserMessageInSession, let chat, let reconciler else { return }
+    func extractIfNeeded(reconciler: UserFactReconciler?, personaMemories: PersonaMemoryService? = nil) {
+        guard !isReadOnly, sentUserMessageInSession, let chat else { return }
+        if chat.persona != nil {
+            guard let personaMemories else { return }
+            do { try checkAccount?() } catch { return }
+            sentUserMessageInSession = false
+            let transcript = messages
+            Task { try? await personaMemories.extract(chat: chat, messages: transcript) }
+            return
+        }
+        guard let reconciler else { return }
         do { try checkAccount?() } catch { return }
         guard let episode = UserFactPlanner.episode(from: chat, messages: messages, requireSettled: false) else { return }
         sentUserMessageInSession = false
@@ -403,6 +430,8 @@ final class ChatViewModel: ObservableObject {
     private func updateTitle(from text: String) async {
         guard !hasUpdatedTitle else { return }
         hasUpdatedTitle = true
+        // A persona chat keeps the persona's name as its title.
+        guard chat?.persona == nil else { return }
         let newTitle = Self.title(from: text)
         do {
             try await repository.updateChatTitle(id: chatId, title: newTitle)

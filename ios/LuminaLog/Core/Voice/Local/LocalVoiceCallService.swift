@@ -226,7 +226,7 @@ final class LocalVoiceCallService: VoiceCallService {
         } else if engines.neuralVoice == nil {
             CallVoicePreference.shared.reportEffective(.device, reason: "This iPhone is using the device voice.")
         } else if let neural = engines.neuralVoice as? KokoroTextToSpeech {
-            let choice = CallVoicePreference.shared.selected
+            let choice = personaVoice ?? CallVoicePreference.shared.selected
             let thermal = ProcessInfo.processInfo.thermalState
             if thermal != .serious && thermal != .critical {
                 // Recognition is resident now. Warm playback alongside retrieval
@@ -360,7 +360,7 @@ final class LocalVoiceCallService: VoiceCallService {
             return
         }
         guard isCurrent(turnGeneration) else { return }
-        let request = VoiceTurnRequest(
+        var request = VoiceTurnRequest(
             chatId: chatId,
             message: "",
             history: [],
@@ -368,6 +368,7 @@ final class LocalVoiceCallService: VoiceCallService {
             now: VoiceCallClock.localNowStamp(),
             isOpening: true
         )
+        request.applyPersona(conversation.chat.persona)
 
         let (sentences, sentenceFeed) = AsyncStream<String>.makeStream()
         let timings = TurnTimings(turnStart: turnStart)
@@ -457,7 +458,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         guard isCurrent(turnGeneration) else { return }
         let ragMs = Self.milliseconds(since: ragStart)
-        let request = VoiceTurnRequest(
+        var request = VoiceTurnRequest(
             chatId: chatId,
             message: text,
             history: priorHistory,
@@ -471,6 +472,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 )
             }
         )
+        request.applyPersona(conversation.chat.persona)
 
         let (sentences, sentenceFeed) = AsyncStream<String>.makeStream()
         let timings = TurnTimings(turnStart: turnStart)
@@ -592,12 +594,17 @@ final class LocalVoiceCallService: VoiceCallService {
         finishTurn(generation: turnGeneration)
     }
 
+    /// A persona speaks with its own Kokoro voice when the app has it; otherwise the user's choice.
+    private var personaVoice: CallVoiceChoice? {
+        conversation?.chat.persona?.voiceId.flatMap(CallVoiceChoice.init(rawValue:))
+    }
+
     /// Synthesizes sentences one ahead of playback, so the gap between sentences
     /// is the audio hand-off and not the synthesis time.
     private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings) async {
         guard let audio else { return }
         // A voice change made in the sheet waits for the next reply.
-        let replyVoice = CallVoicePreference.shared.selected
+        let replyVoice = personaVoice ?? CallVoicePreference.shared.selected
         let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
 
         let synthesis = Task { [weak self] in

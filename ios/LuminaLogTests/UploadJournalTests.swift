@@ -9,6 +9,41 @@ final class UploadJournalTests: XCTestCase {
         return u
     }
 
+    func testAccountCleanupRemovesOnlyOwnedStagedUploads() throws {
+        let dir = tempDir(), staging = tempDir()
+        let journal = UploadJournal(directory: dir)
+        let ownFile = staging.appendingPathComponent("owned")
+        let otherFile = staging.appendingPathComponent("other")
+        try Data("owned".utf8).write(to: ownFile)
+        try Data("other".utf8).write(to: otherFile)
+        func entry(_ id: String, _ uid: String, _ file: URL) -> PendingEntry {
+            PendingEntry(draftId: id, userId: uid, type: .video, title: "t", content: "c", wordCount: 1,
+                         transcriptStatus: .processing, createdAtEpoch: 0, promptText: nil,
+                         uploads: [PendingUpload(attachmentId: UUID(), kind: .video, journalId: id,
+                                                 s3Key: "fixture", encryptedPath: file.path, durationSec: nil,
+                                                 width: nil, height: nil, thumbnailS3Key: nil)])
+        }
+        try journal.upsert(entry("one", "u1", ownFile))
+        try journal.upsert(entry("two", "u2", otherFile))
+        try journal.removeOwned(userId: "u1", stagingDirectory: staging)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ownFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: otherFile.path))
+        XCTAssertNil(journal.entry(draftId: "one"))
+        XCTAssertNotNil(journal.entry(draftId: "two"))
+    }
+
+    func testAccountCleanupRejectsPathsOutsideStaging() throws {
+        let dir = tempDir(), staging = tempDir(), outside = tempDir().appendingPathComponent("outside")
+        try Data("preserve".utf8).write(to: outside)
+        let journal = UploadJournal(directory: dir)
+        var entry = sampleEntry()
+        entry.uploads[0].encryptedPath = outside.path
+        try journal.upsert(entry)
+        XCTAssertThrowsError(try journal.removeOwned(userId: "u1", stagingDirectory: staging))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertNotNil(journal.entry(draftId: "draft-1"))
+    }
+
     private func sampleEntry(id: String = "draft-1") -> PendingEntry {
         PendingEntry(
             draftId: id, userId: "u1", type: .video, title: "t", content: "c",

@@ -112,7 +112,15 @@ protocol AuthService: AnyObject {
 
     func signOut() throws
 
-    /// Delete the account. Full server-side cleanup (Firestore, Chroma, S3,
-    /// RevenueCat) goes through the proxy `/v1/account/delete` route in a later task.
+    /// Legacy entry point; live deletion is a server-owned account deletion job.
     func deleteAccount() async throws
+    var accountDeletionRequiresPassword: Bool { get }
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String?
+}
+
+extension AuthService {
+    var accountDeletionRequiresPassword: Bool { false }
+    func reauthenticateForAccountDeletion(password: String?) async throws -> String? {
+        throw AuthServiceError.notImplemented("Account reauthentication")
+    }
 }
