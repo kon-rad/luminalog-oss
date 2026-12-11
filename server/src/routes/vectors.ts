@@ -114,11 +114,10 @@ export async function putVectorHandler(req: Request, res: Response): Promise<voi
     return
   }
   try {
-    const ref = db.collection(COLLECTION).doc(vectorDocId(uid, entryId))
-    await db.runTransaction(async tx => {
-      if ((await tx.get(db.collection('accountDeletionMarkers').doc(uid))).exists) throw new Error('Account deletion in progress')
-      tx.set(ref, buildStored(uid, entryId, body as { blob: string; dim: number; model?: unknown }))
-    })
+    await db
+      .collection(COLLECTION)
+      .doc(vectorDocId(uid, entryId))
+      .set(buildStored(uid, entryId, body as { blob: string; dim: number; model?: unknown }))
     res.json({ ok: true, entryId })
   } catch (e) {
     console.error('[vectors/put]', e)
@@ -181,14 +180,13 @@ export async function batchVectorsHandler(req: Request, res: Response): Promise<
     }
   }
   try {
-    await db.runTransaction(async tx => {
-      if ((await tx.get(db.collection('accountDeletionMarkers').doc(uid))).exists) throw new Error('Account deletion in progress')
-      for (const raw of items) {
-        const item = raw as { entryId: string; blob: string; dim: number; model?: unknown }
-        const ref = db.collection(COLLECTION).doc(vectorDocId(uid, item.entryId))
-        tx.set(ref, buildStored(uid, item.entryId, item))
-      }
-    })
+    const batch = db.batch()
+    for (const raw of items) {
+      const item = raw as { entryId: string; blob: string; dim: number; model?: unknown }
+      const ref = db.collection(COLLECTION).doc(vectorDocId(uid, item.entryId))
+      batch.set(ref, buildStored(uid, item.entryId, item))
+    }
+    await batch.commit()
     res.json({ ok: true, count: items.length })
   } catch (e) {
     console.error('[vectors/batch]', e)

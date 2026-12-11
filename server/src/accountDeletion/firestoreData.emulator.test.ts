@@ -19,7 +19,6 @@ describe.skipIf(!local)('Firestore account data cleanup', () => {
   it('removes owned records and missing-parent subtrees, preserving another account', async () => {
     const writeFixture = async (owner: string) => {
       await db.collection('users').doc(owner).set({ example: true })
-      await db.collection('accountUploadLeases').doc(owner).set({ lastIssuedAt: 1 })
       await db.collection('users').doc(owner).collection('keys').doc('a').set({ example: true })
       // The parent does not exist, as with encrypted persona memory paths.
       await db.collection('personaMemories').doc(owner).collection('personas').doc('curie').collection('memories').doc('a').set({ encrypted: true })
@@ -41,7 +40,6 @@ describe.skipIf(!local)('Firestore account data cleanup', () => {
     expect(await verifyOwnedFirestoreDataAbsent(db, uid, '_fixture')).toBe(false)
     await deleteOwnedFirestoreData(db, uid, '_fixture')
     expect(await verifyOwnedFirestoreDataAbsent(db, uid, '_fixture')).toBe(true)
-    expect((await db.collection('accountUploadLeases').doc(uid).get()).exists).toBe(false)
     expect((await db.collection('personaMemories').doc(uid).collection('personas').doc('curie').collection('memories').doc('a').get()).exists).toBe(false)
     expect((await db.collection('chats').doc(uid).collection('messages').doc('a').get()).exists).toBe(false)
     expect((await db.collection('chats').doc(orphan).collection('messages').doc('a').get()).exists).toBe(false)

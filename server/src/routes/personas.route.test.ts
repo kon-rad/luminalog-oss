@@ -19,7 +19,7 @@ const { store, completion, col } = vi.hoisted(() => {
   }
   return { store, completion: vi.fn(), col }
 })
-vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: { collection: col, runTransaction: (fn: any) => fn({ get: (ref: any) => ref.get(), set: (ref: any, data: any) => ref.set(data) }) } }))
+vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: { collection: col } }))
 vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm' }))
@@ -66,10 +66,6 @@ describe('persona catalogue', () => {
   it('filters by category and rejects an unknown one', async () => {
     expect((await call(listPersonasHandler, 'u1', {}, { category: 'Companions' })).body.personas.map((p: any) => p.id)).toEqual(['a'])
     expect((await call(listPersonasHandler, 'u1', {}, { category: 'Nope' })).code).toBe(400)
-  })
-  it('does not create a favorite after deletion starts', async () => {
-    store.set('accountDeletionMarkers', new Map([['u1', { status: 'deleting' }]]))
-    expect((await call(putFavoriteHandler, 'u1', { id: 'a' })).code).toBe(403)
   })
   it('detail hides prompt, and 404s unknown, hidden and review-held', async () => {
     const ok = await call(getPersonaHandler, 'u1', { id: 'a' })

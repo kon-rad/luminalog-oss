@@ -48,7 +48,7 @@ export function decideClaim(args: {
 
 export type ClaimResult =
   | { ok: true; username: string; usernameChangedAt: Date; nextChangeAt: Date }
-  | { ok: false; status: 400 | 403 | 409 | 429; error: string; nextChangeAt?: Date }
+  | { ok: false; status: 400 | 409 | 429; error: string; nextChangeAt?: Date }
 
 export interface UsernameStore {
   /** uid holding `name`, or null. A claim whose users/{uid} doc is gone counts as unclaimed. */
@@ -77,9 +77,7 @@ export const firestoreUsernameStore: UsernameStore = {
     return db.runTransaction(async tx => {
       const userRef = db.collection('users').doc(uid)
       const claimRef = db.collection('usernames').doc(name)
-      const markerRef = db.collection('accountDeletionMarkers').doc(uid)
-      const [userSnap, claimSnap, marker] = await Promise.all([tx.get(userRef), tx.get(claimRef), tx.get(markerRef)])
-      if (marker.exists) return { ok: false, status: 403, error: 'account_deleting' }
+      const [userSnap, claimSnap] = await Promise.all([tx.get(userRef), tx.get(claimRef)])
       const data = userSnap.data() ?? {}
       const current = {
         username: (data.username as string | undefined) ?? null,

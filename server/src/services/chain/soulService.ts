@@ -1,5 +1,4 @@
 import { db } from '../../middleware/firebaseAuth'
-import { withAccountOperation } from '../accountOperationLease'
 import { chainEnabled } from '../../config'
 import { ensureUserWallet } from './walletService'
 import { ensureMinted } from './mintService'
@@ -49,7 +48,6 @@ export async function ensureSoulMinted(uid: string): Promise<void> {
  * only `imageUrl`, leaving `version`/`points` untouched.
  */
 export async function refreshSoulImage(uid: string): Promise<void> {
-  return withAccountOperation(db, uid, 'soul-image', async () => {
   const ref = db.collection('users').doc(uid)
   const d = (await ref.get()).data()
   const tokenId = d?.nft?.tokenId as string | undefined
@@ -58,5 +56,4 @@ export async function refreshSoulImage(uid: string): Promise<void> {
   const points = (d?.constellation?.points ?? []) as Point3D[]
   const imageUrl = await renderAndStoreSoulImage(tokenId, points)
   await ref.set({ constellation: { imageUrl } }, { merge: true })
-  })
 }

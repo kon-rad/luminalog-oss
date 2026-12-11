@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
-import { writeIfAccountActive } from '../services/accountWriteFence'
 
 // ---------------------------------------------------------------------------
 // AI-data-sharing consent (increment 1b — ADDITIVE).
@@ -57,9 +56,10 @@ export async function putConsentHandler(req: Request, res: Response): Promise<vo
   if (hasSoul) consent.soulPublicNft = body.soulPublicNft
 
   try {
-    const ref = db.collection('users').doc(uid)
-    const saved = await writeIfAccountActive(db, uid, tx => tx.set(ref, { consent }, { merge: true }))
-    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
+    await db
+      .collection('users')
+      .doc(uid) // ownership from the token — NEVER from the request body
+      .set({ consent }, { merge: true })
     res.json({ ok: true, aiDataSharing: body.aiDataSharing, soulPublicNft: body.soulPublicNft, version: body.version })
   } catch (e) {
     console.error('[consent/put]', e)

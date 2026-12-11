@@ -2,8 +2,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 import nacl from 'tweetnacl'
 import bs58 from 'bs58'
 
-const { linkStore, userStore, raceLosers, markers } = vi.hoisted(() => ({
-  markers: new Set<string>(),
+const { linkStore, userStore, raceLosers } = vi.hoisted(() => ({
   linkStore: new Map<string, { uid: string }>(),
   userStore: new Map<string, Record<string, any>>(),
   // Addresses whose next create() call should simulate losing a concurrent
@@ -55,7 +54,7 @@ vi.mock('../middleware/firebaseAuth', () => {
   }
   const db = {
     collection: (name: string) => ({
-      doc: (id: string) => (name === 'accountDeletionMarkers' ? { get: async () => ({ exists: markers.has(id) }) } : name === 'walletLinksSolana' ? makeLinkDoc(id) : makeUserDoc(id)),
+      doc: (id: string) => (name === 'walletLinksSolana' ? makeLinkDoc(id) : makeUserDoc(id)),
     }),
   }
   ;(db as any).runTransaction = async (fn: any) => {
@@ -133,7 +132,6 @@ describe('resolveOrCreateUid (race-safe uid resolution)', () => {
   beforeEach(() => {
     linkStore.clear()
     userStore.clear()
-    markers.clear()
     raceLosers.clear()
     authMock.createUser.mockReset()
     let n = 0
@@ -274,7 +272,6 @@ describe('POST /v1/auth/siws/verify', () => {
   beforeEach(() => {
     linkStore.clear()
     userStore.clear()
-    markers.clear()
     vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(true)
     authMock.createUser.mockReset().mockResolvedValue({ uid: 'new-uid' })
   })
@@ -288,18 +285,6 @@ describe('POST /v1/auth/siws/verify', () => {
     expect(userStore.get('new-uid')?.walletAddressSolana).toBe(ADDRESS)
   })
 
-  it('does not return a token if deletion starts while the token is minted', async () => {
-    linkStore.set(ADDRESS, { uid: 'existing-uid' })
-    authMock.createCustomToken.mockImplementationOnce(async () => {
-      markers.add('existing-uid')
-      return 'do-not-return'
-    })
-    const nonce = issueSolanaNonce()
-    const res = mockRes()
-    await verifySolanaHandler({ body: { message: siwsMessage('myargoquest.com', nonce), signature: SIGNATURE_B58, address: ADDRESS } } as any, res)
-    expect(res.statusCode).toBe(403)
-    expect(res.body.firebaseCustomToken).toBeUndefined()
-  })
 
   it('401s on an invalid signature', async () => {
     vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(false)
@@ -312,20 +297,10 @@ describe('POST /v1/auth/siws/verify', () => {
 })
 
 describe('POST /v1/auth/siws/link (authenticated)', () => {
-  it('does not link a wallet after deletion starts', async () => {
-    markers.add('caller-uid')
-    const nonce = issueSolanaNonce()
-    const res = mockRes()
-    await linkSolanaHandler({ uid: 'caller-uid', body: { message: siwsMessage('myargoquest.com', nonce), signature: SIGNATURE_B58, address: ADDRESS } } as any, res)
-    expect(res.statusCode).toBe(403)
-    expect(userStore.has('caller-uid')).toBe(false)
-    expect(linkStore.has(ADDRESS)).toBe(false)
-  })
 
   beforeEach(() => {
     linkStore.clear()
     userStore.clear()
-    markers.clear()
     vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(true)
   })
 

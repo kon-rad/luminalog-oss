@@ -7,9 +7,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
 }))
 vi.mock('../config', () => ({ config: { AWS_S3_BUCKET: 'test-bucket' } }))
 vi.mock('../services/s3', () => ({ s3: { send: vi.fn() } }))
-const deletionState = vi.hoisted(() => ({ marker: false, leases: 0 }))
 vi.mock('../middleware/firebaseAuth', () => ({
-  db: { collection: (name: string) => ({ doc: (uid: string) => ({ path: `${name}/${uid}` }) }), runTransaction: async (fn: any) => fn({ get: async () => ({ exists: deletionState.marker }), set: () => { deletionState.leases++ } }) },
   firebaseAuth: (req: any, _res: any, next: any) => next(),
 }))
 
@@ -26,7 +24,7 @@ function mockRes() {
 const baseFile = { kind: 'video', ext: 'mp4', contentType: 'video/mp4', journalId: 'J1' }
 
 describe('uploadUrlsHandler', () => {
-  beforeEach(() => { vi.clearAllMocks(); deletionState.marker = false; deletionState.leases = 0 })
+  beforeEach(() => { vi.clearAllMocks() })
 
   it('reuses a valid client-supplied s3Key under the caller prefix', async () => {
     const supplied = 'users/u1/journals/J1/video-stable-123.mp4'
@@ -37,15 +35,6 @@ describe('uploadUrlsHandler', () => {
     expect(res.body.files).toHaveLength(1)
     expect(res.body.files[0].s3Key).toBe(supplied)
     expect(res.body.files[0].uploadUrl).toBe(`https://signed/${supplied}`)
-  })
-
-  it('does not expose a presigned URL when deletion has started', async () => {
-    deletionState.marker = true
-    const res = mockRes()
-    await uploadUrlsHandler({ uid: 'u1', body: { files: [baseFile] } } as any, res)
-    expect(res.statusCode).toBe(403)
-    expect(res.body.files).toBeUndefined()
-    expect(deletionState.leases).toBe(0)
   })
 
   it('rejects an s3Key under a foreign prefix with 403', async () => {

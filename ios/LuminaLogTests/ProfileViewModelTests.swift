@@ -290,30 +290,27 @@ final class ProfileViewModelTests: XCTestCase {
         func startAccountDeletion(accountID: String, deletionProof: String?) async throws -> AccountDeletionResponse {
             AccountDeletionResponse(status: status)
         }
-        func accountDeletionStatus(accountID: String) async throws -> AccountDeletionResponse {
-            AccountDeletionResponse(status: status)
-        }
     }
 
     @MainActor
-    func testPendingDeletionDoesNotClaimCompletionOrDeleteLogin() async {
+    func testCompletedDeletionCleansUpThisDeviceAndSignsOut() async {
         let harness = await makeStarted()
-        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "pending"), password: nil)
-        XCTAssertNotNil(harness.auth.currentUserId)
-        XCTAssertTrue(harness.viewModel.deletionStatusMessage?.contains("being processed") == true)
+        let account = try! XCTUnwrap(harness.auth.currentUserId)
+        var cleaned: String?
+        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "completed"), password: nil, afterDeletion: { cleaned = $0 })
+        XCTAssertEqual(cleaned, account)
+        XCTAssertNil(harness.auth.currentUserId)
         XCTAssertNil(harness.viewModel.errorMessage)
     }
 
     @MainActor
-    func testDeletionStatusOnlyReportsConfirmedCompletionForCurrentAccount() async {
+    func testUnfinishedDeletionKeepsUserSignedInAndShowsError() async {
         let harness = await makeStarted()
-        let account = try! XCTUnwrap(harness.auth.currentUserId)
-        let wrong = await harness.viewModel.refreshDeletionStatus(api: DeletionAPIStub(status: "completed"), accountID: "different")
-        XCTAssertTrue(wrong)
-        XCTAssertNil(harness.viewModel.deletionStatusMessage)
-        let finished = await harness.viewModel.refreshDeletionStatus(api: DeletionAPIStub(status: "completed"), accountID: account)
-        XCTAssertTrue(finished)
-        XCTAssertTrue(harness.viewModel.deletionStatusMessage?.contains("completed") == true)
+        var cleaned = false
+        await harness.viewModel.deleteAccount(api: DeletionAPIStub(status: "pending"), password: nil, afterDeletion: { _ in cleaned = true })
+        XCTAssertFalse(cleaned)
+        XCTAssertNotNil(harness.auth.currentUserId)
+        XCTAssertNotNil(harness.viewModel.errorMessage)
     }
 
     @MainActor

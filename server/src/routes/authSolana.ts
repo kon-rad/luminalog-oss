@@ -4,7 +4,6 @@ import bs58 from 'bs58'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { issueDeletionProof } from '../services/deletionProof'
-import { writeIfAccountActive } from '../services/accountWriteFence'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Solana (SIWS). Own nonce map, own domain allowlist, own
@@ -199,9 +198,6 @@ export async function verifySolanaHandler(req: Request, res: Response): Promise<
     const user = await admin.auth().getUser(uid)
     await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims ?? {}), walletAddressSolana: result.address })
     const firebaseCustomToken = await admin.auth().createCustomToken(uid)
-    // The token is never returned if deletion committed while it was minted.
-    const active = await writeIfAccountActive(db, uid, () => {})
-    if (!active) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ firebaseCustomToken })
   } catch (e) {
     console.error('[auth/siws/verify]', e)
@@ -225,10 +221,8 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
   try {
     const userRef = db.collection('users').doc(uid)
     const linkRef = db.collection('walletLinksSolana').doc(result.address)
-    const markerRef = db.collection('accountDeletionMarkers').doc(uid)
     const outcome = await db.runTransaction(async tx => {
-      const [caller, link, marker] = await Promise.all([tx.get(userRef), tx.get(linkRef), tx.get(markerRef)])
-      if (marker.exists) return 'deleting'
+      const [caller, link] = await Promise.all([tx.get(userRef), tx.get(linkRef)])
       const current = caller.exists ? (caller.get('walletAddressSolana') as string | undefined) : undefined
       if (current && current !== result.address) return 'different_wallet'
       if (link.exists && readClaimUid(link) !== uid) return 'claimed'
@@ -236,7 +230,6 @@ export async function linkSolanaHandler(req: Request, res: Response): Promise<vo
       tx.set(userRef, { walletAddressSolana: result.address }, { merge: true })
       return 'ok'
     })
-    if (outcome === 'deleting') { res.status(403).json({ error: 'Account deletion in progress' }); return }
     if (outcome === 'different_wallet') { res.status(409).json({ error: 'A different Solana wallet is already linked to this account' }); return }
     if (outcome === 'claimed') { res.status(409).json({ error: 'Wallet already linked to a different account' }); return }
     const user = await admin.auth().getUser(uid)

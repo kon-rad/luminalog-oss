@@ -4,7 +4,7 @@ const { docs, collection, runTransaction } = vi.hoisted(() => {
   const docs = new Map<string, any>()
   const collection = (name: string) => ({ doc: (id: string) => ({ key: `${name}/${id}` }) })
   const runTransaction = async (fn: (tx: any) => Promise<unknown>) => fn({
-    get: async (ref: any) => ({ exists: docs.has(ref.key), data: () => docs.get(ref.key) }),
+    get: async (ref: any) => ({ data: () => docs.get(ref.key) }),
     update: (ref: any, patch: any) => docs.set(ref.key, { ...docs.get(ref.key), ...patch }),
     set: (ref: any, data: any) => docs.set(ref.key, { ...docs.get(ref.key), ...data }),
   })
@@ -26,11 +26,6 @@ beforeEach(() => {
 })
 
 describe('persona activity aggregation', () => {
-  it('does not save a late conversation receipt for a deleted account', async () => {
-    docs.set('accountDeletionMarkers/user-1', { status: 'deleting' })
-    expect((await send('user-1', 'call-1')).code).toBe(403)
-    expect(docs.has('personaConversationStats_dev/call-1')).toBe(false)
-  })
   it('counts each conversation and rating once, including retries', async () => {
     expect((await send('user-1', 'call-1')).code).toBe(200)
     await send('user-1', 'call-1')

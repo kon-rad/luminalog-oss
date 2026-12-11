@@ -113,12 +113,10 @@ export async function createRoomHandler(req: Request, res: Response): Promise<vo
     for (let attempt = 0; attempt < ROOM_CODE_ATTEMPTS; attempt++) {
       const code = generateRoomCode()
       const ref = roomRef(code)
-      const result = await db.runTransaction(async tx => {
-        const marker = db.collection('accountDeletionMarkers').doc(uid)
-        const [marked, existing] = await Promise.all([tx.get(marker), tx.get(ref)])
-        if (marked.exists) return 'deleting'
-        if (existing.exists) return 'collision'
-        tx.set(ref, {
+      const existing = await ref.get()
+      if (existing.exists) continue
+
+      await ref.set({
         code,
         deckId,
         title: typeof title === 'string' ? title.slice(0, 120) : '',
@@ -133,11 +131,7 @@ export async function createRoomHandler(req: Request, res: Response): Promise<vo
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         endedAt: null,
-        })
-        return 'created'
       })
-      if (result === 'deleting') { res.status(403).json({ error: 'Account deletion in progress' }); return }
-      if (result === 'collision') continue
       res.json({ code })
       return
     }
@@ -244,17 +238,11 @@ export async function createAnswerHandler(req: Request, res: Response): Promise<
   }
 
   try {
-    const saved = await db.runTransaction(async tx => {
-      const marker = db.collection('accountDeletionMarkers').doc(uid)
-      if ((await tx.get(marker)).exists) return false
-      tx.set(roomRef(code).collection('answers').doc(answerId), answer)
-      tx.update(roomRef(code), {
-        answerCount: admin.firestore.FieldValue.increment(1),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      })
-      return true
+    await roomRef(code).collection('answers').doc(answerId).set(answer)
+    await roomRef(code).update({
+      answerCount: admin.firestore.FieldValue.increment(1),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     })
-    if (!saved) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ answer: { ...answer, createdAt: null } })
   } catch (err) {
     console.error('[cardgame/answers] write failed', err)
