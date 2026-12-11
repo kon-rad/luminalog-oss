@@ -186,7 +186,8 @@ final class FirestoreJournalRepository: JournalRepository {
         // re-saves an entry on every status transition with a fresh `JournalEntry`
         // whose AI fields are nil, and `firestoreData` omits `summary`/`insights`/
         // `prompts` when nil.
-        let data = try entry.firestoreData(cipher: cipher)
+        var data = try entry.firestoreData(cipher: cipher)
+        if entry.processingError == nil { data["processingError"] = FieldValue.delete() }
         try await journals.document(entry.id).setData(data, merge: true)
     }
 

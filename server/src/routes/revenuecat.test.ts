@@ -68,11 +68,10 @@ function mockRes() {
 // ref path so the subscription branch's tx.get(eventRef) / tx.get(userRef) can
 // be distinguished: `storedEntitlement` seeds what the user doc already has
 // (used to test F1's monotonic write).
-function mockDb(alreadyProcessed = false, storedEntitlement: { proExpiresAtMs: number } | null = null, deletionMarker = false) {
+function mockDb(alreadyProcessed = false, storedEntitlement: { proExpiresAtMs: number } | null = null) {
   const writes: any[] = []
   const tx = {
     get: vi.fn(async (ref: any) => {
-      if (ref.path.startsWith('accountDeletionMarkers/')) return { exists: deletionMarker }
       if (ref.path.startsWith('revenuecatEvents/')) return { exists: alreadyProcessed }
       if (ref.path.startsWith('users/')) {
         return storedEntitlement
@@ -203,20 +202,6 @@ describe('proExpiryFromEvent', () => {
     expect(proExpiryFromEvent({ ...base, expiration_at_ms: undefined })).toBeNull()
     expect(proExpiryFromEvent({ ...base, type: 'NON_RENEWING_PURCHASE' })).toBeNull()
     expect(proExpiryFromEvent({ type: 'TEST' })).toBeNull()
-  })
-})
-
-
-describe('revenueCatWebhookHandler: deleted accounts', () => {
-  it.each([
-    purchaseEvent(),
-    { event: { id: 'sub', type: 'RENEWAL', app_user_id: 'user-123', entitlement_ids: ['pro'], expiration_at_ms: 2_000_000_000_000 } },
-  ])('acknowledges a delayed event without recreating the account', async (body) => {
-    const { db, writes } = mockDb(false, null, true)
-    const res = mockRes()
-    await revenueCatWebhookHandler({ headers: { authorization: 'rc_secret_test' }, body } as any, res, db)
-    expect(res.statusCode).toBe(200)
-    expect(writes).toEqual([])
   })
 })
 

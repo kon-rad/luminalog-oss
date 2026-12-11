@@ -151,6 +151,7 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
     var transcriptStatus: TranscriptStatus?
     /// Background upload/transcribe pipeline state; nil once settled.
     var processingStatus: ProcessingStatus?
+    var processingError: String?
     var summary: AIGeneration?
     var insights: AIGeneration?
     var prompts: AIPrompts?
@@ -177,6 +178,7 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
         media: [MediaItem] = [],
         transcriptStatus: TranscriptStatus? = nil,
         processingStatus: ProcessingStatus? = nil,
+        processingError: String? = nil,
         summary: AIGeneration? = nil,
         insights: AIGeneration? = nil,
         prompts: AIPrompts? = nil,
@@ -200,6 +202,7 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
         self.media = media
         self.transcriptStatus = transcriptStatus
         self.processingStatus = processingStatus
+        self.processingError = processingError
         self.summary = summary
         self.insights = insights
         self.prompts = prompts

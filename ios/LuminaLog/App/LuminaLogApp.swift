@@ -287,12 +287,6 @@ struct LuminaLogApp: App {
             .onChange(of: session.state) { previous, _ in
                 if case .signedIn(let uid) = previous { services.releaseLifeStoryReader(owner: uid) }
             }
-            .task {
-                while !Task.isCancelled {
-                    await AccountDeletionRecovery.check(services: services)
-                    do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
-                }
-            }
             .onChange(of: scenePhase) { _, newPhase in
                 switch newPhase {
                 case .active:

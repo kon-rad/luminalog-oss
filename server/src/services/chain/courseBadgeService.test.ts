@@ -1,5 +1,3 @@
-const { operationLease } = vi.hoisted(() => ({ operationLease: vi.fn(async (_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work()) }))
-vi.mock('../accountOperationLease', () => ({ withAccountOperation: operationLease }))
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- config: chain enabled toggle per test ---
@@ -40,7 +38,6 @@ beforeEach(() => {
   participant = null
   course = { chainClassId: 5 }
   setSpy.mockClear()
-  operationLease.mockClear()
 })
 
 describe('mintCourseBadge', () => {
@@ -54,14 +51,6 @@ describe('mintCourseBadge', () => {
   it('throws when the participant has no submission', async () => {
     participant = null // no submittedAt
     await expect(mintCourseBadge('uid1', 'classA')).rejects.toThrow(/no submission/i)
-    expect(operationLease).not.toHaveBeenCalled()
-  })
-
-  it('does not acquire a lease when the course has no chain id', async () => {
-    participant = { submittedAt: 'now' }
-    course = {}
-    await expect(mintCourseBadge('uid1', 'classA')).rejects.toThrow(/no chainClassId/)
-    expect(operationLease).not.toHaveBeenCalled()
   })
 
   it('throws when chain is disabled', async () => {

@@ -145,6 +145,26 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         XCTAssertNil(drafts.load(draftId), "draft deleted after successful rebuild")
     }
 
+    func testMissingHandwrittenPageShowsErrorAndKeepsDraft() async throws {
+        let journals = SpyJournals()
+        let drafts = DraftStore(directory: tempDir())
+        let id = UUID().uuidString
+        try await journals.save(JournalEntry(id: id, userId: "u1", type: .hand,
+            title: "t", processingStatus: .failed))
+        var draft = DraftEntry(draftId: id, text: "", promptText: nil,
+            createdAtEpoch: Date().timeIntervalSince1970, updatedAtEpoch: Date().timeIntervalSince1970,
+            attachments: [DraftAttachment(id: UUID(), kind: .photo, fileName: "missing.jpg", order: 0)])
+        draft.handwritten = true
+        draft.handedOff = true
+        drafts.upsert(draft)
+        let processor = makeProcessor(journals: journals, drafts: drafts, ai: SpyAI(), transport: CountingTransport())
+        processor.retry(draftId: id)
+        await processor.task(for: id)?.value
+        XCTAssertEqual(journals.store.first?.processingStatus, .failed)
+        XCTAssertTrue(journals.store.first?.processingError?.contains("attachment is unavailable") == true)
+        XCTAssertNotNil(drafts.load(id))
+    }
+
     func testRetryNoOpsWhenNoEntryAndNoSources() async throws {
         let journals = SpyJournals()   // empty
         let ai = SpyAI()

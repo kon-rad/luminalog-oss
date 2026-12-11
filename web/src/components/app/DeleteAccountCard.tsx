@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import bs58 from 'bs58'
 import { buildSiwsMessage } from '@/lib/wallet/siwsMessage'
@@ -8,9 +8,7 @@ import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopu
 import { auth, googleProvider, appleProvider } from '@/lib/firebase'
 import { useAuth } from '@/lib/auth-context'
 import { ACCOUNT_DELETION_AVAILABLE } from '@/lib/account-deletion/availability'
-import { deletionCleanupCompleted, recoverDeletionReceipts, saveDeletionReceipt } from '@/lib/account-deletion/recovery'
-
-type DeletionStatus = 'pending' | 'running' | 'waiting' | 'completed' | 'failed'
+import { clearLocalAccountData } from '@/lib/account-deletion/localCleanup'
 
 export default function DeleteAccountCard() {
   const { user } = useAuth()
@@ -23,29 +21,12 @@ export function AccountDeletion({ user, enabled }: { user: User; enabled: boolea
   const [confirmed, setConfirmed] = useState(false)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState<DeletionStatus | null>(null)
+  const [completed, setCompleted] = useState(false)
   const [error, setError] = useState('')
   const providers = user.providerData.map(provider => provider.providerId)
   const provider = providers.includes('password') ? 'password'
     : providers.includes('google.com') ? 'google.com'
     : providers.includes('apple.com') ? 'apple.com' : providers.length === 0 ? 'wallet' : null
-
-  useEffect(() => {
-    if (!enabled || !status || !['pending', 'running', 'waiting', 'failed'].includes(status)) return
-    if (deletionCleanupCompleted(user.uid)) { setStatus('completed'); return }
-    const abort = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const complete = (event: Event) => {
-      if ((event as CustomEvent<{ uid: string }>).detail?.uid === user.uid) setStatus('completed')
-    }
-    window.addEventListener('argo-account-deletion-complete', complete)
-    const poll = async () => {
-      await recoverDeletionReceipts(abort.signal)
-      if (!abort.signal.aborted) timer = setTimeout(() => void poll(), 10_000)
-    }
-    timer = setTimeout(() => void poll(), 10_000)
-    return () => { abort.abort(); if (timer) clearTimeout(timer); window.removeEventListener('argo-account-deletion-complete', complete) }
-  }, [enabled, status, user.uid])
 
   async function submit() {
     if (!enabled || !confirmed || busy || !provider) return
@@ -80,16 +61,14 @@ export function AccountDeletion({ user, enabled }: { user: User; enabled: boolea
       const token = await user.getIdToken(true)
       if (auth.currentUser?.uid !== user.uid) throw new Error('Account changed. Please try again.')
       const response = await fetch('/api/account/deletion', { method: 'POST', headers: { authorization: `Bearer ${token}`, ...(deletionProof ? { 'content-type': 'application/json' } : {}) }, ...(deletionProof ? { body: JSON.stringify({ deletionProof }) } : {}), cache: 'no-store' })
-      if (!response.ok) throw new Error('Could not start deletion.')
-      const result = await response.json() as { status: DeletionStatus; receipt?: unknown }
-      if (!['pending', 'running', 'waiting', 'completed', 'failed'].includes(result.status)) throw new Error('Could not confirm the request status.')
-      // The receipt can be used after Firebase removes the login. Bind it to
-      // the identity that was reauthenticated, even if another user signs in.
-      saveDeletionReceipt(user.uid, result.receipt)
-      setStatus(result.status === 'completed' ? 'waiting' : result.status)
-
+      if (!response.ok) throw new Error('Could not delete the account.')
+      const result = await response.json() as { status?: string }
+      if (result.status !== 'completed') throw new Error('Could not confirm the deletion.')
+      await clearLocalAccountData(user.uid, auth.currentUser?.uid)
+      setCompleted(true)
+      try { await auth.signOut() } catch { /* the Firebase user no longer exists; the session ends on its own */ }
     } catch {
-      setError('Could not confirm the request. Deletion may have started; please contact support before retrying.')
+      setError('Your account could not be deleted. Please try again, or contact support if it keeps failing.')
     } finally {
       setPassword(''); setBusy(false)
     }
@@ -98,7 +77,7 @@ export function AccountDeletion({ user, enabled }: { user: User; enabled: boolea
   return <section className="card flex flex-col gap-3 p-4">
     <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text2)' }}>Delete account</h2>
     {!enabled ? <p className="text-sm" style={{ color: 'var(--text2)' }}>Account deletion is currently unavailable on the web. Please contact support for help.</p>
-      : status ? <p role="status" className="text-sm">{status === 'completed' ? 'Your account deletion is complete.' : status === 'failed' ? 'Deletion needs attention. Please contact support.' : 'Your deletion request is in progress. Data removal has not yet been confirmed.'}</p>
+      : completed ? <p role="status" className="text-sm">Your account has been deleted.</p>
       : !confirming ? <button type="button" onClick={() => setConfirming(true)} style={{ color: 'var(--danger)' }}>Delete account</button>
       : <>
         <p className="text-sm">Your Argo account and journal data will no longer be available. This cannot be undone. Your RevenueCat billing record is retained; manage any subscription separately with your store.</p>

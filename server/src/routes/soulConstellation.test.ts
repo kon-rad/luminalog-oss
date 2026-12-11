@@ -10,11 +10,11 @@ function deepMerge(a: any, b: any): any {
   return out
 }
 const db = vi.hoisted(() => ({
-  collection: (collection: string) => ({
+  collection: (_c: string) => ({
     doc: (id: string) => ({
       get: async () => {
         if (store.failGetOnce) { store.failGetOnce = false; throw new Error('firestore get failed') }
-        return collection === 'accountDeletionMarkers' ? { exists: false, data: () => undefined } : { exists: store.data.has(id), data: () => store.data.get(id) }
+        return { exists: store.data.has(id), data: () => store.data.get(id) }
       },
       set: async (d: any, opts?: any) => {
         if (store.failSetOnce) { store.failSetOnce = false; throw new Error('firestore set failed') }
@@ -22,15 +22,6 @@ const db = vi.hoisted(() => ({
       },
     }),
   }),
-  runTransaction: async (fn: any) => {
-    const writes: Array<() => Promise<void>> = []
-    const result = await fn({
-      get: (ref: any) => ref.get(),
-      set: (ref: any, data: any, opts: any) => writes.push(() => ref.set(data, opts)),
-    })
-    for (const write of writes) await write()
-    return result
-  },
 }))
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (req: any, _res: any, next: any) => { req.uid = 'u'; next() },

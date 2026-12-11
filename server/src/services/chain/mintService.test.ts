@@ -1,5 +1,3 @@
-const { operationLease } = vi.hoisted(() => ({ operationLease: vi.fn(async (_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work()) }))
-vi.mock('../accountOperationLease', () => ({ withAccountOperation: operationLease }))
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const { chainEnabled } = vi.hoisted(() => ({ chainEnabled: vi.fn(() => true) }))
@@ -136,9 +134,8 @@ describe('ensureMinted', () => {
     store['users/uid1'] = {}
     await expect(ensureMinted('uid1')).rejects.toThrow(/wallet/i)
     expect(writeContract).not.toHaveBeenCalled()
-    // No remote write or mint claim occurs for a missing wallet.
-    expect(operationLease).not.toHaveBeenCalled()
-    expect(store['users/uid1'].nft).toBeUndefined()
+    // C1: the failed claim is released so a later call can retry.
+    expect(store['users/uid1'].nft.status).toBe('failed')
   })
 
   it('C1: backs off without submitting when another worker holds a fresh mint claim', async () => {

@@ -12,19 +12,6 @@ const { sendMock, configMock } = vi.hoisted(() => ({
   },
 }))
 
-const leaseState = vi.hoisted(() => ({ deleting: false, active: false }))
-vi.mock('../middleware/firebaseAuth', () => ({ db: {
-  collection(name: string) {
-    return { doc: () => name === 'accountDeletionMarkers'
-      ? { isMarker: true }
-      : { collection: () => ({ doc: () => ({ delete: async () => { leaseState.active = false } }) }) } }
-  },
-  runTransaction: (work: any) => work({
-    get: async () => ({ exists: leaseState.deleting }),
-    create: () => { leaseState.active = true },
-  }),
-} }))
-
 vi.mock('../config', () => ({ config: configMock }))
 
 vi.mock('./s3', () => ({ s3: { send: sendMock } }))
@@ -52,9 +39,7 @@ describe('stageRecording', () => {
   const fetchMock = vi.fn()
   beforeEach(() => {
     fetchMock.mockReset()
-    sendMock.mockReset().mockResolvedValue({})
-    leaseState.deleting = false
-    leaseState.active = false
+    sendMock.mockClear()
     configMock.VAPI_PRIVATE_KEY = 'vapi-priv'
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -73,32 +58,6 @@ describe('stageRecording', () => {
     expect(sendMock.mock.calls[0][0].input).toMatchObject({
       Bucket: 'test-bucket', Key: 'users/u1/voice-staging/call_9.wav', ContentType: 'audio/wav',
     })
-  })
-
-  it('does not stage a recording if deletion starts before the PUT', async () => {
-    leaseState.deleting = true
-    fetchMock.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }))
-    await expect(stageRecording('u1', 'call_9')).rejects.toThrow('Account deletion in progress')
-    expect(sendMock).not.toHaveBeenCalled()
-    expect(leaseState.active).toBe(false)
-  })
-
-  it('holds the account lease until the S3 write completes', async () => {
-    fetchMock.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }))
-    let finish!: () => void
-    sendMock.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}) }))
-    const operation = stageRecording('u1', 'call_9')
-    await vi.waitFor(() => expect(leaseState.active).toBe(true))
-    finish()
-    await expect(operation).resolves.toBe('users/u1/voice-staging/call_9.wav')
-    expect(leaseState.active).toBe(false)
-  })
-
-  it('retains the lease after an ambiguous S3 failure', async () => {
-    fetchMock.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }))
-    sendMock.mockRejectedValueOnce(new Error('network timeout'))
-    await expect(stageRecording('u1', 'call_9')).rejects.toThrow('network timeout')
-    expect(leaseState.active).toBe(true)
   })
 
   it('returns null without calling Vapi when the private key is unset', async () => {
