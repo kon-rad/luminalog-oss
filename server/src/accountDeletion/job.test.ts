@@ -35,6 +35,9 @@ describe('durable account deletion job', () => {
     expect(calls.delete_auth).not.toHaveBeenCalled()
     expect(await runDeletionStep(store, calls, 'alice', 'early', start + 1)).toBe('not_due')
     const later = start + UPLOAD_WINDOW_MS
+    expect(UPLOAD_WINDOW_MS).toBeGreaterThan(60 * 60 * 1000)
+    expect(await runDeletionStep(store, calls, 'alice', 'almost', later - 1)).toBe('not_due')
+    expect(calls.delete_auth).not.toHaveBeenCalled()
     expect(await runDeletionStep(store, calls, 'alice', 'resume', later)).toBe('advanced')
     for (let n = 0; n < 2; n++) expect(await runDeletionStep(store, calls, 'alice', `finish${n}`, later)).toBe('advanced')
     expect(await runDeletionStep(store, calls, 'alice', 'auth', later)).toBe('completed')

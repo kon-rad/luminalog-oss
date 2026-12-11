@@ -167,6 +167,10 @@ export async function verifyHandler(req: Request, res: Response): Promise<void> 
     // sign-in for this wallet takes the existing-uid branch above.
     await admin.auth().setCustomUserClaims(uid, { ...(existingClaims ?? {}), walletAddress: result.address })
     const firebaseCustomToken = await admin.auth().createCustomToken(uid)
+    // Do not release a freshly minted token after account deletion begins.
+    // Deletion waits for already-issued Firebase custom tokens to expire.
+    const active = await writeIfAccountActive(db, uid, () => {})
+    if (!active) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ firebaseCustomToken })
   } catch (e) {
     console.error('[auth/siwe/verify]', e)

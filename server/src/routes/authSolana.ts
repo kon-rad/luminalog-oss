@@ -4,6 +4,7 @@ import bs58 from 'bs58'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { issueDeletionProof } from '../services/deletionProof'
+import { writeIfAccountActive } from '../services/accountWriteFence'
 
 // ---------------------------------------------------------------------------
 // Sign-In with Solana (SIWS). Own nonce map, own domain allowlist, own
@@ -198,6 +199,9 @@ export async function verifySolanaHandler(req: Request, res: Response): Promise<
     const user = await admin.auth().getUser(uid)
     await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims ?? {}), walletAddressSolana: result.address })
     const firebaseCustomToken = await admin.auth().createCustomToken(uid)
+    // The token is never returned if deletion committed while it was minted.
+    const active = await writeIfAccountActive(db, uid, () => {})
+    if (!active) { res.status(403).json({ error: 'Account deletion in progress' }); return }
     res.json({ firebaseCustomToken })
   } catch (e) {
     console.error('[auth/siws/verify]', e)

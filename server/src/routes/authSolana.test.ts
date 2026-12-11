@@ -288,6 +288,19 @@ describe('POST /v1/auth/siws/verify', () => {
     expect(userStore.get('new-uid')?.walletAddressSolana).toBe(ADDRESS)
   })
 
+  it('does not return a token if deletion starts while the token is minted', async () => {
+    linkStore.set(ADDRESS, { uid: 'existing-uid' })
+    authMock.createCustomToken.mockImplementationOnce(async () => {
+      markers.add('existing-uid')
+      return 'do-not-return'
+    })
+    const nonce = issueSolanaNonce()
+    const res = mockRes()
+    await verifySolanaHandler({ body: { message: siwsMessage('myargoquest.com', nonce), signature: SIGNATURE_B58, address: ADDRESS } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.firebaseCustomToken).toBeUndefined()
+  })
+
   it('401s on an invalid signature', async () => {
     vi.spyOn(nacl.sign.detached, 'verify').mockReturnValue(false)
     const nonce = issueSolanaNonce()

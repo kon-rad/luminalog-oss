@@ -86,13 +86,14 @@ export async function deleteEntryChunks(userId: string, entryId: string): Promis
  * clean replace. Returns the number of chunks indexed.
  */
 export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
+  // Embedding cannot write account storage. Acquire the persistent lease only
+  // after it succeeds so an ordinary provider error cannot strand deletion.
+  const embeddings = p.chunks.length ? await embed(p.chunks) : []
   return withAccountOperation(db, p.userId, 'rag_index', async () => {
     if (p.chunks.length === 0) {
       await deleteEntryChunks(p.userId, p.entryId)
       return 0
     }
-    // Embed ONCE (expensive) outside the collection retry.
-    const embeddings = await embed(p.chunks)
     const ids = p.chunks.map((_, i) => chunkId(p.userId, p.entryId, i))
     const metadatas = p.chunks.map((_, i) => ({
       userId: p.userId,

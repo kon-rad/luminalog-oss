@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
 vi.mock('../middleware/firebaseAuth', () => ({ db: {} }))
-vi.mock('./accountOperationLease', () => ({ withAccountOperation: (_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work() }))
+vi.mock('./accountOperationLease', () => ({ withAccountOperation: vi.fn((_db: unknown, _uid: string, _kind: string, work: () => Promise<unknown>) => work()) }))
 
 const col = {
   get: vi.fn(async () => ({ ids: [] as string[], metadatas: [] as any[] })),
@@ -21,6 +21,7 @@ vi.mock('./aiClient', () => ({ embed: vi.fn(async (t: string[]) => t.map(() => [
 
 import { indexEntryChunks, deleteEntryChunks, searchChunks, getEntryDay, CHUNKER_VERSION } from './ragStore'
 import { embed } from './aiClient'
+import { withAccountOperation } from './accountOperationLease'
 
 beforeEach(() => { vi.clearAllMocks() })
 
@@ -60,6 +61,13 @@ describe('indexEntryChunks', () => {
     expect(n).toBe(1)
     expect(resetJournalsCollection).toHaveBeenCalledTimes(1)
     expect(col.add).toHaveBeenCalledTimes(1) // add still ran after the retry
+  })
+
+  it('does not create a persistent lease when embedding fails before any write', async () => {
+    vi.mocked(embed).mockRejectedValueOnce(new Error('provider unavailable'))
+    await expect(indexEntryChunks({ userId: 'u1', entryId: 'e1', type: 'text', dayIndex: 0, wordCount: 1, chunks: ['a'] })).rejects.toThrow('provider unavailable')
+    expect(withAccountOperation).not.toHaveBeenCalled()
+    expect(col.add).not.toHaveBeenCalled()
   })
 
   it('deletes and adds nothing for an empty chunk list', async () => {

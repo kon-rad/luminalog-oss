@@ -137,6 +137,20 @@ describe('POST /v1/auth/siwe/verify', () => {
     expect(authMock.createUser).not.toHaveBeenCalled()
   })
 
+  it('does not return a token if deletion starts while the token is minted', async () => {
+    store.set('existing-uid', { walletAddress: FIXED_ADDRESS_LOWER })
+    authMock.createCustomToken.mockImplementationOnce(async () => {
+      markers.add('existing-uid')
+      return 'do-not-return'
+    })
+    const nonce = issueNonce()
+    parseResult = { address: FIXED_ADDRESS, nonce, chainId: 1, domain: 'myargoquest.com' }
+    const res = mockRes()
+    await verifyHandler({ body: { message: 'siwe-message', signature: '0xsig' } } as any, res)
+    expect(res.statusCode).toBe(403)
+    expect(res.body.firebaseCustomToken).toBeUndefined()
+  })
+
   it('401s on an invalid signature', async () => {
     verifyMessageMock.mockResolvedValue(false)
     const nonce = issueNonce()

@@ -26,7 +26,10 @@ export interface DeletionStore {
   updateClaimed(uid: string, leaseId: string, changes: Partial<DeletionJob>): Promise<boolean>
 }
 export type DeletionActions = Record<Exclude<DeletionStep, 'wait_for_upload_expiry'>, (uid: string) => Promise<void>>
-export const UPLOAD_WINDOW_MS = 60 * 60 * 1000
+// Firebase custom tokens live for one hour. Wallet sign-in refuses to return
+// new tokens after marker creation; wait an additional five minutes for clock
+// skew and in-flight Firestore transaction settlement before deleting Auth.
+export const UPLOAD_WINDOW_MS = 65 * 60 * 1000
 
 /** Execute at most one idempotent step; the scheduler calls again after the lease/wait. */
 export async function runDeletionStep(
