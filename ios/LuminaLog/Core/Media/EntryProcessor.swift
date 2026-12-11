@@ -97,6 +97,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
     // Per-draft caches so a retry only redoes the work that failed.
     private var uploadedItems: [String: [UUID: MediaItem]] = [:]
+    private var handwrittenPages: [String: [UUID: String]] = [:]
     private var derivedContent: [String: (content: String, status: TranscriptStatus?)] = [:]
     private var stagedTempURLs: [String: Set<URL>] = [:]
     /// Drafts whose pipeline stopped because the device is offline. The entry
@@ -195,7 +196,9 @@ final class BackgroundEntryProcessor: EntryProcessor {
             tasks[draftId] = Task { [weak self] in
                 guard let self else { return }
                 defer { self.rebuildingDrafts.remove(draftId) }
-                await self.rebuildFromDraft(draftId: draftId, draft: draft)
+                await UIKitBackgroundActivity().run("Journal entry retry") {
+                    await self.rebuildFromDraft(draftId: draftId, draft: draft)
+                }
             }
             return
         }
@@ -243,6 +246,11 @@ final class BackgroundEntryProcessor: EntryProcessor {
         guard hydrated.hydratedDescriptorIds.count == draft.attachments.count,
               rebuiltCount == draft.attachments.count else {
             Self.logger.error("retry: retained draft has an unreadable or missing attachment")
+            if var failed = savedEntry {
+                failed.processingStatus = .failed
+                failed.processingError = "Preparing attachments failed: a saved attachment is unavailable on this device."
+                try? await deps.journals.save(failed)
+            }
             return
         }
         var attachments = hydrated.attachments
@@ -300,7 +308,9 @@ final class BackgroundEntryProcessor: EntryProcessor {
         tasks[job.draftId] = Task { [weak self] in
             guard let self else { return }
             defer { self.activeDrafts.remove(job.draftId) }
-            await self.process(job)
+            await UIKitBackgroundActivity().run("Journal entry processing") {
+                await self.process(job)
+            }
         }
     }
 
@@ -339,6 +349,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // upload/transcribe runs.
         let needsBackgroundWork = !job.attachments.isEmpty
 
+        var step = "Saving the entry"
         do {
             // 1) Write immediately so the entry appears in the list.
             if needsBackgroundWork {
@@ -346,6 +357,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             }
 
             // 2) Derive canonical content (image OCR; voice/video stay typed).
+            step = type == .hand ? "Transcribing handwritten pages" : "Preparing entry content"
             let derived = try await deriveContent(job)
             entry.content = derived.content
             entry.transcriptStatus = derived.status
@@ -357,11 +369,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
             // 3) Upload staged media.
             if !job.attachments.isEmpty {
+                step = "Uploading attachments"
                 entry.processingStatus = .uploading
                 try await deps.journals.save(entry)
                 entry.media = try await uploadAttachments(job)
             }
 
+            step = "Saving the completed entry"
             // 4) Persist the final content + media, then settle the status.
             if needsBackgroundWork {
                 entry.processingStatus = .saving
@@ -392,6 +406,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             // as the cross-launch retry source) is no longer needed. On the failure
             // path below we deliberately keep it so Retry can rebuild.
             deps.drafts.delete(job.draftId)
+            handwrittenPages.removeValue(forKey: job.draftId)
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("Background processing failed for \(job.draftId): \(error)")
@@ -402,9 +417,35 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 return
             }
             entry.processingStatus = .failed
+            entry.processingError = "\(step) failed: \(Self.safeProcessingError(error))"
             try? await deps.journals.save(entry)
             // Keep the job (and its caches/temp files) for an in-session retry.
         }
+    }
+
+    private static func safeProcessingError(_ error: Error) -> String {
+        if let problem = error as? HandwritingError { return problem.localizedDescription }
+        if let problem = error as? ProxyAPIError {
+            if case .httpError(let status, _) = problem {
+                switch status {
+                case 401: return "Sign-in expired (HTTP 401). Sign in again."
+                case 403: return "AI access or consent was denied (HTTP 403)."
+                case 413: return "The image is too large (HTTP 413)."
+                case 429: return "The service is busy (HTTP 429). Try again later."
+                default: return "The server returned HTTP \(status)."
+                }
+            }
+            return problem.localizedDescription
+        }
+        if let problem = error as? URLError {
+            return "Network error \(problem.errorCode): \(problem.localizedDescription)"
+        }
+        return "The operation could not be completed. Please retry."
+    }
+
+    private struct HandwritingError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
     }
 
     // MARK: Audio/video pipeline (durable journal + background manager)
@@ -669,18 +710,29 @@ final class BackgroundEntryProcessor: EntryProcessor {
         case .hand:
             guard let api = deps.api else { throw ProxyAPIError.emptyResponse }
             var pages: [String] = []
-            for photo in job.attachments.photos {
+            for (index, photo) in job.attachments.photos.enumerated() {
+                if let cached = handwrittenPages[job.draftId]?[photo.id] {
+                    pages.append(cached)
+                    continue
+                }
                 guard let image = UIImage(data: photo.imageData),
                       let jpeg = image.jpegData(compressionQuality: 0.85) else {
-                    throw ProxyAPIError.emptyResponse
+                    throw HandwritingError(message: "Page \(index + 1): the image could not be read.")
                 }
-                let result: HandwritingResponse = try await api.postRaw(
-                    path: "/v1/ai/transcribe-handwriting", body: jpeg, contentType: "image/jpeg")
+                let result: HandwritingResponse
+                do {
+                    result = try await api.postRaw(
+                        path: "/v1/ai/transcribe-handwriting", body: jpeg, contentType: "image/jpeg")
+                } catch {
+                    if ConnectivityMonitor.isOffline(error) { throw error }
+                    throw HandwritingError(message: "Page \(index + 1) of \(job.attachments.photos.count): \(Self.safeProcessingError(error))")
+                }
                 guard result.modelId == "gemini-3-5-flash",
                       result.promptId == "handwriting-transcription-v1",
                       !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw ProxyAPIError.emptyResponse
+                    throw HandwritingError(message: "Page \(index + 1): the transcription response was empty or had unexpected model details.")
                 }
+                handwrittenPages[job.draftId, default: [:]][photo.id] = result.content
                 pages.append(result.content)
             }
             return (([typed] + pages).filter { !$0.isEmpty }.joined(separator: "\n\n"), .ready)

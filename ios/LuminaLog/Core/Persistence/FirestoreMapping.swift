@@ -63,6 +63,7 @@ extension JournalEntry {
                 media: media,
                 transcriptStatus: (data["transcriptStatus"] as? String).flatMap(TranscriptStatus.init(rawValue:)),
                 processingStatus: (data["processingStatus"] as? String).flatMap(ProcessingStatus.init(rawValue:)),
+                processingError: try cipher.openedIfPresent(data["processingError"], "journals.processingError"),
                 summary: try AIGeneration(data: data["summary"] as? [String: Any], cipher: cipher, context: "journals.summary"),
                 insights: try AIGeneration(data: data["insights"] as? [String: Any], cipher: cipher, context: "journals.insights"),
                 prompts: try AIPrompts(data: data["prompts"] as? [String: Any], cipher: cipher),
@@ -103,6 +104,7 @@ extension JournalEntry {
         }
         if let transcriptStatus { data["transcriptStatus"] = transcriptStatus.rawValue }
         if let processingStatus { data["processingStatus"] = processingStatus.rawValue }
+        if let processingError { data["processingError"] = try cipher.sealed(processingError, "journals.processingError") }
         if let summary { data["summary"] = try summary.firestoreData(cipher: cipher, context: "journals.summary") }
         if let insights { data["insights"] = try insights.firestoreData(cipher: cipher, context: "journals.insights") }
         if let prompts { data["prompts"] = try prompts.firestoreData(cipher: cipher) }

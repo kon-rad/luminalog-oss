@@ -207,7 +207,9 @@ final class FirestoreJournalRepository: JournalRepository {
         // just generated (and force a wasteful re-generation). Merging preserves
         // fields the writer doesn't include; genuine field removals go through the
         // scoped `updateData`/`delete` paths, never `save`.
-        try await journals.document(entry.id).setData(try entry.firestoreData(cipher: cipher), merge: true)
+        var data = try entry.firestoreData(cipher: cipher)
+        if entry.processingError == nil { data["processingError"] = FieldValue.delete() }
+        try await journals.document(entry.id).setData(data, merge: true)
     }
 
     func updateAIFields(
