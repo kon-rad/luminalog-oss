@@ -26,7 +26,6 @@ import { analyticsRouter } from './routes/analytics'
 import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
-import { createDisabledDeletionRoute } from './accountDeletion/disabledRoute'
 import { createProductionDeletionRuntime } from './accountDeletion/runtime'
 import { db } from './middleware/firebaseAuth'
 import admin from 'firebase-admin'
@@ -47,13 +46,12 @@ app.use('/v1/ai', aiCors)
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)
-// Activation is gated both by operator configuration and the independent
-// readiness check. Currently readiness is false until upload drain is proven.
-const deletionEnabled = process.env.ACCOUNT_DELETION_ENABLED === 'true'
+// Missing storage or RevenueCat configuration prevents new jobs from starting.
+const deletionEnabled = process.env.ACCOUNT_DELETION_ENABLED !== 'false'
 const deletionRuntime = createProductionDeletionRuntime({
   db, auth: admin.auth(), s3, bucket: config.AWS_S3_BUCKET, personaSuffix: PERSONA_COLLECTION_SUFFIX,
   revenueCatProjectID: process.env.REVENUECAT_PROJECT_ID ?? '',
-  revenueCatSecret: process.env.REVENUECAT_V2_SECRET ?? '',
+  revenueCatSecret: process.env.REVENUECAT_V2_SECRET ?? '', startEnabled: deletionEnabled,
   vectorCollections: async () => [await getJournalsCollection(), await getSummariesCollection()] as unknown as AccountVectorCollection[],
 })
 // Expired status receipts must be purged even if deletion later becomes disabled.
@@ -62,15 +60,14 @@ const receiptCleanupTimer = setInterval(() => {
 }, 60 * 60 * 1000)
 receiptCleanupTimer.unref()
 void deletionRuntime.cleanupReceipts().catch(() => console.error('[account-deletion] receipt cleanup failed'))
-if (deletionEnabled && deletionRuntime.isReady()) {
-  app.use('/v1/account/deletion', deletionRuntime.router)
+// Keep receipt-only status available even during a configuration outage.
+app.use('/v1/account/deletion', deletionRuntime.router)
+if (deletionRuntime.isReady()) {
   const deletionTimer = setInterval(() => {
     void deletionRuntime.runOnce().catch(() => console.error('[account-deletion] scheduler failed'))
   }, 10_000)
   deletionTimer.unref()
   void deletionRuntime.runOnce().catch(() => console.error('[account-deletion] scheduler failed'))
-} else {
-  app.use('/v1/account/deletion', createDisabledDeletionRoute(deletionEnabled))
 }
 app.use('/v1/ai', aiSettingsRouter)
 app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK

@@ -1,2 +1,2 @@
-// Enable only after the server deletion job and all cleanup adapters are verified.
-export const ACCOUNT_DELETION_AVAILABLE = false
+// The API remains authoritative and returns an error if deletion is unavailable.
+export const ACCOUNT_DELETION_AVAILABLE = true

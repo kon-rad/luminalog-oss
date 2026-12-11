@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AbortMultipartUploadCommand, DeleteObjectsCommand, ListMultipartUploadsCommand, ListObjectVersionsCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3'
-import { deleteAccountVectors, deleteCardGameMedia, deletePrivateMedia } from './storageAdapters'
+import { deleteAccountVectors, deleteCardGameMedia, deletePrivateMedia, deleteSoulMedia } from './storageAdapters'
 
 describe('account media deletion', () => {
   it('removes versions and multipart uploads for only the owner and verifies absence', async () => {
@@ -78,5 +78,14 @@ describe('public card-game media deletion', () => {
     const s3 = { send: vi.fn() } as unknown as S3Client
     await expect(deleteCardGameMedia(s3, 'bucket', 'users/bob/one')).rejects.toThrow('Invalid card-game key')
     expect(s3.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('soul image deletion', () => {
+  it('only accepts canonical numeric NFT image keys', async () => {
+    const s3 = { send: vi.fn().mockResolvedValue({}) } as unknown as S3Client
+    await expect(deleteSoulMedia(s3, 'bucket', 'soul/42/hero.png')).resolves.toBeUndefined()
+    await expect(deleteSoulMedia(s3, 'bucket', 'soul/../hero.png')).rejects.toThrow('Invalid soul image key')
+    await expect(deleteSoulMedia(s3, 'bucket', 'users/other/hero.png')).rejects.toThrow('Invalid soul image key')
   })
 })

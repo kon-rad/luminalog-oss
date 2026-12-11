@@ -64,6 +64,16 @@ export async function deleteAccountVectors(collection: AccountVectorCollection, 
  * key, and must drain outstanding uploads before invoking this function. */
 export async function deleteCardGameMedia(s3: S3Client, bucket: string, objectKey: string): Promise<void> {
   if (!objectKey.startsWith('public/cardgame/') || objectKey.includes('..')) throw new Error('Invalid card-game key')
+  await deleteExactObject(s3, bucket, objectKey)
+}
+
+/** The caller must verify the NFT token is exclusively linked to this account. */
+export async function deleteSoulMedia(s3: S3Client, bucket: string, objectKey: string): Promise<void> {
+  if (!/^soul\/[0-9]+\/hero\.png$/.test(objectKey)) throw new Error('Invalid soul image key')
+  await deleteExactObject(s3, bucket, objectKey)
+}
+
+async function deleteExactObject(s3: S3Client, bucket: string, objectKey: string): Promise<void> {
   let keyMarker: string | undefined
   let versionMarker: string | undefined
   do {

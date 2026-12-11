@@ -22,7 +22,10 @@ it('rejects malformed receipts without forwarding', async () => {
   expect(response.status).toBe(400)
   expect(upstream).not.toHaveBeenCalled()
 })
-it('does not start deletion while disabled', async () => {
+it('forwards the authenticated deletion request to the API', async () => {
+  const upstream = vi.fn().mockResolvedValue(new Response('{"status":"pending"}', { status: 202 }))
+  vi.stubGlobal('fetch', upstream)
   const response = await POST(new Request('https://fixture/api/account/deletion', { method: 'POST', headers: { authorization: 'Bearer synthetic' } }) as any)
-  expect(response.status).toBe(503)
+  expect(response.status).toBe(202)
+  expect(upstream).toHaveBeenCalledWith(expect.stringContaining('/v1/account/deletion'), expect.objectContaining({ method: 'POST', headers: { authorization: 'Bearer synthetic' } }))
 })

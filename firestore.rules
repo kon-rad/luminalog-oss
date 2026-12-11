@@ -338,7 +338,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, delete: if false;
       allow update: if request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly(['drawn', 'revealed', 'updatedAt', 'players', 'status', 'endedAt', 'order']);
+        .hasOnly(['drawn', 'revealed', 'updatedAt', 'players', 'status', 'endedAt', 'order'])
+        && (request.auth == null || deletionWriteAllowed());
 
       // Recorded answers: world-readable, server-written. v2 rules do not
       // cascade the parent allow, so this subcollection needs its own rule.

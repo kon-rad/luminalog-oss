@@ -456,6 +456,7 @@ enum AccountDeletionRecovery {
                 // Only a confirmed completion may erase the account's device keys.
                 try SyncedKeychainStore().removeChecked(for: SyncedKeychainStore.account(forUserId: uid))
                 services.keys.signOut(userId: uid)
+                try services.uploads.removeOwned(userId: uid, stagingDirectory: ProxyMediaUploader.stagingDirectory())
                 for draft in services.drafts.all() where draft.ownerUserId == uid { services.drafts.delete(draft.draftId) }
                 guard !services.drafts.all().contains(where: { $0.ownerUserId == uid }) else { continue }
                 try AccountDeletionReceipts.shared.remove(accountID: uid, ifMatching: receipt)

@@ -73,3 +73,38 @@ describe('wallet deletion reauthentication', () => {
     } finally { await new Promise<void>((resolve, reject) => instance.close(error => error ? reject(error) : resolve())) }
   })
 })
+
+describe('configuration outage', () => {
+  it('does not start a job but retains status access for existing receipts', async () => {
+    const { createHash } = await import('node:crypto')
+    const existingReceipt = 'a'.repeat(43)
+    const existingHash = createHash('sha256').update(existingReceipt).digest('hex')
+    const job: DeletionJob = { uid: 'existing', state: 'pending', step: 0, requestedAtMs: clock, nextAttemptMs: clock, attempts: 0 }
+    jobs.set('existing', job)
+    receipts.set(existingHash, 'existing')
+    const app = express().use('/deletion', createDeletionRouter(store, verify, () => clock, () => false, () => false))
+    const instance: Server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)) })
+    try {
+      const url = `http://127.0.0.1:${(instance.address() as {port: number}).port}/deletion`
+      const post = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer new-user' } })
+      expect(post.status).toBe(503)
+      expect(jobs.has('new-user')).toBe(false)
+      const status = await fetch(url, { headers: { 'X-Deletion-Receipt': existingReceipt } })
+      expect(status.status).toBe(200)
+      expect(await status.json()).toEqual({ status: 'pending' })
+    } finally { await new Promise<void>((resolve, reject) => instance.close(error => error ? reject(error) : resolve())) }
+  })
+})
+
+describe('provider preflight', () => {
+  it('does not create a marker or job when a required store is unavailable', async () => {
+    const app = express().use('/deletion', createDeletionRouter(store, verify, () => clock, () => false, () => true, async () => { throw new Error('store unavailable') }))
+    const instance: Server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)) })
+    try {
+      const url = `http://127.0.0.1:${(instance.address() as {port: number}).port}/deletion`
+      const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer preflight-user' } })
+      expect(response.status).toBe(503)
+      expect(jobs.has('preflight-user')).toBe(false)
+    } finally { await new Promise<void>((resolve, reject) => instance.close(error => error ? reject(error) : resolve())) }
+  })
+})

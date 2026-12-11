@@ -11,6 +11,7 @@ import { base, baseSepolia } from 'viem/chains'
 import { config, chainEnabled } from '../../config'
 import { db } from '../../middleware/firebaseAuth'
 import { runExclusiveMint } from './minterQueue'
+import { withAccountOperation } from '../accountOperationLease'
 
 /** The viem chain selected by BASE_CHAIN ('base' mainnet | 'base-sepolia' testnet). */
 const activeChain = config.BASE_CHAIN === 'base' ? base : baseSepolia
@@ -152,6 +153,14 @@ export async function ensureMinted(
   }
 
   const userRef = db.collection('users').doc(uid)
+  // A missing wallet is a local precondition failure, not an uncertain chain
+  // operation. Reject before creating a persistent deletion-drain lease.
+  const existing = (await userRef.get()).data()
+  if (!existing?.nft?.tokenId && !existing?.wallet?.address) {
+    throw new Error(`ensureMinted: user ${uid} has no provisioned wallet`)
+  }
+
+  return withAccountOperation(db, uid, 'soul-mint', async () => {
 
   // C1: atomically settle ownership before any chain work. If we don't win the
   // claim, another worker owns (or already finished) the mint — never submit.
@@ -241,4 +250,5 @@ export async function ensureMinted(
     await releaseClaim(uid)
     throw err
   }
+  })
 }

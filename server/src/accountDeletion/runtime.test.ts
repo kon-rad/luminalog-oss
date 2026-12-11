@@ -12,9 +12,12 @@ describe('production deletion runtime', () => {
     await expect(assertAccountOperationsDrained(database(true, true), 'alice')).rejects.toThrow('remain active')
     await expect(assertAccountOperationsDrained(database(true, false), 'alice')).resolves.toBeUndefined()
   })
-  it('cannot be enabled by merely providing credentials before all safety gates are solved', () => {
+  it('starts the scheduler only when its required settings exist', () => {
     const runtime = createProductionDeletionRuntime({ db: database(true, false), auth: {} as any, s3: {} as any,
       bucket: 'fixture', personaSuffix: '_dev', revenueCatProjectID: 'fixture', revenueCatSecret: 'fixture', vectorCollections: async () => [] })
-    expect(runtime.isReady()).toBe(false)
+    expect(runtime.isReady()).toBe(true)
+    const unconfigured = createProductionDeletionRuntime({ db: database(true, false), auth: {} as any, s3: {} as any,
+      bucket: 'fixture', personaSuffix: '_dev', revenueCatProjectID: '', revenueCatSecret: '', vectorCollections: async () => [] })
+    expect(unconfigured.isReady()).toBe(false)
   })
 })

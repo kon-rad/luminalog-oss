@@ -6,8 +6,8 @@ type Identity = { uid: string; auth_time?: number }
 type TokenVerifier = (token: string) => Promise<Identity>
 const RECENT_AUTH_SECONDS = 5 * 60
 
-/** Factory only: do not mount until every deletion adapter and worker is verified. */
-export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVerifier, now: () => number = Date.now, consumeProof: (uid: string, proof: unknown) => boolean = () => false): Router {
+/** Routes for starting a job and reading its durable status receipt. */
+export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVerifier, now: () => number = Date.now, consumeProof: (uid: string, proof: unknown) => boolean = () => false, canStart: () => boolean = () => true, preflight: (uid: string) => Promise<void> = async () => {}): Router {
   const router = Router()
   async function identity(req: Request, res: Response): Promise<Identity | null> {
     const authorization = req.headers.authorization
@@ -16,6 +16,7 @@ export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVer
     catch { res.status(401).json({ error: 'Invalid or expired token' }); return null }
   }
   router.post('/', async (req, res) => {
+    if (!canStart()) { res.status(503).json({ error: 'Account deletion is temporarily unavailable' }); return }
     const user = await identity(req, res)
     if (!user) return
     const age = Math.floor(now() / 1000) - (user.auth_time ?? 0)
@@ -24,6 +25,7 @@ export function createDeletionRouter(store: DeletionStore, verifyToken: TokenVer
       res.status(401).json({ error: 'Recent authentication required' }); return
     }
     try {
+      await preflight(user.uid)
       const receipt = randomBytes(32).toString('base64url')
       const receiptHash = createHash('sha256').update(receipt).digest('hex')
       const job = await store.start(user.uid, now(), receiptHash)

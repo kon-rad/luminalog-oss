@@ -46,3 +46,40 @@ export async function deleteOwnedCardGameAnswers(
   }
   if (!(await query.limit(1).get()).empty) throw new Error('Card-game cleanup page limit reached; retry')
 }
+
+/** Remove a deleted account's attribution without removing other participants. */
+export function scrubCardGameRoom(data: Record<string, unknown>, uid: string): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {}
+  if (data.hostUid === uid) {
+    patch.hostUid = null
+    patch.hostName = 'Deleted user'
+  }
+  if (Array.isArray(data.players)) {
+    const remaining = data.players.filter(player => !player || typeof player !== 'object' || player.uid !== uid)
+    if (remaining.length !== data.players.length) patch.players = remaining
+  }
+  return Object.keys(patch).length ? patch : null
+}
+
+/** Guest room participant names are only linked by the UID embedded in each
+ * room's players array, so scan pages rather than guessing names or identities. */
+export async function scrubOwnedCardGameRooms(db: Firestore, uid: string): Promise<void> {
+  if (!uid || uid.includes('/')) throw new Error('Invalid account UID')
+  const { FieldPath } = await import('firebase-admin/firestore')
+  let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined
+  while (true) {
+    let query = db.collection('cardGameRooms').orderBy(FieldPath.documentId()).limit(100)
+    if (cursor) query = query.startAfter(cursor)
+    const page = await query.get()
+    for (const room of page.docs) {
+      await db.runTransaction(async tx => {
+        const current = await tx.get(room.ref)
+        if (!current.exists) return
+        const patch = scrubCardGameRoom(current.data() ?? {}, uid)
+        if (patch) tx.update(room.ref, patch)
+      })
+    }
+    if (page.docs.length < 100) break
+    cursor = page.docs[page.docs.length - 1]
+  }
+}

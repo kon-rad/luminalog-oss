@@ -17,6 +17,8 @@ export function deletionFirestoreManifest(personaSuffix: string): { roots: strin
       { collection: 'usernames', ownerField: 'uid' },
       { collection: 'walletLinksSolana', ownerField: 'uid' },
       { collection: 'infoRequests', ownerField: 'recipientUid' },
+      { collection: 'courseBadgeTokens', ownerField: 'uid' },
+      { collection: 'revenuecatEvents', ownerField: 'uid' },
     ],
   }
 }
@@ -42,6 +44,11 @@ export async function deleteOwnedFirestoreData(db: Firestore, uid: string, perso
     if (!chatID || chatID.includes('/')) throw new Error('Invalid chat registry id')
     const chat = db.collection('chats').doc(chatID)
     await deleteRegisteredChatMessages(db, chat, uid)
+  }
+  // Participant docs are keyed by UID under each class, without an owner field.
+  // listDocuments also finds missing class parents with surviving descendants.
+  for (const course of await db.collection('courseBadges').listDocuments()) {
+    await db.recursiveDelete(course.collection('participants').doc(uid))
   }
   for (const root of manifest.roots) await db.recursiveDelete(db.collection(root).doc(uid))
   for (const item of manifest.queries) {
@@ -89,6 +96,10 @@ export async function verifyOwnedFirestoreDataAbsent(db: Firestore, uid: string,
   }
   for (const item of manifest.queries) {
     if (!(await db.collection(item.collection).where(item.ownerField, '==', uid).limit(1).get()).empty) return false
+  }
+  for (const course of await db.collection('courseBadges').listDocuments()) {
+    const participant = course.collection('participants').doc(uid)
+    if ((await participant.get()).exists || (await participant.listCollections()).length > 0) return false
   }
   return true
 }

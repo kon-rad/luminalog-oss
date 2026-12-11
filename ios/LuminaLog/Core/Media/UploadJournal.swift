@@ -206,4 +206,24 @@ final class UploadJournal {
         guard let url = fileURL(draftId) else { return }
         try? fm.removeItem(at: url)
     }
+
+    /// Delete only entries belonging to the deleted account and their staged
+    /// ciphertext. Unknown/corrupt entries remain untouched because ownership
+    /// cannot be established. Keep the receipt when cleanup throws so it retries.
+    func removeOwned(userId: String, stagingDirectory: URL) throws {
+        lock.lock(); defer { lock.unlock() }
+        let stagingRoot = stagingDirectory.standardizedFileURL.resolvingSymlinksInPath().path + "/"
+        let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        for recordURL in files where recordURL.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: recordURL),
+                  let entry = try? JSONDecoder().decode(PendingEntry.self, from: data),
+                  entry.userId == userId else { continue }
+            for upload in entry.uploads {
+                let staged = upload.encryptedURL.standardizedFileURL.resolvingSymlinksInPath()
+                guard staged.path.hasPrefix(stagingRoot) else { throw CocoaError(.fileWriteNoPermission) }
+                if fm.fileExists(atPath: staged.path) { try fm.removeItem(at: staged) }
+            }
+            try fm.removeItem(at: recordURL)
+        }
+    }
 }

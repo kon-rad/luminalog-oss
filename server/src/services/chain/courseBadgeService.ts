@@ -5,6 +5,7 @@ import { config, courseChainEnabled } from '../../config'
 import { db } from '../../middleware/firebaseAuth'
 import { ensureUserWallet } from './walletService'
 import { runExclusiveMint } from './minterQueue'
+import { withAccountOperation } from '../accountOperationLease'
 
 const activeChain = config.BASE_CHAIN === 'base' ? base : baseSepolia
 
@@ -66,6 +67,9 @@ export async function mintCourseBadge(
 ): Promise<{ tokenId: string; txHash?: string; contract: string; chain: string }> {
   if (!courseChainEnabled()) throw new Error('course badge minting disabled (missing chain env)')
 
+  // Read-only validation must happen before acquiring the persistent operation
+  // lease. A rejected submission has no remote write to drain and must not
+  // leave a lease that blocks account deletion indefinitely.
   const pRef = participantRef(classId, uid)
   const pSnap = await pRef.get()
   const p = pSnap.data() as { submittedAt?: unknown; badge?: CourseBadge } | undefined
@@ -83,10 +87,11 @@ export async function mintCourseBadge(
   const chainClassId = (courseSnap.data() as { chainClassId?: number } | undefined)?.chainClassId
   if (typeof chainClassId !== 'number') throw new Error(`course ${classId} has no chainClassId`)
 
+  const contract = contractAddress()
+
+  return withAccountOperation(db, uid, 'course-badge-mint', async () => {
   const address = await ensureUserWallet(uid)
   if (!address) throw new Error('wallet provisioning failed')
-
-  const contract = contractAddress()
   await pRef.set({ badge: { status: 'minting' } }, { merge: true })
 
   try {
@@ -126,4 +131,5 @@ export async function mintCourseBadge(
     await pRef.set({ badge: { status: 'failed' } }, { merge: true }).catch(() => {})
     throw err
   }
+  })
 }
