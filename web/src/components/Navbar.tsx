@@ -25,10 +25,7 @@ const PRIMARY_LINKS: LinkItem[] = [
   { label: 'GitHub', href: 'https://github.com/kon-rad/argo', external: true },
 ]
 
-// The "More" submenu, shared by the desktop dropdown and the mobile drawer's
-// expandable section. The three in-page anchors (Privacy, Reflect, Practice)
-// resolve against ids on the journal landing page's PrivacySection,
-// InsightsCarousel, and SoulSection respectively.
+// Desktop and mobile share the same journal links.
 const MORE_LINKS: LinkItem[] = [
   { label: 'Agentic Second Brain', href: '/agentic-second-brain' },
   { label: 'Docs', href: 'https://kon-rad.github.io/argo/', external: true },
@@ -207,7 +204,7 @@ export default function Navbar({ immersive = false }: { immersive?: boolean } = 
                 href={item.href}
                 target={item.external ? '_blank' : undefined}
                 rel={item.external ? 'noopener noreferrer' : undefined}
-                className="nav-link hidden md:inline-flex items-center"
+                className="nav-link hidden lg:inline-flex items-center"
                 style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text2)' }}
               >
                 {item.label}
@@ -218,7 +215,7 @@ export default function Navbar({ immersive = false }: { immersive?: boolean } = 
 
             {!loading && (
               user ? (
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden lg:flex items-center gap-3">
                   <Link href="/home" className="flex items-center gap-2" style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text2)', transition: 'color .15s' }}>
                     {user.photoURL ? (
                       <Image src={user.photoURL} width={28} height={28} alt={user.displayName || 'User'} className="rounded-full" />
@@ -232,7 +229,7 @@ export default function Navbar({ immersive = false }: { immersive?: boolean } = 
                   <button onClick={() => signOut()} className="nav-link text-sm" style={{ fontSize: 13 }}>Sign out</button>
                 </div>
               ) : (
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden lg:flex items-center gap-3">
                   <div ref={menuRef} className="relative">
                     <button
                       onClick={() => setMenuOpen((v) => !v)}
@@ -291,7 +288,7 @@ export default function Navbar({ immersive = false }: { immersive?: boolean } = 
             {/* Mobile control: hamburger opens the drawer below */}
             <button
               onClick={() => setDrawerOpen((v) => !v)}
-              className="md:hidden inline-flex items-center justify-center"
+              className="lg:hidden inline-flex items-center justify-center"
               style={{ width: 40, height: 40, marginRight: -8, color: 'var(--text)' }}
               aria-label="Menu"
               aria-haspopup="menu"
@@ -306,7 +303,7 @@ export default function Navbar({ immersive = false }: { immersive?: boolean } = 
 
       {/* Mobile drawer */}
       {drawerOpen && (
-        <div ref={drawerRef} id="mobile-drawer" role="menu" className="md:hidden" style={{ borderTop: '1px solid var(--hairline)' }}>
+        <div ref={drawerRef} id="mobile-drawer" role="menu" className="lg:hidden" style={{ borderTop: '1px solid var(--hairline)' }}>
           <div className="wrap" style={{ paddingTop: 12, paddingBottom: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
             {PRIMARY_LINKS.map((item) => (
               <a
@@ -449,7 +446,7 @@ function NavDropdown({ label, items }: { label: string; items: LinkItem[] }) {
   useOutsideClose(open, ref, close)
 
   return (
-    <div ref={ref} className="relative hidden md:block">
+    <div ref={ref} className="relative hidden lg:block">
       <button
         onClick={() => setOpen((v) => !v)}
         className="nav-link inline-flex items-center gap-1"

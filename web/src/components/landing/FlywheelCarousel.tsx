@@ -28,7 +28,7 @@ const SPOKES = [
 
 export default function FlywheelCarousel() {
   return (
-    <section style={{ background: INK, color: CREAM, padding: '120px 0' }}>
+    <section style={{ background: INK, color: CREAM, padding: '24px 0' }}>
       <div className="wrap">
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: ACCENT }}>
           The community
@@ -36,7 +36,7 @@ export default function FlywheelCarousel() {
         <h2 className="serif" style={{ marginTop: 14, fontSize: 'clamp(30px, 4vw, 46px)', fontWeight: 600 }}>
           Built in public, with you.
         </h2>
-        <div style={{ marginTop: 40, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 48, alignItems: 'center' }}>
+        <div style={{ marginTop: 40, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 48, alignItems: 'center' }}>
           <Image
             src="/kuching/flywheel-diagram.png"
             alt="The Argo flywheel: podcast, AI course, kids class, and community feeding one another"

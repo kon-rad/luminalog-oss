@@ -32,7 +32,7 @@ const PHOTOS = [
 
 export default function TestimonialsSection() {
   return (
-    <section style={{ background: INK, color: CREAM, padding: '120px 0' }}>
+    <section style={{ background: INK, color: CREAM, padding: '24px 0' }}>
       <div className="wrap">
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: ACCENT }}>
           Real results
