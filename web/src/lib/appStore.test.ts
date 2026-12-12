@@ -3,7 +3,7 @@ import { APP_STORE_URL, appStoreUrlFor } from './appStore'
 
 describe('appStoreUrlFor', () => {
   it('returns the plain URL when no campaign is given', () => {
-    expect(appStoreUrlFor()).toBe(APP_STORE_URL)
+    expect(appStoreUrlFor()).toBe('https://apps.apple.com/us/app/argo-private-ai-journal/id6781137459')
     expect(appStoreUrlFor(null)).toBe(APP_STORE_URL)
   })
 
