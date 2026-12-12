@@ -7,7 +7,7 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { chatCompletion, transcribeAudio, streamToBuffer, activeChatModel } from '../services/aiClient'
 import { extractAudio } from '../services/audioExtractor'
-import { PROMPTS, MIRROR_TRIGGER, HANDWRITING_TRANSCRIPTION } from '../services/prompts'
+import { PROMPTS, MIRROR_TRIGGER, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from '../services/prompts'
 import { generateSummaryText, generateEntryAI } from '../services/summaryGenerator'
 import { startMapJob, getMapJob } from '../services/cognitiveMap/jobs'
 import { config } from '../config'
@@ -56,13 +56,15 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
       res.status(400).json({ error: 'Image or transcription provider unavailable' }); return
     }
     const model = 'gemini-3-5-flash'
+    // Older app builds pin v1 and reject any other prompt ID, so v2 is opt-in (?prompt=v2).
+    const prompt = req.query.prompt === 'v2' ? HANDWRITING_TRANSCRIPTION_V2 : HANDWRITING_TRANSCRIPTION
     const mimeType = req.headers['content-type']?.split(';')[0] ?? 'image/jpeg'
     try {
       const response = await fetch(`${config.VENICE_BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${config.VENICE_AI_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: [
-          { type: 'text', text: HANDWRITING_TRANSCRIPTION.text },
+          { type: 'text', text: prompt.text },
           { type: 'image_url', image_url: { url: `data:${mimeType};base64,${req.body.toString('base64')}` } },
         ] }], venice_parameters: { enable_web_search: 'off', enable_web_scraping: false } }),
         signal: AbortSignal.timeout(120_000),
@@ -70,12 +72,13 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
       if (!response.ok) { res.status(502).json({ error: 'Handwriting transcription failed' }); return }
       const data = await response.json() as { model?: string; choices?: Array<{ message?: { content?: string } }> }
       logUsage('venice', model, data)
-      const content = data.choices?.[0]?.message?.content?.trim()
+      const raw = data.choices?.[0]?.message?.content?.trim()
+      const content = raw ? stripWrapperFence(raw) : raw
       if (!content || data.model !== model) {
         res.status(502).json({ error: 'Handwriting transcription model or content unavailable' }); return
       }
       res.setHeader('Cache-Control', 'no-store')
-      res.json({ content, modelId: data.model, promptId: HANDWRITING_TRANSCRIPTION.id })
+      res.json({ content, modelId: data.model, promptId: prompt.id })
     } catch {
       res.status(502).json({ error: 'Handwriting transcription unavailable' })
     }

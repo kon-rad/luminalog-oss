@@ -12,6 +12,22 @@ export const HANDWRITING_TRANSCRIPTION = {
   text: 'Transcribe this handwritten page verbatim into clean Markdown. Preserve headings, bullet hierarchy, and paragraph breaks. If a word is ambiguous, use the surrounding context to infer it; if completely illegible, mark it as [illegible] rather than guessing.',
 } as const
 
+/** v2: same task, but forbids the code-block wrapper models add around "Markdown" output. Keep v1 unchanged; older app builds still request it. */
+export const HANDWRITING_TRANSCRIPTION_V2 = {
+  id: 'handwriting-transcription-v2',
+  text: 'Transcribe this handwritten page verbatim. Return only the transcribed text, with no introduction or commentary and without wrapping it in a code block. Use Markdown only for what the page shows: headings, bullet hierarchy and paragraph breaks. If a word is ambiguous, use the surrounding context to infer it; if completely illegible, mark it as [illegible] rather than guessing.',
+} as const
+
+/**
+ * Removes one wrapper code fence (```markdown, ```md or bare ```) that surrounds the whole
+ * model reply. Fences inside the text, or an unterminated opening fence, are left alone.
+ */
+export function stripWrapperFence(text: string): string {
+  const match = /^```[ \t]*(?:markdown|md)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```$/i.exec(text.trim())
+  if (!match || /(^|\n)[ \t]*```/.test(match[1])) return text
+  return match[1].trim()
+}
+
 /** Default system prompt for per-entry summary generation ({type} → entry kind). */
 export const DEFAULT_SUMMARY_SYSTEM_PROMPT =
   `You are summarizing a {type} journal entry in ONE short sentence. ` +

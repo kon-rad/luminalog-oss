@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT } from './prompts'
+import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from './prompts'
 
 describe('PROMPTS.summary', () => {
   it('injects type, system prompt and word length', () => {
@@ -131,5 +131,28 @@ describe('PROMPTS.userFacts', () => {
 describe('mirrorEchoes length', () => {
   it('asks for at most 140 characters per echo', () => {
     expect(PROMPTS.mirrorEchoes({ journalContext: 'x' })).toContain('at most 140 characters')
+  })
+})
+
+describe('stripWrapperFence', () => {
+  it('unwraps ```markdown, ```md and bare fences', () => {
+    expect(stripWrapperFence('```markdown\n# Day\n\n- one\n```')).toBe('# Day\n\n- one')
+    expect(stripWrapperFence('```md\nhello\n```')).toBe('hello')
+    expect(stripWrapperFence('```\nhello\r\n```')).toBe('hello')
+  })
+  it('leaves unfenced text, inner fences and unterminated fences alone', () => {
+    expect(stripWrapperFence('plain text')).toBe('plain text')
+    expect(stripWrapperFence('a\n```\ncode\n```\nb')).toBe('a\n```\ncode\n```\nb')
+    expect(stripWrapperFence('```markdown\nno close')).toBe('```markdown\nno close')
+    expect(stripWrapperFence('```markdown\na\n```\nb\n```')).toBe('```markdown\na\n```\nb\n```')
+  })
+})
+
+describe('handwriting prompts', () => {
+  it('keeps v1 unchanged and v2 forbids code-block wrapping', () => {
+    expect(HANDWRITING_TRANSCRIPTION.id).toBe('handwriting-transcription-v1')
+    expect(HANDWRITING_TRANSCRIPTION.text).toContain('into clean Markdown')
+    expect(HANDWRITING_TRANSCRIPTION_V2.id).toBe('handwriting-transcription-v2')
+    expect(HANDWRITING_TRANSCRIPTION_V2.text).toContain('without wrapping it in a code block')
   })
 })

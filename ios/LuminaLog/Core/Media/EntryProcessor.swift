@@ -364,7 +364,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             entry.transcriptStatus = derived.status
             if type == .hand {
                 entry.handwritingTranscription = HandwritingTranscription(
-                    modelId: "gemini-3-5-flash", promptId: "handwriting-transcription-v1")
+                    modelId: "gemini-3-5-flash", promptId: "handwriting-transcription-v2")
             }
             entry.wordCount = WordCount.of(derived.content)
 
@@ -722,13 +722,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 let result: HandwritingResponse
                 do {
                     result = try await api.postRaw(
-                        path: "/v1/ai/transcribe-handwriting", body: jpeg, contentType: "image/jpeg")
+                        path: "/v1/ai/transcribe-handwriting?prompt=v2", body: jpeg, contentType: "image/jpeg")
                 } catch {
                     if ConnectivityMonitor.isOffline(error) { throw error }
                     throw HandwritingError(message: "Page \(index + 1) of \(job.attachments.photos.count): \(Self.safeProcessingError(error))")
                 }
                 guard result.modelId == "gemini-3-5-flash",
-                      result.promptId == "handwriting-transcription-v1",
+                      result.promptId == "handwriting-transcription-v2",
                       !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw HandwritingError(message: "Page \(index + 1): the transcription response was empty or had unexpected model details.")
                 }
