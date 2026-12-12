@@ -958,6 +958,8 @@ struct SettingsView: View {
                 }
                 callVoiceRow
                 rowDivider
+                PrepareCallsRow()
+                rowDivider
                 // Voice Credits are paused. Keep the row and purchase sheet
                 // below for a deliberate future re-enable.
                 if VoiceCreditPolicy.isEnabled {
@@ -1814,4 +1816,54 @@ private struct DeveloperToolsPresentation: ViewModifier {
     )
     .environmentObject(AppServices.mocks())
     .preferredColorScheme(.dark)
+}
+
+struct PrepareCallsRow: View {
+    @ObservedObject private var preparation = CallPreparation.shared
+    @ObservedObject private var preference = CallVoicePreference.shared
+    @State private var confirm = false
+
+    private var detail: String {
+        switch preparation.state {
+        case .idle: return "Load speech and \(preference.selected.title) before calling"
+        case .loading(let stage): return stage
+        case .ready(let voice): return "Ready in memory · \(voice.title)"
+        case .failed: return "Couldn’t prepare speech. Check your connection and tap to retry."
+        }
+    }
+
+    private var loading: Bool {
+        if case .loading = preparation.state { return true }
+        return false
+    }
+
+    var body: some View {
+        Button { confirm = true } label: {
+            HStack(spacing: Spacing.m) {
+                Image(systemName: "arrow.down.circle")
+                    .foregroundStyle(Color.tintVoice)
+                    .frame(width: 30, height: 30)
+                    .background(Color.tintVoice.opacity(0.12), in: RoundedRectangle(cornerRadius: CornerRadius.small))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Prepare for calls").font(.uiBody).foregroundStyle(Color.textPrimary)
+                    Text(detail).font(.captionText).foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                if loading { ProgressView() }
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .onChange(of: preference.selected) { _, _ in preparation.invalidate() }
+        .alert("Prepare for calls?", isPresented: $confirm) {
+            Button("Prepare") {
+                Task { await preparation.prepare(preference.selected) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Missing speech files can be large. Wi-Fi is recommended. This won’t start a call or use your microphone.")
+        }
+    }
 }

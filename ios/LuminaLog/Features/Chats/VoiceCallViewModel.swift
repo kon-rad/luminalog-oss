@@ -168,6 +168,10 @@ final class VoiceCallViewModel: ObservableObject {
         }
 
         do {
+            connectingDetail = "Setting up conversation…"
+            if usesOnDeviceSpeech, AVAudioApplication.shared.recordPermission == .granted {
+                Task { await LocalVoiceEngines.shared.startCachedRecognition() }
+            }
             let chat: Chat
             if let interview {
                 chat = try await chats.createInterviewChat(

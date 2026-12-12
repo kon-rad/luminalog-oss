@@ -1,15 +1,25 @@
 import FluidAudio
 import XCTest
+import os
 @testable import LuminaLog
 
 private enum TestVoiceError: Error { case unavailable }
+
+private struct TestSpeech: VoiceFrameClassifying, VoiceSpeechToText, VoiceTextToSpeech {
+    func probability(for frame: [Float]) async throws -> Float { 0 }
+    func reset() async {}
+    func transcribe(_ samples: [Float]) async throws -> String { "" }
+    func synthesize(_ text: String) async throws -> [Float] { [] }
+}
 
 private actor TestVoiceEngines: LocalVoiceEngineProviding {
     var shouldFail = false
     var prepared: [CallVoiceChoice] = []
 
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
-        throw TestVoiceError.unavailable
+        status("Loading")
+        return LocalVoiceEngineSet(classifier: TestSpeech(), speechToText: TestSpeech(),
+                                   neuralVoice: TestSpeech(), systemVoice: TestSpeech())
     }
 
     func prepareVoice(_ choice: CallVoiceChoice) async throws {
@@ -39,9 +49,9 @@ final class CallVoicePreferenceTests: XCTestCase {
         let cacheHit = DownloadProgress(fractionCompleted: 0.5, phase: .downloading(completedFiles: 0, totalFiles: 0))
         let compiling = DownloadProgress(fractionCompleted: 0.5, phase: .compiling(modelName: "Encoder"))
         let transfer = DownloadProgress(fractionCompleted: 0.25, phase: .downloading(completedFiles: 1, totalFiles: 4))
-        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(cacheHit), "Loading on-device speech into memory…")
-        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(compiling), LocalVoiceEngines.recognitionStatus(cacheHit))
-        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(transfer), "Downloading speech files for this iPhone…")
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(cacheHit), "Loading speech recognition into memory…")
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(compiling), "Compiling speech recognition on this iPhone…")
+        XCTAssertEqual(LocalVoiceEngines.recognitionStatus(transfer), "Downloading recognition files (1 of 4)…")
     }
 
     func testReadyVoiceIsSavedAndReloaded() async {
@@ -90,5 +100,64 @@ final class CallVoicePreferenceTests: XCTestCase {
         preference.clearCall()
         XCTAssertNil(preference.effective)
         XCTAssertEqual(preference.selected, .device)
+    }
+
+    func testReopeningReplaysLatestProgressAndDetachesOldListener() {
+        let progress = SpeechLoadProgress()
+        let lines = OSAllocatedUnfairLock(initialState: [String]())
+        let first = progress.subscribe { line in lines.withLock { $0.append(line) } }
+        progress.remove(first)
+        progress.send("Downloading")
+        let second = progress.subscribe { line in lines.withLock { $0.append(line) } }
+        progress.send("Downloading")
+        progress.send("Compiling")
+        progress.remove(second)
+        XCTAssertEqual(lines.withLock { $0 }, ["Preparing speech detection and recognition…", "Downloading", "Compiling"])
+    }
+
+    func testDeviceChoiceReleasesPendingReplyAndExpiresAtHangup() async {
+        let store = defaults()
+        let preference = CallVoicePreference(defaults: store, engines: TestVoiceEngines())
+        preference.beginWarmup(.heart)
+        let pending = Task { await preference.replyVoice(for: .heart) }
+        await Task.yield()
+        preference.useDeviceForCall()
+        let opening = await pending.value
+        preference.finishWarmup()
+        let next = await preference.replyVoice(for: .heart)
+        XCTAssertEqual(opening, .device)
+        XCTAssertEqual(next, .device)
+        XCTAssertEqual(CallVoiceChoice.saved(in: store), .heart)
+        preference.clearCall()
+        let redial = await preference.replyVoice(for: .heart)
+        XCTAssertEqual(redial, .heart)
+    }
+
+    func testFinishingWarmupKeepsSelectedVoice() async {
+        let preference = CallVoicePreference(defaults: defaults(), engines: TestVoiceEngines())
+        preference.beginWarmup(.heart)
+        let pending = Task { await preference.replyVoice(for: .heart) }
+        await Task.yield()
+        preference.finishWarmup()
+        let result = await pending.value
+        XCTAssertEqual(result, .heart)
+        XCTAssertNil(preference.warming)
+    }
+
+    func testSettingsPreparationRetriesAndInvalidatesOnUnload() async {
+        let engines = TestVoiceEngines()
+        let preparation = CallPreparation(engines: engines)
+        await engines.setFailure(true)
+        await preparation.prepare(.bella)
+        XCTAssertEqual(preparation.state, .failed)
+        await engines.setFailure(false)
+        await preparation.prepare(.bella)
+        XCTAssertEqual(preparation.state, .ready(.bella))
+        preparation.invalidate()
+        XCTAssertEqual(preparation.state, .idle)
+        await preparation.prepare(.device)
+        XCTAssertEqual(preparation.state, .ready(.device))
+        let attempts = await engines.prepared
+        XCTAssertEqual(attempts, [.bella, .bella])
     }
 }
