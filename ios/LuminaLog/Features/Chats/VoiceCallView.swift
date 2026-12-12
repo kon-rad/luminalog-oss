@@ -171,18 +171,21 @@ struct VoiceCallView: View {
             if let warming = voicePreference.warming {
                 VStack(spacing: Spacing.xs) {
                     HStack {
-                        ProgressView()
-                        Text("Preparing \(warming.title)…").font(.captionText)
+                        ProgressView().tint(Color.callActionText)
+                        Text("Preparing \(warming.title)…").font(.captionText).foregroundStyle(Color.textPrimary)
                     }
-                    Button("Use Device voice for this call") {
+                    Button {
                         voicePreference.useDeviceForCall()
+                    } label: {
+                        Text("Use Device voice for this call")
+                            .font(.uiBody.weight(.semibold))
+                            .foregroundStyle(Color.callActionText)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(Color.callActionText)
-                    .frame(minHeight: 44)
                 }
             } else if voicePreference.deviceForCall {
-                Text("Using Device voice for this call").font(.captionText)
+                Text("Using Device voice for this call").font(.captionText).foregroundStyle(Color.textPrimary)
             }
 
             if let interview = viewModel.interview {
