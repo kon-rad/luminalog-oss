@@ -102,6 +102,12 @@ describe('userFactsHandler', () => {
     expect(chatCompletion.mock.calls[0][0][0].content).toContain('graphCandidates')
   })
 
+  it('asks for DeepSeek V4.1 Flash on the managed Venice provider', async () => {
+    chatCompletion.mockResolvedValueOnce(modelReply(goodReply))
+    await userFactsHandler({ uid: 'u1', body } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][1]).toMatchObject({ veniceModel: 'deepseek-v4-1-flash-uncensored', response_format: { type: 'json_object' } })
+  })
+
   it('returns validated ops and the model from one json-mode call', async () => {
     chatCompletion.mockResolvedValueOnce(modelReply(goodReply))
     const res = mockRes()
@@ -119,7 +125,7 @@ describe('userFactsHandler', () => {
     const [messages, opts] = chatCompletion.mock.calls[0]
     expect(messages[0].content).toContain('I signed the lease in Forest City.')
     expect(messages[0].content).toContain('f1 | place | Kuching | You live in Kuching. | since 2026-03-02')
-    expect(opts).toEqual({ response_format: { type: 'json_object' } })
+    expect(opts).toEqual({ response_format: { type: 'json_object' }, veniceModel: 'deepseek-v4-1-flash-uncensored' })
   })
 
   it('retries once when the first reply does not parse', async () => {
