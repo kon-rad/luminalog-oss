@@ -11,7 +11,7 @@ export default function ClosingCta() {
           <p>Free to download for iPhone with iOS 17 or later.</p>
         </div>
         <AppStoreButton variant="white" />
-        <Image src="/demo-day/qr-launch-ad.png" alt="Scan to download Argo" width={104} height={104} />
+        <Image unoptimized src="/landing/argo-app-store.png" alt="Scan to download Argo" width={104} height={104} />
       </div>
     </section>
   )

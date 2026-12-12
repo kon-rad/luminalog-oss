@@ -1,5 +1,7 @@
 # Argo
 
+[Download Argo Private AI Journal on the App Store](https://apps.apple.com/us/app/argo-private-ai-journal/id6781137459)
+
 **Argo is an AI-assisted journaling app with per-user encryption of all content at rest.**
 Write, speak, or capture your days; Argo transcribes voice and video on-device, encrypts
 every entry under a key unique to you, and uses retrieval-augmented AI to summarize entries,
