@@ -3,15 +3,10 @@
 import Image from 'next/image'
 import Navbar from '@/components/Navbar'
 import SocialLinks from '@/components/SocialLinks'
+import Tour from './Tour'
+import styles from './Hero.module.css'
 import Hero from '@/components/landing/Hero'
 import VoiceFeaturesSection from '@/components/landing/VoiceFeaturesSection'
-import JournalingSection from '@/components/landing/JournalingSection'
-import InsightsCarousel from '@/components/landing/InsightsCarousel'
-import CaptureSplit from '@/components/landing/CaptureSplit'
-import CompanionSection from '@/components/landing/CompanionSection'
-import PrivacySection from '@/components/landing/PrivacySection'
-import WontDoSection from '@/components/landing/WontDoSection'
-import SoulSection from '@/components/landing/SoulSection'
 import FlywheelCarousel from '@/components/landing/FlywheelCarousel'
 import TestimonialsSection from '@/components/landing/TestimonialsSection'
 import ClosingCta from '@/components/landing/ClosingCta'
@@ -22,18 +17,35 @@ export default function JournalLanding() {
       <Navbar immersive />
       <span id="top" />
 
-      <Hero />
-      <VoiceFeaturesSection />
-      <JournalingSection />
-      <InsightsCarousel />
-      <CaptureSplit />
-      <CompanionSection />
-      <PrivacySection />
-      <WontDoSection />
-      <SoulSection />
-      <FlywheelCarousel />
-      <TestimonialsSection />
-      <ClosingCta />
+      <main className={styles.page}>
+        <Hero />
+        <Tour />
+        <VoiceFeaturesSection />
+        <section id="privacy" className={styles.faq}>
+          <div className="wrap">
+            <p className={styles.label}>Privacy</p>
+            <h2>Who can read my journal?</h2>
+            <details open>
+              <summary>What stays private?</summary>
+              <p>Argo encrypts stored journal entries and chats. We don’t sell your data, train on your entries or show ads in the app. You choose which reflections to share.</p>
+            </details>
+            <details>
+              <summary>What does the AI see?</summary>
+              <p>When you ask for a reply, your words and selected journal context go to Argo’s server and AI provider as text. <a href="/privacy">Read the privacy policy</a></p>
+            </details>
+            <details>
+              <summary>Can I see how Argo works?</summary>
+              <p>Argo is open source. <a href="https://github.com/kon-rad/luminalog-oss">Explore the journal code on GitHub</a></p>
+            </details>
+            <details>
+              <summary>What else does Argo make?</summary>
+              <FlywheelCarousel />
+              <TestimonialsSection />
+            </details>
+          </div>
+        </section>
+        <ClosingCta />
+      </main>
 
       <footer style={{ background: 'var(--bg)', borderTop: '1px solid var(--hairline)', padding: '52px 0 60px' }}>
         <div className="wrap">
@@ -50,7 +62,7 @@ export default function JournalLanding() {
               </p>
             </div>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center', paddingTop: 6 }}>
-              {[['Events', '/events'], ['Articles', '/articles'], ['Vitalik Scholar', '/vitalik-scholar'], ['Card Game', '/card-game'], ['Pricing', '/pricing'], ['Privacy Policy', '/privacy'], ['Terms', '/terms'], ['Support', 'mailto:konradmgnat@gmail.com']].map(([label, href]) => (
+              {[['Agentic Second Brain', '/agentic-second-brain'], ['Events', '/events'], ['Articles', '/articles'], ['Vitalik Scholar', '/vitalik-scholar'], ['Card Game', '/card-game'], ['Pricing', '/pricing'], ['Privacy Policy', '/privacy'], ['Terms', '/terms'], ['Support', 'mailto:konradmgnat@gmail.com']].map(([label, href]) => (
                 <a key={label} href={href} style={{ fontSize: 14, color: 'var(--text2)' }}>{label}</a>
               ))}
             </div>

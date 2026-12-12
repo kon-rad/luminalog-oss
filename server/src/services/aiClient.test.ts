@@ -215,6 +215,30 @@ describe('chatCompletion transient resilience', () => {
   })
 })
 
+describe('chatCompletion veniceModel option', () => {
+  beforeEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => { vi.unstubAllGlobals(); (config as any).AI_PROVIDER = undefined; (config as any).VENICE_AI_API_KEY = undefined })
+
+  it('uses the requested model on managed Venice', async () => {
+    ;(config as any).AI_PROVIDER = 'venice'
+    ;(config as any).VENICE_AI_API_KEY = 'vk'
+    const fetchMock = vi.fn().mockResolvedValue(resp(200))
+    vi.stubGlobal('fetch', fetchMock)
+    await chatCompletion([{ role: 'user', content: 'hi' }], { veniceModel: 'deepseek-v4-1-flash-uncensored' })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('deepseek-v4-1-flash-uncensored')
+  })
+
+  it('ignores it on other providers', async () => {
+    ;(config as any).AI_PROVIDER = 'morpheus'
+    ;(config as any).MORPHEUS_API_KEY = 'mk'
+    const fetchMock = vi.fn().mockResolvedValue(resp(200))
+    vi.stubGlobal('fetch', fetchMock)
+    await chatCompletion([{ role: 'user', content: 'hi' }], { veniceModel: 'deepseek-v4-1-flash-uncensored' })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).not.toBe('deepseek-v4-1-flash-uncensored')
+    ;(config as any).MORPHEUS_API_KEY = undefined
+  })
+})
+
 // --- Provider switch (ADR-0085/0087) — single active provider, NO fallback --------
 // These mutate the shared mocked `config`; reset the switch fields after each.
 function resetProviderConfig() {

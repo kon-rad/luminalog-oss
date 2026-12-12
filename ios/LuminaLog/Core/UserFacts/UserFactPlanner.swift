@@ -25,7 +25,9 @@ struct MemoryEpisode: Equatable, Sendable {
 /// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
 enum UserFactPlanner {
 
-    static let promptVersion = 2
+    static let promptVersion = 3
+    /// State saved before this version may hold entries skipped by an outage; released once.
+    static let skipRetryVersion = 3
     static let maxEntriesPerBatch = 8
     static let maxBatchChars = 16_000
     static let entryMaxChars = 3_000

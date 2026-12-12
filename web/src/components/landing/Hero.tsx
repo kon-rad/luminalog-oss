@@ -1,99 +1,62 @@
 'use client'
 
 import Image from 'next/image'
-import { motion, useReducedMotion } from 'framer-motion'
-import { INK, CREAM, MUTE, ACCENT } from './theme'
+import { useEffect, useRef, useState } from 'react'
+import AppStoreButton from '@/components/AppStoreButton'
+import styles from './Hero.module.css'
+
+const insight = 'You mentioned better focus after all three morning walks this week. Want to try again tomorrow?'
 
 export default function Hero() {
-  const reduce = useReducedMotion()
+  const [speech, setSpeech] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null)
+  function listen() {
+    if (utterance.current) {
+      window.speechSynthesis.cancel()
+      utterance.current = null
+      setSpeaking(false)
+      return
+    }
+    const voice = new SpeechSynthesisUtterance(insight)
+    voice.lang = 'en-US'
+    voice.onend = voice.onerror = () => {
+      if (voice !== utterance.current) return
+      utterance.current = null
+      setSpeaking(false)
+    }
+    utterance.current = voice
+    setSpeaking(true)
+    window.speechSynthesis.speak(voice)
+  }
+
+  useEffect(() => {
+    setSpeech('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window)
+    return () => {
+      if (utterance.current) window.speechSynthesis.cancel()
+    }
+  }, [])
 
   return (
-    <section
-      style={{
-        position: 'relative',
-        minHeight: '100vh',
-        background: INK,
-        color: CREAM,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        textAlign: 'center',
-        padding: '96px 24px',
-      }}
-    >
-      {/* A single soft light source picking the emblem out of the dark,
-       * before any headline settles in. Mirrors the Apple hero's spotlight
-       * reveal (research doc, section 2.1). */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          top: '8%',
-          left: '50%',
-          width: 520,
-          height: 520,
-          transform: 'translateX(-50%)',
-          background: 'radial-gradient(circle, rgba(229,160,99,0.35) 0%, rgba(229,160,99,0.08) 45%, rgba(229,160,99,0) 72%)',
-          filter: 'blur(4px)',
-          pointerEvents: 'none',
-        }}
-      />
-
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut' }}
-        style={{ position: 'relative', width: 96, height: 120 }}
-      >
-        <Image src="/argo-emblem-alpha.png" alt="Argo" fill sizes="96px" style={{ objectFit: 'contain' }} priority />
-      </motion.div>
-
-      <motion.h1
-        className="serif"
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.25 }}
-        style={{
-          marginTop: 32,
-          fontSize: 'clamp(38px, 6vw, 76px)',
-          lineHeight: 1.04,
-          fontWeight: 600,
-          letterSpacing: '-0.03em',
-          textWrap: 'balance',
-        }}
-      >
-        The AI that knows you,<br />without owning you.
-      </motion.h1>
-
-      <motion.p
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.45 }}
-        style={{ marginTop: 22, fontSize: 19, lineHeight: 1.65, color: MUTE, maxWidth: 560 }}
-      >
-        Argo is a private AI journal. It reads every entry you've written, finds patterns
-        you'd never see, and asks the question you weren't asking yourself. It never sells
-        your data. It never trains on your words. The key never leaves your device.
-      </motion.p>
-
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.65 }}
-        style={{ marginTop: 34 }}
-      >
-        <a
-          href="#journaling"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: ACCENT, fontSize: 16, fontWeight: 600 }}
-        >
-          See how it works
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 5v14M5 12l7 7 7-7" />
-          </svg>
-        </a>
-      </motion.div>
+    <section className={styles.hero}>
+      <div className={styles.stage}>
+        <div className={styles.copy}>
+          <p className={styles.label}>Argo Journal</p>
+          <h1>all your scattered notes, one private place, <em>just by talking</em></h1>
+          <p className={styles.intro}>Tell Argo about your day. Your voice notes, photos and writing come together in a private journal you can talk to.</p>
+          <div className={styles.actions}>
+            <AppStoreButton variant="white" label="Get Argo for iPhone" />
+            <a href="#daily">Take a tour <span aria-hidden>↓</span></a>
+          </div>
+        </div>
+        <div className={styles.photo}>
+          <Image src="/landing/journal-portrait.webp" width={1254} height={1254} priority unoptimized alt="A woman speaking softly into her phone in warm evening light" />
+          {speech && <button className={styles.listen} onClick={listen} aria-pressed={speaking}>
+            <span aria-hidden>{[8,16,10,22,14,7].map(height => <i key={height} style={{height}} />)}</span>
+            {speaking ? 'Stop audio' : 'Hear a sample reply'}
+          </button>}
+        </div>
+      </div>
     </section>
   )
 }
