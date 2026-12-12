@@ -440,13 +440,22 @@ export async function chatCompletion(
      * DROPPED CALL, not just a slow response.
      */
     retry?: RetryOpts
+    /**
+     * Model for the managed Venice provider (Argo's own key). Ignored for other
+     * providers, which use different model ids, and for a caller's own key, whose
+     * selected model is kept.
+     */
+    veniceModel?: string
   } = {},
 ): Promise<Response> {
   const p = hasAiSelection() ? resolveProviders().primary : (opts.provider ?? resolveProviders().primary)
   if (!p.apiKey) {
     throw new Error(`chatCompletion: no API key for provider=${p.name}`)
   }
-  const requestedModel = hasAiSelection() ? p.chatModel : (opts.model ?? p.chatModel)
+  const managedVenice = p.name === 'venice' && !aiSelection.getStore()?.key
+  const requestedModel = managedVenice && opts.veniceModel
+    ? opts.veniceModel
+    : hasAiSelection() ? p.chatModel : (opts.model ?? p.chatModel)
   const model = p.name === 'venice' ? veniceModel(requestedModel) : requestedModel
   if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }

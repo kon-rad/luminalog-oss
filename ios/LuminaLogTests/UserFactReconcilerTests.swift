@@ -154,6 +154,48 @@ final class UserFactReconcilerTests: XCTestCase {
         XCTAssertTrue(state.processed.isEmpty)
     }
 
+    private func seedSkipped(promptVersion: Int, failures: Int) async throws {
+        var seeded = UserFactExtractionState()
+        seeded.promptVersion = promptVersion
+        for e in entries {
+            seeded.skipped["journal:\(e.id)"] = UserFactPlanner.stamp(e)
+            seeded.failures["journal:\(e.id)"] = failures
+        }
+        try await repo.saveExtractionProgress(seeded)
+    }
+
+    func testStateFromBeforeTheRetryVersionReleasesEverySkippedEntry() async throws {
+        try await seedSkipped(promptVersion: 2, failures: UserFactPlanner.skipAfterFailures)
+        extractor.outcomes = [.success([addForestCity])]
+        let result = await make().run(budget: 4, force: true)
+        XCTAssertEqual(result.added, 1)
+        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["journal:e1", "journal:e2"]])
+        let state = try await repo.state()
+        XCTAssertTrue(state.skipped.isEmpty)
+        XCTAssertEqual(Set(state.processed.keys), ["journal:e1", "journal:e2"])
+        XCTAssertEqual(state.promptVersion, UserFactPlanner.promptVersion)
+    }
+
+    func testSkippedEntriesGetOneMoreTryOnTheNextLaunchOnly() async throws {
+        try await seedSkipped(promptVersion: UserFactPlanner.promptVersion, failures: UserFactPlanner.skipAfterFailures)
+        extractor.outcomes = Array(repeating: .failure(Boom()), count: 8)
+        // Launch 1: each entry runs solo once, fails once, and is skipped again.
+        let launch1 = make()
+        await launch1.run(budget: 4, force: true)
+        await launch1.run(budget: 4, force: true)
+        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["journal:e1"], ["journal:e2"]])
+        var state = try await repo.state()
+        XCTAssertEqual(Set(state.skipped.keys), ["journal:e1", "journal:e2"])
+        // Launch 2 (a new reconciler) tries them again; this time they succeed.
+        extractor.requests = []
+        extractor.outcomes = []
+        await make().run(budget: 4, force: true)
+        XCTAssertEqual(extractor.requests.map { $0.entries.map(\.id) }, [["journal:e1"], ["journal:e2"]])
+        state = try await repo.state()
+        XCTAssertTrue(state.skipped.isEmpty)
+        XCTAssertEqual(Set(state.processed.keys), ["journal:e1", "journal:e2"])
+    }
+
     func testTwoConsecutiveFailuresEndTheRun() async {
         extractor.outcomes = [.failure(Boom()), .failure(Boom())]
         let result = await make().run(budget: 4, force: true)

@@ -40,6 +40,8 @@ final class UserFactReconciler {
     private var immediateInFlight: Set<EvidenceRef> = []
     private var lastRunAt: Date?
     private var notEntitledUntil: Date?
+    /// Skipped entries are retried once per launch (see `releaseSkipped`).
+    private var releasedSkippedThisLaunch = false
     private var pauseEpoch = 0
 
     init(
@@ -213,6 +215,7 @@ final class UserFactReconciler {
             return result
         }
         guard state.learning, !isPaused else { result.skipped = .paused; return result }
+        state = await releaseSkipped(from: state)
 
         // Prune journal refs only against a server-confirmed journal list, and chat refs
         // only against a server-confirmed chat list.
@@ -370,6 +373,30 @@ final class UserFactReconciler {
             state = next
         }
         return updated.count + deletedIds.count
+    }
+
+    /// A skip must never be permanent: a server outage fails every batch and would
+    /// otherwise mark every journal "skipped" at its stamp for good. Two releases:
+    /// - once for state written before `skipRetryVersion` (clears past outage victims
+    ///   fully), and
+    /// - once per launch (entries get one more attempt; one more failure re-skips them).
+    private func releaseSkipped(from state: UserFactExtractionState) async -> UserFactExtractionState {
+        var next = state
+        let migrate = state.promptVersion < UserFactPlanner.skipRetryVersion
+        guard migrate || (!releasedSkippedThisLaunch && !state.skipped.isEmpty) else { return state }
+        releasedSkippedThisLaunch = true
+        for id in state.skipped.keys {
+            next.failures[id] = migrate ? nil : UserFactPlanner.skipAfterFailures - 1
+        }
+        next.skipped = [:]
+        if migrate { next.promptVersion = UserFactPlanner.promptVersion }
+        do {
+            try await repository.saveExtractionProgress(next)
+            return next
+        } catch {
+            Self.logger.error("user facts: release skipped failed: \(error.localizedDescription, privacy: .public)")
+            return state
+        }
     }
 
     private static func isNotEntitled(_ error: Error) -> Bool {

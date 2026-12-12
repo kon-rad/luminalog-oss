@@ -9,13 +9,16 @@ import {
   parseGraphCandidateRecords,
 } from '../services/userFacts'
 
+/** Memory extraction runs on DeepSeek V4.1 Flash when Argo Managed AI is Venice (Konrad, 2026-12-13). */
+export const USER_FACTS_VENICE_MODEL = 'deepseek-v4-1-flash-uncensored'
+
 async function complete(systemPrompt: string): Promise<string> {
   const res = await chatCompletion(
     [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: 'Return the operations now as strict JSON.' },
     ],
-    { response_format: { type: 'json_object' } },
+    { response_format: { type: 'json_object' }, veniceModel: USER_FACTS_VENICE_MODEL },
   )
   if (!res.ok) throw new Error(`AI error: ${res.status}`)
   const data = (await res.json()) as { choices: Array<{ message: { content: string } }> }
