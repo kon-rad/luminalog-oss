@@ -1,8 +1,9 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { useLandingReducedMotion } from './useLandingMotion'
 import Image from 'next/image'
-import { motion, useScroll, useTransform, useMotionValueEvent, useReducedMotion, type MotionValue } from 'framer-motion'
+import { motion, useScroll, useTransform, useMotionValueEvent, type MotionValue } from 'framer-motion'
 import { wordsForProgress } from '@/lib/landing/motion'
 import { INK, CREAM, MUTE, ACCENT } from './theme'
 
@@ -22,7 +23,7 @@ function WordCounter({ progress, reduce }: { progress: MotionValue<number>; redu
 
 export default function JournalingSection() {
   const ref = useRef<HTMLDivElement>(null)
-  const reduce = useReducedMotion()
+  const reduce = useLandingReducedMotion()
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
 
   const scale = useTransform(scrollYProgress, [0, 1], [0.86, 1])

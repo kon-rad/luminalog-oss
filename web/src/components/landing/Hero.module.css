@@ -1,0 +1,28 @@
+.hero {background:#151311;color:#fff3df;padding:110px 6% 64px}
+.grid,.daily {max-width:1200px;margin:auto}
+.grid {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4%;min-height:72vh}
+.label,.controls {font:600 12px/1.5 system-ui;letter-spacing:.12em;text-transform:uppercase;color:#ffb479}
+.hero h1 {font-size:clamp(48px,5.6vw,84px);line-height:1.02;letter-spacing:-.045em;margin:24px 0;text-wrap:balance}
+.hero em,.hero a[href^="#"] {color:#ffb479}
+.intro,.steps p {color:#d6c8b9;font-size:18px;line-height:1.6;max-width:420px}
+.actions,.controls {display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.actions {margin-top:32px}
+.demo {background:radial-gradient(ellipse at 50% 46%,#47322c,transparent 68%);margin:0}
+.demo canvas {width:100%;aspect-ratio:1.16;mask-image:linear-gradient(black 87%,transparent)}
+.demo figcaption {padding:16px 5%;background:#231e1a;border:1px solid #48372c;border-radius:18px}
+.controls {justify-content:space-between;font-size:10px;gap:8px}
+.controls button {letter-spacing:normal;font-size:12px;padding:6px;cursor:pointer}
+.demo p {font-size:15px;line-height:1.45;margin-top:10px;color:#c4b4a5;transition:color .4s}
+.demo p[data-active=true] {color:#fff6e7}
+.daily {margin-top:80px;padding-top:64px;border-top:1px solid #493930;scroll-margin:60px}
+.daily h2 {font-size:clamp(36px,4vw,58px);line-height:1.1}
+.steps {display:grid;grid-template-columns:repeat(3,1fr);gap:38px;margin:40px 0}
+.steps h3 {font-size:28px;margin:10px 0}
+.steps p {font-size:16px}
+@media(max-width:850px){
+  .grid,.steps {grid-template-columns:1fr;gap:28px}
+  .demo {width:100%;max-width:540px;margin:auto}
+  .hero h1 {font-size:clamp(42px,10vw,66px)}
+  .hero {padding-top:96px}
+  .actions {gap:16px;font-size:14px}
+}

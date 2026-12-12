@@ -1,99 +1,114 @@
 'use client'
 
-import Image from 'next/image'
-import { motion, useReducedMotion } from 'framer-motion'
-import { INK, CREAM, MUTE, ACCENT } from './theme'
+import { useEffect, useRef, useState } from 'react'
+import AppStoreButton from '@/components/AppStoreButton'
+import styles from './Hero.module.css'
+
+const insight = 'You mentioned better focus after all three morning walks this week. Want to try again tomorrow?'
+
+const steps = [
+  ['Start with one prompt', 'What gave you energy today? Say it out loud or type a few lines. Keep voice notes, photos and handwriting together in one journal.'],
+  ['Talk it through', 'Use private, uncensored voice and text chat to ask what keeps coming up. Argo can connect today’s entry to something you wrote weeks ago.'],
+  ['Come back tomorrow', 'Build a daily streak. Turn a reflection you choose into a card to share on social media. Keep the rest of the entry to yourself.'],
+]
 
 export default function Hero() {
-  const reduce = useReducedMotion()
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [paused, setPaused] = useState(true)
+  const [ready, setReady] = useState(false)
+  const [reply, setReply] = useState(false)
+  const [speech, setSpeech] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null)
+  function listen() {
+    if (utterance.current) {
+      window.speechSynthesis.cancel()
+      utterance.current = null
+      setSpeaking(false)
+      return
+    }
+    const voice = new SpeechSynthesisUtterance(insight)
+    voice.lang = 'en-US'
+    voice.onend = voice.onerror = () => {
+      if (voice !== utterance.current) return
+      utterance.current = null
+      setSpeaking(false)
+    }
+    utterance.current = voice
+    setSpeaking(true)
+    window.speechSynthesis.speak(voice)
+  }
+
+  const play = useRef<((active: boolean) => void) | undefined>(undefined)
+
+  useEffect(() => {
+    setSpeech('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window)
+    const element = canvas.current!
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const preference = () => setPaused(motion.matches)
+    preference()
+    motion.addEventListener('change', preference)
+    let disposed = false
+    let cleanup: (() => void) | undefined
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      import('./journalScene').then(({ createScene }) => {
+        if (disposed) return
+        const scene = createScene(element, setReply)
+        play.current = scene.play
+        cleanup = scene.dispose
+        setReady(true)
+      }).catch(() => setReady(false))
+    })
+    observer.observe(element.parentElement!)
+    return () => {
+      disposed = true
+      if (utterance.current) window.speechSynthesis.cancel()
+      observer.disconnect()
+      motion.removeEventListener('change', preference)
+      cleanup?.()
+    }
+  }, [])
+
+  useEffect(() => { if (ready) play.current?.(!paused) }, [ready, paused])
 
   return (
-    <section
-      style={{
-        position: 'relative',
-        minHeight: '100vh',
-        background: INK,
-        color: CREAM,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        textAlign: 'center',
-        padding: '96px 24px',
-      }}
-    >
-      {/* A single soft light source picking the emblem out of the dark,
-       * before any headline settles in. Mirrors the Apple hero's spotlight
-       * reveal (research doc, section 2.1). */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          top: '8%',
-          left: '50%',
-          width: 520,
-          height: 520,
-          transform: 'translateX(-50%)',
-          background: 'radial-gradient(circle, rgba(229,160,99,0.35) 0%, rgba(229,160,99,0.08) 45%, rgba(229,160,99,0) 72%)',
-          filter: 'blur(4px)',
-          pointerEvents: 'none',
-        }}
-      />
-
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut' }}
-        style={{ position: 'relative', width: 96, height: 120 }}
-      >
-        <Image src="/argo-emblem-alpha.png" alt="Argo" fill sizes="96px" style={{ objectFit: 'contain' }} priority />
-      </motion.div>
-
-      <motion.h1
-        className="serif"
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.25 }}
-        style={{
-          marginTop: 32,
-          fontSize: 'clamp(38px, 6vw, 76px)',
-          lineHeight: 1.04,
-          fontWeight: 600,
-          letterSpacing: '-0.03em',
-          textWrap: 'balance',
-        }}
-      >
-        The AI that knows you,<br />without owning you.
-      </motion.h1>
-
-      <motion.p
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.45 }}
-        style={{ marginTop: 22, fontSize: 19, lineHeight: 1.65, color: MUTE, maxWidth: 560 }}
-      >
-        Argo is a private AI journal. It reads every entry you've written, finds patterns
-        you'd never see, and asks the question you weren't asking yourself. It never sells
-        your data. It never trains on your words. The key never leaves your device.
-      </motion.p>
-
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: 'easeOut', delay: 0.65 }}
-        style={{ marginTop: 34 }}
-      >
-        <a
-          href="#journaling"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: ACCENT, fontSize: 16, fontWeight: 600 }}
-        >
-          See how it works
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 5v14M5 12l7 7 7-7" />
-          </svg>
-        </a>
-      </motion.div>
+    <section className={styles.hero}>
+      <div className={styles.grid}>
+        <div>
+          <p className={styles.label}>Argo Journal</p>
+          <h1 className="serif">all your scattered notes, one private place, <em>just by talking</em></h1>
+          <p className={styles.intro}>Tell Argo about your day. Ask a question and hear what your journal reveals over time.</p>
+          <div className={styles.actions}>
+            <AppStoreButton />
+            <a href="#daily">See the daily habit ↓</a>
+          </div>
+        </div>
+        <figure className={styles.demo}>
+          <canvas ref={canvas} hidden={!ready} aria-label="A person speaks into a phone. A floating map links three journal entries and sends a pattern back." />
+          <figcaption>
+            <div className={styles.controls}>
+              <span>Illustrated example</span>
+              {speech && <button onClick={listen}>{speaking ? 'Stop audio' : 'Hear Argo'}</button>}
+              {ready && <button onClick={() => setPaused(!paused)}>{paused ? 'Play' : 'Pause'} animation</button>}
+            </div>
+            <p data-active={!reply && !speaking}>You　“I walked before work. I could finally focus.”</p>
+            <p data-active={reply || paused || speaking}>Argo　“{insight}”</p>
+          </figcaption>
+        </figure>
+      </div>
+      <div id="daily" className={styles.daily}>
+        <h2 className="serif">A few minutes every day</h2>
+        <div className={styles.steps}>
+          {steps.map(([title, text], index) => <div key={title}>
+            <span className={styles.label}>0{index + 1}</span>
+            <h3 className="serif">{title}</h3>
+            <p>{text}</p>
+          </div>)}
+        </div>
+        <a href="#voice-and-life-story">Coming to iPhone · Explore the Life Story Interview ↓</a>
+      </div>
     </section>
   )
 }
