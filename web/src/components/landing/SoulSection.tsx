@@ -1,9 +1,10 @@
 'use client'
 
 import { useRef } from 'react'
+import { useLandingReducedMotion } from './useLandingMotion'
 import Image from 'next/image'
 import dynamic from 'next/dynamic'
-import { motion, useScroll, useTransform, useReducedMotion } from 'framer-motion'
+import { motion, useScroll, useTransform } from 'framer-motion'
 import { generateSoulDemoPoints } from '@/lib/landing/soulDemoPoints'
 import { INK, CREAM, MUTE, ACCENT } from './theme'
 
@@ -13,7 +14,7 @@ const DEMO_POINTS = generateSoulDemoPoints(48)
 
 export default function SoulSection() {
   const ref = useRef<HTMLDivElement>(null)
-  const reduce = useReducedMotion()
+  const reduce = useLandingReducedMotion()
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
 
   const opacity = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0.3, 1, 1, 0.5])

@@ -30,6 +30,7 @@ const PRIMARY_LINKS: LinkItem[] = [
 // resolve against ids on the journal landing page's PrivacySection,
 // InsightsCarousel, and SoulSection respectively.
 const MORE_LINKS: LinkItem[] = [
+  { label: 'Agentic Second Brain', href: '/agentic-second-brain' },
   { label: 'Docs', href: 'https://kon-rad.github.io/argo/', external: true },
   { label: 'Journal source', href: 'https://github.com/kon-rad/luminalog-oss', external: true },
   { label: 'Vitalik Scholar', href: '/vitalik-scholar' },
