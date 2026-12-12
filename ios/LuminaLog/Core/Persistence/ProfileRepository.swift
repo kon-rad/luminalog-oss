@@ -11,9 +11,6 @@ protocol ProfileRepository: AnyObject {
     /// creation and must be re-created on auth changes.
     func profile() -> AsyncStream<UserProfile?>
 
-    /// Account-scoped offline snapshot for on-device inference.
-    func cachedProfile(accountID: String) async throws -> UserProfile?
-
     /// Persist profile edits (displayName, biography, photo, dailyPrompt, ...).
     func update(_ profile: UserProfile) async throws
 
@@ -62,8 +59,6 @@ protocol ProfileRepository: AnyObject {
 }
 
 extension ProfileRepository {
-    func cachedProfile(accountID: String) async throws -> UserProfile? { nil }
-
     /// Default no-op so preview/test doubles don't have to implement the consent write.
     func recordSoulConsent(_ granted: Bool) async throws {}
 }

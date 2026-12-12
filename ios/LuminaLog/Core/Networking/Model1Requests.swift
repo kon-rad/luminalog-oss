@@ -72,11 +72,6 @@ enum Model1Requests {
         var memoryContext: String? = nil
         var recentThreads: String? = nil
         var opening: Bool? = nil
-        /// Persona turns only. All nil for a normal chat, so the encoded JSON has none of these keys.
-        var personaId: String? = nil
-        var shareMemories: Bool? = nil
-        var shareJournal: Bool? = nil
-        var shareBiography: Bool? = nil
 
         struct Turn: Encodable {
             let role: String
@@ -451,7 +446,6 @@ enum Model1Requests {
         recentUserTurnOnly: Bool = false
     ) -> [JournalEntry] {
         chats.compactMap { chat, messages in
-            guard chat.localModelID == nil else { return nil }
             if let excludingChatId, chat.id == excludingChatId { return nil }
             let userTurns = messages.filter {
                 $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

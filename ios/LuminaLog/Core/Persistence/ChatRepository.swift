@@ -2,7 +2,7 @@ import Foundation
 
 /// Read/write access to chats (`chats/{chatId}` + `messages` subcollection).
 @MainActor
-protocol ChatRepository: LocalChatStoring {
+protocol ChatRepository {
 
     /// Live-updating list of the user's chats, most recent activity first.
     ///
@@ -27,14 +27,6 @@ protocol ChatRepository: LocalChatStoring {
 
     /// Rename a chat (e.g. titling a new chat after its first user message).
     func updateChatTitle(id: String, title: String) async throws
-
-    /// Live persona conversations (`personaChats_dev`), most recent first. Never part of `chats()`.
-    /// Repositories without persona storage finish immediately.
-    func personaChats() -> AsyncStream<[Chat]>
-    func fetchPersonaChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
-
-    /// Create a conversation with a persona in the separate persona collection.
-    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat
 
     /// Delete a chat and its messages.
     func deleteChat(id: String) async throws
@@ -73,13 +65,6 @@ enum ConversationHistoryError: LocalizedError {
 }
 
 extension ChatRepository {
-    func personaChats() -> AsyncStream<[Chat]> { AsyncStream { $0.finish() } }
-    func fetchPersonaChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) { ([], false) }
-
-    func createPersonaChat(kind: ChatKind, title: String, persona: ChatPersona) async throws -> Chat {
-        throw LocalConversationError.unavailable
-    }
-
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {}
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
@@ -87,10 +72,9 @@ extension ChatRepository {
         guard complete, let current = all.first(where: { $0.id == chatId }) else {
             throw ConversationHistoryError.incomplete
         }
-        guard current.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
         guard let interviewId else { return try await fetchMessages(chatId: chatId) }
         guard current.interviewId == interviewId else { throw ConversationHistoryError.incomplete }
-        let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId && $0.localModelID == nil }
+        let sessions = all.filter { $0.userId == current.userId && $0.interviewId == interviewId }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         var result: [ChatMessage] = []
         for session in sessions { result += try await fetchMessages(chatId: session.id) }

@@ -85,61 +85,6 @@ final class VoiceCallMappingTests: XCTestCase {
         XCTAssertEqual(chat.rawTranscript, "AI: hi\nUser: hello")
     }
 
-    func testModelDetailsKeepPinnedLocalModelAndUnknownIDs() {
-        let local = Chat(userId: "test", kind: .voice, localModelID: "qwen3-0.6b-4bit")
-        let details = ConversationModelDetails(chat: local)
-        XCTAssertEqual(details.textModel, "Qwen3 0.6B · qwen3-0.6b-4bit")
-        XCTAssertEqual(details.speechToText, "Not recorded")
-        XCTAssertEqual(details.textToSpeech, "Not recorded")
-        let retired = Chat(userId: "test", localModelID: "retired-pinned-model")
-        XCTAssertEqual(ConversationModelDetails(chat: retired).textModel, "retired-pinned-model")
-    }
-
-    func testModelDetailsDoNotInferHistoricalProviderOrVoiceFromCurrentPreferences() {
-        let chat = Chat(userId: "test", kind: .voice)
-        let details = ConversationModelDetails(chat: chat, effectiveVoice: .bella)
-        XCTAssertEqual(details.textModel, "Provider · model not recorded")
-        XCTAssertEqual(details.speechToText, "Not recorded")
-        XCTAssertEqual(details.textToSpeech, "Not recorded")
-    }
-
-    func testLiveModelDetailsShowEffectiveSpeechEngineAndVoice() {
-        let chat = Chat(userId: "test", kind: .voice, localModelID: "qwen3-0.6b-4bit")
-        let neural = ConversationModelDetails(chat: chat, liveSpeech: true, effectiveVoice: .heart)
-        XCTAssertEqual(neural.speechToText, "Parakeet TDT 0.6B v3 · on device")
-        XCTAssertEqual(neural.textToSpeech, "Kokoro-82M · Heart (af_heart)")
-        let fallback = ConversationModelDetails(chat: chat, liveSpeech: true, effectiveVoice: .device)
-        XCTAssertEqual(fallback.textToSpeech, "Apple system speech · Device voice")
-        let preparing = ConversationModelDetails(chat: chat, liveSpeech: true)
-        XCTAssertEqual(preparing.textToSpeech, "Waiting for the first spoken reply")
-    }
-
-    func testTextModelDetailsDoNotClaimSpeechEnginesAndLoadingDoesNotClaimModels() {
-        let text = ConversationModelDetails(chat: Chat(userId: "test"), liveSpeech: true, effectiveVoice: .heart)
-        XCTAssertEqual(text.speechToText, "Not used for text replies")
-        XCTAssertEqual(text.textToSpeech, "Not used for text replies")
-        let loading = ConversationModelDetails(chat: nil, liveSpeech: true, effectiveVoice: .heart)
-        XCTAssertEqual(loading.textModel, "Not available yet")
-        XCTAssertEqual(loading.speechToText, "Not available yet")
-        XCTAssertEqual(loading.textToSpeech, "Not available yet")
-    }
-
-
-    func testSavedLocalCallDetailsUseRecordedEnginesAndMixedPlaybackVoices() {
-        let chat = Chat(userId: "test", kind: .voice, localModelID: "qwen3-0.6b-4bit")
-        let messages = [
-            ChatMessage(role: .user, text: "Synthetic question", modelUsage: .init(speechToTextModelID: "parakeet-tdt-0.6b-v3")),
-            ChatMessage(role: .assistant, text: "Synthetic reply", modelUsage: .init(textModelID: "qwen3-0.6b-4bit", textToSpeechVoiceIDs: ["kokoro-82m:af_heart", "apple-system:device"])),
-        ]
-        let details = ConversationModelDetails(chat: chat, messages: messages, effectiveVoice: .bella)
-        XCTAssertEqual(details.textModel, "Qwen3 0.6B · qwen3-0.6b-4bit")
-        XCTAssertEqual(details.speechToText, "Parakeet TDT 0.6B v3 · on device")
-        XCTAssertTrue(details.textToSpeech.contains("Heart (af_heart)"))
-        XCTAssertTrue(details.textToSpeech.contains("Apple system speech"))
-        XCTAssertFalse(details.textToSpeech.contains("Bella"))
-        XCTAssertTrue(details.explanation.contains("saved messages"))
-    }
-
     func testLocalVoiceUsageIsEncryptedAndSurvivesMappingAndRecoveryCoding() throws {
         let cipher = cipher()
         let usage = ConversationModelUsage(textModelID: "qwen3-0.6b-4bit", speechToTextModelID: "parakeet-tdt-0.6b-v3", textToSpeechVoiceIDs: ["kokoro-82m:af_heart", "apple-system:device"])
@@ -171,42 +116,5 @@ final class VoiceCallMappingTests: XCTestCase {
         }
     }
 
-
-    func testMixedRecordedAndLegacyMessagesLeaveMissingEnginesUnknown() {
-        let chat = Chat(userId: "test", kind: .voice, localModelID: "qwen3-0.6b-4bit")
-        let messages = [
-            ChatMessage(role: .user, text: "Older unrecorded turn"),
-            ChatMessage(role: .assistant, text: "Known playback", modelUsage: .init(textToSpeechVoiceIDs: ["kokoro-82m:af_heart"])),
-        ]
-        let details = ConversationModelDetails(chat: chat, messages: messages, effectiveVoice: .device)
-        XCTAssertEqual(details.speechToText, "Not recorded")
-        XCTAssertEqual(details.textToSpeech, "Kokoro-82M · Heart (af_heart)")
-        XCTAssertTrue(details.explanation.contains("Messages without recorded usage remain unknown"))
-        XCTAssertFalse(details.textToSpeech.contains("Apple"))
-        let live = ConversationModelDetails(chat: chat, liveSpeech: true, effectiveVoice: .heart)
-        XCTAssertTrue(live.explanation.contains("save actual reply and speech usage"))
-    }
-
-    func testHostedReplyDetailsShowTheModelReportedForEachTurn() {
-        let details = PromptDetails(systemPrompt: "prompt", messages: [], context: [], textModelID: "selected-venice-model")
-        let message = ChatMessage(role: .assistant, text: "Synthetic answer", promptDetails: details)
-        for kind in [ChatKind.text, .voice] {
-            let chat = Chat(userId: "test", kind: kind)
-            XCTAssertEqual(ConversationModelDetails(chat: chat, messages: [message]).textModel, "selected-venice-model")
-        }
-    }
-
-    func testSavedHostedCallShowsRecordedSpeechWithoutInventingProviderModel() {
-        let chat = Chat(userId: "test", kind: .voice)
-        let messages = [
-            ChatMessage(role: .user, text: "Synthetic question", modelUsage: .init(speechToTextModelID: "parakeet-tdt-0.6b-v3")),
-            ChatMessage(role: .assistant, text: "Synthetic answer", modelUsage: .init(textToSpeechVoiceIDs: ["apple-system:device"])),
-        ]
-        let details = ConversationModelDetails(chat: chat, messages: messages, effectiveVoice: .heart)
-        XCTAssertEqual(details.textModel, "Provider · model not recorded")
-        XCTAssertEqual(details.speechToText, "Parakeet TDT 0.6B v3 · on device")
-        XCTAssertEqual(details.textToSpeech, "Apple system speech · Device voice")
-        XCTAssertFalse(details.textToSpeech.contains("Heart"))
-    }
 
 }

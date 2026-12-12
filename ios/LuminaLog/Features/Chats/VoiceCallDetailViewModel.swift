@@ -47,8 +47,6 @@ final class VoiceCallDetailViewModel: ObservableObject {
             chat = chats.first { $0.id == chatId }
             break
         }
-        // A persona call lives outside `chats()`; resolve it by id.
-        if chat == nil { chat = try? await repository.cachedChat(id: chatId) }
         await loadRecording()
         // If a local call just ended, its combined audio may still be finishing
         // upload in the background. Keep watching until recordingPath arrives.

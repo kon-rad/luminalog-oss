@@ -46,7 +46,7 @@ final class ProxyAIService: AIService {
     var aiConsentGuard: (@MainActor () -> Bool)?
     /// A nil query selects important opening memories. Follow-ups use the same
     /// query as journal retrieval to include active memories about this topic.
-    var personaMemoryContextProvider: (@MainActor (String, String, String?) async throws -> String?)?
+
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
@@ -413,9 +413,10 @@ final class ProxyAIService: AIService {
                     // this path; `ChatViewModel` persists + re-encrypts both sides
                     // client-side because `persistsChatReplies` is false when the
                     // flag is on. Flag flips ON at the 1d cutover.
-                    guard let chats else { throw LocalConversationError.unavailable }
-                    let chat = try await chats.cachedChat(id: chatId)
-                    guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
+                    guard let chats else { throw AIServiceError.unavailable }
+                    guard let chat = try await chats.fetchAllChatsWithSource().chats.first(where: { $0.id == chatId }) else {
+                        throw AIServiceError.unavailable
+                    }
                     try validateSession?()
                     try self.checkAccount(for: chat)
                     let body: any Encodable
@@ -423,9 +424,6 @@ final class ProxyAIService: AIService {
                         body = try await self.buildModel1ChatBody(
                             chat: chat, message: message, messageId: messageId, chats: chats
                         )
-                    } else if chat.persona != nil {
-                        // Persona turns need the zero-knowledge body: the share flags ride on it.
-                        throw AIServiceError.unavailable
                     } else if let message {
                         body = ChatBody(chatId: chatId, message: message)
                     } else {
@@ -788,11 +786,7 @@ final class ProxyAIService: AIService {
             journalContext: context.ragContext, focalEntry: context.focalEntry,
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
-            opening: message == nil ? true : nil,
-            personaId: chat.persona?.personaId,
-            shareMemories: chat.persona.map { $0.shareMemories || ($0.sharePersonaMemories ?? false) },
-            shareJournal: chat.persona?.shareJournal,
-            shareBiography: chat.persona?.shareBiography
+            opening: message == nil ? true : nil
         )
     }
 
@@ -805,7 +799,7 @@ final class ProxyAIService: AIService {
 
     private func checkConsent() throws {
         if let aiConsentGuard, !aiConsentGuard() {
-            throw LocalConversationError.hostedUnavailable
+            throw AIServiceError.unavailable
         }
     }
 
@@ -814,7 +808,7 @@ final class ProxyAIService: AIService {
         guard (try? validate()) != nil else { return [] }
         let allChats = (try? await chats.fetchAllChatsWithSource().chats) ?? []
         let recent = allChats.lazy.filter {
-            $0.userId == current.userId && $0.id != current.id && $0.localModelID == nil
+            $0.userId == current.userId && $0.id != current.id
         }.prefix(25)
         var pairs: [(Chat, [ChatMessage])] = []
         for chat in recent {
@@ -837,19 +831,12 @@ final class ProxyAIService: AIService {
             try self.checkConsent()
         }
         try validate()
-        guard chat.localModelID == nil else { throw LocalConversationError.hostedUnavailable }
-        guard let chats else { throw LocalConversationError.unavailable }
-        let stored = try await chats.cachedChat(id: chat.id)
-        guard stored.localModelID == nil, stored.userId == chat.userId else {
-            throw LocalConversationError.hostedUnavailable
-        }
+        guard let chats else { throw AIServiceError.unavailable }
+        let stored = chat
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
-        // Persona conversations gather only what the user shared. A flag that is off means the
-        // data is never read, not read and dropped later. Normal chats have no persona: all true.
-        let shareMemories = stored.persona?.shareMemories ?? true
-        let shareJournal = stored.persona?.shareJournal ?? true
-        let shareBiography = stored.persona?.shareBiography ?? true
-        let profileValue = shareBiography ? await firstEmission(profiles.profile()).flatMap { $0 } : nil
+        let shareMemories = true
+        let shareJournal = true
+        let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
         try validate()
         let profile = profileValue?.id == chat.userId ? profileValue : nil
         let name = profile?.displayName ?? ""
@@ -904,17 +891,7 @@ final class ProxyAIService: AIService {
         // A slow or empty semantic index still leaves the relevant on-device passage.
         let rag = semantic ?? Model1Requests.conversationKeywordContext(from: corpus, query: query, now: timestamp)
         var memoryContext = await memory
-        if let persona = stored.persona, persona.sharePersonaMemories == true, let personaMemoryContextProvider {
-            try validate()
-            let personaContext = try await personaMemoryContextProvider(stored.userId, persona.personaId, followUpQuery)
-            try validate()
-            memoryContext = [memoryContext, personaContext].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-        }
-        let verified = try await chats.cachedChat(id: chat.id)
         try validate()
-        guard verified.userId == stored.userId, verified.localModelID == nil else {
-            throw LocalConversationError.hostedUnavailable
-        }
         return VoiceCallContext(
             name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],

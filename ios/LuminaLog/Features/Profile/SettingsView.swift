@@ -8,20 +8,13 @@ import UIKit
 /// pushing `UserFactsRoute`) sit on the same navigation path instead of having
 /// the boolean destination stacked back on top of the detail screen.
 enum SettingsRoute: Hashable {
-    case personas
     case profile
     case leaderboard
     case inbox
     case userFacts
-    case knowledgeGraph
-    case graphJournalSource(String)
-    case graphVoiceSource(String)
-    case graphTextSource(id: String, title: String)
     case lifeStory
     case recordings
     case speechSettings
-    case localModels
-    case aiModels
     case messageHistory
     case appearance
 }
@@ -48,9 +41,6 @@ struct SettingsView: View {
     private let onResumeDraft: (String) -> Void
     /// Opens the Create flow from child screens (such as source entries in Memory).
     private let onPrompt: (CreateEntryRequest) -> Void
-    /// Opens the Personas screen. Presented as a full-screen cover by `RootView`,
-    /// same as the Create flow, since the persona chat/call flow lives there.
-    private let onOpenPersonas: (PersonaContext, ChatKind) -> Void
 
     @State private var navigationPath: NavigationPath
     @State private var showPaywall = false
@@ -130,7 +120,6 @@ struct SettingsView: View {
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
         onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
-        onOpenPersonas: @escaping (PersonaContext, ChatKind) -> Void = { _, _ in },
         initialRoute: SettingsRoute? = nil
     ) {
         self.init(
@@ -153,7 +142,6 @@ struct SettingsView: View {
             encouragements: encouragements,
             onResumeDraft: onResumeDraft,
             onPrompt: onPrompt,
-            onOpenPersonas: onOpenPersonas,
             initialRoute: initialRoute
         )
     }
@@ -171,7 +159,6 @@ struct SettingsView: View {
         encouragements: EncouragementCoordinator? = nil,
         onResumeDraft: @escaping (String) -> Void = { _ in },
         onPrompt: @escaping (CreateEntryRequest) -> Void = { _ in },
-        onOpenPersonas: @escaping (PersonaContext, ChatKind) -> Void = { _, _ in },
         initialRoute: SettingsRoute? = nil
     ) {
         _viewModel = StateObject(wrappedValue: viewModel)
@@ -191,7 +178,6 @@ struct SettingsView: View {
         self.encouragements = encouragements
         self.onResumeDraft = onResumeDraft
         self.onPrompt = onPrompt
-        self.onOpenPersonas = onOpenPersonas
     }
 
     var body: some View {
@@ -200,12 +186,8 @@ struct SettingsView: View {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
                     AnyView(leaderboardRow)
-                    AnyView(personasRow)
                     if DevFlags.userFacts {
                         AnyView(userFactsRow)
-                    }
-                    if services.knowledgeGraphRepository != nil, knowledgeGraphScope() != nil {
-                        AnyView(knowledgeGraphRow)
                     }
                     if DevFlags.lifeInterview {
                         AnyView(lifeStoryRow)
@@ -345,8 +327,6 @@ struct SettingsView: View {
     @ViewBuilder
     private func settingsDestination(for route: SettingsRoute) -> some View {
         switch route {
-        case .personas:
-            PersonasListView(service: services.personaService, onChat: { onOpenPersonas($0, .text) }, onCall: { onOpenPersonas($0, .voice) })
         case .profile:
             ProfileDetailView(viewModel: viewModel)
         case .leaderboard:
@@ -360,32 +340,6 @@ struct SettingsView: View {
             )
         case .userFacts:
             UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
-        case .knowledgeGraph:
-            if let repository = services.knowledgeGraphRepository, knowledgeGraphScope() != nil {
-                KnowledgeGraphView(repository: repository, auth: services.auth, keys: services.keys,
-                                   currentScope: { knowledgeGraphScope() },
-                                   onOpenSource: { evidence in
-                    guard knowledgeGraphScope() != nil, !evidence.sourceID.isEmpty else { return }
-                    switch evidence.sourceKind {
-                    case .journal: navigationPath.append(SettingsRoute.graphJournalSource(evidence.sourceID))
-                    case .voiceCall, .lifeStory: navigationPath.append(SettingsRoute.graphVoiceSource(evidence.sourceID))
-                    case .textChat:
-                        navigationPath.append(SettingsRoute.graphTextSource(id: evidence.sourceID, title: evidence.title))
-                    }
-                })
-            } else {
-                ContentUnavailableView("Graph locked", systemImage: "lock",
-                                       description: Text("Unlock your journal to view your graph."))
-            }
-        case .graphJournalSource(let id):
-            JournalDetailView(entryId: id, journals: services.journals, profiles: services.profiles,
-                              ai: services.ai, media: services.media, onPrompt: onPrompt, initialTab: .main)
-        case .graphVoiceSource(let id):
-            VoiceCallDetailView(chatId: id, repository: services.chats, media: services.media,
-                                importer: services.voiceRecordingImporter)
-        case .graphTextSource(let id, let title):
-            ChatView(chatId: id, kind: .text, title: title, journalTitle: nil,
-                     chats: services.chats, ai: services.ai, speech: services.speech)
         case .lifeStory:
             LifeStoryView(services: services)
         case .recordings:
@@ -405,14 +359,6 @@ struct SettingsView: View {
             )
         case .speechSettings:
             ArgoSpeechSettingsView(auth: services.auth)
-        case .localModels:
-            if DevFlags.aiSettings {
-                AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels, initialPanel: .local)
-            }
-        case .aiModels:
-            if DevFlags.aiSettings {
-                AIModelSettingsView(auth: services.auth, api: services.api, manager: services.localModels)
-            }
         case .messageHistory:
             DailyMessagesHistoryView(repository: services.encouragements)
         case .appearance:
@@ -500,45 +446,6 @@ struct SettingsView: View {
         .accessibilityHint("Opens the streaks and words leaderboard")
     }
 
-    // MARK: - Personas row
-
-    private var personasRow: some View {
-        Button { navigationPath.append(SettingsRoute.personas) } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                            .fill(Color.accentWarm.opacity(0.12))
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Personas")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Chat or call an AI persona")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(.horizontal, Spacing.cardPaddingH)
-            .padding(.vertical, Spacing.cardPaddingV)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Personas")
-        .accessibilityHint("Opens the AI personas list")
-    }
-
     // MARK: - Life Story Interview row
 
     private var lifeStoryRow: some View {
@@ -576,43 +483,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Life story")
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
-    }
-
-    private func knowledgeGraphScope() -> KnowledgeGraphScope? {
-        guard UIApplication.shared.isProtectedDataAvailable,
-              let accountID = services.auth.currentUserId,
-              services.keys.ownerID == accountID, services.keys.currentCipher != nil else { return nil }
-        return KnowledgeGraphScope(accountID: accountID, keyGeneration: services.keys.generation)
-    }
-
-    private var knowledgeGraphRow: some View {
-        Button { navigationPath.append(SettingsRoute.knowledgeGraph) } label: {
-            HStack(spacing: Spacing.m) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                        .fill(Color.accentWarm.opacity(0.12)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Global Knowledge Graph").font(.uiBody).foregroundStyle(Color.textPrimary)
-                    Text("Explore connections in your journal").font(.captionText).foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(.horizontal, Spacing.cardPaddingH)
-            .padding(.vertical, Spacing.cardPaddingV)
-            .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                .fill(Color.cardBackground))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("settings.globalKnowledgeGraph")
-        .accessibilityLabel("Global Knowledge Graph")
-        .accessibilityHint("Explore connections in your journal")
     }
 
     // MARK: - Memory row
@@ -1080,10 +950,6 @@ struct SettingsView: View {
                 rowDivider
                 speechSettingsRow
                 rowDivider
-                if DevFlags.aiSettings {
-                    aiModelsRow
-                    rowDivider
-                }
                 subscriptionRow
                 rowDivider
                 if DevFlags.aiSettings {
@@ -1091,6 +957,8 @@ struct SettingsView: View {
                     rowDivider
                 }
                 callVoiceRow
+                rowDivider
+                PrepareCallsRow()
                 rowDivider
                 // Voice Credits are paused. Keep the row and purchase sheet
                 // below for a deliberate future re-enable.
@@ -1572,27 +1440,6 @@ struct SettingsView: View {
         .accessibilityLabel("Recordings, audio and video not yet in the cloud")
     }
 
-    private var aiModelsRow: some View {
-        Button { navigationPath.append(SettingsRoute.aiModels) } label: {
-            HStack(spacing: Spacing.m) {
-                settingsIcon("cpu", tint: .accentWarm)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("AI settings").font(.uiBody).foregroundStyle(Color.textPrimary)
-                    Text("Local models and Argo Managed")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.textSecondary.opacity(0.6))
-            }
-            .padding(Spacing.m)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("settings.aiModels")
-    }
-
     private var speechSettingsRow: some View {
         Button { navigationPath.append(SettingsRoute.speechSettings) } label: {
             HStack(spacing: Spacing.m) {
@@ -1969,4 +1816,54 @@ private struct DeveloperToolsPresentation: ViewModifier {
     )
     .environmentObject(AppServices.mocks())
     .preferredColorScheme(.dark)
+}
+
+struct PrepareCallsRow: View {
+    @ObservedObject private var preparation = CallPreparation.shared
+    @ObservedObject private var preference = CallVoicePreference.shared
+    @State private var confirm = false
+
+    private var detail: String {
+        switch preparation.state {
+        case .idle: return "Load speech and \(preference.selected.title) before calling"
+        case .loading(let stage): return stage
+        case .ready(let voice): return "Ready in memory · \(voice.title)"
+        case .failed: return "Couldn’t prepare speech. Check your connection and tap to retry."
+        }
+    }
+
+    private var loading: Bool {
+        if case .loading = preparation.state { return true }
+        return false
+    }
+
+    var body: some View {
+        Button { confirm = true } label: {
+            HStack(spacing: Spacing.m) {
+                Image(systemName: "arrow.down.circle")
+                    .foregroundStyle(Color.tintVoice)
+                    .frame(width: 30, height: 30)
+                    .background(Color.tintVoice.opacity(0.12), in: RoundedRectangle(cornerRadius: CornerRadius.small))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Prepare for calls").font(.uiBody).foregroundStyle(Color.textPrimary)
+                    Text(detail).font(.captionText).foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                if loading { ProgressView() }
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .onChange(of: preference.selected) { _, _ in preparation.invalidate() }
+        .alert("Prepare for calls?", isPresented: $confirm) {
+            Button("Prepare") {
+                Task { await preparation.prepare(preference.selected) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Missing speech files can be large. Wi-Fi is recommended. This won’t start a call or use your microphone.")
+        }
+    }
 }

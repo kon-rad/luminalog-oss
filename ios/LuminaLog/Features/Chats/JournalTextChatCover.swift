@@ -21,7 +21,6 @@ struct JournalTextChatCover: View {
     let speech: SpeechTranscriber
 
     @State private var chat: Chat?
-    @State private var showingModels = false
     @State private var failure: String?
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -54,16 +53,12 @@ struct JournalTextChatCover: View {
                 Text(failure)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
-                if DevFlags.aiSettings, case .local = services.localModels.selection {
-                    Button("Manage local models") { showingModels = true }
-                }
                 Button("Retry") { self.failure = nil }
                 Button("Dismiss") { dismiss() }
                     .foregroundStyle(Color.accentWarm)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appBackground.ignoresSafeArea())
-            .sheet(isPresented: $showingModels) { LocalModelsSheet(manager: services.localModels) }
         } else {
             ProgressView()
                 .tint(Color.accentWarm)
@@ -71,7 +66,7 @@ struct JournalTextChatCover: View {
                 .background(Color.appBackground.ignoresSafeArea())
                 .task {
                     do {
-                        chat = try await services.localConversations.createChat(
+                        chat = try await services.chats.createChat(
                             kind: .text,
                             title: "New chat",
                             journalId: request.journalId,
