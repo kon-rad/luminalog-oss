@@ -2,6 +2,7 @@ import AVFoundation
 import FluidAudio
 import Foundation
 import OSLog
+import os
 
 /// Optional provenance for speech engines, stored only with encrypted dialogue.
 protocol VoiceSpeechModelIdentifying: Sendable {
@@ -63,8 +64,13 @@ actor ParakeetSpeechToText: VoiceSpeechToText {
     nonisolated var modelIdentifier: String? { "parakeet-tdt-0.6b-v3" }
     private let manager: AsrManager
 
-    init(progress: ProgressHandler? = nil) async throws {
-        let models = try await AsrModels.downloadAndLoad(version: .v3, progressHandler: progress)
+    init(localDirectory: URL? = nil, progress: ProgressHandler? = nil) async throws {
+        let models: AsrModels
+        if let localDirectory {
+            models = try AsrModels.loadLocal(from: localDirectory, version: .v3)
+        } else {
+            models = try await AsrModels.downloadAndLoad(version: .v3, progressHandler: progress)
+        }
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
         self.manager = manager
@@ -249,6 +255,38 @@ protocol LocalVoiceEngineProviding: Sendable {
     func unload() async
 }
 
+/// FluidAudio callbacks arrive on different queues. Each load has its own
+/// relay so late progress from a discarded load cannot reach a new call.
+final class SpeechLoadProgress: Sendable {
+    typealias Handler = @Sendable (String) -> Void
+    private struct State {
+        var latest = "Preparing speech detection and recognition…"
+        var listeners: [UUID: Handler] = [:]
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func subscribe(_ handler: @escaping Handler) -> UUID {
+        let id = UUID()
+        state.withLock {
+            $0.listeners[id] = handler
+            handler($0.latest)
+        }
+        return id
+    }
+
+    func remove(_ id: UUID) {
+        _ = state.withLock { $0.listeners.removeValue(forKey: id) }
+    }
+
+    func send(_ line: String) {
+        state.withLock {
+            guard line != $0.latest else { return }
+            $0.latest = line
+            for handler in $0.listeners.values { handler(line) }
+        }
+    }
+}
+
 actor LocalVoiceEngines: LocalVoiceEngineProviding {
 
     static let shared = LocalVoiceEngines()
@@ -264,6 +302,30 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     // that is still finishing after the first call was dismissed.
     private var captureLoad: Task<LocalVoiceEngineSet, Error>?
     private var kokoro = KokoroTextToSpeech()
+    private var progress = SpeechLoadProgress()
+    private var cachedRecognition: Task<ParakeetSpeechToText?, Never>?
+
+    /// Start only the expensive recognizer. Silero's normal loader can
+    /// download, so leave it until the call or explicit Settings action.
+    func startCachedRecognition() {
+        guard captureLoad == nil, cachedRecognition == nil else { return }
+        cachedRecognition = Task.detached(priority: .userInitiated) {
+            let directory = AsrModels.defaultCacheDirectory(for: .v3)
+            guard AsrModels.modelsExist(at: directory, version: .v3),
+                  !Task.isCancelled else { return nil }
+            return try? await ParakeetSpeechToText(localDirectory: directory)
+        }
+    }
+
+    private static func recognizeWithCache(
+        _ cached: Task<ParakeetSpeechToText?, Never>?, progress: SpeechLoadProgress
+    ) async throws -> ParakeetSpeechToText {
+        if let ready = await cached?.value { return ready }
+        try Task.checkCancellation()
+        return try await ParakeetSpeechToText(progress: {
+            progress.send(recognitionStatus($0))
+        })
+    }
 
     func prepareVoice(_ choice: CallVoiceChoice) async throws {
         guard choice.isNeural else { return }
@@ -281,17 +343,23 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     }
 
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
+        let relay = progress
+        let id = relay.subscribe(status)
+        defer { relay.remove(id) }
         if let captureLoad {
             return try await captureLoad.value
         }
-        status(Self.loadingSpeech)
         let voice = kokoro
+        let cached = cachedRecognition
+        cachedRecognition = nil
         let task = Task {
             let started = Date()
-            async let classifier = SileroFrameClassifier()
-            async let recognition = ParakeetSpeechToText(progress: { progress in
-                status(Self.recognitionStatus(progress))
+            async let classifier = SileroFrameClassifier(progress: { event in
+                if case let .downloading(_, total) = event.phase, total > 0 {
+                    relay.send("Downloading speech detection…")
+                }
             })
+            async let recognition = Self.recognizeWithCache(cached, progress: relay)
             // Playback prepares Kokoro while waiting for the opening reply.
             // Microphone readiness depends only on detection and recognition.
             let engines = try await LocalVoiceEngineSet(
@@ -302,29 +370,39 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
             )
             let seconds = Date().timeIntervalSince(started)
             Self.logger.log("capture models ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+            try Task.checkCancellation()
+            relay.send("Speech recognition ready")
             return engines
         }
         captureLoad = task
         do {
             return try await task.value
         } catch {
-            if captureLoad == task { captureLoad = nil }
+            if captureLoad == task {
+                captureLoad = nil
+                progress = SpeechLoadProgress()
+            }
             throw error
         }
     }
 
-    private static let loadingSpeech = "Loading on-device speech into memory…"
-
     static func recognitionStatus(_ progress: DownloadProgress) -> String {
-        // FluidAudio reports cached files as a download event with zero files.
-        // Its fractions also cover compilation and restart for each component.
-        if case let .downloading(_, totalFiles) = progress.phase, totalFiles > 0 {
-            return "Downloading speech files for this iPhone…"
+        // Each component resets the fraction. Report actual file counts,
+        // never a fabricated overall percentage.
+        switch progress.phase {
+        case let .downloading(done, total) where total > 0:
+            return "Downloading recognition files (\(done) of \(total))…"
+        case .compiling:
+            return "Compiling speech recognition on this iPhone…"
+        default:
+            return "Loading speech recognition into memory…"
         }
-        return loadingSpeech
     }
 
     func unload() async {
+        cachedRecognition?.cancel()
+        cachedRecognition = nil
+        progress = SpeechLoadProgress()
         captureLoad?.cancel()
         captureLoad = nil
         let oldVoice = kokoro

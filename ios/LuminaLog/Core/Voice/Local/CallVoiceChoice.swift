@@ -51,6 +51,38 @@ final class CallVoicePreference: ObservableObject {
     @Published private(set) var failedChoice: CallVoiceChoice?
     @Published private(set) var fallbackReason: String?
 
+    @Published private(set) var warming: CallVoiceChoice?
+    @Published private(set) var deviceForCall = false
+    private var waitingReply: AsyncStream<Void>.Continuation?
+
+    func beginWarmup(_ choice: CallVoiceChoice) {
+        warming = choice
+    }
+
+    func finishWarmup() {
+        warming = nil
+        waitingReply?.finish()
+        waitingReply = nil
+    }
+
+    func useDeviceForCall() {
+        guard warming != nil else { return }
+        deviceForCall = true
+        finishWarmup()
+    }
+
+    /// Resolve once per reply. Finishing the stream lets a stalled first
+    /// sentence proceed immediately even if Core ML is still initializing.
+    func replyVoice(for choice: CallVoiceChoice) async -> CallVoiceChoice {
+        if warming == choice {
+            let (stream, signal) = AsyncStream<Void>.makeStream()
+            waitingReply?.finish()
+            waitingReply = signal
+            for await _ in stream {}
+        }
+        return deviceForCall ? .device : choice
+    }
+
     private let defaults: UserDefaults
     private let engines: LocalVoiceEngineProviding
 
@@ -75,6 +107,8 @@ final class CallVoicePreference: ObservableObject {
                 return
             }
         }
+        deviceForCall = false
+        if choice != warming { finishWarmup() }
         defaults.set(choice.rawValue, forKey: CallVoiceChoice.storageKey)
         selected = choice
     }
@@ -85,7 +119,61 @@ final class CallVoicePreference: ObservableObject {
     }
 
     func clearCall() {
+        finishWarmup()
+        deviceForCall = false
         effective = nil
         fallbackReason = nil
     }
+}
+
+/// Settings and the call join the same capture load. No audio session,
+/// microphone, chat or journal data is needed here.
+@MainActor
+final class CallPreparation: ObservableObject {
+    static let shared = CallPreparation()
+    enum State: Equatable {
+        case idle, loading(String), ready(CallVoiceChoice), failed
+    }
+    @Published private(set) var state: State = .idle
+    private var run: UUID?
+    private let engines: LocalVoiceEngineProviding
+
+    init(engines: LocalVoiceEngineProviding = LocalVoiceEngines.shared) {
+        self.engines = engines
+    }
+
+    func invalidate() {
+        run = nil
+        state = .idle
+    }
+
+    func prepare(_ choice: CallVoiceChoice) async {
+        guard run == nil else { return }
+        let id = UUID()
+        run = id
+        preparingPlayback = false
+        defer { if run == id { run = nil } }
+        state = .loading("Checking speech files…")
+        do {
+            let capture = try await engines.prepare { [weak self] line in
+                Task { @MainActor in
+                    guard let self, self.run == id, !self.preparingPlayback else { return }
+                    self.state = .loading(line)
+                }
+            }
+            guard run == id else { return }
+            let playback: CallVoiceChoice = capture.neuralVoice == nil ? .device : choice
+            if playback.isNeural {
+                preparingPlayback = true
+                state = .loading("Preparing \(playback.title)…")
+                try await engines.prepareVoice(playback)
+            }
+            guard run == id else { return }
+            state = .ready(playback)
+        } catch {
+            guard run == id else { return }
+            state = .failed
+        }
+    }
+    private var preparingPlayback = false
 }

@@ -198,6 +198,16 @@ struct ScreenshotHost: View {
         case "voice-call":
             VoiceCallView(voice: services.voice, chats: services.chats, credits: services.credits,
                           onViewTranscript: { _ in })
+        case "voice-call-warming":
+            VoiceCallView(previewViewModel: Self.callTranscriptPreview())
+                .onAppear { CallVoicePreference.shared.beginWarmup(.heart) }
+        case "prepare-calls":
+            NavigationStack {
+                ThemedScroll {
+                    ThemedSection(header: "Settings") { PrepareCallsRow() }
+                }
+                .navigationTitle("Menu")
+            }
         case "voice-call-messages":
             VoiceCallView(previewViewModel: Self.callTranscriptPreview())
         case "voice-call-detail":

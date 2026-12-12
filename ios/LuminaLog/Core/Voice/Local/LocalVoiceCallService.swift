@@ -103,6 +103,7 @@ final class LocalVoiceCallService: VoiceCallService {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.conversation == nil else { return }
+                CallPreparation.shared.invalidate()
                 await self.engineProvider.unload()
             }
         }
@@ -135,6 +136,7 @@ final class LocalVoiceCallService: VoiceCallService {
         defer {
             if !connected, generation == callGeneration { resetCallState() }
         }
+        broadcaster.send(.preparing("Checking microphone access…"))
         let allowed = await requestMicPermission()
         try conversation.checkAccount()
         guard callGeneration == generation else { throw CancellationError() }
@@ -144,6 +146,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
         if let interview {
             guard let chats else { throw ConversationHistoryError.incomplete }
+            broadcaster.send(.preparing("Restoring interview history…"))
             let restored = try await chats.conversationHistory(chatId: chatId, interviewId: interview.interviewId)
             try conversation.checkAccount()
             guard generation == callGeneration else { throw CancellationError() }
@@ -178,6 +181,7 @@ final class LocalVoiceCallService: VoiceCallService {
         // The user may have hung up while the models were loading.
         guard callGeneration == generation else { throw CancellationError() }
 
+        broadcaster.send(.preparing("Starting microphone…"))
         let audio = makeAudio()
         let recorder = VoiceCallRecorder(callId: chatId)
         let pipeline = VoiceCapturePipeline(
@@ -228,7 +232,12 @@ final class LocalVoiceCallService: VoiceCallService {
             if thermal != .serious && thermal != .critical {
                 // Recognition is resident now. Warm playback alongside retrieval
                 // and the opening reply; the first sentence joins this same load.
-                voiceWarmup = Task { _ = try? await neural.prepareVoice(choice) }
+                CallVoicePreference.shared.beginWarmup(choice)
+                voiceWarmup = Task {
+                    _ = try? await neural.prepareVoice(choice)
+                    guard !Task.isCancelled else { return }
+                    CallVoicePreference.shared.finishWarmup()
+                }
             }
         }
 
@@ -572,12 +581,17 @@ final class LocalVoiceCallService: VoiceCallService {
     private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings) async {
         guard let audio else { return }
         // A voice change made in the sheet waits for the next reply.
-        let replyVoice = CallVoicePreference.shared.selected
+        let selected = CallVoicePreference.shared.selected
         let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
 
         let synthesis = Task { [weak self] in
+            var replyVoice: CallVoiceChoice?
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
+                if replyVoice == nil {
+                    replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
+                }
+                guard let replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) {
                     clipFeed.yield((sentence, clip.samples, clip.voiceID))
                 }
