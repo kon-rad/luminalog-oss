@@ -84,7 +84,7 @@ final class UserFactsViewModelTests: XCTestCase {
         XCTAssertEqual(vm.progress, .init(read: 1, total: 3))
         try await repo.saveState(UserFactExtractionState(processed: ["e1": 1, "e2": 1, "e3": 1]))
         await vm.load()
-        XCTAssertNil(vm.progress)
+        XCTAssertEqual(vm.progress, .init(read: 3, total: 3), "the line stays visible when everything is read")
     }
 
     func testStartReconcilesAndReloadsWhenSomethingWasRead() async throws {
@@ -255,7 +255,7 @@ final class UserFactsViewModelTests: XCTestCase {
         XCTAssertEqual(vm.progress, .init(read: 2, total: 3))
         try await repo.saveState(UserFactExtractionState(processed: ["e1": 1, "e3": 1], skipped: ["e2": 1]))
         await vm.load()
-        XCTAssertNil(vm.progress, "the unsettled and the blank entry do not hold the line open")
+        XCTAssertEqual(vm.progress, .init(read: 3, total: 3), "the unsettled and the blank entry are not counted")
     }
 
     /// The screen's `.task` fires again on every back navigation; only the first

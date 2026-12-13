@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Backs "Memory". Every edit here is authoritative: it sets `userAuthored`,
 /// so extraction can never rewrite the fact afterwards (see `UserFactMerger`).
@@ -169,6 +170,12 @@ final class UserFactsViewModel: ObservableObject {
 
     /// Active items extracted from a specific journal entry, filtered by memory kind
     /// and ordered by effective importance.
+    /// Active extracted items by kind, for the totals line.
+    var totals: (facts: Int, memories: Int) {
+        let active = facts.filter { $0.status == .active }
+        return (active.filter { $0.memoryKind == .semantic }.count, active.filter { $0.memoryKind == .episodic }.count)
+    }
+
     func activeItems(forEntryId entryId: String, kind: UserFactMemoryKind) -> [UserFact] {
         let currentNow = now()
         return facts
@@ -306,7 +313,13 @@ final class UserFactsViewModel: ObservableObject {
                 return UserFactPlanner.storedStamp(for: ref, in: state.processed) != nil
                     || UserFactPlanner.storedStamp(for: ref, in: state.skipped) != nil
             }.count
-            progress = (learning && read < readable.count) ? Progress(read: read, total: readable.count) : nil
+            progress = (learning && !readable.isEmpty) ? Progress(read: read, total: readable.count) : nil
+            // Counts only: how many entries from the last two weeks any active fact cites.
+            let active = all.filter { $0.status == .active }
+            let recent = entries.filter { $0.createdAt >= date.addingTimeInterval(-14 * 86_400) }
+            let recentCited = recent.filter { entry in active.contains { $0.citesJournal(entryId: entry.id) } }.count
+            Logger(subsystem: "com.konradgnat.luminalog", category: "user-facts")
+                .info("memory screen: active \(active.count) semantic \(active.filter { $0.memoryKind == .semantic }.count) episodic \(active.filter { $0.memoryKind == .episodic }.count) recentEntries \(recent.count) recentCited \(recentCited) readable \(readable.count) read \(read)")
             loadState = .loaded
         } catch {
             loadState = .failed

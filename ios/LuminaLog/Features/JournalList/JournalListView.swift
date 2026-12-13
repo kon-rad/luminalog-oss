@@ -46,8 +46,12 @@ struct JournalListView: View {
     @State private var isMapPresented = false
     @State private var isInsightsPresented = false
 
+    /// Changes when the user taps this tab's icon; the stack returns to its first page.
+    @Environment(\.tabResetToken) private var tabResetToken
+    @State private var path = NavigationPath()
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.cardGap, pinnedViews: []) {
                     filterChips
@@ -122,6 +126,7 @@ struct JournalListView: View {
                 InsightsView(journals: journals)
             }
         }
+        .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {
             await viewModel.start()
         }

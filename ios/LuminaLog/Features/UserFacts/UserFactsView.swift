@@ -7,6 +7,8 @@ enum UserFactsRoute: Hashable {
     case entry(id: String, initialTab: JournalDetailTab)
     case voiceCall(chatId: String)
     case textChat(chatId: String, title: String, journalTitle: String?)
+    /// The facts or memories one journal entry produced, opened from its More tab.
+    case entryItems(entryId: String, entryTitle: String, kind: UserFactMemoryKind)
 }
 
 /// Shared destination builder for `UserFactsRoute` used by both `UserFactsView`
@@ -47,6 +49,14 @@ struct UserFactsDestinationView: View {
                 chats: services.chats,
                 ai: services.ai,
                 speech: services.speech
+            )
+        case .entryItems(let entryId, let entryTitle, let kind):
+            EntryMemoriesListView(
+                title: kind == .semantic ? "Facts" : "Memories",
+                entryTitle: entryTitle,
+                items: viewModel.activeItems(forEntryId: entryId, kind: kind),
+                viewModel: viewModel,
+                onPrompt: onPrompt
             )
         }
     }
@@ -263,7 +273,7 @@ struct UserFactsView: View {
                     .foregroundStyle(Color.textSecondary)
                 if let progress = viewModel.progress {
                     Spacer(minLength: 4)
-                    Text("\(progress.read)/\(progress.total) read")
+                    Text("\(viewModel.totals.facts) facts · \(viewModel.totals.memories) memories · \(progress.read)/\(progress.total) read")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(Color.textSecondary)
                 }

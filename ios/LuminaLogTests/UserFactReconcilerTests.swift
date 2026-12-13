@@ -159,6 +159,56 @@ final class UserFactReconcilerTests: XCTestCase {
         XCTAssertEqual(Set(state.processed.keys), ["journal:e1", "journal:e2"])
     }
 
+    func testARefusedCallIsSkippedAndDoesNotBlockJournals() async throws {
+        let chat = Chat(id: "c1", userId: "owner", kind: .voice, lastMessageAt: F.date("2026-09-10T10:00:00Z"))
+        let messages = [ChatMessage(role: .user, text: "A synthetic call about the weekend plans and a new job idea.")]
+        chatPairs = [(chat, messages)]
+        let ref = try XCTUnwrap(UserFactPlanner.episode(from: chat, messages: messages, now: clock, requireSettled: true)).ref.encoded
+        extractor.outcomes = [.failure(ProxyAPIError.httpError(statusCode: 403, body: "")), .success([addForestCity])]
+        let result = await make().run(budget: 4, force: true)
+        XCTAssertFalse(result.aborted)
+        XCTAssertEqual(extractor.requests.count, 2)
+        XCTAssertEqual(extractor.requests[1].entries.map(\.id), ["journal:e1", "journal:e2"])
+        let state = try await repo.state()
+        XCTAssertEqual(Set(state.skipped.keys), [ref])
+        XCTAssertEqual(Set(state.processed.keys), ["journal:e1", "journal:e2"])
+    }
+
+    func testRefusedConversationsStaySkippedOnTheNextLaunch() async throws {
+        var seeded = UserFactExtractionState()
+        seeded.promptVersion = UserFactPlanner.promptVersion
+        seeded.skipped["call:c1"] = 1
+        seeded.skipped["journal:e1"] = UserFactPlanner.stamp(entries[0])
+        try await repo.saveExtractionProgress(seeded)
+        _ = await make().run(budget: 4, force: true)
+        let state = try await repo.state()
+        XCTAssertEqual(state.skipped["call:c1"], 1)
+        XCTAssertNil(state.skipped["journal:e1"])
+    }
+
+    func testAForbiddenJournalOnlyBatchStillPausesTheRun() async throws {
+        extractor.outcomes = [.failure(ProxyAPIError.httpError(statusCode: 403, body: ""))]
+        let result = await make().run(budget: 4, force: true)
+        XCTAssertTrue(result.aborted)
+        XCTAssertEqual(extractor.requests.count, 1)
+        let state = try await repo.state()
+        XCTAssertTrue(state.skipped.isEmpty)
+    }
+
+    func testABacklogDoesNotWaitOutTheThrottle() async throws {
+        entries = (1...10).map { F.entry("b\($0)", "2026-09-\(10 + $0)T10:00:00Z") }
+        let reconciler = make()
+        let first = await reconciler.run(budget: 1)
+        XCTAssertEqual(first.batches, 1)
+        // No clock change: still inside the 30-minute throttle, but work remains.
+        let second = await reconciler.run(budget: 1)
+        XCTAssertEqual(second.batches, 1)
+        let state = try await repo.state()
+        XCTAssertEqual(state.processed.count, 10)
+        let third = await reconciler.run(budget: 1)
+        XCTAssertEqual(third.skipped, .throttled)
+    }
+
     func testTwoConsecutiveFailuresEndTheRun() async {
         extractor.outcomes = [.failure(Boom()), .failure(Boom())]
         let result = await make().run(budget: 4, force: true)

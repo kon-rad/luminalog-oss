@@ -10,13 +10,10 @@ struct EntryMoreTabView: View {
     @EnvironmentObject private var services: AppServices
     @State private var factsViewModel: UserFactsViewModel?
 
-    private var extractedFacts: [UserFact] {
-        factsViewModel?.activeItems(forEntryId: entry.id, kind: .semantic) ?? []
-    }
-
-    private var extractedMemories: [UserFact] {
-        factsViewModel?.activeItems(forEntryId: entry.id, kind: .episodic) ?? []
-    }
+    // The view model is an ObservableObject held in @State, so SwiftUI does not redraw
+    // when its facts arrive. The results are copied into state once the load finishes.
+    @State private var extractedFacts: [UserFact] = []
+    @State private var extractedMemories: [UserFact] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
@@ -28,36 +25,18 @@ struct EntryMoreTabView: View {
                     title: "Facts",
                     subtitle: "Durable facts learned from this entry",
                     systemImage: "doc.text",
-                    count: extractedFacts.count
-                ) {
-                    if let vm = factsViewModel {
-                        EntryMemoriesListView(
-                            title: "Facts",
-                            entryTitle: entry.title.isEmpty ? "Untitled" : entry.title,
-                            items: extractedFacts,
-                            viewModel: vm,
-                            onPrompt: onPrompt
-                        )
-                    }
-                }
+                    count: extractedFacts.count,
+                    kind: .semantic
+                )
                 Rectangle().fill(Color.line).frame(height: 1)
 
                 linkRow(
                     title: "Memories",
                     subtitle: "Key moments and events from this entry",
                     systemImage: "sparkles",
-                    count: extractedMemories.count
-                ) {
-                    if let vm = factsViewModel {
-                        EntryMemoriesListView(
-                            title: "Memories",
-                            entryTitle: entry.title.isEmpty ? "Untitled" : entry.title,
-                            items: extractedMemories,
-                            viewModel: vm,
-                            onPrompt: onPrompt
-                        )
-                    }
-                }
+                    count: extractedMemories.count,
+                    kind: .episodic
+                )
                 Rectangle().fill(Color.line).frame(height: 1)
             }
 
@@ -85,11 +64,18 @@ struct EntryMoreTabView: View {
                 Rectangle().fill(Color.line).frame(height: 1)
             }
         }
+        .navigationDestination(for: UserFactsRoute.self) { route in
+            if let vm = factsViewModel {
+                UserFactsDestinationView(route: route, viewModel: vm, services: services, onPrompt: onPrompt)
+            }
+        }
         .task(id: entry.id) {
             if factsViewModel == nil {
                 factsViewModel = UserFactsViewModel(services: services)
             }
             await factsViewModel?.load()
+            extractedFacts = factsViewModel?.activeItems(forEntryId: entry.id, kind: .semantic) ?? []
+            extractedMemories = factsViewModel?.activeItems(forEntryId: entry.id, kind: .episodic) ?? []
         }
     }
 
@@ -100,16 +86,21 @@ struct EntryMoreTabView: View {
             .padding(.bottom, Spacing.xs)
     }
 
-    private func linkRow<Destination: View>(
+    /// A value link, so the list, the fact and its source entry all sit on the
+    /// enclosing stack's path. A view-destination link here made the source link
+    /// push the wrong screen.
+    private func linkRow(
         title: String,
         subtitle: String,
         systemImage: String,
         count: Int,
-        @ViewBuilder destination: () -> Destination
+        kind: UserFactMemoryKind
     ) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
+        NavigationLink(value: UserFactsRoute.entryItems(
+            entryId: entry.id,
+            entryTitle: entry.title.isEmpty ? "Untitled" : entry.title,
+            kind: kind
+        )) {
             HStack(spacing: Spacing.s) {
                 Image(systemName: systemImage)
                     .font(.system(size: 15))
@@ -187,9 +178,7 @@ struct EntryMemoriesListView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, fact in
                                 if index > 0 { ThemedDivider() }
-                                NavigationLink {
-                                    UserFactDetailView(factId: fact.id, viewModel: viewModel)
-                                } label: {
+                                NavigationLink(value: UserFactsRoute.fact(fact.id)) {
                                     ThemedRow {
                                         HStack(spacing: Spacing.s) {
                                             UserFactRow(fact: fact)
@@ -210,8 +199,5 @@ struct EntryMemoriesListView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: UserFactsRoute.self) { route in
-            UserFactsDestinationView(route: route, viewModel: viewModel, services: services, onPrompt: onPrompt)
-        }
     }
 }

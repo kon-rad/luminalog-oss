@@ -20,6 +20,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab = .home
+    /// Bumped per tab on each tab bar tap; the tab's stack pops to its first page.
+    @State private var tabResetTokens: [AppTab: Int] = [:]
     @State private var createRequest: CreateEntryRequest?
     @State private var journalChatRequest: JournalChatRequest?
     @ObservedObject private var mirrorRouter = MirrorRouter.shared
@@ -156,7 +158,8 @@ struct RootView: View {
             if !isKeyboardVisible && !chrome.tabBarHidden {
                 AppTabBar(
                     selectedTab: $selectedTab,
-                    onCreateTapped: { createRequest = CreateEntryRequest() }
+                    onCreateTapped: { createRequest = CreateEntryRequest() },
+                    onTabTapped: { tabResetTokens[$0, default: 0] += 1 }
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -265,6 +268,7 @@ struct RootView: View {
         let isSelected = selectedTab == tab
         let bottomMargin: CGFloat = isTabBarVisible ? AppTabBar.scrollBottomPadding : 0
         content()
+            .environment(\.tabResetToken, tabResetTokens[tab, default: 0])
             .contentMargins(.bottom, bottomMargin, for: .scrollContent)
             .opacity(isSelected ? 1 : 0)
             .allowsHitTesting(isSelected)
