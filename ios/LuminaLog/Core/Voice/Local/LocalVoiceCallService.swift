@@ -62,6 +62,9 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Counts consecutive Kokoro synthesis failures; after 3 in a row, the rest
     /// of the call uses the system voice (reset to 0 on any successful sentence).
     private var consecutiveNeuralFailures = 0
+    /// Hosted warm-up voice bookkeeping for the current call.
+    private var hostedVoiceFailures = 0
+    private var hostedVoiceSentences = 0
     private static let maxConsecutiveNeuralFailures = 3
     private var lastStatusLine = ""
     private var memoryObserver: NSObjectProtocol?
@@ -588,6 +591,14 @@ final class LocalVoiceCallService: VoiceCallService {
             var replyVoice: CallVoiceChoice?
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
+                // While the on-device voice is still loading, speak through the hosted
+                // copy of the same voice instead of holding the reply back.
+                if replyVoice == nil, self.shouldUseHostedVoice(for: selected),
+                   let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
+                    clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                    continue
+                }
+                guard !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if replyVoice == nil {
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
                 }
@@ -611,8 +622,43 @@ final class LocalVoiceCallService: VoiceCallService {
         synthesis.cancel()
     }
 
+    /// True only while the selected on-device voice is loading, the user has not
+    /// chosen the device voice for this call, and the hosted voice has not failed.
+    private func shouldUseHostedVoice(for choice: CallVoiceChoice) -> Bool {
+        let preference = CallVoicePreference.shared
+        return choice.isNeural && preference.warming == choice && !preference.deviceForCall
+            && hostedVoiceFailures < HostedWarmupVoice.maxFailures
+    }
+
+    /// One sentence through the hosted copy of the selected voice. Nil sends the
+    /// sentence down the normal path, which waits for the on-device voice.
+    private func synthesizeHosted(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
+        let speakable = VoiceTurnText.sanitizeForSpeech(text)
+        guard !speakable.isEmpty, speakable.count <= HostedWarmupVoice.maxCharacters else { return nil }
+        let api = self.api
+        let started = Date()
+        do {
+            let samples = try await HostedWarmupVoice.synthesize(speakable, voice: choice) { request in
+                try await api.postForData(path: HostedWarmupVoice.path, body: request)
+            }
+            guard isCurrent(turnGeneration) else { return nil }
+            hostedVoiceFailures = 0
+            hostedVoiceSentences += 1
+            Self.logger.info(
+                "hosted voice sentence \(self.hostedVoiceSentences, privacy: .public) voice \(choice.rawValue, privacy: .public) chars \(speakable.count, privacy: .public) ms \(Self.milliseconds(since: started), privacy: .public)"
+            )
+            return (samples, HostedWarmupVoice.voiceID(for: choice))
+        } catch {
+            hostedVoiceFailures += 1
+            Self.logger.error(
+                "hosted voice failed (\(self.hostedVoiceFailures, privacy: .public)/\(HostedWarmupVoice.maxFailures, privacy: .public)): \(error.localizedDescription, privacy: .public)"
+            )
+            return nil
+        }
+    }
+
     /// Kokoro when it is loaded and the phone is not hot; otherwise the system
-    /// voice. Never a cloud voice.
+    /// voice. The hosted voice is used only while Kokoro loads (see `play`).
     private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
         guard let engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
@@ -811,6 +857,8 @@ final class LocalVoiceCallService: VoiceCallService {
         spokenVoiceIDs = []
         carriedSamples = []
         consecutiveNeuralFailures = 0
+        hostedVoiceFailures = 0
+        hostedVoiceSentences = 0
         lastStatusLine = ""
     }
 

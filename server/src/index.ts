@@ -5,6 +5,7 @@ import { healthRouter } from './routes/health'
 import { chatRouter } from './routes/chat'
 import { personasRouter } from './routes/personas'
 import { voiceTurnRouter } from './routes/voiceTurn'
+import { voiceSpeechRouter } from './routes/voiceSpeech'
 import { aiRouter } from './routes/ai'
 import { vapiRouter } from './routes/vapi'
 import { revenueCatRouter, entitlementRouter } from './routes/revenuecat'
@@ -63,6 +64,7 @@ app.use('/v1/account/deletion', createDeletionRouter({
 }))
 app.use('/v1/ai', aiSettingsRouter)
 app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
+app.use('/v1/ai/voice-speech', voiceSpeechRouter) // hosted Kokoro for a call reply while the phone's voice model loads; reply text only, nothing stored
 app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/personas', personasRouter) // AI persona catalogue + favorites (personas_dev collections)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
