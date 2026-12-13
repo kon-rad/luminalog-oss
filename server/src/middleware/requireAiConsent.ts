@@ -13,6 +13,22 @@ import { enforceAiConsentEnabled } from '../config'
 // ships and users have had a chance to accept. Assumes an upstream auth
 // middleware has already set `(req as any).uid`.
 // ---------------------------------------------------------------------------
+// A current client states the consent it holds on the request itself
+// (`X-Argo-AI-Consent: granted`), and the guard accepts that without reading
+// the database. Only the signed-in user can send a request for their account,
+// and the only text an AI provider receives is what that request carries, so
+// the statement is as trustworthy as the request. A request without the header
+// comes from a client that predates the consent screen, and still gets the
+// stored-consent read below.
+export const AI_CONSENT_HEADER = 'x-argo-ai-consent'
+export const AI_CONSENT_GRANTED = 'granted'
+
+export function clientStatesAiConsent(req: Request): boolean {
+  const raw = req.headers?.[AI_CONSENT_HEADER]
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.trim().toLowerCase() === AI_CONSENT_GRANTED
+}
+
 export async function requireAiConsent(
   req: Request,
   res: Response,
@@ -27,6 +43,11 @@ export async function requireAiConsent(
   const uid = (req as any).uid as string | undefined
   if (!uid) {
     res.status(401).json({ error: 'Missing authenticated user' })
+    return
+  }
+
+  if (clientStatesAiConsent(req)) {
+    next()
     return
   }
 

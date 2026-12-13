@@ -14,6 +14,7 @@ enum SettingsRoute: Hashable {
     case userFacts
     case lifeStory
     case recordings
+    case storage
     case speechSettings
     case messageHistory
     case appearance
@@ -346,6 +347,8 @@ struct SettingsView: View {
             UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
         case .lifeStory:
             LifeStoryView(services: services)
+        case .storage:
+            StorageSettingsView()
         case .recordings:
             RecordingsRecoveryView(
                 viewModel: RecordingsRecoveryViewModel(
@@ -952,6 +955,8 @@ struct SettingsView: View {
                 rowDivider
                 recordingsRow
                 rowDivider
+                storageRow
+                rowDivider
                 speechSettingsRow
                 rowDivider
                 subscriptionRow
@@ -1415,6 +1420,33 @@ struct SettingsView: View {
         .accessibilityLabel("Show Onboarding, replay the full onboarding sequence")
     }
     #endif
+
+    /// What Argo keeps on this device besides the journal, with delete buttons.
+    private var storageRow: some View {
+        Button {
+            navigationPath.append(SettingsRoute.storage)
+        } label: {
+            HStack(spacing: Spacing.m) {
+                settingsIcon("internaldrive", tint: .accentWarm)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Storage")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                    Text("Files kept on this iPhone and how to clear them")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.textSecondary.opacity(0.6))
+            }
+            .padding(Spacing.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Storage, files kept on this iPhone and how to clear them")
+    }
 
     /// Recovery surface for capture that has not reached the cloud. Always
     /// present and deliberately quiet: no badge, no count, no banner.

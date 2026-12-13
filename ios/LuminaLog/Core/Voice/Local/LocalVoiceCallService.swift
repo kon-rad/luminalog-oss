@@ -225,6 +225,16 @@ final class LocalVoiceCallService: VoiceCallService {
         self.recorder = recorder
         self.pipeline = pipeline
         self.engines = engines
+        // Until the recognizer is in memory, finished utterances are transcribed
+        // by the server. Detection stays on the phone either way.
+        if let warmup = engines.speechToText as? WarmupSpeechToText {
+            let api = self.api
+            warmup.setRemote { samples in
+                try await HostedWarmupSpeech.transcribe(samples, sampleRate: VoiceCapturePipeline.sampleRate) { audio in
+                    try await api.postRaw(path: HostedWarmupSpeech.path, body: audio, contentType: "audio/wav")
+                }
+            }
+        }
         if CallVoicePreference.shared.selected == .device {
             CallVoicePreference.shared.reportEffective(.device)
         } else if engines.neuralVoice == nil {
@@ -236,7 +246,13 @@ final class LocalVoiceCallService: VoiceCallService {
                 // Recognition is resident now. Warm playback alongside retrieval
                 // and the opening reply; the first sentence joins this same load.
                 CallVoicePreference.shared.beginWarmup(choice)
+                let recognition = engines.speechToText as? WarmupSpeechToText
                 voiceWarmup = Task {
+                    // One large model at a time: loading the voice while the
+                    // recognizer is still loading doubles peak memory mid-call.
+                    // The hosted voice speaks until both are in memory.
+                    await recognition?.localSettled()
+                    guard !Task.isCancelled else { return }
                     _ = try? await neural.prepareVoice(choice)
                     guard !Task.isCancelled else { return }
                     CallVoicePreference.shared.finishWarmup()
@@ -593,7 +609,8 @@ final class LocalVoiceCallService: VoiceCallService {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 // While the on-device voice is still loading, speak through the hosted
                 // copy of the same voice instead of holding the reply back.
-                if replyVoice == nil, self.shouldUseHostedVoice(for: selected),
+                if replyVoice == nil, CallVoicePreference.shared.warming == selected,
+                   self.hostedVoiceAvailable(for: selected),
                    let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
                     clipFeed.yield((sentence, clip.samples, clip.voiceID))
                     continue
@@ -622,11 +639,10 @@ final class LocalVoiceCallService: VoiceCallService {
         synthesis.cancel()
     }
 
-    /// True only while the selected on-device voice is loading, the user has not
-    /// chosen the device voice for this call, and the hosted voice has not failed.
-    private func shouldUseHostedVoice(for choice: CallVoiceChoice) -> Bool {
-        let preference = CallVoicePreference.shared
-        return choice.isNeural && preference.warming == choice && !preference.deviceForCall
+    /// The hosted copy can stand in for a neural voice unless the user chose the
+    /// device voice for this call or the hosted voice has failed in this call.
+    private func hostedVoiceAvailable(for choice: CallVoiceChoice) -> Bool {
+        choice.isNeural && !CallVoicePreference.shared.deviceForCall
             && hostedVoiceFailures < HostedWarmupVoice.maxFailures
     }
 
@@ -644,6 +660,7 @@ final class LocalVoiceCallService: VoiceCallService {
             guard isCurrent(turnGeneration) else { return nil }
             hostedVoiceFailures = 0
             hostedVoiceSentences += 1
+            CallVoicePreference.shared.reportEffective(choice, hosted: true)
             Self.logger.info(
                 "hosted voice sentence \(self.hostedVoiceSentences, privacy: .public) voice \(choice.rawValue, privacy: .public) chars \(speakable.count, privacy: .public) ms \(Self.milliseconds(since: started), privacy: .public)"
             )
@@ -657,8 +674,8 @@ final class LocalVoiceCallService: VoiceCallService {
         }
     }
 
-    /// Kokoro when it is loaded and the phone is not hot; otherwise the system
-    /// voice. The hosted voice is used only while Kokoro loads (see `play`).
+    /// Kokoro when it is loaded and the phone is not hot. If it cannot speak the
+    /// sentence, the hosted copy of the same voice; the system voice is last.
     private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
         guard let engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
@@ -681,6 +698,14 @@ final class LocalVoiceCallService: VoiceCallService {
                     "Kokoro failed (\(self.consecutiveNeuralFailures, privacy: .public)/\(Self.maxConsecutiveNeuralFailures, privacy: .public)), falling back to system voice for sentence: \(error.localizedDescription, privacy: .public)"
                 )
             }
+        }
+        guard isCurrent(turnGeneration) else { return nil }
+        // The selected voice could not speak this sentence on the phone (it failed
+        // to load, stopped working, or the phone is hot). Keep the same voice
+        // through its hosted copy before giving up and using the system voice.
+        if engines.neuralVoice != nil, hostedVoiceAvailable(for: choice),
+           let clip = await synthesizeHosted(text, voice: choice, generation: turnGeneration) {
+            return clip
         }
         guard isCurrent(turnGeneration) else { return nil }
         let reason: String?

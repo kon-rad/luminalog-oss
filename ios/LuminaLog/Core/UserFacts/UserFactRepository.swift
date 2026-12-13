@@ -134,7 +134,11 @@ final class FirestoreUserFactRepository: UserFactRepository {
 
     func all() async throws -> [UserFact] {
         guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { return [] }
-        let snap = try await facts(uid).getDocuments()
+        // Facts are written only by this device's extraction and edits, so the
+        // server is asked at most once per gate window (see `ServerReadGate`).
+        let key = "userFacts:" + uid
+        let snap = try await facts(uid).getDocuments(source: ServerReadGate.shared.source(for: key))
+        if !snap.metadata.isFromCache { ServerReadGate.shared.confirm(key) }
         return snap.documents.compactMap { doc in
             do {
                 return try UserFact(firestore: doc.data(), id: doc.documentID, cipher: cipher)

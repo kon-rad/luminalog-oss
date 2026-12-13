@@ -127,28 +127,33 @@ final class FirestoreJournalRepository: JournalRepository {
     func fetchAllEntries() async throws -> [JournalEntry] {
         guard let uid = auth.currentUserId else { return [] }
         guard let cipher = keys.currentCipher else { return [] }
+        return try await allEntries(uid: uid, cipher: cipher).entries
+    }
+
+    /// Every entry for `uid`. The server is asked at most once per gate window;
+    /// in between, the local cache answers (see `ServerReadGate`).
+    private func allEntries(uid: String, cipher: FieldCipher) async throws -> (entries: [JournalEntry], confirmed: Bool) {
+        let key = "journals:" + uid
+        let gate = ServerReadGate.shared
+        let wasFresh = gate.isFresh(key)
         let snapshot = try await journals
             .whereField("userId", isEqualTo: uid)
             .order(by: "createdAt", descending: true)
-            .getDocuments()
-        return snapshot.documents.compactMap {
+            .getDocuments(source: wasFresh ? .cache : .default)
+        if !snapshot.metadata.isFromCache { gate.confirm(key) }
+        let entries = snapshot.documents.compactMap {
             JournalEntry(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
+        // Confirmed only when the server answered (now, or within the window) and
+        // every doc decoded: a dropped doc would otherwise look missing to sweeps.
+        let complete = (wasFresh || !snapshot.metadata.isFromCache) && entries.count == snapshot.documents.count
+        return (entries, complete)
     }
 
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool) {
         guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { return ([], false) }
-        let snapshot = try await journals
-            .whereField("userId", isEqualTo: uid)
-            .order(by: "createdAt", descending: true)
-            .getDocuments()
-        let entries = snapshot.documents.compactMap {
-            JournalEntry(documentId: $0.documentID, data: $0.data(), cipher: cipher)
-        }
-        // Confirmed only when the server answered and every doc decoded: a dropped
-        // doc would otherwise look missing to whole-corpus sweeps.
-        let confirmed = !snapshot.metadata.isFromCache && entries.count == snapshot.documents.count
-        return (entries, confirmed)
+        let result = try await allEntries(uid: uid, cipher: cipher)
+        return (result.entries, result.confirmed)
     }
 
     func entry(id: String) -> AsyncStream<JournalEntry?> {

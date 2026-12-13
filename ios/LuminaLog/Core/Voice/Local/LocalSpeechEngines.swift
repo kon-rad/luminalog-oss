@@ -304,6 +304,8 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     private var kokoro = KokoroTextToSpeech()
     private var progress = SpeechLoadProgress()
     private var cachedRecognition: Task<ParakeetSpeechToText?, Never>?
+    /// The recognizer still loading behind a call that has already started.
+    private var backgroundRecognition: Task<any VoiceSpeechToText, Error>?
 
     /// Start only the expensive recognizer. Silero's normal loader can
     /// download, so leave it until the call or explicit Settings action.
@@ -359,19 +361,41 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
                     relay.send("Downloading speech detection…")
                 }
             })
-            async let recognition = Self.recognizeWithCache(cached, progress: relay)
+            // Recognition is the slow load. It continues in the background: the
+            // call starts as soon as detection is ready, and utterances go to the
+            // hosted recognizer (when the call provides one) until this finishes.
+            let recognitionLoad = Task<any VoiceSpeechToText, Error> {
+                let engine = try await Self.recognizeWithCache(cached, progress: relay)
+                let seconds = Date().timeIntervalSince(started)
+                Self.logger.log("recognition ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+                relay.send("Speech recognition ready")
+                return engine
+            }
+            let recognition = WarmupSpeechToText(local: recognitionLoad) { hosted in
+                Task { @MainActor in CallVoicePreference.shared.reportRecognition(hosted: hosted) }
+            }
             // Playback prepares Kokoro while waiting for the opening reply.
-            // Microphone readiness depends only on detection and recognition.
-            let engines = try await LocalVoiceEngineSet(
-                classifier: classifier,
-                speechToText: recognition,
-                neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
-                systemVoice: SystemTextToSpeech()
-            )
+            // Microphone readiness depends only on detection.
+            self.backgroundRecognition = recognitionLoad
+            let engines: LocalVoiceEngineSet
+            do {
+                engines = try await LocalVoiceEngineSet(
+                    classifier: classifier,
+                    speechToText: recognition,
+                    neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
+                    systemVoice: SystemTextToSpeech()
+                )
+            } catch {
+                recognitionLoad.cancel()
+                throw error
+            }
             let seconds = Date().timeIntervalSince(started)
-            Self.logger.log("capture models ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+            Self.logger.log("speech detection ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
             try Task.checkCancellation()
-            relay.send("Speech recognition ready")
+            // A failed recognition load must not stay cached: the next call retries.
+            Task { [weak self] in
+                if (try? await recognitionLoad.value) == nil { await self?.forgetCaptureLoad() }
+            }
             return engines
         }
         captureLoad = task
@@ -384,6 +408,12 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
             }
             throw error
         }
+    }
+
+    private func forgetCaptureLoad() {
+        captureLoad?.cancel()
+        captureLoad = nil
+        progress = SpeechLoadProgress()
     }
 
     static func recognitionStatus(_ progress: DownloadProgress) -> String {
@@ -405,6 +435,8 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         progress = SpeechLoadProgress()
         captureLoad?.cancel()
         captureLoad = nil
+        backgroundRecognition?.cancel()
+        backgroundRecognition = nil
         let oldVoice = kokoro
         kokoro = KokoroTextToSpeech()
         await oldVoice.cleanup()

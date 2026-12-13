@@ -27,6 +27,12 @@ struct LuminaLogApp: App {
 
     init() {
         let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "startup")
+        // Clear data this version no longer writes (speech history audio copies,
+        // the chat model from builds that ran models on the phone).
+        Task.detached(priority: .utility) {
+            let freed = LocalStorageInventory.live().purgeRetired()
+            if freed > 0 { logger.info("storage: removed \(freed, privacy: .public) bytes of retired data") }
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-diagnose-recent-transcripts") { UIApplication.shared.isIdleTimerDisabled = true }
         #endif
