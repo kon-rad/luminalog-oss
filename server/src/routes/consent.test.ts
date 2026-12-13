@@ -140,4 +140,44 @@ describe('requireAiConsent guard gated by ENFORCE_AI_CONSENT (default OFF)', () 
     expect(called).toBe(false)
     expect(res.statusCode).toBe(403)
   })
+
+  it('flag ON + client states consent -> passes without reading the database', async () => {
+    state.enforce = true
+    const get = vi.spyOn(db, 'collection')
+    let called = false
+    const res = mockRes()
+    await requireAiConsent({ uid: 'u', headers: { 'x-argo-ai-consent': 'granted' } } as any, res, () => { called = true })
+    expect(called).toBe(true)
+    expect(get).not.toHaveBeenCalled()
+    get.mockRestore()
+  })
+
+  it('flag ON + client states consent -> still passes when the database is failing', async () => {
+    state.enforce = true
+    const failing = vi.spyOn(db, 'collection').mockImplementation(() => { throw new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.') })
+    let called = false
+    await requireAiConsent({ uid: 'u', headers: { 'x-argo-ai-consent': 'granted' } } as any, mockRes(), () => { called = true })
+    expect(called).toBe(true)
+    failing.mockRestore()
+  })
+
+  it('flag ON + any other header value -> falls back to stored consent (403 when none)', async () => {
+    state.enforce = true
+    for (const value of ['', 'denied', 'true', 'grantedx']) {
+      let called = false
+      const res = mockRes()
+      await requireAiConsent({ uid: 'u', headers: { 'x-argo-ai-consent': value } } as any, res, () => { called = true })
+      expect(called).toBe(false)
+      expect(res.statusCode).toBe(403)
+    }
+  })
+
+  it('flag ON + header but no signed-in user -> 401', async () => {
+    state.enforce = true
+    let called = false
+    const res = mockRes()
+    await requireAiConsent({ headers: { 'x-argo-ai-consent': 'granted' } } as any, res, () => { called = true })
+    expect(called).toBe(false)
+    expect(res.statusCode).toBe(401)
+  })
 })

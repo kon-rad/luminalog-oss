@@ -6,9 +6,17 @@ struct SpeechRetentionPolicy: Codable, Sendable, Equatable {
     var transcripts: Bool
     var audio: Bool
 
+    /// Speech history is no longer kept. Transcripts already live in the journal
+    /// entry, and the audio copies grew without limit on the phone. The fields
+    /// stay so saved settings and archives still decode; both are always off.
     init(transcripts: Bool = false, audio: Bool = false) {
-        self.transcripts = transcripts
-        self.audio = audio && transcripts
+        self.transcripts = false
+        self.audio = false
+    }
+
+    init(from decoder: Decoder) throws {
+        transcripts = false
+        audio = false
     }
 }
 

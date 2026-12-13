@@ -314,12 +314,6 @@ final class UserFactsViewModel: ObservableObject {
                     || UserFactPlanner.storedStamp(for: ref, in: state.skipped) != nil
             }.count
             progress = (learning && !readable.isEmpty) ? Progress(read: read, total: readable.count) : nil
-            // Counts only: how many entries from the last two weeks any active fact cites.
-            let active = all.filter { $0.status == .active }
-            let recent = entries.filter { $0.createdAt >= date.addingTimeInterval(-14 * 86_400) }
-            let recentCited = recent.filter { entry in active.contains { $0.citesJournal(entryId: entry.id) } }.count
-            Logger(subsystem: "com.konradgnat.luminalog", category: "user-facts")
-                .info("memory screen: active \(active.count) semantic \(active.filter { $0.memoryKind == .semantic }.count) episodic \(active.filter { $0.memoryKind == .episodic }.count) recentEntries \(recent.count) recentCited \(recentCited) readable \(readable.count) read \(read)")
             loadState = .loaded
         } catch {
             loadState = .failed

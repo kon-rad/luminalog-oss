@@ -53,6 +53,9 @@ final class CallVoicePreference: ObservableObject {
 
     @Published private(set) var warming: CallVoiceChoice?
     @Published private(set) var deviceForCall = false
+    /// Where the last reply was spoken and the last utterance transcribed; nil before the first.
+    @Published private(set) var speechHosted: Bool?
+    @Published private(set) var recognitionHosted: Bool?
     private var waitingReply: AsyncStream<Void>.Continuation?
 
     func beginWarmup(_ choice: CallVoiceChoice) {
@@ -113,15 +116,30 @@ final class CallVoicePreference: ObservableObject {
         selected = choice
     }
 
-    func reportEffective(_ choice: CallVoiceChoice, reason: String? = nil) {
+    func reportEffective(_ choice: CallVoiceChoice, reason: String? = nil, hosted: Bool = false) {
         effective = choice
         fallbackReason = reason
+        speechHosted = hosted
+    }
+
+    func reportRecognition(hosted: Bool) {
+        recognitionHosted = hosted
+    }
+
+    /// One line for the call screen: where speaking and listening run right now.
+    var sourceSummary: String? {
+        guard speechHosted != nil || recognitionHosted != nil else { return nil }
+        func place(_ hosted: Bool?) -> String? { hosted.map { $0 ? "Argo server" : "this iPhone" } }
+        return [place(speechHosted).map { "Speaking: \($0)" }, place(recognitionHosted).map { "Listening: \($0)" }]
+            .compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     func clearCall() {
         finishWarmup()
         deviceForCall = false
         effective = nil
+        speechHosted = nil
+        recognitionHosted = nil
         fallbackReason = nil
     }
 }

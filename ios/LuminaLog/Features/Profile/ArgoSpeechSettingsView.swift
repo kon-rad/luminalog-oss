@@ -36,13 +36,12 @@ struct ArgoSpeechSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                Text("Your terms and optional speech history stay on this iPhone. Argo does not send them to speech telemetry.")
+                Text("Your terms stay on this iPhone. Argo does not send them to speech telemetry.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
 
                 localCard
                 termsCard
-                historyCard
                 transferCard
 
                 if let message {
@@ -173,15 +172,6 @@ struct ArgoSpeechSettingsView: View {
                     Task { await saveRetention(choice) }
                 }
             ))
-            Toggle("Keep separate audio copies", isOn: Binding(
-                get: { retention.audio },
-                set: { value in
-                    retention.audio = value
-                    let choice = retention
-                    Task { await saveRetention(choice) }
-                }
-            ))
-            .disabled(!retention.transcripts)
             Text("Both options are off by default. Existing journal recordings are not copied into this history.")
                 .font(.captionText).foregroundStyle(Color.textSecondary)
 

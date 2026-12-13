@@ -299,6 +299,7 @@ final class AppServices: ObservableObject {
         // re-sync consent once and retry the request. Weak capture avoids a
         // retain cycle (`consentService.api` already holds `api`).
         api.consentRecovery = { [weak consentService] in try await consentService?.sync() }
+        api.aiConsentGranted = { [consentStore] in consentStore.hasConsentedAI }
 
         let migrationTransport = ProxyKeyMigrationTransport(api: api)
         let keys = UserKeyStore(

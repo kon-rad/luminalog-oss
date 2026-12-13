@@ -119,13 +119,21 @@ struct VoiceCallView: View {
         VStack(spacing: Spacing.l) {
             BreathingOrb(state: .listening, dimmed: true)
             journalContextLabel
-            HStack(spacing: Spacing.s) {
+            // Spinner above the status so a long line wraps onto a second line
+            // instead of being cut off beside it.
+            VStack(spacing: Spacing.s) {
                 ProgressView()
                     .tint(Color.accentWarm)
                 Text(viewModel.connectingDetail ?? "Connecting…")
                     .font(.uiBody)
                     .foregroundStyle(Color.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Spacing.l)
+            .accessibilityElement(children: .combine)
         }
         // Fill the safe area so the orb/caption stay centered while the close
         // button anchors to the true top-right corner (not the middle-right
@@ -167,6 +175,13 @@ struct VoiceCallView: View {
                 callMenu
             }
             .padding(.vertical, Spacing.xs)
+
+            if let summary = voicePreference.sourceSummary {
+                Text(summary)
+                    .font(.caption2)
+                    .foregroundStyle(Color.textSecondary)
+                    .accessibilityLabel(summary)
+            }
 
             if let warming = voicePreference.warming {
                 VStack(spacing: Spacing.xs) {

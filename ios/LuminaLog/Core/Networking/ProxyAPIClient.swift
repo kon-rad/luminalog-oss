@@ -78,6 +78,23 @@ final class ProxyAPIClient {
     /// (e.g. in test/mock wiring), and the 403 surfaces as `ProxyAPIError.httpError` as before.
     var consentRecovery: (() async throws -> Void)?
 
+    /// Header that tells the server the user accepted AI data sharing on this
+    /// device. The server then skips its per-request read of the stored consent,
+    /// so a database outage no longer refuses every AI request. Sent only when
+    /// the local consent flag is set; without it the server reads the stored
+    /// consent as it does for app versions that predate the consent screen.
+    static let consentHeader = "X-Argo-AI-Consent"
+    static let consentGrantedValue = "granted"
+
+    /// Reads the local consent flag. Settable after init for the same reason as
+    /// `consentRecovery`. `nil` (tests, mocks) sends no header.
+    var aiConsentGranted: (() -> Bool)?
+
+    private func attachConsent(to request: inout URLRequest) {
+        guard aiConsentGranted?() == true else { return }
+        request.setValue(Self.consentGrantedValue, forHTTPHeaderField: Self.consentHeader)
+    }
+
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -241,6 +258,7 @@ final class ProxyAPIClient {
         request.timeoutInterval = path == "/v1/ai/transcribe-handwriting" ? 150 : 120
         let token = try await tokenProvider.idToken(forceRefresh: forceRefresh)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        attachConsent(to: &request)
         request.httpBody = body
         return request
     }
@@ -392,6 +410,7 @@ final class ProxyAPIClient {
         try checkAccount(expectedAccountID)
         try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        attachConsent(to: &request)
         request.httpBody = try encoder.encode(body)
         return request
     }
@@ -415,6 +434,7 @@ final class ProxyAPIClient {
         try checkAccount(expectedAccountID)
         try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        attachConsent(to: &request)
         return request
     }
 

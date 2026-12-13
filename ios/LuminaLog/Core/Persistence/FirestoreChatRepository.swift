@@ -176,15 +176,19 @@ final class FirestoreChatRepository: ChatRepository {
 
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
         guard let uid = auth.currentUserId else { return ([], false) }
+        // The server is asked at most once per gate window (see `ServerReadGate`).
+        let key = "chats:" + uid
+        let wasFresh = ServerReadGate.shared.isFresh(key)
         let snapshot = try await chatsRef
             .whereField("userId", isEqualTo: uid)
             .order(by: "lastMessageAt", descending: true)
-            .getDocuments()
+            .getDocuments(source: wasFresh ? .cache : .default)
+        if !snapshot.metadata.isFromCache { ServerReadGate.shared.confirm(key) }
         let cipher = try cipher(for: uid)
         let decoded = snapshot.documents.compactMap {
             Chat(documentId: $0.documentID, data: $0.data(), cipher: cipher)
         }
-        let complete = !snapshot.metadata.isFromCache && decoded.count == snapshot.documents.count
+        let complete = (wasFresh || !snapshot.metadata.isFromCache) && decoded.count == snapshot.documents.count
         return (decoded, complete)
     }
 
@@ -316,9 +320,14 @@ final class FirestoreChatRepository: ChatRepository {
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
         guard let uid = auth.currentUserId else { return [] }
+        // Messages are append-only and new ones are written on this device, so a
+        // chat is re-read from the server at most once per messages window.
+        let key = "messages:" + uid + ":" + chatId
+        let source = ServerReadGate.shared.source(for: key, window: ServerReadGate.messagesWindow)
         let snapshot = try await messagesRef(chatId: chatId)
             .order(by: "createdAt", descending: false)
-            .getDocuments()
+            .getDocuments(source: source)
+        if !snapshot.metadata.isFromCache { ServerReadGate.shared.confirm(key) }
         let cipher = try cipher(for: uid)
         var messages = snapshot.documents.compactMap {
             ChatMessage(documentId: $0.documentID, data: $0.data(), cipher: cipher)
