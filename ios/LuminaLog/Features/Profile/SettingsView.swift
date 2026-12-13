@@ -180,6 +180,9 @@ struct SettingsView: View {
         self.onPrompt = onPrompt
     }
 
+    /// Changes when the user taps this tab's icon; the stack returns to its first page.
+    @Environment(\.tabResetToken) private var tabResetToken
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ScrollView {
@@ -228,6 +231,7 @@ struct SettingsView: View {
                 settingsDestination(for: route)
             }
         }
+        .onChange(of: tabResetToken) { _, _ in navigationPath = NavigationPath() }
         .task { viewModel.start() }
         .task { await soulViewModel.load() }
         // Seeds the "already set up" state of the eoa wrap slot, so a user who

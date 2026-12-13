@@ -39,6 +39,8 @@ struct AppTabBar: View {
 
     @Binding var selectedTab: AppTab
     var onCreateTapped: () -> Void
+    /// Called on every tab tap, including a tap on the tab already showing.
+    var onTabTapped: (AppTab) -> Void = { _ in }
 
     /// Height of the bar's content area (above the home-indicator inset).
     static let barHeight: CGFloat = 50
@@ -98,6 +100,7 @@ struct AppTabBar: View {
         let isSelected = selectedTab == tab
         return Button {
             selectedTab = tab
+            onTabTapped(tab)
         } label: {
             tabLabel(tab, isSelected: isSelected)
         }
@@ -193,5 +196,20 @@ private struct StatefulTabBarPreview: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AppTabBar(selectedTab: $tab, onCreateTapped: {})
         }
+    }
+}
+
+// MARK: - Return to a tab's first page
+
+private struct TabResetTokenKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+extension EnvironmentValues {
+    /// Changes each time the user taps this tab's icon. A tab's root view clears
+    /// its navigation path when it changes, so the icon always opens the first page.
+    var tabResetToken: Int {
+        get { self[TabResetTokenKey.self] }
+        set { self[TabResetTokenKey.self] = newValue }
     }
 }

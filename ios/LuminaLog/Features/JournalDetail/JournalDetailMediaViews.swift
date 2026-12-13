@@ -9,30 +9,22 @@ import UIKit
 
 // MARK: - Image
 
-/// Compact handwritten page preview. Resolve the encrypted thumbnail first;
-/// fetch the full page only when opened (or for older entries without a thumb).
+/// Compact handwritten page preview. Resolves the encrypted thumbnail first and
+/// the full page only for older entries without one. Tapping opens the gallery.
 struct HandImageThumbnail: View {
     let item: MediaItem
     let media: MediaUploader
     let pageNumber: Int
 
+    /// Opens the entry's page gallery at this page.
+    let onOpen: () -> Void
+
     @State private var previewURL: URL?
-    @State private var fullURL: URL?
     @State private var failed = false
-    @State private var opening = false
-    @State private var showsViewer = false
 
     var body: some View {
         Button {
-            Task {
-                guard !opening else { return }
-                opening = true
-                defer { opening = false }
-                if fullURL == nil {
-                    fullURL = try? await media.localFileURL(for: item.s3Key)
-                }
-                showsViewer = fullURL.flatMap { UIImage(contentsOfFile: $0.path) } != nil
-            }
+            onOpen()
         } label: {
             GeometryReader { geometry in
                 Group {
@@ -64,9 +56,6 @@ struct HandImageThumbnail: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Handwritten page \(pageNumber)")
         .accessibilityHint("Opens the page full screen")
-        .fullScreenCover(isPresented: $showsViewer) {
-            if let fullURL { ImageZoomViewer(url: fullURL) }
-        }
         .task(id: item.s3Key) {
             if let thumbnailKey = item.thumbnailS3Key {
                 previewURL = try? await media.localFileURL(for: thumbnailKey)
@@ -75,8 +64,7 @@ struct HandImageThumbnail: View {
                 }
             }
             if previewURL == nil {
-                fullURL = try? await media.localFileURL(for: item.s3Key)
-                previewURL = fullURL
+                previewURL = try? await media.localFileURL(for: item.s3Key)
                 failed = previewURL.flatMap { UIImage(contentsOfFile: $0.path) } == nil
             }
         }

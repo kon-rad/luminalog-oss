@@ -74,8 +74,12 @@ struct HomeView: View {
         self.onStartJournalChat = onStartJournalChat
     }
 
+    /// Changes when the user taps this tab's icon; the stack returns to its first page.
+    @Environment(\.tabResetToken) private var tabResetToken
+    @State private var path = NavigationPath()
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.cardGap) {
                     header
@@ -130,6 +134,7 @@ struct HomeView: View {
                 .tracksInterruptionSurface(activity)
             }
         }
+        .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {
             await drafts.recoverDanglingRecordings(using: RecordingMerger())
             viewModel.start()

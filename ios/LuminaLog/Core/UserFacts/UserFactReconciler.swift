@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import OSLog
 
 /// Keeps "Memory" caught up with journals, voice calls, text chats, and Life Story
@@ -20,8 +21,10 @@ final class UserFactReconciler {
     static let throttleInterval: TimeInterval = 30 * 60
     static let notEntitledBackoff: TimeInterval = 6 * 60 * 60
     static let maxConsecutiveFailures = 2
-    static let foregroundBudget = 4
-    static let screenBudget = 2
+    /// Each batch reads up to 8 entries. A foreground run drains a backlog by itself and stops
+    /// early when nothing is pending or two batches in a row fail.
+    static let foregroundBudget = 40
+    static let screenBudget = 40
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "user-facts")
 
@@ -169,7 +172,14 @@ final class UserFactReconciler {
         if let inFlight { return await inFlight.value }
         let task = Task { await self.perform(budget: budget, force: force) }
         inFlight = task
+        // A long backlog run must survive the user leaving the app mid-way.
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        assertion = UIApplication.shared.beginBackgroundTask(withName: "user-facts") {
+            UIApplication.shared.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
         let result = await task.value
+        if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
         inFlight = nil
         return result
     }
@@ -208,6 +218,7 @@ final class UserFactReconciler {
         }
         guard state.learning, !isPaused else { result.skipped = .paused; return result }
         state = await releaseSkipped(from: state)
+        state = await rebuildRecent(from: state, entries: entries)
 
         // Prune journal refs only against a server-confirmed journal list, and chat refs
         // only against a server-confirmed chat list.
@@ -238,6 +249,17 @@ final class UserFactReconciler {
         let episodes = journalEpisodes + chatEpisodes
 
         let tz = timeZone()
+        // Counts only, never content: why a run found nothing to read.
+        let notReady = entries.filter { ($0.processingStatus ?? .ready) != .ready }.count
+        let transcribing = entries.filter { $0.transcriptStatus == .processing }.count
+        let empty = entries.filter { $0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+        let stillSettling = entries.count - UserFactPlanner.pending(entries: entries, state: state, now: currentNow).count
+        let weekAgo = currentNow.addingTimeInterval(-14 * 86_400)
+        let statusCounts = Dictionary(grouping: entries.filter { ($0.processingStatus ?? .ready) != .ready }, by: { $0.processingStatus!.rawValue })
+            .map { "\($0.key)=\($0.value.count)(recent \($0.value.filter { $0.createdAt >= weekAgo }.count))" }.sorted().joined(separator: ",")
+        let recentTotal = entries.filter { $0.createdAt >= weekAgo }.count
+        Self.logger.info("user facts: notReady breakdown \(statusCounts, privacy: .public) recentEntries14d \(recentTotal)")
+        Self.logger.info("user facts: entries \(entries.count) server \(journalsFromServer) notReady \(notReady) transcribing \(transcribing) empty \(empty) episodes \(episodes.count) pendingEpisodes \(UserFactPlanner.pending(episodes: episodes, state: state).count) processed \(state.processed.count) skipped \(state.skipped.count) failures \(state.failures.count) facts \(facts.count) learning \(state.learning) promptVersion \(state.promptVersion) handled \(stillSettling) pendingKinds \(UserFactPlanner.pending(episodes: episodes, state: state).map { String($0.ref.encoded.prefix(5)) }.joined(separator: ","))")
         var remaining = budget
         var consecutiveFailures = 0
         batches: while remaining > 0,
@@ -248,7 +270,24 @@ final class UserFactReconciler {
             do {
                 response = try await extractor.extractUserFacts(batch.request)
             } catch {
+                // The server refuses a chat or call it will not send to hosted AI (403).
+                // That says nothing about the account, so skip those and read the rest;
+                // a journal-only 403 is still a consent or entitlement problem below.
+                if Self.isForbidden(error) {
+                    let conversationIds = batch.entryIds.filter { !$0.hasPrefix("journal:") && $0.contains(":") }
+                    if !conversationIds.isEmpty {
+                        Self.logger.error("user facts: server refused \(conversationIds.count) conversation(s); skipping them")
+                        var latest = (try? await repository.state()) ?? state
+                        for id in conversationIds {
+                            if let stamp = batch.stamps[id] { latest.skipped[id] = stamp }
+                        }
+                        try? await repository.saveExtractionProgress(latest)
+                        state = latest
+                        continue batches
+                    }
+                }
                 if Self.isNotEntitled(error) {
+                    Self.logger.error("user facts: not entitled, pausing 6h: \(error.localizedDescription, privacy: .public) kinds \(batch.entryIds.map { String($0.prefix(5)) }.joined(separator: ","), privacy: .public)")
                     notEntitledUntil = now().addingTimeInterval(Self.notEntitledBackoff)
                     result.aborted = true
                     break batches
@@ -281,6 +320,7 @@ final class UserFactReconciler {
                     response.ops, to: fresh, batch: batch, model: response.model,
                     now: Self.wholeMillis(now()), makeId: makeId
                 )
+                Self.logger.info("user facts: batch ops \(response.ops.count) upserts \(outcome.upserts.count) added \(outcome.added) entries \(batch.entryIds.count) model \(response.model, privacy: .public)")
                 for fact in outcome.upserts {
                     guard !isPaused else { result.skipped = .paused; break batches }
                     try await repository.save(fact)
@@ -301,6 +341,10 @@ final class UserFactReconciler {
                 result.aborted = true
                 break batches
             }
+        }
+        // Work left over (budget spent): do not make the next foreground wait out the throttle.
+        if !result.aborted, result.skipped == nil, !UserFactPlanner.pending(episodes: episodes, state: state).isEmpty {
+            lastRunAt = nil
         }
         Self.logger.info("user facts: batches \(result.batches) failed \(result.failed) added \(result.added) pruned \(result.pruned)")
         return result
@@ -360,10 +404,13 @@ final class UserFactReconciler {
         let migrate = state.promptVersion < UserFactPlanner.skipRetryVersion
         guard migrate || (!releasedSkippedThisLaunch && !state.skipped.isEmpty) else { return state }
         releasedSkippedThisLaunch = true
-        for id in state.skipped.keys {
+        // Conversations the server refused (403) stay skipped between launches; only the
+        // one-time reset clears them.
+        let released = migrate ? Array(state.skipped.keys) : state.skipped.keys.filter { $0.hasPrefix("journal:") }
+        for id in released {
             next.failures[id] = migrate ? nil : UserFactPlanner.skipAfterFailures - 1
+            next.skipped[id] = nil
         }
-        next.skipped = [:]
         if migrate { next.promptVersion = UserFactPlanner.promptVersion }
         do {
             try await repository.saveExtractionProgress(next)
@@ -372,6 +419,32 @@ final class UserFactReconciler {
             Self.logger.error("user facts: release skipped failed: \(error.localizedDescription, privacy: .public)")
             return state
         }
+    }
+
+    /// Developer backfill: launch with `-ll-memory-rebuild-days N` to read journals from the
+    /// last N days again. Clears their processed marks once per launch; facts are merged, not duplicated.
+    private var rebuiltThisLaunch = false
+    private func rebuildRecent(from state: UserFactExtractionState, entries: [JournalEntry]) async -> UserFactExtractionState {
+        let days = UserDefaults.standard.integer(forKey: "ll-memory-rebuild-days")
+        guard !rebuiltThisLaunch, days > 0 else { return state }
+        rebuiltThisLaunch = true
+        let cutoff = now().addingTimeInterval(-Double(days) * 86_400)
+        var next = state
+        var cleared = 0
+        for entry in entries where entry.createdAt >= cutoff {
+            let ref = EvidenceRef(kind: .journal, id: entry.id)
+            if next.processed.removeValue(forKey: ref.encoded) != nil { cleared += 1 }
+            next.processed.removeValue(forKey: entry.id)
+            next.failures[ref.encoded] = nil
+            next.skipped[ref.encoded] = nil
+        }
+        Self.logger.info("user facts: rebuild last \(days) days, cleared \(cleared) processed marks")
+        do { try await repository.saveExtractionProgress(next); return next } catch { return state }
+    }
+
+    private static func isForbidden(_ error: Error) -> Bool {
+        guard case .httpError(let status, _)? = error as? ProxyAPIError else { return false }
+        return status == 403
     }
 
     private static func isNotEntitled(_ error: Error) -> Bool {

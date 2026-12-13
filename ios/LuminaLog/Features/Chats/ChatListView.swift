@@ -73,6 +73,9 @@ struct ChatListView: View {
         self.voiceRecordingImporter = voiceRecordingImporter
     }
 
+    /// Changes when the user taps this tab's icon; the stack returns to its first page.
+    @Environment(\.tabResetToken) private var tabResetToken
+
     var body: some View {
         NavigationStack(path: $path) {
             content
@@ -130,6 +133,7 @@ struct ChatListView: View {
                     )
                 }
         }
+        .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {
             await viewModel.start()
         }

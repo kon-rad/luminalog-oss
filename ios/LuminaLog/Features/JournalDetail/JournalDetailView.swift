@@ -27,6 +27,8 @@ struct JournalDetailView: View {
     private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
 
     @State private var selectedTab: JournalDetailTab
+    /// Page the handwriting gallery is open on; nil while closed.
+    @State private var galleryStart: JournalImageGalleryStart?
     @State private var isEditingTranscript = false
     @State private var isShowingOptions = false
     @State private var isEditingEntry = false
@@ -428,8 +430,13 @@ struct JournalDetailView: View {
                 spacing: 4
             ) {
                 ForEach(images.indices, id: \.self) { index in
-                    HandImageThumbnail(item: images[index], media: media, pageNumber: index + 1)
+                    HandImageThumbnail(item: images[index], media: media, pageNumber: index + 1) {
+                        galleryStart = JournalImageGalleryStart(index: index)
+                    }
                 }
+            }
+            .fullScreenCover(item: $galleryStart) { start in
+                JournalImageGallery(items: images, media: media, startIndex: start.index)
             }
         }
     }
