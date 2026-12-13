@@ -117,6 +117,11 @@ final class ProxyAPIClient {
         _ = try await postData(path: path, body: body)
     }
 
+    /// POST a JSON body and return the raw response bytes (for audio).
+    func postForData(path: String, body: some Encodable) async throws -> Data {
+        try await postData(path: path, body: body)
+    }
+
     /// PUT a JSON body and decode a JSON response.
     func put<T: Decodable>(path: String, body: some Encodable) async throws -> T {
         let data = try await putData(path: path, body: body)
