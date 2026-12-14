@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { useSession } from '@/lib/session/session-context'
-import { getPurchases, BILLING_ENABLED, PRO_ENTITLEMENT_ID } from '@/lib/billing/revenuecat'
+import { getPurchases, BILLING_ENABLED, PRO_ENTITLEMENT_ID, PRO_PLUS_ENTITLEMENT_ID } from '@/lib/billing/revenuecat'
+import { findPackage, type PlanId, type PlanTier } from '@/lib/billing/proPlus'
 
 // In-page RevenueCat Web Billing checkout (design §2). Grew out of the old
 // FoundingCta island, which was written for the founding preorder and then left
@@ -18,11 +19,13 @@ import { getPurchases, BILLING_ENABLED, PRO_ENTITLEMENT_ID } from '@/lib/billing
 // dashboard is configured) renders nothing at all, so a half-configured deploy
 // shows no dead checkout button.
 
-export type PlanId = '$rc_monthly' | '$rc_annual'
+export type { PlanId }
 
 interface SubscribeButtonProps {
-  /** RevenueCat package identifier within the `default` offering. */
+  /** Billing period: RevenueCat's standard package identifier within the `default` offering. */
   plan: PlanId
+  /** Which tier to sell. Pro Plus is only bought when the offering contains it. */
+  tier?: PlanTier
   label: string
   className?: string
   /** Where to land after a successful purchase. */
@@ -31,6 +34,7 @@ interface SubscribeButtonProps {
 
 export default function SubscribeButton({
   plan,
+  tier = 'pro',
   label,
   className = 'btn-amber',
   successPath = '/home',
@@ -53,14 +57,21 @@ export default function SubscribeButton({
     try {
       const purchases = await getPurchases(uid)
       const info = await purchases.getCustomerInfo()
-      if (info?.entitlements?.active?.[PRO_ENTITLEMENT_ID]) {
-        // Already Pro (possibly bought on iOS): never double-charge.
+      const active = info?.entitlements?.active
+      if (active?.[tier === 'pro_plus' ? PRO_PLUS_ENTITLEMENT_ID : PRO_ENTITLEMENT_ID]) {
+        // Already on this tier (possibly bought on iOS): never double-charge.
         window.location.href = successPath
         return
       }
+      if (tier === 'pro_plus' && active?.[PRO_ENTITLEMENT_ID]) {
+        // A second checkout would bill Pro Plus on top of the running Pro
+        // subscription. Moving between tiers is a plan change, made where the
+        // subscription is billed.
+        throw new Error('You already have Argo Pro. Change your plan from Manage subscription in Settings.')
+      }
       const offerings = await purchases.getOfferings()
       const offering = offerings.current ?? offerings.all['default']
-      const pkg = offering?.availablePackages?.find((p) => p.identifier === plan)
+      const pkg = findPackage(offering, tier, plan)
       if (!pkg) throw new Error('That plan is unavailable right now.')
       await purchases.purchase({ rcPackage: pkg })
       window.location.href = successPath
