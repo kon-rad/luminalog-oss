@@ -10,7 +10,9 @@
 // Order of a run, and what each failure does:
 //
 //   start                         403: the account is not allowed, nothing happened
-//   count unmapped collections    non-zero: fail, account stays on Firestore
+//   count unmapped collections    graph candidates or info archive not empty: fail, account
+//                                 stays on Firestore. Persona conversations and memories
+//                                 never block: they are reported as left on Firebase.
 //   copy in bounded pages         one vault revision per 200 records, catalog commit and
 //                                 checkpoint after each; any error: fail
 //   verify                        any finding: fail
@@ -210,8 +212,6 @@ export interface MigratorOptions {
   sampleSize?: number
   /** How far before the copy start the delta looks, to cover device clocks that run behind. Default 48 hours. */
   deltaLookbackMs?: number
-  /** IDs of unmapped collections that cannot be counted from a client and were checked another way. */
-  acknowledged?: string[]
   /** Refuse to migrate an account whose key slots hold no recovery slot. Default true. */
   requireRecoverySlot?: boolean
   /** HEAD every media reference during a dry run, to report missing objects and total size. Default true. */
@@ -334,8 +334,7 @@ interface Sink {
 
 class Run {
   private readonly d: MigratorDeps
-  private readonly o: Required<Omit<MigratorOptions, 'confirmFence' | 'acknowledged'>> & Pick<MigratorOptions, 'confirmFence'>
-  private readonly acknowledged: ReadonlySet<string>
+  private readonly o: Required<Omit<MigratorOptions, 'confirmFence'>> & Pick<MigratorOptions, 'confirmFence'>
   private readonly reader: CountingReader
   private readonly checkpoints: CheckpointStore
   private readonly mode: 'dry-run' | 'migrate'
@@ -380,7 +379,6 @@ class Run {
       storageKind: options.storageKind ?? 'argo_s3',
       confirmFence: options.confirmFence,
     }
-    this.acknowledged = new Set(options.acknowledged ?? [])
     this.reader = new CountingReader(deps.reader)
     this.checkpoints = deps.checkpoints ?? new MemoryCheckpointStore()
     this.startedAtMs = deps.now()
@@ -465,7 +463,7 @@ class Run {
         label: item.label,
         count,
         blocksSwitch: item.blocksSwitch,
-        acknowledged: this.acknowledged.has(item.id),
+        leftOnFirebase: item.leftOnFirebase === true,
         note: item.note,
       })
     }
@@ -478,12 +476,11 @@ class Run {
     for (const item of this.unmapped) {
       if (!item.blocksSwitch) continue
       if (item.count === null) {
-        if (!item.acknowledged) {
-          out.push({
-            code: 'uncountable_collection',
-            message: `${item.blocker} ${item.label}: cannot be counted from a client. Check it another way and acknowledge "${item.id}".`,
-          })
-        }
+        // Nothing can vouch for a collection that blocks and cannot be counted.
+        out.push({
+          code: 'uncountable_collection',
+          message: `${item.blocker} ${item.label}: blocks a switch and cannot be counted from a client.`,
+        })
       } else if (item.count > 0) {
         out.push({
           code: 'unmapped_collection',

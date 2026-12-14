@@ -65,29 +65,43 @@ export interface UnmappedCollection {
   label: string
   /** Null when the client cannot count it (no list permission, or IDs unknown). */
   collection: ((uid: string) => SourceCollection) | null
-  /** False for collections that are replaced, not migrated: counted for the report only. */
+  /** False for collections that do not stop a switch: counted for the report only. */
   blocksSwitch: boolean
+  /**
+   * True for data that stays in Firestore after the switch and is not copied
+   * into the vault. The report lists it as left on Firebase, not migrated.
+   */
+  leftOnFirebase?: boolean
   note?: string
 }
 
 const facts = (name: string) => (uid: string): SourceCollection => ({ path: `userFacts/${uid}/${name}` })
 
-/** Personal data in Firestore that no vault record carries yet. */
+/**
+ * Personal data in Firestore that no vault record carries yet. Graph candidate
+ * collections and the info archive block a switch while they hold documents.
+ * Persona data is left on Firebase, and the graph source registry is replaced.
+ */
 export const UNMAPPED_COLLECTIONS: UnmappedCollection[] = [
+  // Personas are not part of the vault yet and will be adapted later. Their
+  // data stays where it is: it never blocks a switch and needs no confirmation.
   {
     id: 'personaChats',
     blocker: 'B1',
     label: 'Persona conversations (personaChats_dev and their messages)',
     collection: (uid) => ({ path: 'personaChats_dev', filters: [{ field: 'userId', op: '==', value: uid }] }),
-    blocksSwitch: true,
+    blocksSwitch: false,
+    leftOnFirebase: true,
+    note: 'Left on Firebase, not migrated. The count is of conversations; their messages are not counted.',
   },
   {
     id: 'personaMemories',
     blocker: 'B2',
     label: 'Persona memories (personaMemories/{uid}/personas/{personaId}/memories and state)',
     collection: null,
-    blocksSwitch: true,
-    note: 'The rules do not let a client list persona IDs, so this cannot be counted from here. It must be checked another way and acknowledged.',
+    blocksSwitch: false,
+    leftOnFirebase: true,
+    note: 'Left on Firebase, not migrated. The rules do not let a client list persona IDs, so this cannot be counted from here.',
   },
   { id: 'graphCandidates', blocker: 'B3', label: 'Graph candidates', collection: facts('graphCandidates'), blocksSwitch: true },
   { id: 'graphCandidateTombstones', blocker: 'B3', label: 'Graph candidate tombstones', collection: facts('graphCandidateTombstones'), blocksSwitch: true },

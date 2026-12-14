@@ -86,7 +86,6 @@ export default function VaultMigrationPage() {
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [report, setReport] = useState<MigrationReport | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [acknowledged, setAcknowledged] = useState(false)
   const [confirmingStart, setConfirmingStart] = useState(false)
   const [confirmingRollback, setConfirmingRollback] = useState(false)
   const [fenceQuestion, setFenceQuestion] = useState<{ source: Counts; vault: Counts } | null>(null)
@@ -148,7 +147,6 @@ export default function VaultMigrationPage() {
           signal: controller.signal,
           onProgress: (event) => setProgress(event),
           options: {
-            acknowledged: acknowledged ? ['personaMemories'] : [],
             confirmFence: (summary) =>
               new Promise<boolean>((resolve) => {
                 fenceAnswer.current = resolve
@@ -184,7 +182,7 @@ export default function VaultMigrationPage() {
         setBusy(null)
       }
     },
-    [acknowledged, api, user],
+    [api, user],
   )
 
   const rollBack = useCallback(async () => {
@@ -258,18 +256,10 @@ export default function VaultMigrationPage() {
           Copies this account's journal from Firestore into its vault, checks the copy, then switches the account.
           Firestore is only read. Keep this tab open while it runs. A stopped run continues from its last checkpoint.
         </p>
-        <label className="flex items-start gap-2 text-sm" style={{ color: 'var(--text)' }}>
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={acknowledged}
-            disabled={busy !== null}
-            onChange={(event) => setAcknowledged(event.target.checked)}
-          />
-          <span>
-            I checked on the server that this account has no persona memories. This page cannot count them.
-          </span>
-        </label>
+        <p className="text-sm" style={muted}>
+          Persona conversations and persona memories are not part of the vault yet. They stay on Firebase and are not
+          migrated. They do not stop a switch.
+        </p>
 
         <button type="button" className={button} style={outline} disabled={busy !== null} onClick={() => void run('dry-run')}>
           {busy === 'dry-run' ? 'Dry run in progress' : 'Dry run'}
@@ -425,7 +415,8 @@ function ReportView({ report }: { report: MigrationReport }) {
     link.click()
     URL.revokeObjectURL(url)
   }
-  const unmapped = report.unmapped.filter((item) => item.count === null || item.count > 0)
+  const unmapped = report.unmapped.filter((item) => !item.leftOnFirebase && (item.count === null || item.count > 0))
+  const leftOnFirebase = report.unmapped.filter((item) => item.leftOnFirebase)
   const reads = report.firestoreReads
 
   return (
@@ -505,8 +496,23 @@ function ReportView({ report }: { report: MigrationReport }) {
           <ul className="list-disc pl-5 text-sm" style={{ color: 'var(--text)' }}>
             {unmapped.map((item) => (
               <li key={item.id}>
-                {item.blocker} {item.label}: {item.count === null ? (item.acknowledged ? 'not countable, acknowledged' : 'not countable') : `${item.count} documents`}
+                {item.blocker} {item.label}: {item.count === null ? 'not countable' : `${item.count} documents`}
                 {item.blocksSwitch ? '' : ' (does not block)'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {leftOnFirebase.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+            Left on Firebase, not migrated
+          </h3>
+          <ul className="list-disc pl-5 text-sm" style={{ color: 'var(--text)' }}>
+            {leftOnFirebase.map((item) => (
+              <li key={item.id}>
+                {item.label}: {item.count === null ? 'cannot be counted from this page' : `${item.count} documents`}
               </li>
             ))}
           </ul>

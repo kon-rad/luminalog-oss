@@ -47,7 +47,8 @@ export interface UnmappedResult {
   /** Null when the collection cannot be counted from a client. */
   count: number | null
   blocksSwitch: boolean
-  acknowledged: boolean
+  /** Stays in Firestore after the switch and is not copied into the vault. */
+  leftOnFirebase: boolean
   note?: string
 }
 

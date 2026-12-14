@@ -39,7 +39,7 @@ import { createBackend, emulatorAddress, MemorySource, ts, type SourceBackend } 
 import { buildSeed, sealedFor, T0, TEST_RECOVERY_CODE, type Seed } from './support/seed.ts'
 import { createTestServer, type GatedStore, type TestServer } from './support/server.ts'
 
-const SMALL: MigratorOptions = { pageSize: 7, recordsPerCommit: 12, acknowledged: ['personaMemories'] }
+const SMALL: MigratorOptions = { pageSize: 7, recordsPerCommit: 12 }
 
 let backend: SourceBackend
 let serial = 0
@@ -205,6 +205,11 @@ describe(`migration (${emulatorAddress() ? 'Firestore emulator, security rules e
     expect(report.media.bytes).toBe([...shared.objects.values()].reduce((n, b) => n + b.length, 0))
     expect(report.estimatedBytes.recordsPlaintext).toBeGreaterThan(10_000)
     expect(report.unmapped.filter((u) => u.count !== null && u.count > 0)).toEqual([])
+    // Persona data is never a blocker: it is listed as left on Firebase, counted where a client can.
+    expect(report.unmapped.filter((u) => u.leftOnFirebase).map((u) => [u.id, u.count, u.blocksSwitch])).toEqual([
+      ['personaChats', 0, false],
+      ['personaMemories', null, false],
+    ])
     // Nothing was written anywhere, and the API was never called.
     expect(h.store.written).toEqual([])
     expect(h.objects.writes).toBe(keysBefore.length)
@@ -617,7 +622,7 @@ describe(`migration (${emulatorAddress() ? 'Firestore emulator, security rules e
     console.log(`quarantine: ${report.quarantine.map((q) => `${q.id} (${q.reason})`).join(', ')}; refused keys: ${report.refusedMedia.map((r) => `${r.id} (${r.reason})`).join(', ')}`)
   })
 
-  it('an unmapped collection that is not empty blocks the run before the first object is written', async () => {
+  it('graph candidates and the info archive block the run before the first object is written', async () => {
     const seed = await seedInto(undefined, newUid(), { extraEntries: 0, bigChatMessages: 3 })
     const backend = sources.get(seed)!
     await backend.set('personaChats_dev', `pc-${seed.uid}`, { userId: seed.uid, personaId: 'p1', createdAt: ts(T0 - 5000) })
@@ -630,20 +635,41 @@ describe(`migration (${emulatorAddress() ? 'Firestore emulator, security rules e
     const report = await createMigrator(h.deps()).migrate()
     expect(report.outcome).toBe('blocked')
     expect(codes(report)).toEqual(['unmapped_collection'])
-    expect(report.blockers).toHaveLength(3)
+    // Graph candidates and the info archive. The persona conversation is not one of them.
+    expect(report.blockers.map((b) => b.message.slice(0, 2))).toEqual(['B3', 'B4'])
     const counted = Object.fromEntries(report.unmapped.map((u) => [u.id, u.count]))
     expect(counted).toMatchObject({ personaChats: 1, graphCandidates: 2, infoArchive: 1, graphSourceRegistry: 1, personaMemories: null })
     expect(h.store.written).toEqual([])
     await expectOnFirestore(h, 'failed')
-
-    // The collection a client cannot count blocks until it is acknowledged.
-    const clean = await harness(shared)
-    const unacknowledged = await createMigrator(clean.deps({}, { acknowledged: [] })).migrate()
-    expect(unacknowledged.outcome).toBe('blocked')
-    expect(codes(unacknowledged)).toEqual(['uncountable_collection'])
-    expect(clean.store.written).toEqual([])
-    await expectOnFirestore(clean, 'failed')
     console.log(`unmapped: ${report.blockers.map((b) => b.message).join(' | ')}`)
+  })
+
+  it('persona conversations and memories do not block a switch and are reported as left on Firebase', async () => {
+    const seed = await seedInto(undefined, newUid(), { extraEntries: 0, bigChatMessages: 3 })
+    const backend = sources.get(seed)!
+    await backend.set('personaChats_dev', `pc1-${seed.uid}`, { userId: seed.uid, personaId: 'p1', createdAt: ts(T0 - 5000) })
+    await backend.set('personaChats_dev', `pc2-${seed.uid}`, { userId: seed.uid, personaId: 'p2', createdAt: ts(T0 - 4000) })
+    await backend.set(`personaMemories/${seed.uid}/personas/p1/memories`, 'm1', { text: 'x' })
+
+    const h = await harness(seed)
+    // No option acknowledges anything: there is nothing to acknowledge.
+    const report = await createMigrator(h.deps()).migrate()
+    expect(report.outcome).toBe('switched')
+    expect(report.blockers).toEqual([])
+    const left = report.unmapped.filter((u) => u.leftOnFirebase)
+    expect(left.map((u) => [u.id, u.count, u.blocksSwitch])).toEqual([
+      ['personaChats', 2, false],
+      ['personaMemories', null, false],
+    ])
+    for (const item of left) expect(item.note).toMatch(/^Left on Firebase, not migrated\./)
+    // Every other unmapped collection is not left behind: it blocks or is replaced.
+    expect(report.unmapped.filter((u) => !u.leftOnFirebase && u.blocksSwitch).map((u) => u.id)).toEqual([
+      'graphCandidates', 'graphCandidateTombstones', 'graphOwnerMentionDecisions', 'graphOwnerRelationDecisions',
+      'graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes', 'infoArchive',
+    ])
+    // The source is only read: the persona documents are still there.
+    const persona = { path: 'personaChats_dev', filters: [{ field: 'userId', op: '==' as const, value: seed.uid }] }
+    expect(await backend.reader(seed.uid).count(persona)).toBe(2)
   })
 
   it('declining the confirmation stops before the fence', async () => {
