@@ -252,6 +252,60 @@ export function catalogStoreContract(label: string, makeStore: () => CatalogStor
           .rejects.toBeInstanceOf(WritesPausedError)
       })
 
+      it('lets only the fenced migration run commit through its fence, and drops its counts', async () => {
+        const uid = newUid()
+        const runId = randomUUID()
+        const otherRun = randomUUID()
+        await store.startMigration(uid, runId)
+        await store.startMigration(uid, otherRun)
+        await store.commitRevision(uid, commitInput(1, [item('copied')], { storageGeneration: 0 }))
+        await store.fenceMigration(uid, runId)
+        const counts = { source: { entry: 1 }, vault: { entry: 1 } }
+        await store.recordMigrationCounts(uid, runId, counts)
+
+        // An ordinary client, an unknown run, a run that is not the fenced one and
+        // another user's run ID are all refused.
+        const late = (over: Partial<CommitInput>) =>
+          commitInput(2, [item('late')], { storageGeneration: 0, ...over })
+        for (const migrationRunId of [undefined, randomUUID(), otherRun]) {
+          await expect(store.commitRevision(uid, late({ migrationRunId }))).rejects.toBeInstanceOf(WritesPausedError)
+          await expect(store.assertWritable(uid, { storageGeneration: 0, formatVersion: 1, migrationRunId }))
+            .rejects.toBeInstanceOf(WritesPausedError)
+        }
+        await expect(store.commitRevision(uid, late({ migrationRunId: 'not-a-uuid' })))
+          .rejects.toBeInstanceOf(CatalogValidationError)
+        expect((await store.getMigrationRun(uid, runId))!.sourceCounts).toEqual(counts.source)
+
+        // The fenced run passes, still bound by generation and predecessor.
+        await expect(store.commitRevision(uid, late({ migrationRunId: runId, storageGeneration: 1 })))
+          .rejects.toBeInstanceOf(StaleGenerationError)
+        await expect(store.commitRevision(uid, commitInput(3, [item('late')], { storageGeneration: 0, migrationRunId: runId })))
+          .rejects.toBeInstanceOf(PredecessorMismatchError)
+        expect((await store.assertWritable(uid, { storageGeneration: 0, formatVersion: 1, migrationRunId: runId.toUpperCase() }))
+          .migrationState).toBe('fenced')
+        const input = late({ migrationRunId: runId })
+        expect(await store.commitRevision(uid, input)).toMatchObject({ revision: 2, replayed: false })
+        expect(await store.getAccount(uid)).toMatchObject({
+          headRevision: 2, writesPaused: true, migrationState: 'fenced', firstVaultWriteAtMs: null,
+        })
+
+        // The commit dropped the counts: the switch needs counts taken after it.
+        expect(await store.getMigrationRun(uid, runId)).toMatchObject({ state: 'fenced', sourceCounts: null, vaultCounts: null })
+        const missing = await store.switchMigration(uid, runId, { storageKind: 'argo_s3' }).catch((e) => e)
+        expect(missing).toBeInstanceOf(MigrationCountsError)
+        expect(missing.reason).toBe('missing')
+        // A replay of the same operation changes nothing, counts included.
+        await store.recordMigrationCounts(uid, runId, { source: { entry: 2 }, vault: { entry: 2 } })
+        expect(await store.commitRevision(uid, input)).toMatchObject({ revision: 2, replayed: true })
+        const done = await store.switchMigration(uid, runId, { storageKind: 'argo_s3' })
+        expect(done.account).toMatchObject({ backend: 'vault', storageGeneration: 1, writesPaused: false })
+
+        // After the switch the run ID gives no way through an ordinary pause.
+        await store.setWritesPaused(uid, true)
+        await expect(store.commitRevision(uid, commitInput(3, [item('x')], { migrationRunId: runId })))
+          .rejects.toBeInstanceOf(WritesPausedError)
+      })
+
       it('rejects a client whose format is older than the account minimum', async () => {
         const { uid } = await switchedAccount(store)
         const err = await store.commitRevision(uid, commitInput(1, [item('e1')], { formatVersion: 0 }))

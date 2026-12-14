@@ -10,9 +10,11 @@ import {
   clampChangesLimit,
   clampTimelineLimit,
   compareItemIds,
+  guardRunId,
   normalizeCommit,
   planGeneration,
   planMigration,
+  writesThroughFence,
   type AccountState,
   type CatalogItem,
   type CatalogStore,
@@ -60,7 +62,9 @@ export class MemoryCatalogStore implements CatalogStore {
   }
 
   async assertWritable(uid: string, guard: WriteGuard): Promise<AccountState> {
-    return clone(checkWritable(this.user(uid)?.account ?? null, guard))
+    const runId = guardRunId(guard)
+    const u = this.user(uid)
+    return clone(checkWritable(u?.account ?? null, guard, (runId && u?.runs.get(runId)) || null))
   }
 
   async commitRevision(uid: string, input: CommitInput): Promise<CommitResult> {
@@ -70,7 +74,13 @@ export class MemoryCatalogStore implements CatalogStore {
     const prior = u.operations.get(input.operationId.toLowerCase())
     if (prior) return { ...prior, replayed: true }
 
-    checkCommit(u.account, input)
+    const runId = guardRunId(input)
+    const run = (runId && u.runs.get(runId)) || null
+    checkCommit(u.account, input, run)
+    if (run && writesThroughFence(u.account, run)) {
+      // Counts recorded before this commit no longer describe the vault.
+      u.runs.set(runId!, { ...run, sourceCounts: null, vaultCounts: null })
+    }
     const result: CommitResult = {
       committed: true, revision: input.revision, cursor: input.revision, replayed: false,
     }
