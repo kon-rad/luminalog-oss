@@ -12,6 +12,8 @@ import { decodeChat } from '@/lib/firestore/codec'
 import { streamMessages, takeFreshTextChat, updateChatTitle } from '@/lib/firestore/chats'
 import { checkOwner, conversationContext, readHistory, saveMessage } from '@/lib/firestore/chatOpening'
 import { streamChat } from '@/lib/api/chat'
+import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
 import EmptyState from '@/components/app/EmptyState'
 
@@ -58,6 +60,9 @@ function ChatConversation({ chatId }: { chatId: string }) {
   const [failedSend, setFailedSend] = useState<FailedSend | null>(null)
 
   const [openingFailed, setOpeningFailed] = useState(false)
+  // Set when the server declined the request (no subscription, or this
+  // month's AI allowance is used) instead of failing.
+  const [refusal, setRefusal] = useState<AIRefusal | null>(null)
   const [isOpening, setIsOpening] = useState(false)
   // One-shot guard for the auto-title fire-and-forget, per mount.
   const titledRef = useRef(false)
@@ -85,7 +90,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
         if (decoded.userId !== auth.currentUser?.uid) {
           // Defense-in-depth (FIX B), mirrors the owner-mismatch handling in
           // journal/[id]/page.tsx: security rules + fail-closed decoding
-          // already protect against cross-tenant reads — this is just an
+          // already protect against cross-tenant reads, this is just an
           // explicit client-side assertion.
           console.error('[chat] owner mismatch: chat.userId does not match current user')
           setOwnerMismatch(true)
@@ -157,6 +162,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
       checkOwner(chat, key)
     }
     setOpeningFailed(false)
+    setRefusal(null)
     setResponding(true)
     setIsOpening(text === undefined)
     setAwaitingFirstToken(true)
@@ -178,14 +184,18 @@ function ChatConversation({ chatId }: { chatId: string }) {
         },
         signal: controller.signal,
         messageId: text === undefined ? undefined : messageId,
+        // The exchange id is a UUID and survives Retry, so a retried send
+        // reaches the server as the same operation.
+        operationId: text === undefined ? undefined : messageId,
         history: history.filter(m => m.id !== messageId).map(m => ({ role: m.role, content: m.text })),
         context,
       })
       checkSession()
       if (!reply.trim()) throw new Error('Empty reply')
       await saveMessage(chat, key, text === undefined ? 'opening' : messageId + '-reply', 'assistant', reply)
-    } catch {
+    } catch (err) {
       if (!controller.signal.aborted && chat.userId === auth.currentUser?.uid) {
+        setRefusal(aiRefusal(err))
         if (text === undefined) setOpeningFailed(true)
         else setFailedSend({ text, id: messageId })
       }
@@ -219,7 +229,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
     setPendingUser({ text, id: messageId })
 
     // One-shot auto-title: only on the very first user message of this chat,
-    // and only once per mount. Fire-and-forget — a failure here shouldn't
+    // and only once per mount. Fire-and-forget, a failure here shouldn't
     // block or retry the send.
     if (!hasUserMessage && !titledRef.current) {
       titledRef.current = true
@@ -240,6 +250,7 @@ function ChatConversation({ chatId }: { chatId: string }) {
   }
 
   function handleDiscard() {
+    setRefusal(null)
     setFailedSend(null)
   }
 
@@ -318,13 +329,15 @@ function ChatConversation({ chatId }: { chatId: string }) {
 
         {pendingUser && <div className="bubble-user whitespace-pre-wrap">{pendingUser.text}</div>}
 
+        {refusal && <AIRefusalNotice refusal={refusal} feature="Chat" />}
+
         {failedSend && (
           <div
             className="flex flex-col items-end gap-2 rounded-2xl px-4 py-3"
             style={{ background: 'var(--surfaceAlt)', border: '1px solid var(--hairline)' }}
           >
             <p className="font-sans text-xs" style={{ color: 'var(--danger)' }}>
-              Couldn&rsquo;t send. Please try again.
+              {refusal ? 'Your message was not sent.' : <>Couldn&rsquo;t send. Please try again.</>}
             </p>
             <div className="flex gap-2">
               <button
