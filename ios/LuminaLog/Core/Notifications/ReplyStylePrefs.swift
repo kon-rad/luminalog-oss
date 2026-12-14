@@ -4,7 +4,7 @@ import Foundation
 /// request; the API turns it into a line in the system prompt.
 enum ReplyStylePrefs {
     static let shortRepliesKey = "ll-reply.short"
-    static let defaultShortReplies = false
+    static let defaultShortReplies = true
 
     /// Read when a request is built, so a change applies to the next message or call turn.
     static var shortReplies: Bool {

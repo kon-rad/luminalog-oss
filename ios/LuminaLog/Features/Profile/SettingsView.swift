@@ -213,7 +213,6 @@ struct SettingsView: View {
                     }
                     AnyView(appearanceCard)
                     AnyView(reminderCard)
-                    AnyView(repliesCard)
                     AnyView(settingsCard)
                     AnyView(legalCard)
                     #if DEBUG
@@ -943,37 +942,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Replies
-
-    private var repliesCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Text("Replies")
-                .font(.sectionHeader)
-                .foregroundStyle(Color.textPrimary)
-
-            HStack(spacing: Spacing.m) {
-                settingsIcon("text.bubble", tint: .accentWarm)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Short replies")
-                        .font(.uiBody)
-                        .foregroundStyle(Color.textPrimary)
-                    Text("Chats and calls answer in a few sentences, like a text message")
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                }
-                Spacer()
-                Toggle("Short replies", isOn: $shortReplies)
-                    .tint(Color.accentWarm)
-                    .labelsHidden()
-            }
-            .padding(Spacing.m)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
-                    .fill(Color.cardBackground)
-            )
-        }
-    }
-
     // MARK: - Settings
 
     private var settingsCard: some View {
@@ -999,6 +967,8 @@ struct SettingsView: View {
                     rowDivider
                 }
                 callVoiceRow
+                rowDivider
+                shortRepliesRow
                 rowDivider
                 PrepareCallsRow()
                 rowDivider
@@ -1665,6 +1635,25 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Voice Credits, \(viewModel.creditBalance) credits, buy minutes for voice conversations")
+    }
+
+    private var shortRepliesRow: some View {
+        HStack(spacing: Spacing.m) {
+            settingsIcon("text.bubble", tint: .tintVoice)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Short replies")
+                    .font(.uiBody)
+                    .foregroundStyle(Color.textPrimary)
+                Text("Chats and calls answer in a few sentences")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            Spacer()
+            Toggle("Short replies", isOn: $shortReplies)
+                .tint(Color.accentWarm)
+                .labelsHidden()
+        }
+        .padding(Spacing.m)
     }
 
     private var callVoiceRow: some View {
