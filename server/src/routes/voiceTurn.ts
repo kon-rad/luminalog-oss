@@ -4,6 +4,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
 import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
@@ -261,10 +262,10 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
   }
 }
 
-voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 // Clients with a saved override use this route so older servers cannot silently ignore it.
-voiceTurnRouter.post('/selected', firebaseAuth, requireAiConsent, voiceTurnHandler)
-voiceTurnRouter.post('/full', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/selected', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/full', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 
 /** The interview's sections and questions. Static, no user data. */
 voiceTurnRouter.get('/interview-script', firebaseAuth, (_req: Request, res: Response) => {

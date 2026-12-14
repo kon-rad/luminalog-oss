@@ -3,7 +3,7 @@ import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { requirePro } from '../middleware/requirePro'
+import { creditsGate } from '../middleware/requireCredits'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
 import { conversationMessages, personaConversationMessages } from '../services/prompts'
 import { personaChatsCollection } from '../personas/schema'
@@ -160,4 +160,4 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-chatRouter.post('/', firebaseAuth, requirePro, requireAiConsent, chatHandler)
+chatRouter.post('/', firebaseAuth, creditsGate({ feature: 'chat' }), requireAiConsent, chatHandler)

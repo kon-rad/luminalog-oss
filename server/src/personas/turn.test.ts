@@ -12,7 +12,7 @@ vi.mock('../middleware/firebaseAuth', () => ({
     getAll: async (ref: any) => [ref],
   },
 }))
-vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
+vi.mock('../middleware/requireCredits', () => ({ creditsGate: () => function requireCredits(_req: any, _res: any, next: any) { next() } }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm', hasAiSelection: () => false, resolveProviders: () => ({ primary: { name: 'p', chatModel: 'm' } }), resolveVoiceProvider: () => ({ name: 'p', chatModel: 'm' }) }))
 vi.mock('../services/hostedConversation', () => ({ permitsHostedConversation: permits }))
