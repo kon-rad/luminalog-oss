@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 const API_URL = process.env.API_URL ?? 'https://api.luminalog.com'
 
 // Same-origin proxy so the browser never calls the API cross-origin (no CORS).
-// Forwards only the caller's Firebase ID token and the JSON body to the
-// backend's authed POST /v1/vault/object-urls, which answers with signed URLs
+// Forwards only the caller's Firebase ID token, the client's vault format
+// version and the JSON body to the backend's authed POST
+// /v1/vault/object-urls, which answers with signed URLs
 // for the caller's own vault objects. The object bytes never pass through
 // here: the browser sends them straight to storage with the signed URL.
 export async function POST(req: NextRequest) {
@@ -13,9 +14,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.text()
+    const headers: Record<string, string> = { authorization: auth, 'content-type': 'application/json' }
+    // The API refuses to sign a write for a client whose format version it
+    // cannot see (426 client_update_required), so this one header is passed on.
+    const format = req.headers.get('x-argo-vault-format')
+    if (format) headers['x-argo-vault-format'] = format
     const res = await fetch(`${API_URL}/v1/vault/object-urls`, {
       method: 'POST',
-      headers: { authorization: auth, 'content-type': 'application/json' },
+      headers,
       body,
       signal: req.signal,
       cache: 'no-store',
