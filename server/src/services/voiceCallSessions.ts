@@ -20,6 +20,11 @@ export interface VoiceCallSession {
   todayContext: string
   /** Client memory context built on device at call start. */
   memoryContext?: string
+  /**
+   * Passages the client resolved itself at call start. Set only for an account on
+   * the vault, where the proxy performs no retrieval and holds no key.
+   */
+  ragContext?: string
   focalEntry?: string
   now?: string
   expiresAt: number
@@ -60,6 +65,11 @@ export interface CreateSessionData {
   todayContext: string
   /** Client memory context built on device at call start. */
   memoryContext?: string
+  /**
+   * Passages the client resolved itself at call start. Set only for an account on
+   * the vault, where the proxy performs no retrieval and holds no key.
+   */
+  ragContext?: string
   focalEntry?: string
   now?: string
 }

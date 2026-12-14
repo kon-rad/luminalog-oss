@@ -30,6 +30,9 @@ import { infoAnswerRouter } from './routes/infoAnswer'
 import { vaultRouter } from './routes/vault'
 import { createDeletionRouter } from './accountDeletion/routes'
 import { createUserDataDeleter } from './accountDeletion/deleteUserData'
+import { createJournalCatalogDeleter } from './accountDeletion/journalCatalogData'
+import { journalPool } from './db/journalDb'
+import { forgetAccountBackend } from './services/vault/accountBackend'
 import { deleteFirebaseIdentity } from './accountDeletion/authAdapter'
 import { consumeDeletionProof } from './services/deletionProof'
 import { markAccountDeleted } from './services/deletedAccounts'
@@ -60,6 +63,7 @@ app.use('/v1/account/deletion', createDeletionRouter({
   deleteUserData: createUserDataDeleter({
     db, s3, bucket: config.AWS_S3_BUCKET, personaSuffix: PERSONA_COLLECTION_SUFFIX,
     vectorCollections: async () => [await getJournalsCollection(), await getSummariesCollection()] as unknown as AccountVectorCollection[],
+    deleteJournalCatalog: createJournalCatalogDeleter(() => journalPool(), forgetAccountBackend),
   }),
   onAuthDeleted: markAccountDeleted,
 }))
