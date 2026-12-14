@@ -73,9 +73,8 @@ What this means:
 - **TTS is not a provider setting.** There is no TTS API key, voice id or provider variable on the
   server. Kokoro and the system voice are bundled with or downloaded by the app
   (`ios/LuminaLog/Core/Voice/Local/`).
-- **Vapi is gone from the client.** The Vapi SDK and `VapiVoiceCallService` were removed.
-  `/v1/vapi/*` stays on the server only so older shipped app versions keep working; new work
-  should not depend on it.
+- **The third-party call service is gone.** Its SDK, its client call service and its server
+  routes were removed. App versions that still call those routes get a 404.
 - **Deepgram is gone** from the transcription routes. Clip transcription uses Whisper through the
   configured provider, and calls transcribe on device.
 - **Failure mode:** if the voice provider is unreachable or rejects the request, the call fails
@@ -121,7 +120,7 @@ npm test                    # vitest
 ```
 
 Required secrets (see `.env.example`): Firebase service account, Together AI key, AWS S3
-credentials, Vapi keys, and the encryption master key. Deployment recipe: `server/DEPLOY.md`.
+credentials, and the encryption master key. Deployment recipe: `server/DEPLOY.md`.
 
 ## Contributing
 

@@ -3,6 +3,11 @@
 Companion to `ios-swift-app-design.md` (screen designs). This document specifies the full system
 architecture for the LuminaLog iOS app and the phased implementation plan.
 
+> **Historical document.** This is the original plan. The voice call sections describe a
+> third-party call service (Vapi) that has since been removed from the app, the web client and
+> the server. Calls now run on the app's own pipeline: see the Voice section of the root
+> `README.md` and `server/src/routes/voiceTurn.ts`.
+
 **Stack summary:**
 
 | Concern | Technology |
