@@ -93,6 +93,16 @@ final class VaultSession {
         for listener in listeners.values { listener(ids) }
     }
 
+    /// Called with the IDs of every change until the session ends. Returns a token for `removeObserver`.
+    @discardableResult
+    func observe(_ handler: @escaping ([String]) -> Void) -> UUID {
+        let token = UUID()
+        listeners[token] = { ids in if !ids.isEmpty { handler(ids) } }
+        return token
+    }
+
+    func removeObserver(_ token: UUID) { listeners[token] = nil }
+
     /// A stream that yields `load()` now and again after every change that
     /// `isRelevant` accepts. It never throws: a failed load is skipped and the
     /// stream stays silent until the next good one.

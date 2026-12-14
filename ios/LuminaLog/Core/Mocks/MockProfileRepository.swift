@@ -108,11 +108,29 @@ final class MockProfileRepository: ProfileRepository {
         broadcast()
     }
 
+    /// The stored profile, for the identity-only write.
+    var currentProfile: UserProfile? { storedProfile }
+
+    func replaceProfile(_ profile: UserProfile) {
+        storedProfile = profile
+        broadcast()
+    }
+
     // MARK: - Broadcast
 
     private func broadcast() {
         for continuation in continuations.values {
             continuation.yield(storedProfile)
         }
+    }
+}
+
+extension MockProfileRepository: ProfileIdentityWriting {
+    func updateIdentity(_ profile: UserProfile) async throws {
+        guard var stored = currentProfile else { return }
+        stored.displayName = profile.displayName
+        stored.email = profile.email
+        stored.photoURL = profile.photoURL
+        replaceProfile(stored)
     }
 }

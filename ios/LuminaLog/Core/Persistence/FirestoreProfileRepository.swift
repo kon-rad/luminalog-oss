@@ -9,7 +9,7 @@ final class FirestoreProfileRepository: ProfileRepository {
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "firestore")
 
     private let db: Firestore
-    private let auth: AuthService
+    fileprivate let auth: AuthService
     private let keys: UserKeyStore
 
     init(auth: AuthService, keys: UserKeyStore, db: Firestore = .firestore()) {
@@ -18,7 +18,7 @@ final class FirestoreProfileRepository: ProfileRepository {
         self.db = db
     }
 
-    private func userRef(_ uid: String) -> DocumentReference {
+    fileprivate func userRef(_ uid: String) -> DocumentReference {
         db.collection("users").document(uid)
     }
 
@@ -191,5 +191,15 @@ final class FirestoreProfileRepository: ProfileRepository {
             transaction.setData(["stats": next.firestoreData], forDocument: ref, merge: true)
             return nil
         }
+    }
+}
+
+extension FirestoreProfileRepository: ProfileIdentityWriting {
+    /// Name, email and photo only. Used for a vault account, whose personal text lives in the vault.
+    func updateIdentity(_ profile: UserProfile) async throws {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        var data: [String: Any] = ["displayName": profile.displayName, "email": profile.email]
+        if let photoURL = profile.photoURL { data["photoURL"] = photoURL.absoluteString }
+        try await userRef(uid).setData(data, merge: true)
     }
 }

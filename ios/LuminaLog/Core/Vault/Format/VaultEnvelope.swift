@@ -124,6 +124,9 @@ struct VaultKey {
         try self.init(SymmetricKey(data: rawBytes))
     }
 
+    /// The same key as the field cipher the Firestore mapping uses, so its encoders and decoders work on vault records.
+    var fieldCipher: FieldCipher { cipher }
+
     /// Seal a string with `aad` as the GCM additional data.
     func sealEnvelope(_ plaintext: String, aad: String) throws -> EncryptedField {
         try cipher.encrypt(plaintext, context: aad)
