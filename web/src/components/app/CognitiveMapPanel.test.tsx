@@ -13,6 +13,11 @@ vi.mock('@/lib/ai/entryMap', () => ({
   ensureCognitiveMap: (...a: unknown[]) => ensureCognitiveMap(...a),
 }))
 vi.mock('@/lib/theme', () => ({ useTheme: () => ({ resolvedMode: 'light' }) }))
+// The notice pulls in checkout and the signed-in session; this suite only
+// needs to know which refusal it was handed.
+vi.mock('@/components/app/AIRefusalNotice', () => ({
+  default: ({ refusal }: { refusal: { kind: string } }) => <p>refusal:{refusal.kind}</p>,
+}))
 
 const { CognitiveMapPanel } = await import('./CognitiveMapPanel')
 
@@ -92,5 +97,15 @@ describe('CognitiveMapPanel', () => {
     // The quote is highlighted in place, not the whole entry.
     const mark = container.querySelector('mark')
     expect(mark?.textContent).toBe('Signed up.')
+  })
+
+  it('shows the refusal instead of the retry prompt when the server declines the map', async () => {
+    ensureCognitiveMap.mockImplementation(async (_entry: unknown, opts: { onRefused?: (r: unknown) => void }) => {
+      opts.onRefused?.({ kind: 'allowance_used', body: { error: 'allowance_exhausted' } })
+      return false
+    })
+    render(<CognitiveMapPanel entry={{ id: 'e9', type: 'text', content: 'Some words.' } as JournalEntry} />)
+    await waitFor(() => expect(screen.getByText('refusal:allowance_used')).toBeTruthy())
+    expect(screen.queryByText(/Couldn.t build the map/)).toBeNull()
   })
 })

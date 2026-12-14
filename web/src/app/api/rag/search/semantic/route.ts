@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { forwardCreditsHeaders } from '@/lib/credits/headers'
 
 const API_URL = process.env.API_URL ?? 'https://api.luminalog.com'
 
 // Same-origin proxy so the browser never calls the API cross-origin (no CORS).
 // Forwards the caller's Firebase ID token + JSON body to the backend's authed
-// /v1/rag/search/semantic (design §2) — server-decrypted cosine-similarity search.
+// /v1/rag/search/semantic (design §2), server-decrypted cosine-similarity search.
 export async function POST(req: NextRequest) {
   const auth = req.headers.get('authorization')
   if (!auth) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
     const body = await req.text()
     const res = await fetch(`${API_URL}/v1/rag/search/semantic`, {
       method: 'POST',
-      headers: { authorization: auth, 'content-type': 'application/json' },
+      headers: { ...forwardCreditsHeaders(req.headers), authorization: auth, 'content-type': 'application/json' },
       body,
       cache: 'no-store',
     })

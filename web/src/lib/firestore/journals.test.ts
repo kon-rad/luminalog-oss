@@ -149,7 +149,7 @@ describe('createTextEntry', () => {
     expect(patch.graphSourceIncarnation).toBeUndefined()
     expect(patch.wordCount).toBe(3)
     expect(patch.updatedAt).toEqual({ __serverTimestamp: true })
-    // Server-owned fields (vector/summary/insights/prompts) must be absent —
+    // Server-owned fields (vector/summary/insights/prompts) must be absent:
     // this is a targeted patch, not a full-map overwrite.
     expect(patch.vector).toBeUndefined()
     expect(patch.summary).toBeUndefined()
@@ -167,7 +167,7 @@ describe('requestIndex', () => {
     mocks.apiPost.mockRejectedValue(new Error('network down'))
 
     await expect(requestIndex('journal-1')).resolves.toBeUndefined()
-    expect(mocks.apiPost).toHaveBeenCalledWith('/api/rag/index', { journalId: 'journal-1' })
+    expect(mocks.apiPost).toHaveBeenCalledWith('/api/rag/index', { journalId: 'journal-1' }, undefined, { origin: 'background' })
   })
 })
 

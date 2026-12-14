@@ -1,16 +1,18 @@
 'use client'
 
-// Search modal (design B.8b) — a full-screen-ish overlay opened from the
+// Search modal (design B.8b), a full-screen-ish overlay opened from the
 // Journal toolbar's Search button. A search field + Keyword/Semantic
 // segmented control; on submit calls the M3-T1 `searchKeyword`/
 // `searchSemantic` client and renders result rows → `/journal/{id}` (closing
 // the modal on navigate so the detail page isn't left with the modal behind
-// it). Read-only — results are already server-decrypted plaintext.
+// it). Read-only, results are already server-decrypted plaintext.
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Loader2, Search, X } from 'lucide-react'
 import { searchKeyword, searchSemantic, type SearchResult } from '@/lib/api/ai'
+import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import TypePill from '@/components/app/TypePill'
 import EmptyState from '@/components/app/EmptyState'
 import { SkeletonRow } from '@/components/app/Skeleton'
@@ -23,6 +25,8 @@ type SearchState =
   | { status: 'loading' }
   | { status: 'results'; items: SearchResult[] }
   | { status: 'error' }
+  // The server declined the search (HTTP 402).
+  | { status: 'refused'; refusal: AIRefusal }
 
 const MAX_QUERY_LENGTH = 500
 
@@ -47,7 +51,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Reset to a clean idle state and focus the input each time the modal
-  // opens — a stale query/result set from a previous open would be
+  // opens, a stale query/result set from a previous open would be
   // confusing to land back on.
   useEffect(() => {
     if (!open) return
@@ -58,7 +62,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     return () => window.cancelAnimationFrame(id)
   }, [open])
 
-  // Escape closes — client-only listener, attached only while open.
+  // Escape closes, client-only listener, attached only while open.
   useEffect(() => {
     if (!open) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -75,7 +79,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
 
   function runSearch(q: string, searchMode: Mode) {
     // `searchKeyword`/`searchSemantic` validate + throw *synchronously* on an
-    // empty/oversize query (they are not async functions) — an
+    // empty/oversize query (they are not async functions), an
     // `await search(q).catch()` would NOT catch that throw, so the call
     // itself must be inside this `try`. We also pre-validate above so this
     // is defense-in-depth, not the primary guard.
@@ -85,6 +89,11 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
       promise
         .then((res) => setState({ status: 'results', items: res.results }))
         .catch((err) => {
+          const refusal = aiRefusal(err)
+          if (refusal) {
+            setState({ status: 'refused', refusal })
+            return
+          }
           console.error('[search-modal] search failed:', err)
           setState({ status: 'error' })
         })
@@ -102,7 +111,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
 
   function handleModeChange(next: Mode) {
     setMode(next)
-    // Clearing back to idle (rather than re-running) per design note — the
+    // Clearing back to idle (rather than re-running) per design note, the
     // segmented control is a "pick your search kind, then submit" control.
     setState({ status: 'idle' })
   }
@@ -234,6 +243,10 @@ function SearchResults({
         <SkeletonRow />
       </div>
     )
+  }
+
+  if (state.status === 'refused') {
+    return <AIRefusalNotice refusal={state.refusal} feature="Search" />
   }
 
   if (state.status === 'error') {
