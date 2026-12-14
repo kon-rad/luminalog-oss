@@ -60,7 +60,7 @@ function mockRes() {
 describe('POST /v1/ai/transcribe-handwriting', () => {
   const fetchMock = vi.fn()
   beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock) })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals() })
 
   it('asks Gemini for low reasoning effort so a page is not billed for thousands of hidden tokens', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({
