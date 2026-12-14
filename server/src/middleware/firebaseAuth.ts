@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
 import admin from 'firebase-admin'
 import { config } from '../config'
-import { usageContext } from '../services/usageLog'
+import { usageContext, usageFieldsFromHeaders, setUsageRecorder } from '../services/usageLog'
+import { recordUsage } from '../services/credits/metering'
 import { isAccountDeleted } from '../services/deletedAccounts'
 
 const serviceAccount = JSON.parse(config.FIREBASE_SERVICE_ACCOUNT_JSON)
@@ -13,6 +14,10 @@ if (!admin.apps.length) {
 }
 
 export const db = admin.firestore()
+
+// Every metered provider call also becomes a durable usage record. The write is
+// started here and never awaited by the request: recordUsage catches its own errors.
+setUsageRecorder(record => { void recordUsage(record, db) })
 
 export async function firebaseAuth(
   req: Request,
@@ -33,7 +38,7 @@ export async function firebaseAuth(
     // The full decoded token, so a route that needs verified profile claims
     // (name, picture) can attribute content without trusting the request body.
     ;(req as any).token = decoded
-    usageContext.run({ uid: decoded.uid, route: req.baseUrl + req.path }, next)
+    usageContext.run({ uid: decoded.uid, route: req.baseUrl + req.path, ...usageFieldsFromHeaders(req.headers) }, next)
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' })
   }
