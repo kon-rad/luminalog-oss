@@ -6,7 +6,7 @@ vi.mock('@/lib/api/client', () => ({
   apiPost: (...args: unknown[]) => apiPost(...args),
 }))
 
-import { fetchSummary, fetchDailyPrompt, fetchRelated, searchKeyword, searchSemantic } from './ai'
+import { fetchSummary, fetchDailyPrompt, fetchRelated, searchChunks } from './ai'
 
 describe('lib/api/ai', () => {
   beforeEach(() => {
@@ -56,39 +56,58 @@ describe('lib/api/ai', () => {
     expect(apiPost).toHaveBeenCalledWith('/api/rag/related', { journalId: 'journal-1', limit: 10 })
   })
 
-  it('searchKeyword posts the trimmed query to /api/rag/search/keyword and returns the payload', async () => {
-    const payload = { results: [] }
-    apiPost.mockResolvedValueOnce(payload)
+  it('searchChunks posts the trimmed journal query to the chunk route only', async () => {
+    apiPost.mockResolvedValueOnce({ hits: [{ entryId: 'e1', chunkIndex: 2, score: 0.8, revision: 4 }] })
 
-    const result = await searchKeyword('  hello  ')
+    const result = await searchChunks({ queryText: '  hello  ', topK: 50, scope: 'journal' })
 
-    expect(apiPost).toHaveBeenCalledWith('/api/rag/search/keyword', { query: 'hello' })
-    expect(result).toEqual(payload)
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(apiPost).toHaveBeenCalledWith('/api/rag/search', { queryText: 'hello', topK: 50, scope: 'journal' }, undefined)
+    // Today's API sends neither flag: that reads as available and complete.
+    expect(result).toEqual({ hits: [{ entryId: 'e1', chunkIndex: 2, score: 0.8, revision: 4 }], available: true, indexComplete: true })
   })
 
-  it('searchSemantic posts the trimmed query to /api/rag/search/semantic and returns the payload', async () => {
-    const payload = { results: [] }
-    apiPost.mockResolvedValueOnce(payload)
+  it('searchChunks sends the conversation scope, excluded thread and abort signal', async () => {
+    apiPost.mockResolvedValueOnce({ hits: [] })
+    const signal = new AbortController().signal
 
-    const result = await searchSemantic('  world  ')
+    await searchChunks({ queryText: 'world', topK: 5, scope: 'conversation', excludeThreadId: 'thread-1' }, signal)
 
-    expect(apiPost).toHaveBeenCalledWith('/api/rag/search/semantic', { query: 'world' })
-    expect(result).toEqual(payload)
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/rag/search', { queryText: 'world', topK: 5, scope: 'conversation', excludeThreadId: 'thread-1' }, signal)
   })
 
-  it('searchKeyword throws on an empty/whitespace-only query without calling apiPost', () => {
-    expect(() => searchKeyword('   ')).toThrow('empty query')
-    expect(apiPost).not.toHaveBeenCalled()
+  it('searchChunks reports the availability and index flags and drops malformed hits', async () => {
+    apiPost.mockResolvedValueOnce({
+      available: false, indexComplete: false,
+      hits: [
+        { entryId: 'ok', chunkIndex: 0, score: 0.5 },
+        { entryId: 'a/b', chunkIndex: 0, score: 0.5 },
+        { entryId: '', chunkIndex: 0, score: 0.5 },
+        { entryId: 'neg', chunkIndex: -1, score: 0.5 },
+        { entryId: 'frac', chunkIndex: 1.5, score: 0.5 },
+        { entryId: 'noscore', chunkIndex: 0 },
+        null, 'text',
+      ],
+    })
+
+    const result = await searchChunks({ queryText: 'q', topK: 50 })
+
+    expect(result).toEqual({ hits: [{ entryId: 'ok', chunkIndex: 0, score: 0.5 }], available: false, indexComplete: false })
   })
 
-  it('searchSemantic throws on an empty/whitespace-only query without calling apiPost', () => {
-    expect(() => searchSemantic('')).toThrow('empty query')
-    expect(apiPost).not.toHaveBeenCalled()
+  it('searchChunks treats a reply without a hits array as unavailable, not as empty', async () => {
+    apiPost.mockResolvedValueOnce({ error: 'something' })
+    expect(await searchChunks({ queryText: 'q', topK: 50 })).toEqual({ hits: [], available: false, indexComplete: true })
   })
 
-  it('searchKeyword throws on an oversized query without calling apiPost', () => {
-    const longQuery = 'a'.repeat(501)
-    expect(() => searchKeyword(longQuery)).toThrow('query too long')
+  it('searchChunks rejects on a transport failure instead of returning no hits', async () => {
+    apiPost.mockRejectedValueOnce(new Error('offline'))
+    await expect(searchChunks({ queryText: 'q', topK: 50 })).rejects.toThrow('offline')
+  })
+
+  it('searchChunks throws on an empty or whitespace-only query without calling apiPost', () => {
+    expect(() => searchChunks({ queryText: '   ', topK: 50 })).toThrow('empty query')
     expect(apiPost).not.toHaveBeenCalled()
   })
 })

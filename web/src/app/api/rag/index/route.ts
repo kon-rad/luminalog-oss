@@ -3,16 +3,17 @@ import { NextRequest, NextResponse } from 'next/server'
 const API_URL = process.env.API_URL ?? 'https://api.luminalog.com'
 
 // Same-origin proxy so the browser never calls the API cross-origin (no CORS).
-// Forwards the caller's Firebase ID token + JSON body to the backend's authed
-// /v1/rag/index (design §10) — fire-and-forget from the caller's perspective.
-export async function POST(req: NextRequest) {
+// Forwards the caller's Firebase ID token and JSON body to the backend's authed
+// PUT /v1/rag/index, which replaces one entry's chunks. Only the token and the
+// body are forwarded: this route adds no consent statement of its own.
+export async function PUT(req: NextRequest) {
   const auth = req.headers.get('authorization')
   if (!auth) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
 
   try {
     const body = await req.text()
     const res = await fetch(`${API_URL}/v1/rag/index`, {
-      method: 'POST',
+      method: 'PUT',
       headers: { authorization: auth, 'content-type': 'application/json' },
       body,
       cache: 'no-store',

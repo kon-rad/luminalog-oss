@@ -27,7 +27,7 @@ import {
   saveOrPruneDraft,
   type DraftEntry,
 } from '@/lib/drafts/draftStore'
-import { createTextEntry, requestIndex } from '@/lib/firestore/journals'
+import { createTextEntry } from '@/lib/firestore/journals'
 import { recordEntrySaved } from '@/lib/firestore/profile'
 import { wordCount } from '@/lib/wordCount'
 import { deriveEntryTitle } from '@/lib/entryTitle'
@@ -164,7 +164,7 @@ function CreateEntryScreen() {
     const title = deriveEntryTitle(content, promptText)
 
     try {
-      const id = await createTextEntry({ title, content, createdAt, promptText }, entryId)
+      await createTextEntry({ title, content, createdAt, promptText }, entryId)
 
       // Best-effort — the entry is already durable even if the stats
       // transaction fails.
@@ -179,9 +179,6 @@ function CreateEntryScreen() {
       } catch (err) {
         console.error('[create] deleteDraft after save failed:', err)
       }
-
-      // Fire-and-forget: requestIndex swallows its own errors (design §10).
-      void requestIndex(id)
 
       router.push('/home')
     } catch (err) {

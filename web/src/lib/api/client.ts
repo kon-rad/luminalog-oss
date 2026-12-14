@@ -42,6 +42,21 @@ export function isProRequired(e: unknown): e is ProRequiredError {
   return e instanceof ProRequiredError || (e as { name?: string })?.name === 'ProRequiredError'
 }
 
+/** A non-2xx reply from a proxy route, keeping the status so callers can tell
+ * a consent refusal (403) from a service failure. */
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+/** Status of a failed proxy call, or undefined for network and other errors. */
+export function apiErrorStatus(e: unknown): number | undefined {
+  const status = (e as { name?: string; status?: unknown })?.name === 'ApiError' ? (e as { status?: unknown }).status : undefined
+  return typeof status === 'number' ? status : undefined
+}
+
 export function textAIHeaders(path: string): Record<string, string> {
   return aiRequestHeaders(path, auth.currentUser?.uid ?? null)
 }
@@ -82,7 +97,7 @@ async function requestJson<T>(method: Method, path: string, body?: unknown, sign
   if (!res.ok) {
     if (path.startsWith('/api/ai/')) throw new Error(`AI request failed (${res.status}). Check your provider settings.`)
     const text = await res.text()
-    throw new Error(`api ${method} ${path} failed: ${res.status} ${text}`)
+    throw new ApiError(res.status, `api ${method} ${path} failed: ${res.status} ${text}`)
   }
   return (await res.json()) as T
 }

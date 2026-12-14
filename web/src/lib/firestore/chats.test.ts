@@ -477,12 +477,72 @@ describe('client-encrypted chat turns', () => {
     mocks.getDoc.mockResolvedValue({ data: () => user })
     mocks.getDocs.mockResolvedValueOnce({ docs: [{ id: 'entry', data: () => journal }] })
       .mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: [{ data: () => fact }] })
-    mocks.post.mockResolvedValue({ hits: [{ entryId: 'entry', chunkIndex: 1 }] })
+    mocks.post.mockResolvedValue({ hits: [{ entryId: 'entry', chunkIndex: 1, score: 0.8 }] })
     const history = [{ id: 'reply', role: 'assistant' as const, text: 'At the recital?', createdAt: new Date() }]
     const ctx = await conversationContext(chat, key, 'Who made the violin?', history)
     expect(ctx).toMatchObject({ name: 'Ada', bio: 'I make instruments', profile: { hobbies: 'Luthiery' }, memoryContext: 'I play viola' })
     expect(ctx.journalContext).toContain('The violin maker was Mira.')
-    expect(mocks.post).toHaveBeenCalledWith('/api/rag/search', { queryText: 'At the recital? Who made the violin?', topK: 5 }, expect.any(AbortSignal))
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/rag/search',
+      { queryText: 'At the recital? Who made the violin?', topK: 5, scope: 'conversation', excludeThreadId: chat.id },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('resolves a hit outside the recent context by reading only that entry', async () => {
+    const { conversationContext } = await import('./chatOpening')
+    const old = {
+      userId: chat.userId, type: 'text', createdAt: Timestamp.fromMillis(Date.now() - 900 * 86400_000),
+      title: await encryptField(key, 'Workshop', AAD.journalsTitle),
+      content: await encryptField(key, 'The violin maker was Mira.', AAD.journalsContent),
+    }
+    const foreign = { ...old, userId: 'another-account' }
+    mocks.getDocs.mockResolvedValue({ docs: [] })
+    mocks.getDoc.mockImplementation(async (ref: { __ref: string }) => {
+      const data = ref.__ref === 'journals/old-entry' ? old : ref.__ref === 'journals/foreign' ? foreign : undefined
+      return { exists: () => !!data, data: () => data }
+    })
+    mocks.post.mockResolvedValue({ hits: [
+      { entryId: 'old-entry', chunkIndex: 0, score: 0.9 },
+      { entryId: 'foreign', chunkIndex: 0, score: 0.8 },
+      { entryId: 'missing', chunkIndex: 0, score: 0.7 },
+      { entryId: 'old-entry', chunkIndex: 9, score: 0.6 },
+      { entryId: 'chat:' + chat.id, chunkIndex: 0, score: 0.5 },
+    ] })
+    const listed = mocks.getDocs.mock.calls.length
+    const ctx = await conversationContext(chat, key, 'Who made the violin?')
+    expect(ctx.journalContext).toContain('The violin maker was Mira.')
+    expect(ctx.journalContext.match(/Workshop/g)).toHaveLength(1)
+    const read = mocks.getDoc.mock.calls.map(([ref]) => ref.__ref).filter((ref: string) => ref.startsWith('journals/'))
+    expect(read.sort()).toEqual(['journals/foreign', 'journals/missing', 'journals/old-entry'])
+    // The bounded recent reads (journals, chats, facts) and nothing more.
+    expect(mocks.getDocs.mock.calls.length - listed).toBe(3)
+  })
+
+  it('omits retrieved passages on failure, refusal or an unavailable service, with no keyword fallback', async () => {
+    const { conversationContext } = await import('./chatOpening')
+    const journal = {
+      userId: chat.userId, type: 'text', createdAt: Timestamp.fromMillis(Date.now() - 10 * 86400_000),
+      title: await encryptField(key, 'Workshop violin', AAD.journalsTitle),
+      content: await encryptField(key, 'The violin maker was Mira.', AAD.journalsContent),
+    }
+    const recent = () => mocks.getDocs.mockReset().mockResolvedValueOnce({ docs: [{ id: 'entry', data: () => journal }] })
+      .mockResolvedValue({ docs: [] })
+
+    recent(); mocks.post.mockRejectedValueOnce(new Error('timeout'))
+    expect((await conversationContext(chat, key, 'Who made the violin?')).journalContext).toBe('')
+
+    recent(); mocks.post.mockRejectedValueOnce(Object.assign(new Error('consent'), { name: 'ApiError', status: 403 }))
+    expect((await conversationContext(chat, key, 'Who made the violin?')).journalContext).toBe('')
+
+    recent(); mocks.post.mockResolvedValueOnce({ available: false, hits: [{ entryId: 'entry', chunkIndex: 0, score: 0.9 }] })
+    expect((await conversationContext(chat, key, 'Who made the violin?')).journalContext).toBe('')
+
+    recent(); mocks.post.mockResolvedValueOnce({ hits: [] })
+    expect((await conversationContext(chat, key, 'Who made the violin?')).journalContext).toBe('')
+
+    for (const [path] of mocks.post.mock.calls) expect(path).toBe('/api/rag/search')
   })
 
   it('blocks hosted retrieval when a stale page refers to a local chat', async () => {
