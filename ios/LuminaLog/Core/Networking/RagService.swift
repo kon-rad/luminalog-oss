@@ -62,10 +62,13 @@ final class RagService: RagServing {
     // MARK: - RagServing
 
     func index(entryId: String, type: String, dayIndex: Int, wordCount: Int, chunks: [String]) async throws {
-        try await api.put(
-            path: "/v1/rag/index",
-            body: IndexBody(entryId: entryId, type: type, dayIndex: dayIndex, wordCount: wordCount, chunks: chunks)
-        )
+        // Indexing is never something the person asked for by itself.
+        try await AIRequestContext.$origin.withValue(.background) {
+            try await api.put(
+                path: "/v1/rag/index",
+                body: IndexBody(entryId: entryId, type: type, dayIndex: dayIndex, wordCount: wordCount, chunks: chunks)
+            )
+        }
     }
 
     func search(query: String, topK: Int) async throws -> [ChunkRef] {

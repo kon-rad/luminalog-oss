@@ -122,7 +122,7 @@ final class HomeViewModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Starts the streams. Idempotent — Home stays mounted across tab
+    /// Starts the streams. Idempotent, Home stays mounted across tab
     /// switches, so this runs once per signed-in session.
     func start() {
         guard !hasStarted else { return }
@@ -345,7 +345,10 @@ final class HomeViewModel: ObservableObject {
         isResolvingPrompt = true
         defer { isResolvingPrompt = false }
         do {
-            let prompts = try await ai.dailyPrompt()
+            // Home asks for the day's prompts by itself: automatic work.
+            let prompts = try await AIRequestContext.$origin.withValue(.background) {
+                try await ai.dailyPrompt()
+            }
             guard !prompts.isEmpty else {
                 if case .loading = promptState { promptState = .loaded(Self.fallbackPrompts) }
                 return
@@ -385,7 +388,7 @@ final class HomeViewModel: ObservableObject {
         return types.count == StoryPromptType.allCases.count ? items : nil
     }
 
-    /// The first resolved prompt's text, if any — used to seed the Create flow
+    /// The first resolved prompt's text, if any, used to seed the Create flow
     /// from the empty state. The carousel itself seeds from the visible card.
     var currentPromptText: String? {
         if case .loaded(let prompts) = promptState { return prompts.first?.text }

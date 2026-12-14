@@ -6,7 +6,7 @@ import OSLog
 /// read-only mode for voice-call transcripts.
 ///
 /// Persistence note: the view model persists BOTH sides of the exchange via
-/// `ChatRepository.appendMessage` — `MockAIService` does not write back to
+/// `ChatRepository.appendMessage`, `MockAIService` does not write back to
 /// the repository. The production proxy ALSO persists server-side (spec
 /// §5.4); this client-side write is for demo mode and instant UI
 /// consistency, mirroring the JournalDetail pattern.
@@ -20,7 +20,7 @@ final class ChatViewModel: ObservableObject {
     struct FailedSend: Equatable {
         let message: ChatMessage
         /// True when the user message reached the repository and only the
-        /// AI stream failed — retry then skips re-appending it.
+        /// AI stream failed, retry then skips re-appending it.
         let isPersisted: Bool
         var explanation: String? = nil
     }
@@ -52,6 +52,9 @@ final class ChatViewModel: ObservableObject {
     /// True between sending and the first streamed token (typing dots).
     @Published private(set) var isAwaitingFirstToken = false
     @Published private(set) var failedSend: FailedSend?
+    /// Operation id per sent message id (`X-Argo-Operation-Id`), kept so a retry
+    /// of the same message reuses it.
+    private var operationIds: [String: String] = [:]
     /// Nav-bar title; updated locally after the first-message rename.
     @Published private(set) var title: String
     @Published private(set) var dictationState: DictationState = .idle
@@ -127,7 +130,7 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Lifecycle
 
     /// Awaits the first message snapshot, then mirrors live updates.
-    /// Idempotent — the view stays mounted across navigation.
+    /// Idempotent, the view stays mounted across navigation.
     func start(generateOpening: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
@@ -261,8 +264,8 @@ final class ChatViewModel: ObservableObject {
         do { try checkAccount?() }
         catch { return }
         // When the proxy persists both sides server-side (spec §5.4), the
-        // client must not write them too or every message would be stored —
-        // and shown — twice. It instead shows the user message optimistically
+        // client must not write them too or every message would be stored,
+        // and shown, twice. It instead shows the user message optimistically
         // until the server's copy streams back.
         let serverPersists = ai.persistsChatReplies
         var persisted = alreadyPersisted
@@ -291,7 +294,12 @@ final class ChatViewModel: ObservableObject {
         var reply = ""
         do {
             var details: PromptDetails?
-            let stream = ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
+            // One operation id per sent message, the same when it is retried.
+            let operationId = operationIds[message.id] ?? UUID().uuidString
+            operationIds[message.id] = operationId
+            let stream = AIRequestContext.$operationId.withValue(operationId) {
+                ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
+            }
             for try await delta in stream {
                 try checkAccount?()
                 isAwaitingFirstToken = false
@@ -319,6 +327,10 @@ final class ChatViewModel: ObservableObject {
                 explanation = "This conversation exceeds the model’s limit. Your message is saved. Start a new chat to continue."
             } else if error is ConversationHistoryError {
                 explanation = error.localizedDescription
+            } else if let refusal = (error as? ProxyAPIError)?.allowanceRefusal {
+                // No subscription, or the month's credits are used. The paywall or
+                // the allowance screen is raised by the app; say why here too.
+                explanation = refusal.message
             }
             failedSend = FailedSend(message: message, isPersisted: persisted, explanation: explanation)
         }
