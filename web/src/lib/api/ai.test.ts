@@ -19,7 +19,7 @@ describe('lib/api/ai', () => {
 
     const result = await fetchSummary('journal-1')
 
-    expect(apiPost).toHaveBeenCalledWith('/api/ai/summary', { journalId: 'journal-1' })
+    expect(apiPost).toHaveBeenCalledWith('/api/ai/summary', { journalId: 'journal-1' }, undefined, undefined)
     expect(result).toEqual(payload)
   })
 
@@ -33,7 +33,7 @@ describe('lib/api/ai', () => {
 
     const result = await fetchDailyPrompt()
 
-    expect(apiPost).toHaveBeenCalledWith('/api/ai/daily-prompt', {})
+    expect(apiPost).toHaveBeenCalledWith('/api/ai/daily-prompt', {}, undefined, undefined)
     expect(result).toEqual(payload)
   })
 
@@ -90,5 +90,15 @@ describe('lib/api/ai', () => {
     const longQuery = 'a'.repeat(501)
     expect(() => searchKeyword(longQuery)).toThrow('query too long')
     expect(apiPost).not.toHaveBeenCalled()
+  })
+
+  it('passes request tags through so automatic calls can be marked as background', async () => {
+    apiPost.mockResolvedValue({ text: 's' })
+    await fetchSummary('journal-1', { origin: 'background' })
+    expect(apiPost).toHaveBeenLastCalledWith('/api/ai/summary', { journalId: 'journal-1' }, undefined, { origin: 'background' })
+
+    apiPost.mockResolvedValue({ prompts: [], text: '', sourceEntryIds: [] })
+    await fetchDailyPrompt({ origin: 'background' })
+    expect(apiPost).toHaveBeenLastCalledWith('/api/ai/daily-prompt', {}, undefined, { origin: 'background' })
   })
 })

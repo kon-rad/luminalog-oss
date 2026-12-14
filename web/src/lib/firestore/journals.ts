@@ -1,9 +1,9 @@
-// The top-level `journals/{journalId}` repository — web port of iOS
+// The top-level `journals/{journalId}` repository, web port of iOS
 // `Core/Persistence/FirestoreJournalRepository.swift` (design §6). Handles the
 // exact text-entry create mapping, the live decrypted entry stream, targeted
 // content/edit updates, exclude-from-share, delete, and the fire-and-forget
 // `POST /v1/rag/index` trigger (design §10). Every read/write filters on the
-// caller's own `uid` (via `auth.currentUser`) — no cross-tenant access, and no
+// caller's own `uid` (via `auth.currentUser`), no cross-tenant access, and no
 // external caller can pass a different uid in.
 
 import {
@@ -27,6 +27,7 @@ import { AAD } from '@/lib/crypto/aad'
 import { encryptField } from '@/lib/crypto/envelope'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { apiPost } from '@/lib/api/client'
+import { BACKGROUND } from '@/lib/credits/headers'
 import { decodeEntry, encodeCognitiveMap, encodeTextEntryCreate } from '@/lib/firestore/codec'
 import { journalRegistryRef, newGraphSourceIncarnation } from '@/lib/firestore/graphSourceRegistry'
 import { wordCount } from '@/lib/wordCount'
@@ -79,7 +80,7 @@ export interface CreateTextEntryInput {
 // Fire-and-forget on-device semantic (re)index. Dynamically imports the
 // coordinator so the heavy embedder stack (onnxruntime-web + transformers) stays
 // out of the main journal bundle and only loads when a write actually happens.
-// Never blocks or throws — indexing failures must not affect saving.
+// Never blocks or throws, indexing failures must not affect saving.
 function fireIndex(entryId: string, content: string): void {
   void import('@/lib/vectors/coordinator-singleton').then((m) => m.indexEntrySafe(entryId, content))
 }
@@ -142,7 +143,7 @@ export const createTextEntry = async (
 
 /**
  * Live-stream the decoded entries for `uid`, newest first
- * (`where('userId','==',uid).orderBy('createdAt','desc')` — requires the
+ * (`where('userId','==',uid).orderBy('createdAt','desc')`, requires the
  * composite index from design §6). Each snapshot decodes every doc with the
  * cached DEK (bootstrapping it if needed); entries whose required fields fail
  * to decrypt are DROPPED (fail-closed, matches `decodeEntry`). Returns the
@@ -201,7 +202,7 @@ export const getEntry = async (id: string): Promise<JournalEntry | null> => {
  * Update an entry's body text (design §6 "Update content"): encrypts
  * `content`, recomputes `wordCount`, stamps `contentEditedAt` with a client
  * `Timestamp`, and writes `updatedAt` as a SERVER timestamp (client ts on
- * create, server ts on edit — faithfully reproduces iOS).
+ * create, server ts on edit, faithfully reproduces iOS).
  */
 export const updateContent = async (
   id: string,
@@ -247,7 +248,7 @@ export const updateCognitiveMap = async (
  * fields changed) via `arrayUnion`. `updatedAt` is a server timestamp.
  *
  * `contentEditedAt` is set ONLY when the content changed (pass `undefined` for
- * a title-only edit, so the summary is NOT flagged stale) — parity with the
+ * a title-only edit, so the summary is NOT flagged stale), parity with the
  * iOS `JournalRepository.applyEntryEdit` contract.
  */
 export const applyEntryEdit = async (
@@ -286,7 +287,7 @@ export const setExcludeFromShare = async (id: string, value: boolean): Promise<v
 
 /**
  * Delete an entry. RAG/S3 cleanup (`DELETE /v1/rag/delete`) is a later
- * milestone — not called here (design §6).
+ * milestone, not called here (design §6).
  */
 export const deleteEntry = async (id: string): Promise<void> => {
   const user = requireUser()
@@ -301,14 +302,15 @@ export const deleteEntry = async (id: string): Promise<void> => {
 }
 
 /**
- * Fire-and-forget `POST /v1/rag/index` (design §10). Swallows any failure —
+ * Fire-and-forget `POST /v1/rag/index` (design §10). Swallows any failure,
  * the server re-reads the doc and reconciles `vector.status`, so there is no
  * client-side retry.
  */
 export const requestIndex = async (journalId: string): Promise<void> => {
   try {
-    await apiPost('/api/rag/index', { journalId })
+    // Indexing follows a save on its own, so it is a background call.
+    await apiPost('/api/rag/index', { journalId }, undefined, BACKGROUND)
   } catch {
-    // Swallowed by design — server reconciles vector status independently.
+    // Swallowed by design, server reconciles vector status independently.
   }
 }
