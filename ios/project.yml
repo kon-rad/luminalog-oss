@@ -195,6 +195,12 @@ targets:
     platform: iOS
     sources:
       - path: LuminaLogTests
+      # Vault format fixtures shared with the TypeScript reference. A folder
+      # reference, so the bundle carries the same files and nothing is copied
+      # into the source tree.
+      - path: ../packages/argo-vault/fixtures/v1
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: LuminaLog
       - package: GRDB
