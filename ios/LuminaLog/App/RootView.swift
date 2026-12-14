@@ -127,8 +127,7 @@ struct RootView: View {
                     api: services.api,
                     journals: services.journals,
                     profiles: services.profiles,
-                    media: services.media,
-                    voiceRecordingImporter: services.voiceRecordingImporter
+                    media: services.media
                 )
             }
             tabContent(for: .settings) {

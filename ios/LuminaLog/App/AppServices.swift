@@ -109,9 +109,6 @@ final class AppServices: ObservableObject {
     /// (`sweep()`) and the same instance the finalize pipeline uses to generate at
     /// save. Shared so both paths dedup against one another.
     let entryAIGenerator: EntryAIGenerator
-    /// Encrypts + re-uploads webhook-staged voice recordings on next foreground.
-    /// Nil when `api` is nil (`mocks()`), like other network-backed helpers.
-    let voiceRecordingImporter: VoiceRecordingImporter?
 
     // MARK: - Agent Info Requests
 
@@ -203,9 +200,6 @@ final class AppServices: ObservableObject {
             journals: journals, profiles: profiles, ai: ai, media: media)
         self.transcriptBackfiller = TranscriptBackfiller(
             journals: journals, ai: ai, recover: { await transcriptRecoverer.recover($0) })
-        self.voiceRecordingImporter = api.map {
-            VoiceRecordingImporter(api: $0, media: media, keys: keys, repository: chats)
-        }
         self.userFacts = resolvedUserFacts
         if let extractor = ai as? UserFactExtracting {
             let reconciler = UserFactReconciler(

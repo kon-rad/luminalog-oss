@@ -9,7 +9,7 @@
 	<array/>
 
 	<!-- Required-reason APIs used by LuminaLog's own code. Bundled third-party
-	     SDKs (Firebase, RevenueCat, GoogleSignIn, Vapi, ONNX Runtime) ship their
+	     SDKs (Firebase, RevenueCat, GoogleSignIn, ONNX Runtime) ship their
 	     own PrivacyInfo manifests. -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>

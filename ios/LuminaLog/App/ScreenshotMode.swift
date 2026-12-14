@@ -237,7 +237,7 @@ struct ScreenshotHost: View {
         case "voice-call-detail":
             NavigationStack {
                 VoiceCallDetailView(chatId: "demo-chat-02", repository: services.chats,
-                                    media: services.media, importer: nil)
+                                    media: services.media)
             }
         case "call-voice-picker":
             NavigationStack { CallVoiceSelectionView(inCall: false) }
@@ -412,8 +412,7 @@ struct ScreenshotHost: View {
                 ChatListView(
                     chats: services.chats, ai: services.ai, speech: services.speech,
                     voice: services.voice, credits: services.credits, api: services.api,
-                    journals: services.journals, profiles: services.profiles, media: services.media,
-                    voiceRecordingImporter: services.voiceRecordingImporter)
+                    journals: services.journals, profiles: services.profiles, media: services.media)
             case .settings:
                 SettingsView(
                     auth: services.auth, profiles: services.profiles,

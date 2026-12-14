@@ -32,10 +32,9 @@ struct VoiceCallDetailView: View {
     init(
         chatId: String,
         repository: ChatRepository,
-        media: MediaUploader?,
-        importer: VoiceRecordingImporter?
+        media: MediaUploader?
     ) {
-        _viewModel = StateObject(wrappedValue: VoiceCallDetailViewModel(chatId: chatId, repository: repository, media: media, importer: importer))
+        _viewModel = StateObject(wrappedValue: VoiceCallDetailViewModel(chatId: chatId, repository: repository, media: media))
     }
 
     var body: some View {
@@ -129,17 +128,6 @@ struct VoiceCallDetailView: View {
                 Image(systemName: "waveform.slash")
                     .foregroundStyle(Color.textSecondary)
                 Text("Recording not available")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(Spacing.m)
-            .background(Color.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
-        case .processing:
-            HStack(spacing: Spacing.s) {
-                ProgressView()
-                Text("Processing recording…")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }

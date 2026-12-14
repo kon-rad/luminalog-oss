@@ -37,8 +37,7 @@ struct UserFactsDestinationView: View {
             VoiceCallDetailView(
                 chatId: chatId,
                 repository: services.chats,
-                media: services.media,
-                importer: services.voiceRecordingImporter
+                media: services.media
             )
         case .textChat(let chatId, let title, let journalTitle):
             ChatView(

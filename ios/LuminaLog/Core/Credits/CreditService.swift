@@ -20,9 +20,9 @@ enum CreditError: LocalizedError {
 
 /// Voice call credit balance and one-time pack purchases.
 ///
-/// Credits are consumed per minute of VAPI voice call time. They are separate
-/// from the subscription — both free and pro users can buy credit packs.
-/// 1 credit = $1 = 6 minutes of call time (VAPI cost basis; see docs/PRICING.md).
+/// Credits are consumed per minute of voice call time. They are separate
+/// from the subscription: both free and pro users can buy credit packs.
+/// 1 credit = $1 = 6 minutes of call time (see docs/PRICING.md).
 @MainActor
 protocol CreditService: AnyObject {
 
