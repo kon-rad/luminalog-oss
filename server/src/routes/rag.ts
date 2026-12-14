@@ -3,7 +3,9 @@ import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
-import { indexEntryChunks, deleteEntryChunks, searchChunks, getEntryDay } from '../services/ragStore'
+import {
+  indexEntryChunks, deleteEntryChunks, searchChunks, getEntryDay, CHAT_ENTRY_PREFIX, SearchOptions,
+} from '../services/ragStore'
 import { updateConstellationForDay } from '../services/constellation/constellationService'
 import { computeJournalGraph } from '../services/ragGraph'
 
@@ -29,6 +31,9 @@ ragRouter.use(firebaseAuth)
 
 const DEFAULT_TOP_K = 8
 const MAX_TOP_K = 50
+// Conversation retrieval returns a handful of passages for a prompt, not a result list.
+const MAX_CONVERSATION_TOP_K = 5
+const MAX_THREAD_ID_LENGTH = 200
 
 // PUT /v1/rag/index: re-index one entry's client-supplied chunks.
 export async function indexHandler(req: Request, res: Response): Promise<void> {
@@ -86,23 +91,54 @@ export async function deleteHandler(req: Request, res: Response): Promise<void> 
 }
 
 // POST /v1/rag/search: return chunk references (entryId + chunkIndex + score).
+//
+// Request: { queryText, topK?, scope?: 'journal' | 'conversation', excludeThreadId? }
+//   no scope       every chunk the caller owns, topK default 8, max 50 (released clients)
+//   'journal'      journal entries only, topK default 8, max 50
+//   'conversation' journal entries and prior conversations, topK default 5, max 5,
+//                  minus the thread named by excludeThreadId
+// Response: always 200 with { hits, available }. `available: false` means retrieval
+// did not complete (embedding provider or vector store failed) and hits is empty;
+// `available: true` with no hits means the search ran and matched nothing.
 export async function searchHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
-  const body = req.body as { queryText?: unknown; topK?: unknown }
+  const body = req.body as {
+    queryText?: unknown; topK?: unknown; scope?: unknown; excludeThreadId?: unknown
+  }
   if (typeof body.queryText !== 'string' || body.queryText.trim().length === 0) {
     res.status(400).json({ error: 'Missing queryText' }); return
   }
-  const topK = Math.min(
-    MAX_TOP_K,
-    Math.max(1, typeof body.topK === 'number' ? Math.floor(body.topK) : DEFAULT_TOP_K),
-  )
+  if (body.scope !== undefined && body.scope !== 'journal' && body.scope !== 'conversation') {
+    res.status(400).json({ error: 'Invalid scope' }); return
+  }
+  const options: SearchOptions = {}
+  if (body.scope !== undefined) options.scope = body.scope
+  if (body.excludeThreadId !== undefined) {
+    const raw = typeof body.excludeThreadId === 'string' ? body.excludeThreadId : ''
+    const threadId = raw.startsWith(CHAT_ENTRY_PREFIX) ? raw.slice(CHAT_ENTRY_PREFIX.length) : raw
+    if (!threadId || threadId.length > MAX_THREAD_ID_LENGTH || threadId.includes('/')) {
+      res.status(400).json({ error: 'Invalid excludeThreadId' }); return
+    }
+    // Only conversation scope can return a thread, so only it needs the exclusion.
+    if (options.scope === 'conversation') options.excludeThreadId = threadId
+  }
+  const conversation = options.scope === 'conversation'
+  const maxTopK = conversation ? MAX_CONVERSATION_TOP_K : MAX_TOP_K
+  const requested = typeof body.topK === 'number' && Number.isFinite(body.topK)
+    ? Math.floor(body.topK)
+    : Math.min(DEFAULT_TOP_K, maxTopK)
+  const topK = Math.min(maxTopK, Math.max(1, requested))
   try {
-    const hits = await searchChunks(uid, body.queryText, topK)
-    res.json({ hits })
+    // Ownership from the token, NEVER the body.
+    const hits = await searchChunks(uid, body.queryText, topK, options)
+    res.json({ hits, available: true })
   } catch (e) {
-    console.error('[rag/search]', e)
-    // Fail-soft: retrieval errors return no hits so chat/AI continues without context.
-    res.json({ hits: [] })
+    // Log the error class only: provider and store errors can echo the request,
+    // and the request is the user's query.
+    console.error('[rag/search] retrieval unavailable', { error: (e as { name?: string })?.name ?? 'Error' })
+    // Fail-soft: still 200 with no hits so chat/AI continues without context, but
+    // flagged so clients can show "unavailable" instead of "no matches".
+    res.json({ hits: [], available: false })
   }
 }
 
