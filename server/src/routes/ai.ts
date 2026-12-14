@@ -63,7 +63,9 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
       const response = await fetch(`${config.VENICE_BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${config.VENICE_AI_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: [
+        // reasoning_effort low: at the default effort Gemini billed 3.5k to 23k hidden reasoning
+        // tokens for about 200 tokens of transcript, and the slow calls outlived the phone's request.
+        body: JSON.stringify({ model, stream: false, reasoning_effort: 'low', messages: [{ role: 'user', content: [
           { type: 'text', text: prompt.text },
           { type: 'image_url', image_url: { url: `data:${mimeType};base64,${req.body.toString('base64')}` } },
         ] }], venice_parameters: { enable_web_search: 'off', enable_web_scraping: false } }),
