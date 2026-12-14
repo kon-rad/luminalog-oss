@@ -75,7 +75,7 @@ describe('browser headers', () => {
       'X-Argo-AI-Key': 'secret-key', 'X-Argo-AI-Base-URL': 'https://example.com/v1',
     })
   })
-  it.each(['/api/ai/transcribe', '/api/ai/embeddings', '/api/rag/index', '/api/rag/search/semantic', '/api/media/upload-urls', 'https://evil.example/api/ai/chat'])('excludes %s even with an expired key', path => {
+  it.each(['/api/ai/transcribe', '/api/ai/embeddings', '/api/rag/index', '/api/rag/search', '/api/media/upload-urls', 'https://evil.example/api/ai/chat'])('excludes %s even with an expired key', path => {
     configure(); expect(aiRequestHeaders(path, 'alice')).toEqual({})
     removeAIKey('alice'); expect(aiRequestHeaders(path, 'alice')).toEqual({})
   })

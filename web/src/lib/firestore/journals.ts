@@ -198,6 +198,32 @@ export const getEntry = async (id: string): Promise<JournalEntry | null> => {
 }
 
 /**
+ * Fetch and decode a known set of entries by id, a bounded batch at a time.
+ * Used to resolve search hits: it reads exactly the referenced documents and
+ * never lists the library. An id that is missing, unreadable or fails to
+ * decrypt is left out of the result.
+ */
+export const getEntriesByIds = async (ids: string[], batchSize = 10): Promise<Map<string, JournalEntry>> => {
+  const dek = await requireDEK()
+  const unique = Array.from(new Set(ids.filter((id) => id && !id.includes('/'))))
+  const found = new Map<string, JournalEntry>()
+  for (let i = 0; i < unique.length; i += batchSize) {
+    const batch = unique.slice(i, i + batchSize)
+    const entries = await Promise.all(batch.map(async (id) => {
+      try {
+        const snap = await getDoc(doc(db, COLLECTION, id))
+        if (!snap.exists()) return null
+        return await decodeEntry(id, snap.data() as DocumentData, dek)
+      } catch {
+        return null
+      }
+    }))
+    for (const entry of entries) if (entry) found.set(entry.id, entry)
+  }
+  return found
+}
+
+/**
  * Update an entry's body text (design §6 "Update content"): encrypts
  * `content`, recomputes `wordCount`, stamps `contentEditedAt` with a client
  * `Timestamp`, and writes `updatedAt` as a SERVER timestamp (client ts on

@@ -1,28 +1,29 @@
 'use client'
 
-// Search modal (design B.8b) — a full-screen-ish overlay opened from the
-// Journal toolbar's Search button. A search field + Keyword/Semantic
-// segmented control; on submit calls the M3-T1 `searchKeyword`/
-// `searchSemantic` client and renders result rows → `/journal/{id}` (closing
-// the modal on navigate so the detail page isn't left with the modal behind
-// it). Read-only — results are already server-decrypted plaintext.
+// Search modal (design B.8b): an overlay opened from the Journal toolbar's
+// Search button. One search field. On submit it asks the chunk search route
+// for ranked references, resolves them in this unlocked browser, and renders
+// one row per entry linking to `/journal/{id}` (closing the modal on navigate
+// so the detail page is not left with the modal behind it). Browsing by date
+// and type stays on the Journal page behind this modal.
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Loader2, Search, X } from 'lucide-react'
-import { searchKeyword, searchSemantic, type SearchResult } from '@/lib/api/ai'
+import { useAuth } from '@/lib/auth-context'
+import { searchJournal, type JournalSearchItem } from '@/lib/search/journalSearch'
 import TypePill from '@/components/app/TypePill'
 import EmptyState from '@/components/app/EmptyState'
 import { SkeletonRow } from '@/components/app/Skeleton'
 import { formatEntryDateTime, truncatePreview } from '@/components/app/entryFormat'
 
-type Mode = 'keyword' | 'semantic'
-
 type SearchState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'results'; items: SearchResult[] }
-  | { status: 'error' }
+  | { status: 'results'; items: JournalSearchItem[]; partial: boolean }
+  | { status: 'unavailable' }
+  | { status: 'consent' }
+  | { status: 'plan' }
 
 const MAX_QUERY_LENGTH = 500
 
@@ -31,34 +32,31 @@ interface SearchModalProps {
   onClose: () => void
 }
 
-/** Formats a `SearchResult.date` (a `'yyyy-MM-dd'` or ISO string) the same
- * way `EntryRow`/Related rows do, falling back to the raw string if it
- * doesn't parse as a valid date. */
-function formatResultDate(date: string): string {
-  const parsed = new Date(date)
-  if (Number.isNaN(parsed.getTime())) return date
-  return formatEntryDateTime(parsed)
-}
-
 export default function SearchModal({ open, onClose }: SearchModalProps) {
+  const { user } = useAuth()
+  const uid = user?.uid ?? null
   const [query, setQuery] = useState('')
-  const [mode, setMode] = useState<Mode>('keyword')
   const [state, setState] = useState<SearchState>({ status: 'idle' })
   const inputRef = useRef<HTMLInputElement>(null)
+  // Every search takes the next number. A reply is applied only if its number
+  // is still the latest, so a superseded query, a closed modal, a sign-out or
+  // an account switch can never paint a late result.
+  const latest = useRef(0)
 
   // Reset to a clean idle state and focus the input each time the modal
-  // opens — a stale query/result set from a previous open would be
-  // confusing to land back on.
+  // opens, and whenever the signed-in account changes: results belong to the
+  // account that asked for them.
   useEffect(() => {
-    if (!open) return
+    latest.current += 1
     setQuery('')
     setState({ status: 'idle' })
+    if (!open) return
     // Focus after the panel has actually mounted.
     const id = window.requestAnimationFrame(() => inputRef.current?.focus())
     return () => window.cancelAnimationFrame(id)
-  }, [open])
+  }, [open, uid])
 
-  // Escape closes — client-only listener, attached only while open.
+  // Escape closes. Client-only listener, attached only while open.
   useEffect(() => {
     if (!open) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -73,38 +71,22 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
   const trimmed = query.trim()
   const tooLong = trimmed.length > MAX_QUERY_LENGTH
 
-  function runSearch(q: string, searchMode: Mode) {
-    // `searchKeyword`/`searchSemantic` validate + throw *synchronously* on an
-    // empty/oversize query (they are not async functions) — an
-    // `await search(q).catch()` would NOT catch that throw, so the call
-    // itself must be inside this `try`. We also pre-validate above so this
-    // is defense-in-depth, not the primary guard.
+  function runSearch(q: string) {
+    if (!uid || !q || q.length > MAX_QUERY_LENGTH) return
+    const ticket = ++latest.current
     setState({ status: 'loading' })
-    try {
-      const promise = searchMode === 'keyword' ? searchKeyword(q) : searchSemantic(q)
-      promise
-        .then((res) => setState({ status: 'results', items: res.results }))
-        .catch((err) => {
-          console.error('[search-modal] search failed:', err)
-          setState({ status: 'error' })
-        })
-    } catch (err) {
-      console.error('[search-modal] search threw synchronously:', err)
-      setState({ status: 'error' })
-    }
+    searchJournal(q, uid)
+      .catch(() => ({ status: 'unavailable' as const }))
+      .then((outcome) => {
+        if (latest.current !== ticket) return
+        // The account or key changed mid-flight: show nothing from it.
+        setState(outcome.status === 'discarded' ? { status: 'idle' } : outcome)
+      })
   }
 
   function handleSubmit(e?: React.FormEvent) {
     e?.preventDefault()
-    if (!trimmed || tooLong) return
-    runSearch(trimmed, mode)
-  }
-
-  function handleModeChange(next: Mode) {
-    setMode(next)
-    // Clearing back to idle (rather than re-running) per design note — the
-    // segmented control is a "pick your search kind, then submit" control.
-    setState({ status: 'idle' })
+    runSearch(trimmed)
   }
 
   function handleClose() {
@@ -152,19 +134,13 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search your journal…"
+              aria-label="Search your journal"
               className="w-full flex-1 bg-transparent font-sans text-[15px] outline-none placeholder:text-[var(--text3)]"
               style={{ color: 'var(--text)' }}
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <div
-              className="inline-flex gap-1 rounded-full p-1"
-              style={{ background: 'var(--surfaceAlt)', border: '1px solid var(--hairline)' }}
-            >
-              <SegmentButton label="Keyword" active={mode === 'keyword'} onClick={() => handleModeChange('keyword')} />
-              <SegmentButton label="Semantic" active={mode === 'semantic'} onClick={() => handleModeChange('semantic')} />
-            </div>
+          <div className="flex items-center justify-end gap-3">
             <button
               type="submit"
               disabled={!trimmed || tooLong}
@@ -181,26 +157,11 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
           )}
         </form>
 
-        <div className="mt-4 min-h-[120px] flex-1 overflow-y-auto">
-          <SearchResults state={state} query={trimmed} onClose={handleClose} onRetry={() => runSearch(trimmed, mode)} />
+        <div className="mt-4 min-h-[120px] flex-1 overflow-y-auto" aria-live="polite">
+          <SearchResults state={state} query={trimmed} onClose={handleClose} onRetry={() => runSearch(trimmed)} />
         </div>
       </div>
     </div>
-  )
-}
-
-function SegmentButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-full px-3 py-1.5 font-sans text-[13px] font-semibold transition-colors ${
-        active ? 'bg-accent text-white dark:bg-accentDk' : ''
-      }`}
-      style={active ? undefined : { color: 'var(--text2)' }}
-    >
-      {label}
-    </button>
   )
 }
 
@@ -218,7 +179,7 @@ function SearchResults({
   if (state.status === 'idle') {
     return (
       <p className="px-1 py-8 text-center font-sans text-sm" style={{ color: 'var(--text2)' }}>
-        Search your journal by keyword or meaning.
+        Describe what you are looking for. Exact names and phrases may be missed.
       </p>
     )
   }
@@ -236,44 +197,73 @@ function SearchResults({
     )
   }
 
-  if (state.status === 'error') {
+  if (state.status === 'unavailable') {
     return (
       <EmptyState
         title="Search unavailable"
-        message="Something went wrong. Please try again."
-        actionLabel="Try again"
+        message="Search could not be reached. Check your connection and try again. You can still browse your journal by date and type."
+        actionLabel="Retry"
         onAction={onRetry}
       />
     )
   }
 
+  if (state.status === 'consent') {
+    return (
+      <EmptyState
+        title="Search is turned off"
+        message="Search sends your query to Argo's hosted AI service, and AI data sharing is off for this account. It stays off until you turn it on in your privacy settings."
+      />
+    )
+  }
+
+  if (state.status === 'plan') {
+    return (
+      <div className="flex flex-col items-center">
+        <EmptyState
+          title="Search is part of Argo Pro"
+          message="Your current plan does not include search. You can still browse your journal by date and type."
+          className="pb-4"
+        />
+        <Link href="/pricing" onClick={onClose} className="font-sans text-sm font-semibold underline" style={{ color: 'var(--accent)' }}>
+          See plans
+        </Link>
+      </div>
+    )
+  }
+
+  const note = state.partial && (
+    <p role="status" className="px-1 pb-1 font-sans text-xs" style={{ color: 'var(--text2)' }}>
+      Your journal is still being indexed, so some results may be missing.
+    </p>
+  )
+
   if (state.items.length === 0) {
-    return <EmptyState title="No results" message={query ? `Nothing matched "${query}."` : 'Nothing matched your search.'} />
+    return (
+      <div className="flex flex-col">
+        {note}
+        <EmptyState title="No results" message={query ? `Nothing matched "${query}."` : 'Nothing matched your search.'} />
+      </div>
+    )
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {state.items.map((result) => (
-        <Link
-          key={result.journalId}
-          href={`/journal/${result.journalId}`}
-          onClick={onClose}
-          className="card flex flex-col gap-1.5 p-4"
-        >
+      {note}
+      {state.items.map(({ entry, snippet }) => (
+        <Link key={entry.id} href={`/journal/${entry.id}`} onClick={onClose} className="card flex flex-col gap-1.5 p-4">
           <div className="flex items-start justify-between gap-3">
             <p className="serif min-w-0 flex-1 truncate text-[15px] font-semibold" style={{ color: 'var(--text)' }}>
-              {result.title || 'Untitled'}
+              {entry.title || 'Untitled'}
             </p>
-            <TypePill type={result.type} className="shrink-0" />
+            <TypePill type={entry.type} className="shrink-0" />
           </div>
           <p className="font-sans text-xs font-medium" style={{ color: 'var(--text2)' }}>
-            {formatResultDate(result.date)}
+            {formatEntryDateTime(entry.createdAt)}
           </p>
-          {result.snippet && (
-            <p className="line-clamp-2 font-sans text-sm" style={{ color: 'var(--text2)' }}>
-              {truncatePreview(result.snippet)}
-            </p>
-          )}
+          <p className="line-clamp-2 font-sans text-sm" style={{ color: 'var(--text2)' }}>
+            {truncatePreview(snippet, 160)}
+          </p>
         </Link>
       ))}
     </div>
