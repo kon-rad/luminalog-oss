@@ -107,8 +107,8 @@ export function proExpiryFromEvent(
 
 /**
  * RevenueCat webhook. Auth = shared secret passed as the `?secret=` URL query
- * param (configured in the RevenueCat dashboard webhook URL — sent verbatim,
- * same trick as the Vapi webhook), falling back to the `Authorization` header
+ * param (configured in the RevenueCat dashboard webhook URL, sent verbatim),
+ * falling back to the `Authorization` header
  * for backward compatibility. Consumable credit purchases arrive as
  * NON_RENEWING_PURCHASE; we credit `users/{uid}.voiceCredits` exactly once,
  * deduping on the RevenueCat event id inside a Firestore transaction.

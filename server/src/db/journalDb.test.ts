@@ -8,9 +8,6 @@ const minimalEnv = {
   AWS_ACCESS_KEY_ID: 'test',
   AWS_SECRET_ACCESS_KEY: 'test',
   AWS_S3_BUCKET: 'test',
-  VAPI_PUBLIC_KEY: 'test',
-  VAPI_ASSISTANT_ID: 'test',
-  VAPI_WEBHOOK_SECRET: 'test',
   REVENUECAT_WEBHOOK_SECRET: 'test',
 }
 

@@ -43,9 +43,6 @@ AWS_ACCESS_KEY_ID=<key>
 AWS_SECRET_ACCESS_KEY=<secret>
 AWS_S3_BUCKET=<bucket>
 AWS_REGION=us-east-1
-VAPI_PUBLIC_KEY=<key>
-VAPI_ASSISTANT_ID=<id — or leave empty if using assistantOverrides only>
-VAPI_WEBHOOK_SECRET=$(openssl rand -hex 32)
 MASTER_KEY=<base64 of exactly 32 random bytes — e.g. openssl rand -base64 32>
 EOF
 chmod 600 <app-dir>/.env
@@ -103,15 +100,14 @@ curl -s -X POST https://<your-domain>/v1/rag/index \
 # → {"error":"Missing authorization header"}  (401 — auth working)
 ```
 
-## Step 7: iOS — run xcodegen
+## Step 7: iOS, run xcodegen
 
 ```bash
 cd ios
 xcodegen generate
 ```
 
-This resolves the Vapi SPM package. If the Vapi SDK API differs from what's in
-`VapiVoiceCallService.swift`, adjust the callback names to match the real SDK.
+This regenerates the Xcode project and resolves the Swift packages.
 
 ## ChromaDB (vector store)
 

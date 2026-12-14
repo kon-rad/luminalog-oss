@@ -7,7 +7,6 @@ import { personasRouter } from './routes/personas'
 import { voiceTurnRouter } from './routes/voiceTurn'
 import { voiceSpeechRouter } from './routes/voiceSpeech'
 import { aiRouter } from './routes/ai'
-import { vapiRouter } from './routes/vapi'
 import { revenueCatRouter, entitlementRouter } from './routes/revenuecat'
 import { mediaRouter } from './routes/media'
 import { keysRouter } from './routes/keys'
@@ -74,7 +73,6 @@ app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/personas', personasRouter) // AI persona catalogue + favorites (personas_dev collections)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
 app.use('/v1/ai', aiRouter)
-app.use('/v1/vapi', vapiRouter)
 app.use('/v1/revenuecat', revenueCatRouter)
 app.use('/v1/entitlement', entitlementRouter)
 app.use('/v1/media', mediaRouter)

@@ -29,9 +29,6 @@ const REQUIRED = {
   AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE',
   AWS_SECRET_ACCESS_KEY: 'not-a-real-secret',
   AWS_S3_BUCKET: 'test-bucket',
-  VAPI_PUBLIC_KEY: 'test',
-  VAPI_ASSISTANT_ID: 'test',
-  VAPI_WEBHOOK_SECRET: 'test',
   REVENUECAT_WEBHOOK_SECRET: 'test',
 }
 

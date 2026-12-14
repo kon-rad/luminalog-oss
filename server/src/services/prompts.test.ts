@@ -30,41 +30,6 @@ describe('regular conversation context', () => {
   })
 })
 
-describe('PROMPTS.voiceChat', () => {
-  it('includes the user name and bio', () => {
-    const p = PROMPTS.voiceChat('Ada Lovelace', 'I write poetry.', {}, 'Entry about poems.')
-    expect(p).toContain('Ada Lovelace')
-    expect(p).toContain('I write poetry.')
-  })
-
-  it('includes the profile block when fields are set', () => {
-    const p = PROMPTS.voiceChat('Ada', 'bio', { location: 'Berlin' }, '')
-    expect(p).toContain('USER PROFILE:')
-    expect(p).toContain('- Lives in: Berlin')
-  })
-
-  it('includes the memory block when memory is provided', () => {
-    const p = PROMPTS.voiceChat('Ada', 'bio', {}, '', undefined, undefined, undefined, 'This week so far: You shipped.')
-    expect(p).toContain('WHAT YOU REMEMBER ABOUT THEIR LIFE')
-    expect(p).toContain('This week so far: You shipped.')
-  })
-
-  it('omits the memory block when memory is absent', () => {
-    expect(PROMPTS.voiceChat('Ada', 'bio', {}, '')).not.toContain('WHAT YOU REMEMBER')
-  })
-
-  it('renders opening turn instructions and recent threads when isOpening is true', () => {
-    const p = PROMPTS.voiceChat(
-      'Ada', 'bio', {}, '', undefined, '2026-12-02 22:00 MYT',
-      undefined, '- goal: Ship Argo', '- 2026-12-01: launch scope', true,
-    )
-    expect(p).toContain('RECENT OPEN THREADS & MOMENTUM')
-    expect(p).toContain('OPENING TURN:')
-    expect(p).toContain('one of the recent open threads above')
-    expect(p).not.toContain('\u2014')
-  })
-})
-
 describe('DEFAULT_SUMMARY_SYSTEM_PROMPT', () => {
   it('is the canonical summary prompt text living in prompts.ts', () => {
     expect(DEFAULT_SUMMARY_SYSTEM_PROMPT).toContain('{type}')

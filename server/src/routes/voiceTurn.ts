@@ -25,8 +25,7 @@ import {
  * entry, per-turn RAG over past entries) and posts it here as plaintext. This
  * route builds the voice prompt, streams the reply from the voice provider and
  * persists nothing. It never receives audio and never receives the user's key:
- * unlike `/v1/vapi/call-config`, there is no `dek` field and no server-side
- * decryption.
+ * there is no `dek` field and no server-side decryption.
  *
  * POST /v1/ai/voice-turn
  * Returns: SSE, `data: {"delta":"..."}` chunks then `data: [DONE]`.
@@ -41,7 +40,7 @@ import {
 
 export const voiceTurnRouter = Router()
 
-// Same budget as the Vapi custom-LLM proxy: a slow turn is dead air on a call.
+// A slow turn is dead air on a call.
 const VOICE_FETCH_TIMEOUT_MS = 6_000
 const VOICE_FETCH_ATTEMPTS = 2
 const VOICE_FETCH_BACKOFF_MS = 150
