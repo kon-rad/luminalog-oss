@@ -75,7 +75,7 @@ async function harness(opts: { store?: CatalogStore | null; allow?: string[] } =
   app.use('/v1/vault', createVaultRouter({
     getStore: () => store,
     fence,
-    migrationAllowList: new Set(opts.allow ?? []),
+    migrationAllowList: new Set(opts.allow ?? ['u1', 'u2']),
   }))
   const server = app.listen(0, '127.0.0.1')
   servers.push(server)
@@ -263,6 +263,31 @@ describe('POST /revisions', () => {
     expect(noDevice.status).toBe(400)
     const none = await h.call('POST', '/revisions', 'stranger', commit(1, []))
     expect(none).toEqual({ status: 404, body: { error: 'account_not_found' } })
+  })
+
+  it('lets the fenced migration run commit through the fence and drops its counts', async () => {
+    const h = await harness()
+    const runId = randomUUID()
+    const counts = { source: { entry: 1 }, vault: { entry: 1 } }
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId })
+    await h.call('POST', '/revisions', 'u1', commit(1, [item('copied')], { storageGeneration: 0 }))
+    await h.call('POST', '/migration', 'u1', { action: 'fence', runId })
+    await h.call('POST', '/migration', 'u1', { action: 'counts', runId, counts })
+
+    const late = commit(2, [item('late')], { storageGeneration: 0 })
+    expect(await h.call('POST', '/revisions', 'u1', late)).toEqual({ status: 423, body: { error: 'writes_paused' } })
+    expect(await h.call('POST', '/revisions', 'u1', { ...late, migrationRunId: randomUUID() }))
+      .toEqual({ status: 423, body: { error: 'writes_paused' } })
+    expect((await h.call('POST', '/revisions', 'u1', { ...late, migrationRunId: 'nope' })).status).toBe(400)
+    expect(await h.call('POST', '/revisions', 'u1', { ...late, migrationRunId: runId }))
+      .toEqual({ status: 200, body: { committed: true, revision: 2, cursor: 2, replayed: false } })
+
+    // Counts from before that commit are gone, so the switch waits for new ones.
+    expect(await h.call('POST', '/migration', 'u1', { action: 'switch', runId }))
+      .toEqual({ status: 409, body: { error: 'migration_counts', reason: 'missing' } })
+    await h.call('POST', '/migration', 'u1', { action: 'counts', runId, counts: { source: { entry: 2 }, vault: { entry: 2 } } })
+    expect((await h.call('POST', '/migration', 'u1', { action: 'switch', runId })).body)
+      .toMatchObject({ backend: 'vault', headRevision: 2, storageGeneration: 1 })
   })
 
   it('takes the owner from the token, never from the body', async () => {
@@ -467,7 +492,7 @@ describe('POST /object-urls', () => {
     await h.store.advanceStorageGeneration('u1', { expectedGeneration: 1, storageKind: 'user_s3' })
     for (const object of [put, del]) {
       const res = await h.call('POST', '/object-urls', 'u1', { storageGeneration: 1, objects: [object] })
-      expect(res).toEqual({ status: 409, body: { error: 'stale_generation' } })
+      expect(res).toEqual({ status: 409, body: { error: 'stale_generation', storageGeneration: 2 } })
     }
     // A write with no generation on a switched account is stale as well.
     expect((await h.call('POST', '/object-urls', 'u1', { objects: [put] })).status).toBe(409)
@@ -491,13 +516,59 @@ describe('POST /object-urls', () => {
     await h.store.fenceMigration('u2', runId)
     expect((await h.call('POST', '/object-urls', 'u2', { objects: [put] })).status).toBe(423)
     expect((await h.call('POST', '/object-urls', 'u2', { objects: reads })).status).toBe(200)
+    // Only the fenced run writes through the fence.
+    expect(await h.call('POST', '/object-urls', 'u2', { objects: [put], migrationRunId: randomUUID() }))
+      .toEqual({ status: 423, body: { error: 'writes_paused' } })
+    expect((await h.call('POST', '/object-urls', 'u2', { objects: [put, del], migrationRunId: runId })).status).toBe(200)
+    expect((await h.call('POST', '/object-urls', 'u2', { objects: [put], migrationRunId: 'nope' })).status).toBe(400)
+  })
+
+  it('gives a Firestore account write URLs only while it is allow-listed and has an active run', async () => {
+    const h = await harness({ allow: ['u1'] })
+    const runId = randomUUID()
+    // No account row.
+    expect(await h.call('POST', '/object-urls', 'u1', { objects: [put] }))
+      .toEqual({ status: 404, body: { error: 'account_not_found' } })
+    await h.store.startMigration('u1', runId)
+    expect((await h.call('POST', '/object-urls', 'u1', { objects: [put] })).status).toBe(200)
+    // The run ended: failed, then (a new run) rolled back.
+    await h.store.failMigration('u1', runId, 'stopped')
+    expect(await h.call('POST', '/object-urls', 'u1', { objects: [put] }))
+      .toEqual({ status: 409, body: { error: 'migration_state', state: 'failed' } })
+    const second = randomUUID()
+    await h.store.startMigration('u1', second)
+    await h.store.rollbackMigration('u1', second)
+    for (const object of [put, del]) {
+      expect(await h.call('POST', '/object-urls', 'u1', { objects: [object] }))
+        .toEqual({ status: 409, body: { error: 'migration_state', state: 'rolled_back' } })
+    }
+    expect((await h.call('POST', '/object-urls', 'u1', { objects: reads })).status).toBe(200)
+
+    // A run that exists for a uid no longer on the list gives no write URL either.
+    await h.store.startMigration('u3', randomUUID())
+    for (const object of [put, del]) {
+      expect(await h.call('POST', '/object-urls', 'u3', { objects: [object] }))
+        .toEqual({ status: 403, body: { error: 'migration_not_allowed' } })
+    }
+    expect((await h.call('POST', '/object-urls', 'u3', { objects: reads })).status).toBe(200)
+    // A switched account writes whether or not it is still on the list.
+    await switched(h, 'u4')
+    expect((await h.call('POST', '/object-urls', 'u4', { storageGeneration: 1, objects: [put] })).status).toBe(200)
+  })
+
+  it('answers 503 when the catalog cannot be reached during the write check', async () => {
+    const h = await harness()
+    await switched(h, 'u1')
+    h.store.assertWritable = async () => { throw new CatalogUnavailableError() }
+    expect(await h.call('POST', '/object-urls', 'u1', { storageGeneration: 1, objects: [put] }))
+      .toEqual({ status: 503, body: { error: 'vault_unavailable' } })
   })
 
   it('refuses writes from an old format and for a user with no account, and lets reads pass', async () => {
     const h = await harness()
     await switched(h, 'u1')
     const old = await h.call('POST', '/object-urls', 'u1', { storageGeneration: 1, objects: [put] }, { 'x-argo-vault-format': '0' })
-    expect(old).toEqual({ status: 426, body: { error: 'client_update_required' } })
+    expect(old).toEqual({ status: 426, body: { error: 'client_update_required', minFormatVersion: 1 } })
     expect(await h.call('POST', '/object-urls', 'nobody', { objects: [put] }))
       .toEqual({ status: 404, body: { error: 'account_not_found' } })
     expect((await h.call('POST', '/object-urls', 'nobody', { objects: reads })).status).toBe(200)
@@ -556,24 +627,28 @@ describe('POST /migration', () => {
     expect(h.fenceValues.get('u1')).toBe('vault')
   })
 
-  it('refuses fence and switch for a user who is not on the allow list', async () => {
+  it('refuses every action for a user who is not on the allow list', async () => {
     const h = await harness({ allow: ['someone-else'] })
     const runId = randomUUID()
-    expect((await h.call('POST', '/migration', 'u1', { action: 'start', runId })).status).toBe(200)
-    for (const action of ['fence', 'switch']) {
-      expect(await h.call('POST', '/migration', 'u1', { action, runId }))
-        .toEqual({ status: 403, body: { error: 'migration_not_allowed' } })
+    // Even with a run in the catalog, no action moves it.
+    await h.store.startMigration('u1', runId)
+    for (const action of ['start', 'checkpoint', 'counts', 'verify', 'fence', 'switch', 'rollback', 'fail']) {
+      expect([action, await h.call('POST', '/migration', 'u1', { action, runId: action === 'start' ? randomUUID() : runId, checkpoint: {}, counts })])
+        .toEqual([action, { status: 403, body: { error: 'migration_not_allowed' } }])
     }
     expect(h.events).toEqual([])
     expect(h.fenceValues.size).toBe(0)
-    expect((await h.call('GET', '/account', 'u1')).body).toMatchObject({ migrationState: 'copying', writesPaused: false })
+    expect(await h.store.getAccount('u1')).toMatchObject({ migrationState: 'copying', writesPaused: false })
+    expect((await h.store.getMigrationRun('u1', runId))!.state).toBe('copying')
   })
 
-  it('allows nobody when the allow list is empty', async () => {
-    const h = await harness()
-    const runId = randomUUID()
-    await h.call('POST', '/migration', 'u1', { action: 'start', runId })
-    expect((await h.call('POST', '/migration', 'u1', { action: 'fence', runId })).status).toBe(403)
+  it('allows nobody when the allow list is empty, so no account row is ever created', async () => {
+    const h = await harness({ allow: [] })
+    expect(await h.call('POST', '/migration', 'u1', { action: 'start', runId: randomUUID() }))
+      .toEqual({ status: 403, body: { error: 'migration_not_allowed' } })
+    expect(await h.store.getAccount('u1')).toBeNull()
+    const put = { key: SEGMENT, op: 'put', contentType: 'application/octet-stream', ifNoneMatch: '*' }
+    expect((await h.call('POST', '/object-urls', 'u1', { objects: [put] })).status).toBe(404)
   })
 
   it('writes the Firestore fence before the catalog on fence and switch', async () => {
@@ -581,10 +656,11 @@ describe('POST /migration', () => {
     const runId = randomUUID()
     await h.call('POST', '/migration', 'u1', { action: 'start', runId })
     await h.call('POST', '/migration', 'u1', { action: 'fence', runId })
-    expect(h.events).toEqual(['firestore:vault', 'catalog:fenceMigration'])
+    // The field is written before the catalog and confirmed after it.
+    expect(h.events).toEqual(['firestore:vault', 'catalog:fenceMigration', 'firestore:vault'])
     await h.call('POST', '/migration', 'u1', { action: 'counts', runId, counts })
     await h.call('POST', '/migration', 'u1', { action: 'switch', runId })
-    expect(h.events.slice(2)).toEqual(['firestore:vault', 'catalog:switchMigration'])
+    expect(h.events.slice(3)).toEqual(['firestore:vault', 'catalog:switchMigration', 'firestore:vault'])
   })
 
   it('leaves the catalog untouched when the Firestore fence cannot be written', async () => {
@@ -625,8 +701,9 @@ describe('POST /migration', () => {
     await h.call('POST', '/migration', 'u1', { action: 'fail', runId, error: 'copy stopped at journal 12' })
     expect(await h.call('POST', '/migration', 'u1', { action: 'fence', runId }))
       .toEqual({ status: 409, body: { error: 'migration_state', state: 'failed' } })
-    expect(h.events).toEqual([])
-    expect(h.fenceValues.size).toBe(0)
+    // The only Firestore write is the reopen that `fail` always makes.
+    expect(h.events).toEqual(['firestore:firestore'])
+    expect(h.fenceValues.get('u1')).toBe('firestore')
   })
 
   it('rolls back before any vault write: catalog first, then Firestore reopens', async () => {
@@ -644,9 +721,104 @@ describe('POST /migration', () => {
       backend: 'firestore', migrationState: 'rolled_back', writesPaused: false, storageGeneration: 2, runState: 'rolled_back',
     })
     expect(h.events).toEqual(['catalog:rollbackMigration', 'firestore:firestore'])
+    // Repeating the rollback is safe.
+    expect((await h.call('POST', '/migration', 'u1', { action: 'rollback', runId })).status).toBe(200)
+    expect(h.fenceValues.get('u1')).toBe('firestore')
     expect(h.fenceValues.get('u1')).toBe('firestore')
     // A client that saw the switch cannot keep committing.
     expect((await h.call('POST', '/revisions', 'u1', commit(1, [item('late')]))).status).toBe(409)
+  })
+
+  it('clears a fence left by a run that failed while the fence was being written', async () => {
+    const h = await harness({ allow: ['u1'] })
+    const runId = randomUUID()
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId })
+    // The race: the run fails after the fence pre-check and the Firestore write,
+    // before the catalog fence. The catalog then refuses the fence.
+    const original = h.store.fenceMigration.bind(h.store)
+    h.store.fenceMigration = async (uid, id) => {
+      await h.store.failMigration(uid, id, 'copy stopped')
+      return original(uid, id)
+    }
+    expect(await h.call('POST', '/migration', 'u1', { action: 'fence', runId }))
+      .toEqual({ status: 409, body: { error: 'migration_state', state: 'failed' } })
+    h.store.fenceMigration = original
+    expect(h.fenceValues.get('u1')).toBe('vault')
+    expect(await h.store.getAccount('u1')).toMatchObject({ backend: 'firestore', migrationState: 'failed', writesPaused: false })
+
+    // Rollback of the failed run reopens Firestore, and repeating it is safe.
+    for (let i = 0; i < 2; i++) {
+      const res = await h.call('POST', '/migration', 'u1', { action: 'rollback', runId })
+      expect(res.status).toBe(200)
+      expect(res.body).toMatchObject({ backend: 'firestore', migrationState: 'failed', writesPaused: false, runId, runState: 'failed' })
+      expect(h.fenceValues.get('u1')).toBe('firestore')
+    }
+    // So does a repeated fail.
+    h.fenceValues.set('u1', 'vault')
+    expect((await h.call('POST', '/migration', 'u1', { action: 'fail', runId, error: 'again' })).body).toMatchObject({ runState: 'failed' })
+    expect(h.fenceValues.get('u1')).toBe('firestore')
+  })
+
+  it('clears a fence when the migrator gives up after a crash between the two fence writes', async () => {
+    const h = await harness({ allow: ['u1'] })
+    const runId = randomUUID()
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId })
+    const original = h.store.fenceMigration.bind(h.store)
+    h.store.fenceMigration = async () => { throw new CatalogUnavailableError() }
+    expect((await h.call('POST', '/migration', 'u1', { action: 'fence', runId })).status).toBe(503)
+    h.store.fenceMigration = original
+    expect(h.fenceValues.get('u1')).toBe('vault')
+
+    const failed = await h.call('POST', '/migration', 'u1', { action: 'fail', runId, error: 'gave up' })
+    expect(failed.body).toMatchObject({ migrationState: 'failed', runState: 'failed' })
+    expect(h.fenceValues.get('u1')).toBe('firestore')
+  })
+
+  it('never reopens Firestore while the catalog is fenced, switched or on the vault', async () => {
+    const h = await harness({ allow: ['u1'] })
+    const stale = randomUUID()
+    const live = randomUUID()
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId: stale })
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId: live })
+    await h.call('POST', '/migration', 'u1', { action: 'fence', runId: live })
+
+    // Failing or rolling back another run while one run holds the fence.
+    expect((await h.call('POST', '/migration', 'u1', { action: 'fail', runId: stale, error: 'x' })).status).toBe(200)
+    expect(h.fenceValues.get('u1')).toBe('vault')
+    expect(await h.call('POST', '/migration', 'u1', { action: 'rollback', runId: stale }))
+      .toEqual({ status: 409, body: { error: 'migration_state', state: 'failed' } })
+    expect(h.fenceValues.get('u1')).toBe('vault')
+
+    await h.call('POST', '/migration', 'u1', { action: 'counts', runId: live, counts })
+    await h.call('POST', '/migration', 'u1', { action: 'switch', runId: live })
+    await h.call('POST', '/revisions', 'u1', commit(1, [item('e1')]))
+    for (const action of ['rollback', 'fail']) {
+      expect((await h.call('POST', '/migration', 'u1', { action, runId: stale, error: 'x' })).status).toBe(409)
+      expect(h.fenceValues.get('u1')).toBe('vault')
+    }
+    expect(h.events.filter((e) => e === 'firestore:firestore')).toEqual([])
+  })
+
+  it('closes Firestore again when a fence lands while a reopen is in flight', async () => {
+    const h = await harness({ allow: ['u1'] })
+    const stale = randomUUID()
+    const live = randomUUID()
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId: stale })
+    await h.call('POST', '/migration', 'u1', { action: 'fail', runId: stale, error: 'x' })
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId: live })
+    // The catalog fence of the live run commits right after the reopen check.
+    const original = h.store.getAccount.bind(h.store)
+    let reads = 0
+    h.events.length = 0
+    h.store.getAccount = async (uid) => {
+      const account = await original(uid)
+      if (++reads === 1) await h.store.fenceMigration(uid, live)
+      return account
+    }
+    expect((await h.call('POST', '/migration', 'u1', { action: 'rollback', runId: stale })).status).toBe(409)
+    h.store.getAccount = original
+    expect(h.events.filter((e) => e.startsWith('firestore:'))).toEqual(['firestore:firestore', 'firestore:vault'])
+    expect(h.fenceValues.get('u1')).toBe('vault')
   })
 
   it('keeps Firestore fenced and asks for a reconcile when rolling back after a vault write', async () => {

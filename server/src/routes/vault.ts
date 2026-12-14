@@ -26,7 +26,7 @@ import {
   timelineResponse,
   toHttpError,
 } from '../services/vault/sync'
-import { createVaultObjectsRouter } from './vaultObjects'
+import { createVaultObjectUrlsHandler } from './vaultObjects'
 
 /**
  * The portable journal vault API, mounted at /v1/vault.
@@ -49,7 +49,7 @@ export interface VaultRouterDeps {
   /** The catalog, or null when no database is configured. Read on every request. */
   getStore?: () => CatalogStore | null
   fence?: JournalStoreFence
-  /** uids allowed to fence and switch. Defaults to VAULT_MIGRATION_UIDS. */
+  /** uids allowed to migrate. Defaults to VAULT_MIGRATION_UIDS. */
   migrationAllowList?: ReadonlySet<string>
   /** Passed through to the object URL router (tests). */
   s3Client?: S3Client
@@ -100,24 +100,26 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
   }
 
   const router = Router()
-
-  // The object URL router authenticates itself, so it is mounted before the
-  // shared auth below. Without a catalog it is unavailable like the other routes.
-  router.use('/object-urls', (_req: Request, res: Response, next: NextFunction) => {
-    if (getStore()) return next()
-    res.status(VAULT_UNAVAILABLE.status).json(VAULT_UNAVAILABLE.body)
-  })
-  router.use(createVaultObjectsRouter({
-    client: deps.s3Client,
-    bucket: deps.bucket,
-    authorize: async (uid, storageGeneration, req) => {
-      const store = getStore()
-      if (!store) throw { httpStatus: 503, message: 'vault_unavailable' }
-      await authorizeObjectUrls(store, uid, storageGeneration, req)
-    },
-  }))
-
   router.use(firebaseAuth)
+
+  // The object URL handler of the vault object service, with the catalog as its
+  // authorize hook. Without a catalog it is unavailable like the other routes.
+  router.post(
+    '/object-urls',
+    (_req: Request, res: Response, next: NextFunction) => {
+      if (getStore()) return next()
+      res.status(VAULT_UNAVAILABLE.status).json(VAULT_UNAVAILABLE.body)
+    },
+    createVaultObjectUrlsHandler({
+      client: deps.s3Client,
+      bucket: deps.bucket,
+      authorize: async (uid, storageGeneration, req) => {
+        const store = getStore()
+        if (!store) throw { httpStatus: VAULT_UNAVAILABLE.status, body: VAULT_UNAVAILABLE.body }
+        await authorizeObjectUrls(store, allowList, uid, storageGeneration, req)
+      },
+    }),
+  )
 
   router.get('/account', async (req: Request, res: Response) => {
     const store = getStore()

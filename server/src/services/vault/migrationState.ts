@@ -20,10 +20,18 @@ import { VaultHttpError } from './sync'
 // leaves the account closed to Firestore writes, never open while the catalog
 // believes it is fenced or switched:
 //
-//   fence, switch: Firestore field first ("vault"), then the catalog.
+//   fence, switch: Firestore field first ("vault"), then the catalog, then the
+//                  field once more.
 //   rollback:      catalog first, then the Firestore field ("firestore").
 //
 // Every action is idempotent, so the caller repeats it after a crash.
+//
+// A fence can be left behind: the Firestore field was written and the catalog
+// then refused or never ran the fence (the run failed in between, or the process
+// died and the migrator gave up). `rollback` and `fail` clear it. They reopen
+// Firestore only when the catalog says the account is open: backend firestore,
+// writes not paused, and not in the fenced or switched state. An account whose
+// catalog backend is vault is never reopened.
 
 export const JOURNAL_STORE_FIELD = 'journalStore'
 export type JournalStoreValue = 'firestore' | 'vault'
@@ -57,9 +65,6 @@ export const MIGRATION_ACTIONS = [
   'start', 'checkpoint', 'counts', 'fence', 'switch', 'rollback', 'fail',
 ] as const
 export type MigrationActionName = (typeof MIGRATION_ACTIONS)[number]
-
-/** Actions that move an account off Firestore. Only allow-listed uids may run them. */
-const GATED: ReadonlySet<MigrationActionName> = new Set(['fence', 'switch'])
 
 export interface MigrationRequest {
   action: MigrationActionName
@@ -127,14 +132,62 @@ async function requireRunState(
   if (!allowed.includes(run.state)) throw new MigrationStateError(run.state, action)
 }
 
+/** True when the catalog holds no fence and no vault backend for this account. */
+export function catalogIsOpen(account: AccountState | null): boolean {
+  return account !== null
+    && account.backend === 'firestore'
+    && !account.writesPaused
+    && account.migrationState !== 'fenced'
+    && account.migrationState !== 'switched'
+}
+
+/**
+ * Clears a Firestore fence the catalog does not back. Reads the account again
+ * right before the write, and does nothing unless the catalog is open.
+ */
+async function reopenIfCatalogOpen(deps: MigrationDeps, uid: string): Promise<AccountState | null> {
+  const account = await deps.store.getAccount(uid)
+  if (!catalogIsOpen(account)) return account
+  return reopen(deps, uid)
+}
+
+/**
+ * Writes "firestore", then reads the catalog once more and closes Firestore
+ * again if a fence landed meanwhile. Together with the confirming write after
+ * every fence and switch, this makes the last write "vault" in every
+ * interleaving of a reopen with a concurrent fence of another run.
+ */
+async function reopen(deps: MigrationDeps, uid: string): Promise<AccountState | null> {
+  await setFence(deps.fence, uid, 'firestore')
+  const after = await deps.store.getAccount(uid)
+  if (!catalogIsOpen(after)) await setFence(deps.fence, uid, 'vault')
+  return after
+}
+
+/**
+ * A rollback or fail the catalog refused because the run is already finished.
+ * If that run belongs to this user and the catalog is open, the action still
+ * clears a leftover Firestore fence and answers with the current state.
+ * Otherwise the catalog's refusal stands.
+ */
+async function clearLeftoverFence(
+  deps: MigrationDeps, uid: string, runId: string, refusal: unknown,
+): Promise<MigrationOutcome> {
+  if (!(refusal instanceof MigrationStateError)) throw refusal
+  const run = await deps.store.getMigrationRun(uid, runId)
+  if (!run || (run.state !== 'failed' && run.state !== 'rolled_back')) throw refusal
+  const account = await reopenIfCatalogOpen(deps, uid)
+  if (!account || !catalogIsOpen(account)) throw refusal
+  return { account, run, reconcileRequired: false }
+}
+
 export async function runMigrationAction(
   deps: MigrationDeps, uid: string, request: MigrationRequest,
 ): Promise<MigrationOutcome> {
   const { store, fence } = deps
   const { action, runId } = request
-  if (GATED.has(action) && !deps.allowList.has(uid)) {
-    throw new VaultHttpError(403, 'migration_not_allowed')
-  }
+  // No account can start, move or undo a migration before its uid is named.
+  if (!deps.allowList.has(uid)) throw new VaultHttpError(403, 'migration_not_allowed')
   switch (action) {
     case 'start':
       return { ...(await store.startMigration(uid, runId)), reconcileRequired: false }
@@ -148,29 +201,52 @@ export async function runMigrationAction(
         ...(await store.recordMigrationCounts(uid, runId, request.counts as { source: JsonObject; vault: JsonObject })),
         reconcileRequired: false,
       }
-    case 'fail':
-      return { ...(await store.failMigration(uid, runId, request.error ?? 'failed')), reconcileRequired: false }
-    case 'fence':
+    case 'fail': {
+      let result
+      try {
+        result = await store.failMigration(uid, runId, request.error ?? 'failed')
+      } catch (err) {
+        return clearLeftoverFence(deps, uid, runId, err)
+      }
+      // The run never fenced the catalog. If a fence write reached Firestore
+      // before the run gave up, this reopens it.
+      await reopenIfCatalogOpen(deps, uid)
+      return { ...result, reconcileRequired: false }
+    }
+    case 'fence': {
       await requireRunState(store, uid, runId, 'fence', ['copying', 'verifying', 'fenced'])
       // Firestore first. If the process dies here the client can no longer write
       // to Firestore and the catalog still says copying: closed, and the repeated
       // fence finishes the job.
       await setFence(fence, uid, 'vault')
-      return { ...(await store.fenceMigration(uid, runId)), reconcileRequired: false }
-    case 'switch':
+      const fenced = await store.fenceMigration(uid, runId)
+      // Written again after the catalog: see reopen().
+      await setFence(fence, uid, 'vault')
+      return { ...fenced, reconcileRequired: false }
+    }
+    case 'switch': {
       await requireRunState(store, uid, runId, 'switch', ['fenced', 'switched'])
       // Already "vault" since the fence. Written again so an account can never
       // reach backend vault in the catalog with the Firestore side open.
       await setFence(fence, uid, 'vault')
-      return { ...(await store.switchMigration(uid, runId, { storageKind: request.storageKind })), reconcileRequired: false }
+      const switched = await store.switchMigration(uid, runId, { storageKind: request.storageKind })
+      await setFence(fence, uid, 'vault')
+      return { ...switched, reconcileRequired: false }
+    }
     case 'rollback': {
       // Catalog first. It refuses a new generation of vault writers before
       // Firestore reopens. If the process dies before the Firestore write the
       // account stays closed, and the repeated rollback reopens it.
-      const result = await store.rollbackMigration(uid, runId)
+      let result
+      try {
+        result = await store.rollbackMigration(uid, runId)
+      } catch (err) {
+        return clearLeftoverFence(deps, uid, runId, err)
+      }
       // After a vault write the catalog only pauses writers and asks for a
-      // reconcile. Firestore stays fenced: it is behind the vault.
-      if (!result.reconcileRequired) await setFence(fence, uid, 'firestore')
+      // reconcile. Firestore stays fenced: it is behind the vault. The same
+      // holds when another run still fences the account.
+      if (!result.reconcileRequired && catalogIsOpen(result.account)) await reopen(deps, uid)
       return result
     }
   }

@@ -106,7 +106,9 @@ describe('app boot with JOURNAL_DATABASE_URL unset', () => {
       .toEqual({ status: 200, body: { backend: 'firestore', migrationState: 'none' } })
   })
 
-  it('answers 503 vault_unavailable on every other vault route', async () => {
+  it('answers 503 vault_unavailable on every other vault route, after checking the token', async () => {
+    expect((await call('POST', '/v1/vault/object-urls', undefined, { objects: [] })).status).toBe(401)
+    expect((await call('GET', '/v1/vault/changes')).status).toBe(401)
     for (const [method, path, body] of [
       ['POST', '/v1/vault/object-urls', { objects: [{ key: 'vault/current', op: 'get' }] }],
       ['POST', '/v1/vault/revisions', {}],

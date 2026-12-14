@@ -135,6 +135,7 @@ export function parseCommit(body: unknown, headers: Headers): CommitInput {
     manifestSha256: b.manifestSha256,
     deviceId: readDeviceId(headers),
     formatVersion: readFormatVersion(headers),
+    migrationRunId: b.migrationRunId ?? undefined,
     delta: b.delta,
   }
 }
@@ -251,37 +252,54 @@ export function timelineResponse(page: TimelinePage): Record<string, unknown> {
 
 // ---------------------------------------------------------------- object URL gate
 
+/** Migration states in which a Firestore account has a run that may write vault objects. */
+const COPYING_STATES: ReadonlySet<string> = new Set(['copying', 'verifying', 'fenced'])
+
 /**
- * Gate for POST /object-urls, run by the object URL router before anything is
+ * Gate for POST /object-urls, run by the object URL handler before anything is
  * signed. Reads (get, head) always pass, so a paused or fenced account can still
- * be read and exported. A request holding a put or a delete must name the
- * account's current storage generation and the account must be writable.
+ * be read and exported. A request holding a put or a delete is a write:
+ *
+ * - it must name the account's current storage generation, the account must be
+ *   writable and the client format current (the catalog's write check);
+ * - while the account is fenced it must name the fenced run in `migrationRunId`;
+ * - an account still on Firestore may write only while it has an active
+ *   migration run and its uid is on the migration allow list. A user with no
+ *   account row, or whose run failed or rolled back, gets no write URL.
  *
  * An account that has not switched yet is on generation 0 (the migrator copying).
- * The object URL router only accepts a positive storageGeneration, so a missing
+ * The object URL handler only accepts a positive storageGeneration, so a missing
  * one counts as 0.
  *
- * Refusals are thrown as `{ httpStatus, message }` because that is the hook's
- * contract: the router answers `{ "error": <message> }` with that status.
+ * Refusals are thrown as `{ httpStatus, body }`, the hook's contract, with the
+ * same codes and extra fields as every other vault route.
  */
 export async function authorizeObjectUrls(
   store: CatalogStore,
+  allowList: ReadonlySet<string>,
   uid: string,
   storageGeneration: number | undefined,
   req: { body?: unknown; headers: Headers },
 ): Promise<void> {
-  const objects = (req.body as { objects?: unknown } | undefined)?.objects
-  const mutates = Array.isArray(objects)
-    && objects.some((o) => o?.op === 'put' || o?.op === 'delete')
+  const body = (req.body ?? {}) as { objects?: unknown; migrationRunId?: unknown }
+  const mutates = Array.isArray(body.objects)
+    && body.objects.some((o) => o?.op === 'put' || o?.op === 'delete')
   if (!mutates) return
   try {
-    await store.assertWritable(uid, {
+    const account = await store.assertWritable(uid, {
       storageGeneration: storageGeneration ?? 0,
       formatVersion: readFormatVersion(req.headers),
+      migrationRunId: (body.migrationRunId ?? undefined) as string | undefined,
     })
+    if (account.backend === 'firestore') {
+      if (!allowList.has(uid)) throw new VaultHttpError(403, 'migration_not_allowed')
+      if (!COPYING_STATES.has(account.migrationState)) {
+        throw new MigrationStateError(account.migrationState, 'an object write')
+      }
+    }
   } catch (err) {
     const mapped = toHttpError(err)
     if (!mapped) throw err
-    throw { httpStatus: mapped.status, message: String(mapped.body.error) }
+    throw { httpStatus: mapped.status, body: mapped.body }
   }
 }
