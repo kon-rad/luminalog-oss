@@ -1,0 +1,37 @@
+{
+  "format": "argo-vault",
+  "formatVersion": 1,
+  "vaultId": "0f6c9a0e-8f7b-4b6a-9e0c-1d2f3a4b5c6d",
+  "createdAtMs": 1765756800000,
+  "ciphers": {
+    "record": "A256GCM-envelope-v1",
+    "media": "LLM1"
+  },
+  "recovery": {
+    "kdf": "HKDF-SHA256",
+    "salt": "luminalog-recovery-kek-salt-v1",
+    "info": "luminalog-recovery-kek-v1",
+    "codeAlphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+  },
+  "keySlots": {
+    "recovery": {
+      "v": 1,
+      "iv": "v4CWHXX62UFRccko",
+      "ct": "AwwGZLvDIvpJieT6YJxLOi6v8DWqJt7aAyo6YkEiMjs=",
+      "tag": "JmU2767kWPjTFLGEIfDjPw=="
+    },
+    "icloud": {
+      "v": 1,
+      "iv": "ZITobryTcRKFta2y",
+      "ct": "ePlsv20u5SQDUuqYZqVgmQPYAcVX//Ys56R3RHxtSLA=",
+      "tag": "iAN3R6ndr4EKvCOdRqXycw=="
+    }
+  },
+  "keyCheck": {
+    "v": 1,
+    "alg": "A256GCM",
+    "iv": "4yyIfDN3zeMvucJr",
+    "ct": "57jRq3ZDGrww7WGRZbe3BdWF2xLvSPu6Mww5G8FUBrPJGUvT",
+    "tag": "SvH3/UVU2staS1DMs9WhJA=="
+  }
+}
