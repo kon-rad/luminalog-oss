@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// Standalone reader for an Argo Journal vault. Uses the compiled build when it
+// exists (`npm run build`), otherwise the TypeScript sources on a Node version
+// that can run them directly.
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const built = join(here, '..', 'dist', 'node', 'cli.js')
+const source = join(here, '..', 'src', 'node', 'cli.ts')
+
+let cli
+try {
+  cli = await import(pathToFileURL(existsSync(built) ? built : source).href)
+} catch (err) {
+  console.error('argo-vault-read could not load. Run "npm install && npm run build" in packages/argo-vault, or use Node 22.18 or newer.')
+  console.error(String(err && err.message ? err.message : err))
+  process.exit(2)
+}
+
+process.exitCode = await cli.runCli(process.argv.slice(2), {
+  out: (line) => console.log(line),
+  err: (line) => console.error(line),
+  env: process.env,
+})

@@ -1,0 +1,16 @@
+{
+  "format": "argo-vault",
+  "formatVersion": 2,
+  "vaultId": "2b0d6a51-4c1e-4f7a-8a55-9e3c7d1f0a2b",
+  "storageGeneration": 1,
+  "revision": 1,
+  "manifestKey": "vault/manifests/000000000001-op-0001",
+  "manifestSha256": "3c8895075a8f3f29aa5bc966f97d5d9c1bc0db96a8cdfd8ec923c0146151f84c",
+  "seal": {
+    "v": 1,
+    "alg": "A256GCM",
+    "iv": "3/JR+7no0qM6lbxM",
+    "ct": "VpHlIoT15dHsvsXtMoUuHmk3/sKMDVRGxrmxYixHM9g/mcHYIL1n01MXiHFj+++OegjWqgPMVuA1Y5en3JHrTqAh+QFPuXmf+Cb4Wrjj8XJBL7q+dOwkInBCsJVezFvVY0vSOGKTed1T",
+    "tag": "IrQF2ZIGzrydC+83yBtifA=="
+  }
+}
