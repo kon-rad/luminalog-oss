@@ -164,7 +164,7 @@ function CreateEntryScreen() {
     const title = deriveEntryTitle(content, promptText)
 
     try {
-      const id = await createTextEntry({ title, content, createdAt, promptText }, entryId)
+      await createTextEntry({ title, content, createdAt, promptText }, entryId)
 
       // Best-effort — the entry is already durable even if the stats
       // transaction fails.
