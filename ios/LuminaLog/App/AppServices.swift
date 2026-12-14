@@ -237,6 +237,7 @@ final class AppServices: ObservableObject {
         }
         if let proxy = ai as? ProxyAIService {
             proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
+            proxy.accountProvider = { [auth] in auth.currentUserId }
             let facts = resolvedUserFacts
             proxy.memoryContextProvider = { [facts] query, now in
                 guard DevFlags.userFacts else { return nil }

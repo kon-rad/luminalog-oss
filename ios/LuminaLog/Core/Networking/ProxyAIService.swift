@@ -36,7 +36,7 @@ final class ProxyAIService: AIService {
     private let dailyReports: DailyReportRepository?
     /// Server-backed semantic index (`ServerSemanticIndex`). Injected only by
     /// `AppServices.live()`; used on the Model-1 path (`DevFlags.aiModel1` ON) to
-    /// rank RAG context via `/v1/rag/search`, with a keyword fallback. Nil in mocks.
+    /// rank RAG context via `/v1/rag/search`. Nil in mocks.
     private let coordinator: SemanticIndexCoordinating?
     typealias AccountGuard = @MainActor () throws -> Void
     /// Production supplies the same login-revision guard used by local inference.
@@ -595,85 +595,72 @@ final class ProxyAIService: AIService {
 
     // MARK: - Search
 
-    private struct SearchBody: Encodable {
-        let query: String
-    }
+    /// Reads the signed-in account. Set by `AppServices`; nil in tests that omit it.
+    var accountProvider: (@MainActor () -> String?)?
 
-    private struct SearchResponse: Decodable {
-        let results: [SearchResult]
-    }
+    var signedInAccountID: String? { accountProvider?() ?? api.modelSettings?.accountID }
 
-    func searchKeyword(query: String) async throws -> [SearchResult] {
-        // ── Model 1 (zero-knowledge) branch ──────────────────────────────────
-        // The server can't decrypt a migrated user's entries, so keyword search runs
-        // ON DEVICE over the client's own decrypted entries. Falls back to the legacy
-        // server search when the flag is off / deps are unavailable.
-        if DevFlags.aiModel1, let journals {
-            return Self.onDeviceKeywordResults(query: query, entries: try await journals.fetchAllEntries())
-        }
-        let response: SearchResponse = try await api.post(
-            path: "/v1/rag/search/keyword",
-            body: SearchBody(query: query)
-        )
-        return response.results
-    }
+    nonisolated static let journalSearchTopK = 50
+    nonisolated static let conversationRetrievalTopK = 5
 
-    func searchSemantic(query: String) async throws -> [SearchResult] {
-        // ── Model 1 (zero-knowledge) branch ──────────────────────────────────
-        // Server semantic search (`/v1/rag/search` → entry ids), resolved against the
-        // local decrypted corpus. Falls back to on-device keyword search when the
-        // server returns nothing, so results never depend on the server decrypting.
-        if DevFlags.aiModel1, let journals {
-            if let coordinator {
-                let ids = try await coordinator.search(query: query, k: 50)
-                if !ids.isEmpty {
-                    let entries = try await journals.fetchAllEntries()
-                    let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                    let ordered = ids.compactMap { byId[$0] }
-                    if !ordered.isEmpty {
-                        let n = ordered.count
-                        return ordered.enumerated().map { index, entry in
-                            Self.searchResult(from: entry, query: query, score: Double(n - index) / Double(n))
-                        }
-                    }
-                }
+    /// The one Search path: the server ranks chunks (`POST /v1/rag/search`,
+    /// journal scope) and returns references only. This device then reads just
+    /// the referenced entries in a batch and extracts the matched passages.
+    /// There is no local text matching and no whole-library read. A failed or
+    /// refused search throws; it is never replaced by other entries.
+    func searchJournal(query: String) async throws -> JournalSearchOutcome {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return JournalSearchOutcome(results: []) }
+        // Consent is off on this device: explain it, send nothing, change nothing.
+        if let aiConsentGuard, !aiConsentGuard() { throw JournalSearchError.consentRequired }
+        guard let journals, let coordinator else { throw JournalSearchError.unavailable }
+        let owner = signedInAccountID
+
+        let response: RagSearchResponse
+        do {
+            response = try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                try await coordinator.searchChunks(
+                    RagSearchRequest(query: text, topK: Self.journalSearchTopK, scope: .journal)
+                )
             }
-            // Index not ready → on-device keyword fallback (matches only).
-            return Self.onDeviceKeywordResults(query: query, entries: try await journals.fetchAllEntries())
+        } catch {
+            throw Self.journalSearchError(from: error)
         }
-        let response: SearchResponse = try await api.post(
-            path: "/v1/rag/search/semantic",
-            body: SearchBody(query: query)
+        guard signedInAccountID == owner else { throw JournalSearchError.accountChanged }
+        // `available == false` is a failed search, which is different from no matches.
+        guard response.available != false else { throw JournalSearchError.unavailable }
+
+        // Journal search shows entries only. Older servers can still return
+        // conversation chunks, which are dropped here.
+        let hits = response.hits.filter { IndexingChatRepository.chatId(from: $0.entryId) == nil }
+        var seen = Set<String>()
+        let ids = hits.map(\.entryId).filter { seen.insert($0).inserted }
+        let indexComplete = response.indexComplete ?? true
+        guard !ids.isEmpty else { return JournalSearchOutcome(results: [], indexComplete: indexComplete) }
+
+        let entries: [JournalEntry]
+        do {
+            entries = try await journals.fetchEntries(ids: ids)
+        } catch {
+            throw JournalSearchError.unavailable
+        }
+        guard signedInAccountID == owner else { throw JournalSearchError.accountChanged }
+        return JournalSearchOutcome(
+            results: JournalSearchOutcome.results(from: hits, entries: entries, ownerID: owner),
+            indexComplete: indexComplete
         )
-        return response.results
     }
 
-    /// On-device keyword search: keep ONLY entries that actually contain a query token
-    /// (unlike `EntryRetriever.topK`, whose recency boost would return recent entries for
-    /// a zero-match query — right for RAG context, wrong for user search), then rank +
-    /// map. Empty query → no results.
-    private static func onDeviceKeywordResults(query: String, entries: [JournalEntry]) -> [SearchResult] {
-        let queryTerms = Set(EntryRetriever.tokenize(query))
-        guard !queryTerms.isEmpty else { return [] }
-        let matching = entries.filter { entry in
-            let entryTerms = Set(EntryRetriever.tokenize(entry.title))
-                .union(EntryRetriever.tokenize(entry.content))
-            return !queryTerms.isDisjoint(with: entryTerms)
+    /// 402 is the plan gate and 403 the consent or access gate; anything else
+    /// (offline, timeout, server error) is an unavailable search.
+    static func journalSearchError(from error: Error) -> JournalSearchError {
+        if let known = error as? JournalSearchError { return known }
+        if case AIModelSettingsError.accountChanged = error { return .accountChanged }
+        if case ProxyAPIError.httpError(let status, let body) = error {
+            if status == 402 { return .planRequired }
+            if status == 403 { return body.localizedCaseInsensitiveContains("consent") ? .consentRequired : .restricted }
         }
-        let ranked = EntryRetriever().topK(50, matching: query, in: matching, now: Date())
-        return ranked.map { searchResult(from: $0, query: query, score: 0.0) }
-    }
-
-    /// Build a `SearchResult` from a decrypted on-device entry (Model-1 search).
-    private static func searchResult(from entry: JournalEntry, query: String, score: Double) -> SearchResult {
-        SearchResult(
-            journalId: entry.id,
-            title: entry.title,
-            type: entry.type,
-            date: dateFormatter.string(from: entry.updatedAt),
-            snippet: snippet(from: entry.content, query: query),
-            score: score
-        )
+        return .unavailable
     }
 
     private static let dateFormatter: DateFormatter = {
@@ -803,23 +790,66 @@ final class ProxyAIService: AIService {
         }
     }
 
+    /// Other conversations owned by this account: the full list of chat records
+    /// (no messages) and the messages of a bounded recent set.
+    struct PriorSessions: Sendable {
+        var all: [Chat] = []
+        var recent: [(Chat, [ChatMessage])] = []
+    }
+
     /// Load a bounded set of other hosted conversations owned by this account.
-    private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> [(Chat, [ChatMessage])] {
-        guard (try? validate()) != nil else { return [] }
-        let allChats = (try? await chats.fetchAllChatsWithSource().chats) ?? []
-        let recent = allChats.lazy.filter {
+    private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> PriorSessions {
+        guard (try? validate()) != nil else { return PriorSessions() }
+        let allChats = ((try? await chats.fetchAllChatsWithSource().chats) ?? []).filter {
             $0.userId == current.userId && $0.id != current.id
-        }.prefix(25)
+        }
         var pairs: [(Chat, [ChatMessage])] = []
-        for chat in recent {
+        for chat in allChats.prefix(25) {
             guard (try? validate()) != nil else { break }
             let messages = (try? await chats.fetchMessages(chatId: chat.id)) ?? []
             pairs.append((chat, messages))
         }
-        return pairs
+        return PriorSessions(all: allChats, recent: pairs)
     }
 
     private static let voiceRagBudgetSeconds: Double = 1.5
+    /// Entries read for today's context and recent threads. One bounded page.
+    private static let recentContextEntryLimit = 30
+
+    /// Resolve only what the hits reference: journal entries in one batch read,
+    /// and prior conversations from the bounded recent set or by their own id.
+    /// The current thread and other accounts' items are never resolved.
+    private func resolveConversationHits(
+        _ refs: [ChunkRef], chat: Chat, known: [JournalEntry], sessions: PriorSessions,
+        journals: JournalRepository, chats: ChatRepository
+    ) async -> [JournalEntry] {
+        let knownById = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var resolved: [JournalEntry] = []
+        var missing: [String] = []
+        var threadIds: [String] = []
+        var seen = Set<String>()
+        for ref in refs where seen.insert(ref.entryId).inserted {
+            if let threadId = IndexingChatRepository.chatId(from: ref.entryId) {
+                if threadId != chat.id { threadIds.append(threadId) }
+            } else if let entry = knownById[ref.entryId] {
+                resolved.append(entry)
+            } else {
+                missing.append(ref.entryId)
+            }
+        }
+        if !missing.isEmpty {
+            resolved += ((try? await journals.fetchEntries(ids: missing)) ?? []).filter { $0.userId == chat.userId }
+        }
+        var pairs: [(Chat, [ChatMessage])] = []
+        for threadId in threadIds {
+            if let loaded = sessions.recent.first(where: { $0.0.id == threadId }) {
+                pairs.append(loaded)
+            } else if let record = sessions.all.first(where: { $0.id == threadId }) {
+                pairs.append((record, (try? await chats.fetchMessages(chatId: threadId)) ?? []))
+            }
+        }
+        return resolved + Model1Requests.chatSearchEntries(from: pairs, excludingChatId: chat.id)
+    }
 
     func hostedConversationContext(
         for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
@@ -853,44 +883,71 @@ final class ProxyAIService: AIService {
             guard (try? await validate()) != nil else { return nil }
             return value
         }
-        async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: [(Chat, [ChatMessage])]()) {
-            guard shareJournal else { return [] }
+        async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: PriorSessions()) {
+            guard shareJournal else { return PriorSessions() }
             return await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
         }
-        let entries = shareJournal ? ((try? await journals.fetchAllEntries()) ?? []).filter { $0.userId == chat.userId } : []
+        // Bounded recent context: one page of the newest entries, never the library.
+        let entries = shareJournal
+            ? ((try? await journals.entries(after: nil, limit: Self.recentContextEntryLimit)) ?? [])
+                .filter { $0.userId == chat.userId }
+            : []
         try validate()
         let focalEntry: String?
         if !shareJournal {
             focalEntry = nil
         } else if let mirrorId = stored.mirrorId {
             focalEntry = await mirrorFocalProvider?(mirrorId)
+        } else if let journalId = stored.journalId {
+            if let recent = entries.first(where: { $0.id == journalId }) {
+                focalEntry = recent.content
+            } else {
+                focalEntry = ((try? await journals.fetchEntries(ids: [journalId])) ?? [])
+                    .first { $0.id == journalId && $0.userId == chat.userId }?.content
+            }
         } else {
-            focalEntry = entries.first { $0.id == stored.journalId }?.content
+            focalEntry = nil
         }
+        try validate()
         let sessions = await priorSessions
         let todays = entries.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: timestamp) }
             .sorted { $0.createdAt > $1.createdAt }
         let recentThreads = Model1Requests.recentThreads(
-            from: entries + Model1Requests.chatSearchEntries(from: sessions, recentUserTurnOnly: true), now: timestamp
+            from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
         )
         let recentText = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3).map(\.content).joined(separator: "\n")
         let query = followUpQuery ?? Model1Requests.conversationQuery(message: nil, history: [], openingContext: focalEntry ?? recentText)
-        let corpus = entries + Model1Requests.chatSearchEntries(from: sessions)
         try validate()
-        let semantic: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
-            guard !corpus.isEmpty, let searcher = await self.coordinator,
+        // Retrieved passages come only from the server chunk search, resolved by
+        // reference. A slow, failed or refused search leaves them out: there is no
+        // local text matching and no whole-library read to stand in for it.
+        let retrieved: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
+            guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let searcher = await self.coordinator,
                   (try? await validate()) != nil else { return nil }
-            let refs = try? await ProxyAPIClient.$retrievalAccount.withValue(stored.userId) {
-                try await searcher.searchChunks(query: query, k: 5)
+            let request = RagSearchRequest(
+                query: query, topK: Self.conversationRetrievalTopK,
+                scope: .conversation, excludeThreadId: stored.id
+            )
+            let response = try? await ProxyAPIClient.$retrievalAccount.withValue(stored.userId) {
+                try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                    try await searcher.searchChunks(request)
+                }
             }
-            guard let refs, !refs.isEmpty else { return nil }
+            guard let response, response.available != false else { return nil }
+            let currentThread = IndexingChatRepository.vectorId(for: stored.id)
+            let refs = response.hits.filter { $0.entryId != currentThread }
+            guard !refs.isEmpty, (try? await validate()) != nil else { return nil }
+            let corpus = await self.resolveConversationHits(
+                refs, chat: stored, known: entries, sessions: sessions, journals: journals, chats: chats
+            )
+            guard (try? await validate()) != nil else { return nil }
             let matched = Model1Requests.chunkContext(from: corpus, refs: refs)
             return matched.isEmpty ? nil : matched
         }
         try validate()
-        // A slow or empty semantic index still leaves the relevant on-device passage.
-        let rag = semantic ?? Model1Requests.conversationKeywordContext(from: corpus, query: query, now: timestamp)
-        var memoryContext = await memory
+        let rag = retrieved ?? ""
+        let memoryContext = await memory
         try validate()
         return VoiceCallContext(
             name: name, bio: profile?.biography ?? "",

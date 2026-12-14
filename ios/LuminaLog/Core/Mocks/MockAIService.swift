@@ -108,14 +108,12 @@ final class MockAIService: AIService {
         // No-op in demo mode.
     }
 
-    func searchKeyword(query: String) async throws -> [SearchResult] {
-        try await Task.sleep(nanoseconds: generationDelay)
-        return []
-    }
+    /// What the next demo search returns. Nil means nothing matched.
+    var searchOutcome: Result<JournalSearchOutcome, JournalSearchError>?
 
-    func searchSemantic(query: String) async throws -> [SearchResult] {
+    func searchJournal(query: String) async throws -> JournalSearchOutcome {
         try await Task.sleep(nanoseconds: generationDelay)
-        return []
+        return try searchOutcome?.get() ?? JournalSearchOutcome(results: [])
     }
 
     func generateDailyReport(date: String?, force: Bool) async throws -> DailyInsightsReport {

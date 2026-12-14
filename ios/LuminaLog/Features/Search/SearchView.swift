@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Full-screen search overlay — keyword and semantic modes.
+/// Full-screen search overlay with one Search field.
 /// Presented via `.fullScreenCover` from `JournalListView`.
 struct SearchView: View {
 
@@ -13,6 +13,8 @@ struct SearchView: View {
     private let media: MediaUploader
     private let onPrompt: (CreateEntryRequest) -> Void
     private let onRetryProcessing: ((String) -> Void)?
+    /// Runs one search on appear. Used by screenshots and previews.
+    private let initialQuery: String?
 
     init(
         ai: AIService,
@@ -20,9 +22,11 @@ struct SearchView: View {
         profiles: ProfileRepository,
         media: MediaUploader,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
-        onRetryProcessing: ((String) -> Void)? = nil
+        onRetryProcessing: ((String) -> Void)? = nil,
+        initialQuery: String? = nil
     ) {
         _viewModel = StateObject(wrappedValue: SearchViewModel(ai: ai))
+        self.initialQuery = initialQuery
         self.ai = ai
         self.journals = journals
         self.profiles = profiles
@@ -35,7 +39,6 @@ struct SearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 searchBar
-                modePicker
                 Rectangle().fill(Color.line).frame(height: 1)
                 resultBody
             }
@@ -52,6 +55,12 @@ struct SearchView: View {
                     }
                     .accessibilityLabel("Close search")
                 }
+            }
+            .onAppear { viewModel.discardResultsIfAccountChanged() }
+            .task {
+                guard let initialQuery, viewModel.query.isEmpty else { return }
+                viewModel.query = initialQuery
+                await viewModel.search()
             }
             .navigationDestination(for: JournalDetailRoute.self) { route in
                 JournalDetailView(
@@ -71,42 +80,9 @@ struct SearchView: View {
 
     private var searchBar: some View {
         HStack(spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                Image(systemName: "magnifyingglass")
-                    .font(.uiBody)
-                    .foregroundStyle(Color.textSecondary)
-
-                TextField("Search your journal…", text: $viewModel.query)
-                    .textFieldStyle(.plain)
-                    .font(.uiBody)
-                    .foregroundStyle(Color.textPrimary)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .onSubmit { Task { await viewModel.search() } }
-
-                if !viewModel.query.isEmpty {
-                    Button {
-                        viewModel.query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.uiBody)
-                            .foregroundStyle(Color.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
-            }
-            .padding(.horizontal, Spacing.m)
-            .padding(.vertical, Spacing.s)
-            .frame(minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                    .fill(Color.secondaryBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                    .strokeBorder(Color.line, lineWidth: 1)
-            )
+            ThemedSearchField(placeholder: "Search your journal", text: $viewModel.query)
+                .submitLabel(.search)
+                .onSubmit { Task { await viewModel.search() } }
 
             Button {
                 Task { await viewModel.search() }
@@ -117,46 +93,10 @@ struct SearchView: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .disabled(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!viewModel.canSearch)
         }
         .padding(.horizontal, Spacing.m)
         .padding(.top, Spacing.m)
-        .padding(.bottom, Spacing.s)
-    }
-
-    // MARK: - Mode picker
-
-    private var modePicker: some View {
-        HStack(spacing: 0) {
-            ForEach(SearchViewModel.Mode.allCases, id: \.self) { mode in
-                let selected = viewModel.mode == mode
-                Button {
-                    viewModel.mode = mode
-                } label: {
-                    Text(mode.rawValue)
-                        .font(.uiBody.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.onAccent : Color.textPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(
-                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
-                                .fill(selected ? Color.accentWarm : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(mode.rawValue)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-            }
-        }
-        .padding(Spacing.xs)
-        .background(
-            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                .fill(Color.secondaryBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                .strokeBorder(Color.line, lineWidth: 1)
-        )
-        .padding(.horizontal, Spacing.m)
         .padding(.bottom, Spacing.s)
     }
 
@@ -172,33 +112,68 @@ struct SearchView: View {
             ProgressView()
                 .tint(Color.accentWarm)
             Spacer()
-        case .results(let results):
-            resultsList(results)
-        case .empty:
+        case .results(_, let mayBeIncomplete):
+            resultsList(mayBeIncomplete: mayBeIncomplete)
+        case .empty(let mayBeIncomplete):
             Spacer()
             EmptyStateView(
                 systemImage: "magnifyingglass",
                 title: "No results",
-                message: "Nothing in your journal matches this search."
+                message: mayBeIncomplete
+                    ? "Nothing matched yet. Your journal is still being prepared for search, so some results may be missing."
+                    : "Nothing in your journal matched. Search finds related passages, so a name or exact phrase can be missed. Try describing it another way."
             )
             Spacer()
-        case .error(let message):
+        case .unavailable:
             Spacer()
             EmptyStateView(
                 systemImage: "wifi.exclamationmark",
                 title: "Search unavailable",
-                message: message,
-                actionTitle: "Try again",
+                message: "Search could not be reached. Check your connection and try again. You can still browse your journal.",
+                actionTitle: "Retry",
                 action: { Task { await viewModel.search() } }
+            )
+            Spacer()
+        case .restricted(let restriction):
+            Spacer()
+            EmptyStateView(
+                systemImage: "lock",
+                title: restrictionTitle(restriction),
+                message: restrictionMessage(restriction)
             )
             Spacer()
         }
     }
 
-    private func resultsList(_ results: [SearchResult]) -> some View {
+    private func restrictionTitle(_ restriction: SearchViewModel.Restriction) -> String {
+        switch restriction {
+        case .consent: return "Search is off"
+        case .plan: return "Search is part of Pro"
+        case .access: return "Search is not available"
+        }
+    }
+
+    private func restrictionMessage(_ restriction: SearchViewModel.Restriction) -> String {
+        switch restriction {
+        case .consent:
+            return "Search sends your query and journal passages for hosted processing, which needs AI data sharing. It is off for this account, so nothing was sent. Search stays off until you agree to AI data sharing."
+        case .plan:
+            return "Your current plan does not include search. You can still browse your journal by date and type."
+        case .access:
+            return "Search is not available for this account right now. You can still browse your journal by date and type."
+        }
+    }
+
+    private func resultsList(mayBeIncomplete: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(results) { result in
+                if viewModel.availableTypes.count > 1 {
+                    typeChips
+                }
+                if mayBeIncomplete {
+                    incompleteNote
+                }
+                ForEach(viewModel.visibleResults) { result in
                     NavigationLink(value: JournalDetailRoute(entryId: result.journalId)) {
                         SearchResultRow(result: result)
                     }
@@ -207,8 +182,40 @@ struct SearchView: View {
                         .padding(.leading, Spacing.screenMargin)
                 }
             }
-            .padding(.bottom, Spacing.xl)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+    }
+
+    private var typeChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s) {
+                FilterChip(
+                    title: "All",
+                    isSelected: viewModel.typeFilter == nil,
+                    action: { viewModel.typeFilter = nil }
+                )
+                ForEach(viewModel.availableTypes, id: \.self) { type in
+                    FilterChip(
+                        title: type.displayName,
+                        tint: type.tint,
+                        isSelected: viewModel.typeFilter == type,
+                        action: { viewModel.typeFilter = type }
+                    )
+                }
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.vertical, Spacing.s)
+        }
+    }
+
+    private var incompleteNote: some View {
+        Label("Some results may be missing while your journal is prepared for search.", systemImage: "clock")
+            .font(.captionText)
+            .foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.vertical, Spacing.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("search-index-incomplete")
     }
 }
 

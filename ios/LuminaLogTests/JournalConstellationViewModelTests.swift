@@ -61,8 +61,6 @@ extension FailingAIService {
     func transcribeClip(audio: Data, contentType: String) async throws -> String { "" }
     func relatedEntries(journalId: String, limit: Int) async throws -> [RelatedEntry] { [] }
     func deleteEntry(journalId: String) async throws {}
-    func searchKeyword(query: String) async throws -> [SearchResult] { [] }
-    func searchSemantic(query: String) async throws -> [SearchResult] { [] }
     func generateDailyReport(date: String?, force: Bool) async throws -> DailyInsightsReport {
         throw URLError(.cancelled)
     }
@@ -81,8 +79,6 @@ extension EmptyGraphAIService {
     func transcribeClip(audio: Data, contentType: String) async throws -> String { "" }
     func relatedEntries(journalId: String, limit: Int) async throws -> [RelatedEntry] { [] }
     func deleteEntry(journalId: String) async throws {}
-    func searchKeyword(query: String) async throws -> [SearchResult] { [] }
-    func searchSemantic(query: String) async throws -> [SearchResult] { [] }
     func generateDailyReport(date: String?, force: Bool) async throws -> DailyInsightsReport {
         throw URLError(.cancelled)
     }

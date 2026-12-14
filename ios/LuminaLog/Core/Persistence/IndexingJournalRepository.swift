@@ -42,6 +42,10 @@ final class IndexingJournalRepository: JournalRepository {
         base.entriesToday(timezone: timezone)
     }
 
+    func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
+        try await base.fetchEntries(ids: ids)
+    }
+
     func fetchAllEntries() async throws -> [JournalEntry] {
         try await base.fetchAllEntries()
     }

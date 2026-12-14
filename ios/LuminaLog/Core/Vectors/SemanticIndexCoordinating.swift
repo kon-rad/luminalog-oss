@@ -22,6 +22,9 @@ protocol SemanticIndexCoordinating: AnyObject {
     func search(query: String, k: Int) async throws -> [String]
     /// Chunk-granular search for chunk-only RAG context assembly.
     func searchChunks(query: String, k: Int) async throws -> [ChunkRef]
+    /// Scoped chunk search that also reports whether the search service answered
+    /// and whether the index is complete.
+    func searchChunks(_ request: RagSearchRequest) async throws -> RagSearchResponse
 }
 
 extension SemanticIndexCoordinating {
@@ -29,5 +32,10 @@ extension SemanticIndexCoordinating {
     /// overrides with real chunk references; test fakes can rely on this.
     func searchChunks(query: String, k: Int) async throws -> [ChunkRef] {
         try await search(query: query, k: k).map { ChunkRef(entryId: $0, chunkIndex: 0, score: 0) }
+    }
+
+    /// Default: the plain chunk search, with availability unreported.
+    func searchChunks(_ request: RagSearchRequest) async throws -> RagSearchResponse {
+        RagSearchResponse(hits: try await searchChunks(query: request.query, k: request.topK))
     }
 }
