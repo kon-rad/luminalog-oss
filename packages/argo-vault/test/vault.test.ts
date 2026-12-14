@@ -212,6 +212,43 @@ describe('first commit and retries', () => {
     expect((await verifyVault(inner, dek)).ok).toBe(true)
   })
 
+  it('a retry that reuses the stored manifest returns the state that manifest describes, not its own records', async () => {
+    const inner = new MemoryObjectStore()
+    const { dek, snapshot } = await newVault(inner)
+    let failPointer = true
+    const flaky: ObjectStore = {
+      get: (k) => inner.get(k),
+      list: (p) => inner.list(p),
+      put: async (k, b, c) => {
+        if (k === POINTER_KEY && failPointer) throw new Error('network dropped')
+        return inner.put(k, b, c)
+      },
+    }
+    const base = { operationId: 'op-retry', deviceId: 'd', committedAtMs: 1 }
+    const first = await entryDraft(dek, 'e1', 'first attempt', 'a')
+    await expect(commit(flaky, dek, snapshot, { ...base, records: [first] })).rejects.toThrow('network dropped')
+    failPointer = false
+    // The retry carries the entry sealed again, and one record the first attempt did not have.
+    const again = await commit(flaky, dek, snapshot, {
+      ...base,
+      records: [await entryDraft(dek, 'e1', 'second attempt', 'b'), await entryDraft(dek, 'e2', 'only in the retry', 'c')],
+    })
+    if (again.status !== 'committed') throw new Error('expected a commit')
+    const read = await readVault(inner, dek)
+    expect(read.revision).toBe(1)
+    // What the caller holds is what any reader of the vault sees.
+    expect(liveRecords(again.snapshot.state)).toEqual(liveRecords(read.state))
+    expect(countRecords(again.snapshot.state)).toEqual(again.snapshot.manifest!.counts)
+    const entries = listEntries(again.snapshot.state)
+    expect(entries.map((e) => e.id)).toEqual(['e1'])
+    expect(await open(dek, entries[0]!.fields.title!)).toBe('first attempt')
+    // The next commit on that snapshot builds on the stored state.
+    const next = await put(inner, dek, again.snapshot, [await entryDraft(dek, 'e3', 'next', 'd')])
+    expect(listEntries((await readVault(inner, dek)).state).map((e) => e.id).sort()).toEqual(['e1', 'e3'])
+    expect(countRecords(next.state)).toEqual(next.manifest!.counts)
+    expect((await verifyVault(inner, dek)).ok).toBe(true)
+  })
+
   it('splits a large commit across segments of at most 1 MiB and refuses an oversized record', async () => {
     const store = new MemoryObjectStore()
     const { dek, snapshot } = await newVault(store)

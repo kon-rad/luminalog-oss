@@ -367,7 +367,7 @@ export async function commitUnchecked(
     if (!isValidRef(object.key)) throw new FormatError(`Object key ${object.key} is not a valid root-relative key`)
   }
   const groups = splitIntoSegments(records)
-  const state = applyRecords(cloneState(base.state), records)
+  let state = applyRecords(cloneState(base.state), records)
 
   // 2. New immutable objects. Each is a new key, written with If-None-Match: *.
   const written: string[] = []
@@ -440,6 +440,9 @@ export async function commitUnchecked(
       throw new VaultError(`Manifest ${key} already exists for a different predecessor`)
     }
     manifest = earlier
+    // The pointer must lead to the state the stored manifest describes, which
+    // is the earlier attempt's records, not the ones this retry was given.
+    state = await loadManifestState(store, dek, earlier)
   }
 
   // 3. The commit: replace the pointer only if it is still the one that was read.
