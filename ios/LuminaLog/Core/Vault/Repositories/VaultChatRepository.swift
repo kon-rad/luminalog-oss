@@ -7,9 +7,14 @@ import Foundation
 final class VaultChatRepository: ChatRepository {
 
     let session: VaultSession
+    /// Where a voice turn is written before it is staged. Nil skips the file (tests of other behaviour).
+    private let voiceTurnDirectory: URL?
+    /// The voice turns being staged, in the order they were spoken.
+    private var voiceTail: Task<Void, Never>?
 
-    init(session: VaultSession) {
+    init(session: VaultSession, voiceTurnDirectory: URL? = nil) {
         self.session = session
+        self.voiceTurnDirectory = voiceTurnDirectory
     }
 
     // MARK: - Reading
@@ -47,6 +52,8 @@ final class VaultChatRepository: ChatRepository {
 
     /// The messages of one conversation, oldest first. `strict` throws instead of leaving anything out.
     private func loadMessages(_ chatId: String, strict: Bool = false) async throws -> [ChatMessage] {
+        // A turn spoken a moment ago is part of the conversation.
+        await voiceTail?.value
         guard let found = try await session.conversation(id: chatId) else {
             if strict { throw ConversationHistoryError.incomplete }
             return []
@@ -135,6 +142,82 @@ final class VaultChatRepository: ChatRepository {
         let sessionId = conversation["sessions"]?.arrayValue?.last?["sessionId"]?.stringValue
         let sealed = try VaultRecordMapping.message(message, voice: voice, sessionId: sessionId, key: try session.key())
         try await session.stage([.appendMessages(conversationId: chatId, messages: [sealed], onlyIfEmpty: false)])
+    }
+
+    // MARK: - Voice turns
+    //
+    // The call screen finalizes a turn from synchronous code and must know at
+    // once that the turn cannot be lost. Staging with the sync engine is
+    // asynchronous, so the turn is first written to a file on this device,
+    // sealed under the data key, and only then staged. The file is removed
+    // once the pending store holds the turn. A file left behind by a crash is
+    // staged at the next session start. Staging the same turn twice is
+    // harmless: messages merge by ID.
+
+    private func voiceTurnFolder(_ chatId: String) -> URL? {
+        voiceTurnDirectory?.appendingPathComponent(
+            String(VaultHash.sha256Hex(Data(chatId.utf8)).prefix(32)), isDirectory: true)
+    }
+
+    func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
+        if session.disposed { throw VaultCatalogError.accountChanged }
+        let key = try session.key()
+        var file: URL?
+        if let folder = voiceTurnFolder(chatId) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let payload = try JSONEncoder().encode(message).base64EncodedString()
+            let sealed = try key.sealEnvelope(payload, aad: "voice.pending." + chatId)
+            let json: VaultJSON = ["chatId": .string(chatId), "env": VaultEnvelope.json(sealed)]
+            let target = folder.appendingPathComponent(message.id)
+            try Data(json.encodedString().utf8).write(
+                to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            file = target
+        }
+        stageInOrder(message, chatId: chatId, file: file)
+    }
+
+    private func stageInOrder(_ message: ChatMessage, chatId: String, file: URL?) {
+        let previous = voiceTail
+        voiceTail = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                try await self.appendMessage(message, to: chatId)
+            } catch VaultError.missingObject {
+                // The conversation was deleted: its turns go with it.
+            } catch {
+                // Kept in the file and staged at the next session start.
+                return
+            }
+            if let file { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    /// Stage the voice turns an earlier session wrote to disk and could not stage. Returns how many were found.
+    @discardableResult
+    func replayStagedVoiceTurns() async -> Int {
+        guard let voiceTurnDirectory, let key = try? session.key(),
+              let folders = try? FileManager.default.contentsOfDirectory(
+                at: voiceTurnDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return 0 }
+        var found: [(message: ChatMessage, chatId: String, file: URL)] = []
+        for folder in folders {
+            let files = (try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            for file in files {
+                guard let data = try? Data(contentsOf: file), let json = try? VaultJSON.parse(data),
+                      let chatId = json["chatId"]?.stringValue, let envelope = VaultEnvelope.field(json["env"]),
+                      let payload = try? key.openEnvelope(envelope, aad: "voice.pending." + chatId),
+                      let raw = Data(base64Encoded: payload),
+                      let message = try? JSONDecoder().decode(ChatMessage.self, from: raw),
+                      message.id == file.lastPathComponent else { continue }
+                found.append((message, chatId, file))
+            }
+        }
+        for turn in found.sorted(by: { ChatMessage.transcriptOrder($0.message, $1.message) }) {
+            stageInOrder(turn.message, chatId: turn.chatId, file: turn.file)
+        }
+        await voiceTail?.value
+        return found.count
     }
 
     func updateChatTitle(id: String, title: String) async throws {

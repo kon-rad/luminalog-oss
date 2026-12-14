@@ -5,6 +5,7 @@ import SwiftUI
 struct StorageSettingsView: View {
 
     private let inventory: LocalStorageInventory
+    private let sync: VaultSyncStatusModel?
 
     @State private var items: [LocalStorageInventory.Item] = []
     @State private var loading = true
@@ -12,8 +13,10 @@ struct StorageSettingsView: View {
     @State private var confirmingAll = false
     @State private var lastFreed: Int64?
 
-    init(inventory: LocalStorageInventory = .live()) {
+    /// `sync` shows a row only for a portable-vault account; the default shows none.
+    init(inventory: LocalStorageInventory = .live(), sync: VaultSyncStatusModel? = nil) {
         self.inventory = inventory
+        self.sync = sync
     }
 
     private var unneeded: [LocalStorageInventory.Item] { items.filter { !$0.category.isNeeded && $0.bytes > 0 } }
@@ -22,6 +25,8 @@ struct StorageSettingsView: View {
 
     var body: some View {
         ThemedScroll {
+            if let sync { VaultSyncStatusSection(model: sync) }
+
             ThemedSection(header: "Not needed") {
                 if loading {
                     ThemedRow { HStack { ProgressView(); Text("Measuring…").font(.uiBody).foregroundStyle(Color.textSecondary) } }

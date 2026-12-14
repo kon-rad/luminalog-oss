@@ -256,6 +256,28 @@ final class ProfileViewModel: ObservableObject {
 
     // MARK: - Sign out / delete
 
+    /// What the sign-out dialog says. Changes that have not reached the
+    /// account's storage are never discarded, and never left unmentioned.
+    struct SignOutPrompt: Equatable {
+        var pending = 0
+
+        var title: String { pending > 0 ? "Sign out with unsaved changes?" : "Sign out of Argo?" }
+        var confirm: String { pending > 0 ? "Sign Out Anyway" : "Sign Out" }
+        var cancel: String { pending > 0 ? "Stay Signed In" : "Cancel" }
+        var message: String {
+            guard pending > 0 else { return "Your journal stays safely in your account." }
+            let changes = pending == 1 ? "1 change has" : "\(pending) changes have"
+            return "\(changes) not reached your journal storage yet. Nothing is deleted: they stay on this iPhone and are saved the next time you sign in to this account here. To save them first, stay signed in while connected to the internet."
+        }
+    }
+
+    @Published private(set) var signOutPrompt = SignOutPrompt()
+
+    /// Count the changes still waiting on this device before the dialog is shown.
+    func prepareSignOut(pending: () async -> Int) async {
+        signOutPrompt = SignOutPrompt(pending: await pending())
+    }
+
     func signOut() {
         do {
             try auth.signOut()

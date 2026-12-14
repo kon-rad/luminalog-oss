@@ -154,6 +154,14 @@ actor SignedURLVaultObjectStore: VaultObjectStore {
         }
     }
 
+    /// A signed URL for a transfer the caller performs itself: a background upload of a large file, or a download to disk.
+    func signedURL(_ request: VaultObjectURLRequest) async throws -> VaultSignedObjectURL {
+        if let ready = cached(request) { return ready }
+        guard let signed = try await requestBatch([request]).first else { throw VaultCatalogError.malformed("object-urls") }
+        cache[request] = signed
+        return signed
+    }
+
     /// Fetch several objects with their URLs signed in batches. Missing keys are nil.
     func getMany(_ keys: [String]) async throws -> [VaultStoredObject?] {
         try await prepare(keys.map { VaultObjectURLRequest(key: $0, op: "get") })

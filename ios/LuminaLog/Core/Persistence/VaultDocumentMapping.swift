@@ -11,6 +11,10 @@ import FirebaseFirestore
 // mapping produces, and reverses it, so a record this app writes is the record
 // the migrator would have written, and the existing decoders read both.
 //
+// It lives beside the Firestore mappings, outside Core/Vault, because it uses
+// the Firestore `Timestamp` value type those mappings are written in. It reads
+// and writes no database.
+//
 // `Timestamp` is the only Firebase type used here. Nothing in this file reads
 // or writes Firestore.
 

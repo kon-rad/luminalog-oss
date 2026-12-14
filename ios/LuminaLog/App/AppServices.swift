@@ -110,6 +110,21 @@ final class AppServices: ObservableObject {
     /// save. Shared so both paths dedup against one another.
     let entryAIGenerator: EntryAIGenerator
 
+    // MARK: - Portable vault
+
+    /// Sync state of a portable-vault account for the Storage screen. Shows nothing for a Firestore account.
+    let vaultSync: VaultSyncStatusModel
+    /// Chooses Firestore or the vault per account. Nil in mock wiring, where every repository is a mock.
+    let vaultRouter: VaultBackendRouter?
+
+    /// Changes staged on this device that have not reached the account's storage. 0 for a Firestore account.
+    func pendingVaultChanges() async -> Int {
+        guard let vaultRouter, let uid = auth.currentUserId else { return 0 }
+        // An account never seen on the vault has nothing staged: no vault file is opened for it.
+        guard vaultRouter.runtime.existing(uid) != nil || vaultRouter.resolver.isKnownVault(uid) else { return 0 }
+        return await vaultRouter.runtime.pendingCount(uid: uid)
+    }
+
     // MARK: - Agent Info Requests
 
     let inboxService: InboxService
@@ -151,8 +166,11 @@ final class AppServices: ObservableObject {
         eoaKeyEnroller: EOAKeyEnroller? = nil,
         inboxService: InboxService,
         infoAnswerDrafter: InfoAnswerDrafting? = nil,
-        userFacts: UserFactRepository? = nil
+        userFacts: UserFactRepository? = nil,
+        vaultRouter: VaultBackendRouter? = nil
     ) {
+        self.vaultRouter = vaultRouter
+        self.vaultSync = vaultRouter?.runtime.status ?? VaultSyncStatusModel()
         self.auth = auth
         self.keys = keys
         self.journals = journals
@@ -315,13 +333,41 @@ final class AppServices: ObservableObject {
             credits = MockCreditService()
         }
 
-        let baseJournals = FirestoreJournalRepository(auth: auth, keys: keys)
-        let profiles = FirestoreProfileRepository(auth: auth, keys: keys)
-        let dailyReports = FirestoreDailyReportRepository(auth: auth, keys: keys)
-        let encouragements = FirestoreEncouragementRepository(auth: auth, keys: keys)
         let failedReports = FailedReportStore(auth: auth)
         let media = ProxyMediaUploader(api: api, keys: keys, auth: auth)
-        let baseChats = FirestoreChatRepository(auth: auth, keys: keys, media: media)
+
+        // Portable vault. Each account's journal is in Firestore or in its vault;
+        // `GET /v1/vault/account` says which. An account never seen on the vault
+        // starts on Firestore at once and the route is asked in the background,
+        // so a Firestore account launches and behaves exactly as before.
+        let firestoreProfiles = FirestoreProfileRepository(auth: auth, keys: keys)
+        let vaultTokens = FirebaseTokenProvider()
+        let vaultFactory = LiveVaultSessionFactory(
+            baseURL: AppConfig.proxyBaseURL, keys: keys,
+            currentAccount: { Auth.auth().currentUser?.uid },
+            token: { try await vaultTokens.idToken(forceRefresh: $0) })
+        let vaultRouter = VaultBackendRouter(
+            resolver: VaultBackendResolver(
+                currentUid: { auth.currentUserId },
+                fetchAccount: { uid in try await vaultFactory.accountClient(uid: uid).getAccount() },
+                lastKnown: UserDefaultsVaultLastKnownStore()),
+            runtime: VaultRuntime(factory: vaultFactory, profileBase: firestoreProfiles, status: VaultSyncStatusModel()),
+            currentUid: { auth.currentUserId })
+        // New media of a vault account is written under `vault/objects/` through the vault object route.
+        media.vaultRoute = { try await vaultRouter.vault()?.opened.media }
+        Task { @MainActor in
+            for await uid in auth.authStateStream() { await vaultRouter.accountChanged(to: uid) }
+        }
+
+        let baseJournals = RoutedJournalRepository(
+            firestore: FirestoreJournalRepository(auth: auth, keys: keys), router: vaultRouter)
+        let profiles = RoutedProfileRepository(firestore: firestoreProfiles, router: vaultRouter)
+        let dailyReports = RoutedDailyReportRepository(
+            firestore: FirestoreDailyReportRepository(auth: auth, keys: keys), router: vaultRouter)
+        let encouragements = RoutedEncouragementRepository(
+            firestore: FirestoreEncouragementRepository(auth: auth, keys: keys), router: vaultRouter)
+        let baseChats = RoutedChatRepository(
+            firestore: FirestoreChatRepository(auth: auth, keys: keys, media: media), router: vaultRouter)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -469,7 +515,9 @@ final class AppServices: ObservableObject {
             infoAnswerDrafter: InfoAnswerDrafter(
                 api: api, journals: journals, profiles: profiles, searcher: coordinator
             ),
-            userFacts: FirestoreUserFactRepository(auth: auth, keys: keys)
+            userFacts: RoutedUserFactRepository(
+                firestore: FirestoreUserFactRepository(auth: auth, keys: keys), router: vaultRouter),
+            vaultRouter: vaultRouter
         )
     }
 

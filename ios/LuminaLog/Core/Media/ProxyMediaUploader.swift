@@ -42,6 +42,10 @@ final class ProxyMediaUploader: MediaUploader {
         self.auth = auth
     }
 
+    /// Set by the app wiring. Returns the media route of a vault account, or nil
+    /// for a Firestore account, whose uploads go through the media routes as before.
+    var vaultRoute: (@MainActor () async throws -> VaultMediaRoute?)?
+
     private func requireOwner(_ owner: String?) throws {
         guard let auth else { return }
         guard let owner, auth.currentUserId == owner, keys.ownerID == owner else {
@@ -141,11 +145,8 @@ final class ProxyMediaUploader: MediaUploader {
             )
         }
 
-        let response: UploadURLsResponse = try await api.post(
-            path: "/v1/media/upload-urls",
-            body: UploadURLsRequest(files: requestFiles)
-        )
-        guard let presigned = response.files.first else {
+        let allocated = try await allocate(requestFiles)
+        guard let presigned = allocated.first else {
             throw MediaUploaderError.noUploadURL
         }
 
@@ -154,6 +155,7 @@ final class ProxyMediaUploader: MediaUploader {
         var request = URLRequest(url: presigned.uploadUrl)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        SignedUploadHeaders.shared.apply(to: &request)
         // Stream the ciphertext from disk so large videos never sit in memory.
         let (_, uploadResponse) = try await session.upload(for: request, fromFile: encryptedURL)
         if let http = uploadResponse as? HTTPURLResponse,
@@ -163,12 +165,13 @@ final class ProxyMediaUploader: MediaUploader {
 
         // Upload the thumbnail object if we have one (index 1 in the response).
         var thumbnailS3Key: String?
-        if let thumbEncryptedURL, response.files.count > 1 {
+        if let thumbEncryptedURL, allocated.count > 1 {
             try requireOwner(owner)
-            let thumbPresigned = response.files[1]
+            let thumbPresigned = allocated[1]
             var thumbRequest = URLRequest(url: thumbPresigned.uploadUrl)
             thumbRequest.httpMethod = "PUT"
             thumbRequest.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            SignedUploadHeaders.shared.apply(to: &thumbRequest)
             let (_, thumbResponse) = try await session.upload(for: thumbRequest, fromFile: thumbEncryptedURL)
             if let http = thumbResponse as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                 thumbnailS3Key = thumbPresigned.s3Key
@@ -183,18 +186,36 @@ final class ProxyMediaUploader: MediaUploader {
     func presignUpload(s3Key: String?, kind: MediaKind, ext: String, bytes: Int,
                        journalId: String) async throws -> (s3Key: String, url: URL) {
         // Ciphertext is opaque; sign + send as octet-stream.
-        let contentType = "application/octet-stream"
-        let response: UploadURLsResponse = try await api.post(
-            path: "/v1/media/upload-urls",
-            body: UploadURLsRequest(files: [
-                .init(kind: kind.rawValue, ext: ext, contentType: contentType,
-                      bytes: bytes, journalId: journalId, s3Key: s3Key)
-            ])
-        )
-        guard let presigned = response.files.first else {
+        let allocated = try await allocate([
+            .init(kind: kind.rawValue, ext: ext, contentType: "application/octet-stream",
+                  bytes: bytes, journalId: journalId, s3Key: s3Key)
+        ])
+        guard let presigned = allocated.first else {
             throw MediaUploaderError.noUploadURL
         }
         return (presigned.s3Key, presigned.uploadUrl)
+    }
+
+    /// Storage keys and upload URLs for new files. For a vault account they are
+    /// fresh objects under `vault/objects/` in the account's own storage root,
+    /// signed by the vault object route. A file that already has a key from
+    /// before the account was switched keeps using the media route.
+    private func allocate(_ files: [UploadURLsRequest.File]) async throws -> [(s3Key: String, uploadUrl: URL)] {
+        if let route = try await vaultRoute?(),
+           files.allSatisfy({ $0.s3Key == nil || route.ref(forStorageKey: $0.s3Key ?? "") != nil }) {
+            var out: [(s3Key: String, uploadUrl: URL)] = []
+            for file in files {
+                let key = file.s3Key ?? route.newStorageKey()
+                guard let ref = route.ref(forStorageKey: key) else { throw MediaUploaderError.noUploadURL }
+                out.append((key, try await route.uploadURL(ref)))
+            }
+            return out
+        }
+        let response: UploadURLsResponse = try await api.post(
+            path: "/v1/media/upload-urls",
+            body: UploadURLsRequest(files: files)
+        )
+        return response.files.map { ($0.s3Key, $0.uploadUrl) }
     }
 
     /// Durable directory for staged upload ciphertext — `Application Support/
@@ -260,6 +281,13 @@ final class ProxyMediaUploader: MediaUploader {
     func viewURL(for s3Key: String) async throws -> URL {
         if let cached = cachedViewURL(for: s3Key) { return cached }
 
+        if let route = try await vaultRoute?(), let ref = route.ref(forStorageKey: s3Key) {
+            let url = try await route.downloadURL(ref)
+            // Signed vault URLs are short-lived: cached for four minutes only.
+            cacheViewURL(url, for: s3Key, expiresAt: Date().addingTimeInterval(4 * 60))
+            return url
+        }
+
         let response: ViewURLsResponse = try await api.post(
             path: "/v1/media/view-urls",
             body: ViewURLsRequest(s3Keys: [s3Key])
@@ -279,7 +307,11 @@ final class ProxyMediaUploader: MediaUploader {
     }
 
     func removeRecording(s3Key: String) async throws {
-        try await api.post(path: "/v1/media/remove-recording", body: ["s3Key": s3Key])
+        if let route = try await vaultRoute?(), let ref = route.ref(forStorageKey: s3Key) {
+            try await route.delete(ref)
+        } else {
+            try await api.post(path: "/v1/media/remove-recording", body: ["s3Key": s3Key])
+        }
         viewURLCache.removeValue(forKey: s3Key)
         try await contentCache.remove(s3Key: s3Key)
     }

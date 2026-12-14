@@ -73,6 +73,11 @@ struct ScreenshotHost: View {
         return ai
     }
 
+    /// Menu > Storage with a synthetic sync state of a portable-vault account.
+    private func storageSync(_ display: VaultSyncDisplay) -> some View {
+        NavigationStack { StorageSettingsView(sync: VaultSyncStatusModel(display: display)) }
+    }
+
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
@@ -188,6 +193,14 @@ struct ScreenshotHost: View {
                 PendingReflectionCard(date: "2026-06-21", badge: nil)
             }
         case "appearance": NavigationStack { AppearanceSettingsView() }
+        case "storage-sync-synced": storageSync(.synced)
+        case "storage-sync-waiting": storageSync(.waiting(count: 3))
+        case "storage-sync-paused":
+            storageSync(VaultSyncDisplay.from(VaultSyncStatus(phase: .blocked, block: .writesPaused, pending: 2)))
+        case "storage-sync-update":
+            storageSync(VaultSyncDisplay.from(VaultSyncStatus(phase: .blocked, block: .clientUpdateRequired, pending: 1)))
+        case "storage-sync-changed": storageSync(.storageChanged(count: 1))
+        case "storage-sync-unavailable": storageSync(.unavailable)
 
         // MARK: Journal entries
         case "entry-detail-main": entry("demo-entry-01", tab: .main)
