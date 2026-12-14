@@ -6,7 +6,7 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
-import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
+import { conversationMessages, personaConversationMessages, PROMPTS, withShortReplies } from '../services/prompts'
 import { personaChatsCollection } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import {
@@ -69,6 +69,7 @@ const BODY_SCHEMA = z.object({
   shareMemories: z.boolean().optional(),
   shareJournal: z.boolean().optional(),
   shareBiography: z.boolean().optional(),
+  shortReplies: z.boolean().optional(),
   interview: z
     .object({
       section: z.string().min(1).max(2),
@@ -156,6 +157,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         body.recentThreads || undefined,
       )
     }
+    messages = withShortReplies(messages, body.shortReplies)
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()

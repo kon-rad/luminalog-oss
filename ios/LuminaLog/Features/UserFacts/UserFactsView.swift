@@ -62,68 +62,13 @@ struct UserFactsDestinationView: View {
     }
 }
 
-/// Horizontal underline tab strip for filtering "Memory" by type or category.
+/// Underline tab strip for filtering "Memory" by type or category.
 private struct MemoriesFilterTabBar: View {
     @Binding var selection: UserFactsViewModel.MemoryFilter
-    @Namespace private var underlineNamespace
-    @ScaledMetric(relativeTo: .subheadline) private var stripHeight: CGFloat = 42
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.m) {
-                        ForEach(UserFactsViewModel.MemoryFilter.allTabs) { tab in
-                            tabButton(tab)
-                                .id(tab.id)
-                        }
-                    }
-                    .padding(.horizontal, Spacing.screenMargin)
-                }
-                // A horizontal ScrollView is vertically greedy and fixedSize did not
-                // constrain it on device (a ~120pt empty band showed above the list),
-                // so the strip gets an explicit, Dynamic Type scaled height.
-                .frame(height: stripHeight)
-                .onChange(of: selection) { _, newValue in
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(newValue.id, anchor: .center)
-                    }
-                }
-            }
-            Divider()
-                .overlay(Color.line)
-        }
-        .background(Color.appBackground)
-    }
-
-    private func tabButton(_ tab: UserFactsViewModel.MemoryFilter) -> some View {
-        let isSelected = selection == tab
-        return Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selection = tab
-            }
-        } label: {
-            VStack(spacing: Spacing.xs) {
-                Text(tab.title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
-                    .lineLimit(1)
-                ZStack {
-                    Color.clear.frame(height: 2.5)
-                    if isSelected {
-                        Rectangle()
-                            .fill(Color.accentWarm)
-                            .frame(height: 2.5)
-                            .matchedGeometryEffect(id: "memoriesTabUnderline", in: underlineNamespace)
-                    }
-                }
-            }
-            .padding(.top, Spacing.s)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(tab.title) tab")
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        UnderlineTabBar(options: UserFactsViewModel.MemoryFilter.allTabs, selection: $selection,
+                        title: { $0.title }, underlineID: "memoriesTabUnderline")
     }
 }
 

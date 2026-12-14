@@ -570,6 +570,18 @@ export function conversationMessages(
   return messages
 }
 
+/** Added to the system prompt when the user turns on Short replies in the app. */
+export const SHORT_REPLIES_INSTRUCTION =
+  'Keep every reply short, the way a person writes in a text chat or speaks on a call: one to three plain sentences, no lists, headings or long paragraphs. Go longer only when the user asks for detail.'
+
+/** Appends the short-replies line to the first system message. Other messages are untouched. */
+export function withShortReplies<T extends { role: string; content: string }>(messages: T[], on: unknown): T[] {
+  if (on !== true) return messages
+  const i = messages.findIndex(m => m.role === 'system')
+  if (i < 0) return messages
+  return messages.map((m, j) => (j === i ? { ...m, content: `${m.content}\n\n${SHORT_REPLIES_INSTRUCTION}` } : m))
+}
+
 /** Rules wrapped around every persona's own system prompt. */
 const PERSONA_FRAME = 'You are playing an AI persona in a private chat inside a journaling app. Stay in character, but never claim to be a real person, never present invented quotes as fact, and never endorse products. If the user seems in crisis or at risk, step out of character and respond with care. Reply in plain conversational text.'
 

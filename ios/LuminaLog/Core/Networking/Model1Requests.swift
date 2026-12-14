@@ -72,6 +72,8 @@ enum Model1Requests {
         var memoryContext: String? = nil
         var recentThreads: String? = nil
         var opening: Bool? = nil
+        /// Sent only when the user turned on Short replies; the API adds a line to the system prompt.
+        var shortReplies: Bool? = nil
 
         struct Turn: Encodable {
             let role: String

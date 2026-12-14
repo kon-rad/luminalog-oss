@@ -96,6 +96,7 @@ struct SettingsView: View {
     @State private var eoaWrapError: String?
 
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
+    @AppStorage(ReplyStylePrefs.shortRepliesKey) private var shortReplies: Bool = ReplyStylePrefs.defaultShortReplies
 
     @Environment(\.openURL) private var openURL
 
@@ -212,6 +213,7 @@ struct SettingsView: View {
                     }
                     AnyView(appearanceCard)
                     AnyView(reminderCard)
+                    AnyView(repliesCard)
                     AnyView(settingsCard)
                     AnyView(legalCard)
                     #if DEBUG
@@ -939,6 +941,37 @@ struct SettingsView: View {
             .padding(Spacing.m)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Replies
+
+    private var repliesCard: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Text("Replies")
+                .font(.sectionHeader)
+                .foregroundStyle(Color.textPrimary)
+
+            HStack(spacing: Spacing.m) {
+                settingsIcon("text.bubble", tint: .accentWarm)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Short replies")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                    Text("Chats and calls answer in a few sentences, like a text message")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Toggle("Short replies", isOn: $shortReplies)
+                    .tint(Color.accentWarm)
+                    .labelsHidden()
+            }
+            .padding(Spacing.m)
+            .background(
+                RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                    .fill(Color.cardBackground)
+            )
+        }
     }
 
     // MARK: - Settings

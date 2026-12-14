@@ -113,6 +113,8 @@ struct VoiceTurnRequest: Encodable, Equatable {
     var recentThreads: String?
     var focalEntry: String?
     var now: String?
+    /// Sent only when the user turned on Short replies; the API adds a line to the system prompt.
+    var shortReplies: Bool?
     /// Present when the turn belongs to a Life Story Interview sitting.
     var interview: Interview?
     struct Interview: Encodable, Equatable {
@@ -143,6 +145,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.name = context?.name
         self.now = now
         self.interview = interview
+        self.shortReplies = ReplyStylePrefs.shortReplies ? true : nil
         // An interview is the user's own telling: the interviewer gets their name
         // and nothing from the journal.
         guard interview == nil else { return }

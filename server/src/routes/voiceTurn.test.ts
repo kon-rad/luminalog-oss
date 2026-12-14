@@ -125,6 +125,16 @@ describe('voiceTurn route', () => {
     expect(details.systemPrompt).not.toContain('MEMORY-LADDER')
   })
 
+  it.each([voiceTurnHandler, chatHandler])('adds the short-reply line only when the app asks for it', async handler => {
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await handler({ uid: 'u', body: body({ shortReplies: true }) } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0][0].content).toContain('Keep every reply short')
+    chatCompletion.mockClear()
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await handler({ uid: 'u', body: body() } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0][0].content).not.toContain('Keep every reply short')
+  })
+
   it('builds the voice prompt from client context and uses the voice provider', async () => {
     chatCompletion.mockResolvedValue(streamReply(['ok']))
     await voiceTurnHandler({ uid: 'u', body: body() } as any, mockRes())

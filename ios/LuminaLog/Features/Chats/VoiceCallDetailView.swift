@@ -40,12 +40,8 @@ struct VoiceCallDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ThemedPillSegmented(options: DetailTab.allCases, selection: $selectedTab,
-                                title: { $0.rawValue }, accessibilityLabel: "Tab", minimumSegmentHeight: 44)
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.vertical, Spacing.s)
-
-            Rectangle().fill(Color.line).frame(height: 1)
+            UnderlineTabBar(options: DetailTab.allCases, selection: $selectedTab,
+                            title: { $0.rawValue }, underlineID: "callDetailTabUnderline")
 
             switch selectedTab {
             case .home:

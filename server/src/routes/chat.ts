@@ -5,7 +5,7 @@ import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { conversationMessages, personaConversationMessages } from '../services/prompts'
+import { conversationMessages, personaConversationMessages, withShortReplies } from '../services/prompts'
 import { personaChatsCollection } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import type { ProfileFields } from '../services/profileContext'
@@ -34,6 +34,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
       personaId?: unknown; shareMemories?: unknown; shareJournal?: unknown; shareBiography?: unknown
+      shortReplies?: unknown
     }
 
     // Zero-knowledge: the client sends every piece of context as PLAINTEXT (bio,
@@ -90,6 +91,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
+    messages = withShortReplies(messages, body.shortReplies)
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
       const detail = await aiRes.text().catch(() => '')

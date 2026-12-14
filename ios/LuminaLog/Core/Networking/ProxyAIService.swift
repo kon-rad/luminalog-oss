@@ -786,7 +786,8 @@ final class ProxyAIService: AIService {
             journalContext: context.ragContext, focalEntry: context.focalEntry,
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
-            opening: message == nil ? true : nil
+            opening: message == nil ? true : nil,
+            shortReplies: ReplyStylePrefs.shortReplies ? true : nil
         )
     }
 

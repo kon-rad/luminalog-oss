@@ -69,9 +69,8 @@ struct ChatView: View {
                     }
                 }
             }
-            ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
-                                accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
-                .padding(.horizontal, Spacing.m)
+            UnderlineTabBar(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
+                            underlineID: "chatDetailTabUnderline")
             if tab == .details {
                 ConversationPromptDetailsView(messages: viewModel.messages)
             } else {
