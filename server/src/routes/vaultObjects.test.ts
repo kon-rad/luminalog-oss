@@ -117,4 +117,27 @@ describe('POST /object-urls', () => {
     expect(current.statusCode).toBe(200)
     expect(authorize).toHaveBeenCalledWith('u1', 2, expect.anything())
   })
+
+  it('answers with the structured body and status the authorize gate throws, 5xx included', async () => {
+    const request = { storageGeneration: 1, objects: [{ key: 'vault/current', op: 'get' }] }
+    const stale = await call(createVaultObjectUrlsHandler({
+      authorize: () => { throw { httpStatus: 409, body: { error: 'stale_generation', storageGeneration: 2 } } },
+    }), 'u1', request)
+    expect(stale.statusCode).toBe(409)
+    expect(stale.body).toEqual({ error: 'stale_generation', storageGeneration: 2 })
+
+    const down = await call(createVaultObjectUrlsHandler({
+      authorize: () => { throw { httpStatus: 503, body: { error: 'vault_unavailable' } } },
+    }), 'u1', request)
+    expect(down.statusCode).toBe(503)
+    expect(down.body).toEqual({ error: 'vault_unavailable' })
+
+    // Anything without a usable status is still an internal error.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const broken = await call(createVaultObjectUrlsHandler({
+      authorize: () => { throw new Error('boom') },
+    }), 'u1', request)
+    expect(broken.statusCode).toBe(500)
+    errorSpy.mockRestore()
+  })
 })
