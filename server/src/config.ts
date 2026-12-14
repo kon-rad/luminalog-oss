@@ -182,6 +182,9 @@ export const schema = z.object({
   // Ethereum mainnet RPC for ENS verification of request senders. Falls back to
   // viem's default public transport when unset.
   ETH_MAINNET_RPC_URL: z.string().optional(),
+  // Postgres catalog for the portable journal vault. OPTIONAL on purpose: when it
+  // is unset the pool accessor returns null and nothing connects.
+  JOURNAL_DATABASE_URL: z.string().optional(),
 })
 
 const parsed = schema.safeParse(process.env)
