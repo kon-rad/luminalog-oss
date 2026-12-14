@@ -49,6 +49,10 @@ final class ServerSemanticIndex: SemanticIndexCoordinating {
         try await rag.search(query: query, topK: k)
     }
 
+    func searchChunks(_ request: RagSearchRequest) async throws -> RagSearchResponse {
+        try await rag.search(request)
+    }
+
     /// Deduplicate hits by entry id, preserving best-rank order (first occurrence wins).
     private func dedupedEntryIds(_ refs: [ChunkRef]) -> [String] {
         var seen = Set<String>()

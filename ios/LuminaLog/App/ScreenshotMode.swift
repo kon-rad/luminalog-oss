@@ -52,6 +52,27 @@ struct ScreenshotHost: View {
     @State private var tab: AppTab = .home
     private let onboardingStore = OnboardingStore()
 
+    /// Demo search service for the `search-*` routes, fed with fixture entries.
+    private static func searchDemoAI(for route: String) -> AIService {
+        let ai = MockAIService(generationDelay: 0)
+        let results = MockData.journalEntries.prefix(6).enumerated().map { index, entry in
+            SearchResult(
+                journalId: entry.id, title: entry.title, type: entry.type,
+                date: ISO8601DateFormatter().string(from: entry.createdAt).prefix(10).description,
+                snippet: String(entry.content.prefix(200)), score: 1 - Double(index) * 0.1
+            )
+        }
+        switch route {
+        case "search-results": ai.searchOutcome = .success(JournalSearchOutcome(results: results))
+        case "search-incomplete": ai.searchOutcome = .success(JournalSearchOutcome(results: results, indexComplete: false))
+        case "search-unavailable": ai.searchOutcome = .failure(.unavailable)
+        case "search-consent": ai.searchOutcome = .failure(.consentRequired)
+        case "search-plan": ai.searchOutcome = .failure(.planRequired)
+        default: ai.searchOutcome = nil
+        }
+        return ai
+    }
+
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
@@ -184,10 +205,13 @@ struct ScreenshotHost: View {
                 RecordingOverlayView(recorder: RecordingSession(), onStop: {}, onResume: {})
             }
         case "search":
-            NavigationStack {
-                SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
-                           media: services.media, onPrompt: noPrompt)
-            }
+            SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
+                       media: services.media, onPrompt: noPrompt)
+        case "search-results", "search-incomplete", "search-empty", "search-unavailable",
+             "search-consent", "search-plan":
+            SearchView(ai: Self.searchDemoAI(for: ScreenshotMode.route), journals: services.journals,
+                       profiles: services.profiles, media: services.media, onPrompt: noPrompt,
+                       initialQuery: "feeling calmer after walks")
 
         // MARK: Chats and calls
         case "chat-text":

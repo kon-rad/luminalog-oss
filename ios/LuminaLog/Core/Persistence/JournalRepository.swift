@@ -54,6 +54,12 @@ protocol JournalRepository {
     /// trust only a confirmed list. Defaults to unconfirmed.
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool)
 
+    /// One-shot batch read of the signed-in user's entries with these ids,
+    /// decrypted in memory. Ids that are missing, deleted, undecodable or owned
+    /// by another account are left out. Order is not guaranteed. Used to resolve
+    /// search hits without reading the whole library.
+    func fetchEntries(ids: [String]) async throws -> [JournalEntry]
+
     /// Live-updating stream of a single entry; emits nil if it does not exist
     /// or is deleted.
     ///
@@ -119,6 +125,20 @@ protocol JournalRepository {
 }
 
 extension JournalRepository {
+    /// Default: read each id through its single-entry stream. Never reads the
+    /// whole library.
+    func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
+        var found: [JournalEntry] = []
+        var seen = Set<String>()
+        for id in ids where seen.insert(id).inserted {
+            for await entry in entry(id: id) {
+                if let entry { found.append(entry) }
+                break
+            }
+        }
+        return found
+    }
+
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool) {
         (try await fetchAllEntries(), false)
     }

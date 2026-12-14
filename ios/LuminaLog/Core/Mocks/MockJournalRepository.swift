@@ -68,6 +68,11 @@ final class MockJournalRepository: JournalRepository {
         return Array(page)
     }
 
+    func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
+        let wanted = Set(ids)
+        return store.filter { wanted.contains($0.id) }
+    }
+
     func fetchAllEntries() async throws -> [JournalEntry] {
         // `store` is kept sorted newest-first.
         store
