@@ -14,6 +14,7 @@ import {
   fromHex,
   HEADER_KEY,
   importDek,
+  isValidRef,
   IntegrityError,
   KeyError,
   listEntries,
@@ -23,6 +24,7 @@ import {
   open,
   openSegment,
   parseHeader,
+  parseRecord,
   POINTER_KEY,
   PreconditionFailedError,
   readHeader,
@@ -372,10 +374,53 @@ describe('tampering', () => {
     pointer.manifestKey = 'vault/manifests/000000000004-op-0004'
     await store.put(POINTER_KEY, new TextEncoder().encode(JSON.stringify(pointer)))
     await expect(readVault(store, dek)).rejects.toBeInstanceOf(IntegrityError)
-    // A flipped byte anywhere in the pointer object.
+    // A flipped byte in the middle of the pointer object, where it changes a value.
     const other = await loadFixture('main')
     await flipByte(other, POINTER_KEY)
     await expect(readVault(other, dek)).rejects.toThrow()
+  })
+
+  it('the pointer is plain JSON: a rewrite that keeps the sealed values is not detected', async () => {
+    const dek = await testDek()
+    const store = await loadFixture('main')
+    const expected = await readVault(store, dek)
+    const pointer = JSON.parse(new TextDecoder().decode((await store.get(POINTER_KEY))!.bytes)) as Record<string, unknown>
+    // Other whitespace, another member order and a member this version does not know.
+    const rewritten = JSON.stringify({ note: 'unknown member', ...Object.fromEntries(Object.entries(pointer).reverse()) }, null, 4)
+    await store.put(POINTER_KEY, new TextEncoder().encode(rewritten + '\n'))
+    const read = await readVault(store, dek)
+    expect(read.revision).toBe(expected.revision)
+    expect(read.pointer!.manifestSha256).toBe(expected.pointer!.manifestSha256)
+    expect((await verifyVault(store, dek)).ok).toBe(true)
+  })
+
+  it('a reference is at most 1024 characters and is never the bare key "vault"', () => {
+    expect(isValidRef('a'.repeat(1024))).toBe(true)
+    expect(isValidRef('a'.repeat(1025))).toBe(false)
+    expect(isValidRef('vault')).toBe(false)
+    expect(isValidRef('vault/current')).toBe(false)
+    expect(isValidRef('vault/objects/ab/abcd')).toBe(true)
+    expect(isValidRef('vaults/x')).toBe(true)
+  })
+
+  it('an entry needs prompts, meta, attachments and links, and a message needs sources and attachments', async () => {
+    const dek = await testDek()
+    const entry = { ...(await entryDraft(dek, 'e1', 't', 'c')), rev: 1 } as Record<string, unknown>
+    expect(() => parseRecord(entry)).not.toThrow()
+    for (const member of ['fields', 'prompts', 'meta', 'attachments', 'links']) {
+      const without = { ...entry }
+      delete without[member]
+      expect(() => parseRecord(without), member).toThrow(FormatError)
+    }
+    const text = entry.fields && (entry.fields as Record<string, unknown>).title
+    const message = { id: 'm1', author: 'user', atMs: 1, text, sources: [], attachments: [] } as Record<string, unknown>
+    const batch = (m: Record<string, unknown>) => ({ t: 'messages', id: 'c1#000000', rev: 1, conversationId: 'c1', batch: 0, messages: [m] })
+    expect(() => parseRecord(batch(message))).not.toThrow()
+    for (const member of ['sources', 'attachments']) {
+      const without = { ...message }
+      delete without[member]
+      expect(() => parseRecord(batch(without)), member).toThrow(FormatError)
+    }
   })
 
   it('a changed manifest fails, and so does a manifest swapped for an older one', async () => {

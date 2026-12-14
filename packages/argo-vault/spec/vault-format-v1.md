@@ -29,7 +29,7 @@ Version 1 adds no cryptography. It uses the AES-256-GCM envelopes, the HKDF-SHA2
 - Times are integer milliseconds since the Unix epoch, in members whose names end in `Ms`.
 - Revisions are integers from 1 to 999999999999. A vault with a header and no pointer is at revision 0.
 - An **object key** is a path relative to the vault root, with `/` separators. Every reference inside a vault is root-relative, so copying the root to another provider keeps every link valid.
-- A **reference** (`ref`) to a media object is an object key that: is not empty; does not start with `/`; contains no backslash or control character; has no empty, `.` or `..` path segment; and is not under `vault/` unless it is under `vault/objects/`. Readers MUST reject records with any other reference. The last rule keeps a record from aliasing the pointer, a manifest or a segment.
+- A **reference** (`ref`) to a media object is an object key that: is not empty; is at most 1024 characters long, counted in UTF-16 code units; does not start with `/`; contains no backslash and no control character (U+0000 to U+001F, U+007F); has no empty, `.` or `..` path segment; is not the bare key `vault`; and is not under `vault/` unless it is under `vault/objects/`. Readers MUST reject records with any other reference. The last two rules keep a record from aliasing the vault's own directory, the pointer, a manifest or a segment.
 
 ## 3. Cryptographic building blocks
 
@@ -168,6 +168,8 @@ with both numbers in decimal. A reader MUST open the seal, rebuild the string fr
 
 `storageGeneration` starts at 1 and increases when a vault is moved to another storage location, so a writer still attached to the old location can be told apart.
 
+The pointer is plain JSON, and its stored bytes are not hashed. What is authenticated is the four values in the seal: a change to `vaultId`, `storageGeneration`, `revision` or `manifestSha256`, or to the seal itself, is rejected. A change that leaves all of them intact, such as insignificant whitespace, the order of members or an added unknown member, is not detected; it does not change which manifest the pointer leads to.
+
 Someone who can write to the storage but does not hold the data key cannot forge a pointer. They can put back an older genuine pointer. See 12.2.
 
 ## 7. Manifest
@@ -274,6 +276,7 @@ Readers MUST keep and pass through record types they do not know, applying only 
 }
 ```
 
+- `fields`, `prompts`, `meta`, `attachments` and `links` are required, also when they hold nothing: `prompts`, `attachments` and `links` are arrays (`[]`), `fields` and `meta` are objects (`{}`). Readers MUST reject an entry record in which one of them is missing or of another type. On every other record type `links` is optional.
 - `entryType` is one of `text`, `photo`, `handwriting`, `video`, `voice`; readers accept other strings.
 - `fields` maps a field name to a sealed field. `title` and `content` are the entry's title and its text, transcript or recognized handwriting.
 - `prompts` is ordered. The context string of item `i` is `journals.prompts.items.<i>`, so position is authenticated.
@@ -331,6 +334,7 @@ Device and pipeline state (upload progress, processing errors, local caches) is 
 - The conversation order is batch number, then position in the batch.
 - A message has an ID, an `author` (`user`, `assistant` or another role), an optional `agentId`, a time, a sealed `text`, an `inputMode` (`typed` or `voice`), an optional `sessionId` and attachments in the form of 9.1. `modelUsage` and `promptDetails` are `null` or sealed fields.
 - A **session** groups the turns of one call inside the thread: messages carry its `sessionId`. `recording` is `null` or a reference to the call recording, with optional `sha256` and `bytes` as in 9.1.
+- Every message carries `sources` and `attachments` as arrays, `[]` when it has none. Readers MUST reject a `messages` record in which a message lacks either, or holds something other than an array.
 - In `sources`, the context strings carry the array index, so position is authenticated. `snippet` and `title` MAY be `null`.
 
 ### 9.3 `chunkmap`
@@ -521,7 +525,7 @@ A pointer MUST NOT be written unconditionally.
 
 The `recovery` key slot of `main/` is an envelope produced by an existing Argo client for the same test key and code, copied unchanged.
 
-An implementation conforms when it reads `main/` to `expected.json`, rejects the vault after any single-byte change to the pointer, the head manifest, the checkpoint or a listed segment, treats `format-v2/` as read-only, and writes vaults that the reference reader verifies.
+An implementation conforms when it reads `main/` to `expected.json`, rejects the vault after any single-byte change to the head manifest, the checkpoint or a listed segment, rejects it after a change to the pointer's `vaultId`, `storageGeneration`, `revision`, `manifestSha256` or `seal` (section 6: the pointer's bytes are not hashed, so a change outside those values, such as insignificant whitespace, is not detected), treats `format-v2/` as read-only, and writes vaults that the reference reader verifies.
 
 The reader works on a local copy of a vault root and needs no network:
 
