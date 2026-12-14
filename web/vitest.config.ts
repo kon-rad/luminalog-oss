@@ -10,9 +10,16 @@ export default defineConfig({
   resolve: {
     // Mirror the tsconfig `@/*` -> `./src/*` alias so test files can import
     // modules the same way app/component code does.
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-    },
+    // `@argo/vault` is the vault codec in ../packages/argo-vault, imported from
+    // source (same mapping as the tsconfig path). Listed first so the `@` prefix
+    // alias below does not claim it.
+    alias: [
+      {
+        find: /^@argo\/vault$/,
+        replacement: fileURLToPath(new URL('../packages/argo-vault/src/index.ts', import.meta.url)),
+      },
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+    ],
   },
   test: {
     // Node 22 provides a global `crypto.subtle`, matching the browser runtime.
