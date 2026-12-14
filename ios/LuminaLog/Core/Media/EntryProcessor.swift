@@ -99,6 +99,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
     // Per-draft caches so a retry only redoes the work that failed.
     private var uploadedItems: [String: [UUID: MediaItem]] = [:]
     private var handwrittenPages: [String: [UUID: String]] = [:]
+    /// Model and prompt the server reported for a draft's pages. The API chooses the model, so the entry records what it said.
+    private var handwritingMeta: [String: HandwritingTranscription] = [:]
     private var derivedContent: [String: (content: String, status: TranscriptStatus?)] = [:]
     private var stagedTempURLs: [String: Set<URL>] = [:]
     /// Drafts whose pipeline stopped because the device is offline. The entry
@@ -363,8 +365,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
             entry.content = derived.content
             entry.transcriptStatus = derived.status
             if type == .hand {
-                entry.handwritingTranscription = HandwritingTranscription(
-                    modelId: "gemini-3-5-flash", promptId: "handwriting-transcription-v2")
+                entry.handwritingTranscription = handwritingMeta[job.draftId] ?? HandwritingTranscription(
+                    modelId: "unknown", promptId: "handwriting-transcription-v2")
             }
             entry.wordCount = WordCount.of(derived.content)
 
@@ -408,6 +410,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             // path below we deliberately keep it so Retry can rebuild.
             deps.drafts.delete(job.draftId)
             handwrittenPages.removeValue(forKey: job.draftId)
+            handwritingMeta.removeValue(forKey: job.draftId)
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("Background processing failed for \(job.draftId): \(error)")
@@ -722,17 +725,19 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 let result: HandwritingResponse
                 do {
                     result = try await api.postRaw(
-                        path: "/v1/ai/transcribe-handwriting?prompt=v2", body: jpeg, contentType: "image/jpeg")
+                        path: "/v1/ai/transcribe-handwriting?prompt=v2&models=server", body: jpeg, contentType: "image/jpeg")
                 } catch {
                     if ConnectivityMonitor.isOffline(error) { throw error }
                     throw HandwritingError(message: "Page \(index + 1) of \(job.attachments.photos.count): \(Self.safeProcessingError(error))")
                 }
-                guard result.modelId == "gemini-3-5-flash",
-                      result.promptId == "handwriting-transcription-v2",
+                // The API picks the model, so any non-empty model and prompt ID is accepted and recorded.
+                guard !result.modelId.isEmpty,
+                      !result.promptId.isEmpty,
                       !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw HandwritingError(message: "Page \(index + 1): the transcription response was empty or had unexpected model details.")
                 }
                 handwrittenPages[job.draftId, default: [:]][photo.id] = result.content
+                handwritingMeta[job.draftId] = HandwritingTranscription(modelId: result.modelId, promptId: result.promptId)
                 pages.append(result.content)
             }
             return (([typed] + pages).filter { !$0.isEmpty }.joined(separator: "\n\n"), .ready)

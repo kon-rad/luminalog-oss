@@ -10,7 +10,7 @@ vi.mock('../middleware/firebaseAuth', () => ({
   db: { collection: () => ({ doc: () => ({ async get() { return { exists: false } } }) }) },
 }))
 vi.mock('../config', () => ({
-  config: { VENICE_AI_API_KEY: 'k', VENICE_BASE_URL: 'https://venice.test/api/v1' },
+  config: { VENICE_AI_API_KEY: 'k', VENICE_BASE_URL: 'https://venice.test/api/v1', HANDWRITING_MODEL: 'mistral-small-3-2-24b-instruct', HANDWRITING_REASONING_EFFORT: 'low' },
   enforceAiConsentEnabled: () => false,
   chainEnabled: () => false,
 }))
@@ -57,19 +57,40 @@ function mockRes() {
   return res
 }
 
+import { config } from '../config'
+
 describe('POST /v1/ai/transcribe-handwriting', () => {
   const fetchMock = vi.fn()
-  beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock) })
+  beforeEach(() => {
+    fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock)
+    ;(config as any).HANDWRITING_REASONING_EFFORT = 'low'
+  })
   afterEach(() => { vi.unstubAllGlobals() })
 
-  it('asks Gemini for low reasoning effort so a page is not billed for thousands of hidden tokens', async () => {
+  async function call(query: Record<string, string>, replyModel: string) {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({
-      model: 'gemini-3-5-flash', choices: [{ message: { content: 'Dear diary' } }] }) })
+      model: replyModel, choices: [{ message: { content: 'Dear diary' } }] }) })
     const res = mockRes()
-    await handler()({ body: Buffer.from('jpeg'), headers: { 'content-type': 'image/jpeg' }, query: { prompt: 'v2' } }, res)
-    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    await handler()({ body: Buffer.from('jpeg'), headers: { 'content-type': 'image/jpeg' }, query }, res)
+    return { res, sent: JSON.parse(fetchMock.mock.calls[0][1].body) }
+  }
+
+  it('keeps builds that do not send models=server on Gemini 3.5 Flash, which they require', async () => {
+    const { res, sent } = await call({ prompt: 'v2' }, 'gemini-3-5-flash')
     expect(sent.model).toBe('gemini-3-5-flash')
-    expect(sent.reasoning_effort).toBe('low')
     expect(res.body).toMatchObject({ content: 'Dear diary', modelId: 'gemini-3-5-flash' })
+  })
+
+  it('uses the model the API is configured with for builds that send models=server', async () => {
+    const { res, sent } = await call({ prompt: 'v2', models: 'server' }, 'mistral-small-3-2-24b-instruct')
+    expect(sent.model).toBe('mistral-small-3-2-24b-instruct')
+    expect(res.body).toMatchObject({ modelId: 'mistral-small-3-2-24b-instruct' })
+  })
+
+  it('asks for low reasoning effort, and omits it when set to off', async () => {
+    expect((await call({ prompt: 'v2' }, 'gemini-3-5-flash')).sent.reasoning_effort).toBe('low')
+    fetchMock.mockReset()
+    ;(config as any).HANDWRITING_REASONING_EFFORT = 'off'
+    expect('reasoning_effort' in (await call({ prompt: 'v2' }, 'gemini-3-5-flash')).sent).toBe(false)
   })
 })
