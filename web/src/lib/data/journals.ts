@@ -6,6 +6,11 @@
 // `lib/vault/repo/journals.ts`. `streamEntry` and `loadMoreEntries` are new:
 // the first replaces the single-document listener the entry page opens
 // itself, the second asks a vault timeline for its next page of 20.
+//
+// Search indexing is not a function here. Each backend sends an entry's chunks
+// to the server index itself after a save and removes them after a delete: the
+// Firestore module right after its write, the vault repository once the sync
+// engine has committed the change.
 
 import { doc, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
@@ -14,7 +19,7 @@ import { decodeEntry } from '@/lib/firestore/codec'
 import * as firestoreJournals from '@/lib/firestore/journals'
 import type { CognitiveMapGeneration, JournalEntry } from '@/lib/firestore/models'
 import * as vaultJournals from '@/lib/vault/repo/journals'
-import { backendResolver, route, routeStream } from './runtime'
+import { route, routeStream } from './runtime'
 
 export type { CreateTextEntryInput } from '@/lib/firestore/journals'
 
@@ -140,17 +145,3 @@ export const deleteEntry = (id: string): Promise<void> =>
     () => firestoreJournals.deleteEntry(id),
     (session) => vaultJournals.deleteEntry(session, id),
   )
-
-/**
- * Ask the server to index an entry. The server reads the entry from Firestore,
- * which holds nothing new for a vault account, so there the call is skipped.
- * Never throws, on either backend.
- */
-export const requestIndex = async (journalId: string): Promise<void> => {
-  try {
-    const state = await backendResolver().resolve()
-    if (state.kind === 'firestore') await firestoreJournals.requestIndex(journalId)
-  } catch {
-    // Swallowed by design, as in the Firestore module.
-  }
-}

@@ -9,6 +9,7 @@
 
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
+import { indexEntryChunks, removeEntryChunks } from '@/lib/search/chunkIndex'
 import { sessionVaultKey } from '../format/sessionKey'
 import { AccountChangedError } from '../storage/objectUrls'
 import { SignedUrlObjectStore } from '../storage/signedUrlStore'
@@ -75,6 +76,11 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
     dek: sessionVaultKey,
     deviceId,
     pollMs: DEFAULT_POLL_MS,
+    // Bound to this account: a call that lands after another user signed in is skipped.
+    searchIndex: {
+      index: (entryId, content, createdAt) => indexEntryChunks(entryId, content, createdAt, uid),
+      remove: (entryId) => removeEntryChunks(entryId, uid),
+    },
   })
   // Uncommitted changes must not be dropped by the browser under storage pressure.
   void globalThis.navigator?.storage?.persist?.().catch(() => {})

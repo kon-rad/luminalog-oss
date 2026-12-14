@@ -205,6 +205,7 @@ export class VaultSyncEngine {
   private readonly statusListeners = new Set<(status: SyncStatus) => void>()
   private readonly changeListeners = new Set<(itemIds: string[]) => void>()
   private readonly opened = new Map<string, VaultRecord[]>()
+  private readonly commitWaiters = new Map<string, ((notes: ConflictNote[] | null) => void)[]>()
 
   constructor(options: SyncEngineOptions) {
     this.uid = options.uid
@@ -285,6 +286,20 @@ export class VaultSyncEngine {
     return operation.operationId
   }
 
+  /**
+   * Resolves once the catalog has accepted a staged operation, with the
+   * conflict notes of its commit. Resolves with null when the engine stops
+   * first: the operation then commits in a later session, which nobody here
+   * waits for. An operation that is no longer queued has been committed.
+   */
+  whenCommitted(operationId: string): Promise<ConflictNote[] | null> {
+    if (this.disposed) return Promise.resolve(null)
+    if (!this.queue.some((o) => o.operationId === operationId)) return Promise.resolve([])
+    return new Promise((resolve) => {
+      this.commitWaiters.set(operationId, [...(this.commitWaiters.get(operationId) ?? []), resolve])
+    })
+  }
+
   /** Run the queue until it is empty or something stops it. Concurrent calls share one run. */
   drain(): Promise<SyncStatus> {
     if (this.disposed) return Promise.resolve(this.current)
@@ -360,6 +375,9 @@ export class VaultSyncEngine {
   /** Stop. Staged changes stay in the pending store for the next session of this account. */
   dispose(): void {
     this.disposed = true
+    const waiting = [...this.commitWaiters.values()].flat()
+    this.commitWaiters.clear()
+    for (const resolve of waiting) resolve(null)
     this.statusListeners.clear()
     this.changeListeners.clear()
     this.opened.clear()
@@ -472,6 +490,9 @@ export class VaultSyncEngine {
     const ids = new Set(touchedIds(op.mutations))
     for (const row of op.committed?.delta ?? []) ids.add(row.itemId)
     this.emitChange([...ids])
+    const waiting = this.commitWaiters.get(op.operationId) ?? []
+    this.commitWaiters.delete(op.operationId)
+    for (const resolve of waiting) resolve(op.notes ?? [])
   }
 
   // ---------------------------------------------------------------- steps 1 and 2

@@ -50,13 +50,48 @@ async function requireEntry(session: VaultSession, id: string): Promise<EntryRec
   return record
 }
 
-/** Stage a patch of an entry. `userText` names the content fields the patch rewrites. */
+/**
+ * Keep the search index in step with a staged change, once it is committed.
+ * Never part of the save: nothing here is awaited by the caller or can fail it.
+ * What is indexed is the committed text read back from the vault, so an edit
+ * that lost to a delete indexes nothing, and an edit kept as a conflict copy
+ * is indexed under the copy's own ID. An operation that commits in a later
+ * session (the tab closed first) is not indexed by this device.
+ */
+function indexAfterCommit(session: VaultSession, operationId: string, id: string): void {
+  const index = session.searchIndex
+  if (!index) return
+  void (async () => {
+    const notes = await session.engine.whenCommitted(operationId)
+    if (!notes) return
+    const copies = notes.filter((n) => n.itemType === 'entry' && n.newItemId).map((n) => n.newItemId!)
+    for (const entryId of new Set([id, ...copies])) {
+      if (session.disposed) return
+      const entry = await getEntry(session, entryId)
+      if (entry && !session.disposed) await index.index(entryId, entry.content, entry.createdAt)
+    }
+  })().catch(() => {})
+}
+
+/** Remove a deleted entry from the search index, once the delete is committed. */
+function unindexAfterCommit(session: VaultSession, operationId: string, id: string): void {
+  const index = session.searchIndex
+  if (!index) return
+  void (async () => {
+    if ((await session.engine.whenCommitted(operationId)) && !session.disposed) await index.remove(id)
+  })().catch(() => {})
+}
+
+/**
+ * Stage a patch of an entry. `userText` names the content fields the patch
+ * rewrites. Returns the operation ID.
+ */
 async function stagePatch(
   session: VaultSession,
   record: EntryRecord,
   patch: RecordPatch,
   userText: string[] = [],
-): Promise<void> {
+): Promise<string> {
   const baseFields: Record<string, SealedField | null> = {}
   for (const name of userText) baseFields[name] = record.fields[name] ?? null
   const mutation: UpsertMutation = {
@@ -71,7 +106,7 @@ async function stagePatch(
     contentFields: userText,
     baseFields,
   }
-  await session.engine.enqueue([mutation])
+  return session.engine.enqueue([mutation])
 }
 
 /**
@@ -86,7 +121,7 @@ export async function createTextEntry(session: VaultSession, input: CreateTextEn
   const now = session.now()
   const existing = asEntry(await session.reader.get(journalId))
   if (existing) {
-    await stagePatch(
+    const operationId = await stagePatch(
       session,
       existing,
       {
@@ -99,6 +134,7 @@ export async function createTextEntry(session: VaultSession, input: CreateTextEn
       },
       USER_TEXT,
     )
+    indexAfterCommit(session, operationId, journalId)
     return journalId
   }
   const record: RecordDraft = await buildTextEntryRecord(
@@ -114,7 +150,7 @@ export async function createTextEntry(session: VaultSession, input: CreateTextEn
     },
     dek,
   )
-  await session.engine.enqueue([
+  const operationId = await session.engine.enqueue([
     {
       kind: 'upsert',
       id: journalId,
@@ -127,6 +163,7 @@ export async function createTextEntry(session: VaultSession, input: CreateTextEn
       baseFields: {},
     },
   ])
+  indexAfterCommit(session, operationId, journalId)
   return journalId
 }
 
@@ -183,7 +220,7 @@ export async function updateContent(
 ): Promise<void> {
   const record = await requireEntry(session, id)
   const now = session.now()
-  await stagePatch(
+  const operationId = await stagePatch(
     session,
     record,
     {
@@ -194,6 +231,7 @@ export async function updateContent(
     },
     [ENTRY_FIELD.content],
   )
+  indexAfterCommit(session, operationId, id)
 }
 
 /**
@@ -235,7 +273,7 @@ export async function applyEntryEdit(
   const record = await requireEntry(session, id)
   const dek = session.dek()
   const now = session.now()
-  await stagePatch(
+  const operationId = await stagePatch(
     session,
     record,
     {
@@ -250,6 +288,8 @@ export async function applyEntryEdit(
     },
     USER_TEXT,
   )
+  // As the Firestore module: only an edit that changed the content is indexed again.
+  if (contentEditedAt) indexAfterCommit(session, operationId, id)
 }
 
 /** Toggle whether an entry is excluded from share and report generation. */
@@ -263,5 +303,8 @@ export async function setExcludeFromShare(session: VaultSession, id: string, val
  * media objects are removed by a separate collection step, not here.
  */
 export async function deleteEntry(session: VaultSession, id: string): Promise<void> {
-  await session.engine.enqueue([{ kind: 'delete', id, itemType: 'entry', deletedAtMs: session.now() }])
+  const operationId = await session.engine.enqueue([
+    { kind: 'delete', id, itemType: 'entry', deletedAtMs: session.now() },
+  ])
+  unindexAfterCommit(session, operationId, id)
 }

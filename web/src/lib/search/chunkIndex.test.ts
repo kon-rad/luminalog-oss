@@ -83,6 +83,17 @@ describe('indexEntryChunks over the wire', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('a call bound to one account is skipped once another user is signed in', async () => {
+    fetchMock.mockImplementation(async () => new Response('{"ok":true}', { status: 200 }))
+    expect(await indexEntryChunks('e1', 'x', new Date(), 'alice')).toBe('indexed')
+    expect(await removeEntryChunks('e1', 'alice')).toBe('removed')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    world.uid = 'bob'
+    expect(await indexEntryChunks('e1', 'private words', new Date(), 'alice')).toBe('skipped')
+    expect(await removeEntryChunks('e1', 'alice')).toBe('skipped')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('does not index when the browser cannot count graphemes like iOS', async () => {
     const intl = Intl as { Segmenter?: unknown }
     const segmenter = intl.Segmenter

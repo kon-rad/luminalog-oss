@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
     applyEntryEdit: vi.fn(),
     setExcludeFromShare: vi.fn(),
     deleteEntry: vi.fn(),
-    requestIndex: vi.fn(),
   },
   chats: {
     createChat: vi.fn(),
@@ -56,6 +55,7 @@ vi.mock('@/lib/firestore/profile', () => mocks.profile)
 import type { VaultAccount } from '@/lib/vault/sync/catalogClient'
 import { CatalogNetworkError, VaultUnavailableError } from '@/lib/vault/sync/catalogClient'
 import { createWorld, type TestWorld } from '@/lib/vault/sync/testing/harness'
+import { indexEntryChunks, removeEntryChunks } from '@/lib/search/chunkIndex'
 import type { VaultSession } from '@/lib/vault/repo/session'
 import { BackendResolver, JournalUnavailableError, isJournalUnavailable } from './backend'
 import { setBackendResolver } from './runtime'
@@ -112,7 +112,6 @@ describe('a firestore account', () => {
     await journals.applyEntryEdit('entry-1', 'T2', 'C2', ['title'], when)
     await journals.setExcludeFromShare('entry-1', true)
     await journals.deleteEntry('entry-1')
-    await journals.requestIndex('entry-1')
 
     expect(mocks.journals.createTextEntry).toHaveBeenCalledWith({ title: 'T', content: 'C' }, 'entry-1')
     expect(mocks.journals.getEntry).toHaveBeenCalledWith('entry-1')
@@ -121,7 +120,6 @@ describe('a firestore account', () => {
     expect(mocks.journals.applyEntryEdit).toHaveBeenCalledWith('entry-1', 'T2', 'C2', ['title'], when)
     expect(mocks.journals.setExcludeFromShare).toHaveBeenCalledWith('entry-1', true)
     expect(mocks.journals.deleteEntry).toHaveBeenCalledWith('entry-1')
-    expect(mocks.journals.requestIndex).toHaveBeenCalledWith('entry-1')
     expect(await journals.loadMoreEntries()).toBe(false)
     // One lookup for all of it, and no vault session was ever opened.
     expect(fetchAccount).toHaveBeenCalledTimes(1)
@@ -214,7 +212,6 @@ describe('a vault account', () => {
     expect((await journals.getEntry(id))?.content).toBe('kept in the vault')
     await journals.applyEntryEdit(id, 'Vault', 'edited', ['content'])
     await journals.setExcludeFromShare(id, true)
-    await journals.requestIndex(id)
     const seen: unknown[][] = []
     const stop = journals.streamEntries('alice', (entries) => seen.push(entries))
     await vi.waitFor(() => expect(seen.at(-1)).toHaveLength(1))
@@ -239,6 +236,53 @@ describe('a vault account', () => {
     for (const spy of [...Object.values(mocks.journals), mocks.chats.createChat, mocks.chats.streamChats,
       mocks.chats.updateChatTitle, mocks.chats.deleteChat, mocks.opening.saveMessage, mocks.opening.readHistory]) {
       expect(spy).not.toHaveBeenCalled()
+    }
+  })
+
+  it('indexes a committed entry for search and removes a deleted one, without the Firestore module', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const world = await createWorld({ uid: 'alice' })
+      // The wiring of the browser session: the chunk index bound to the session's account.
+      world.searchIndex = {
+        index: (entryId, content, createdAt) => indexEntryChunks(entryId, content, createdAt, 'alice'),
+        remove: (entryId) => removeEntryChunks(entryId, 'alice'),
+      }
+      const device = world.device('web')
+      mocks.dek = world.dek
+      install({ answer: () => 'vault', world, session: device.session })
+      const createdAt = new Date('2026-07-10T12:00:00Z')
+      const sent = () => (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([path, init]) => `${init.method} ${path}`)
+
+      const id = await journals.createTextEntry({ title: 'T', content: 'two words', createdAt })
+      expect(fetchMock).not.toHaveBeenCalled()
+      await device.session.engine.drain()
+      await vi.waitFor(() => expect(sent()).toEqual(['PUT /api/rag/index']))
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+      expect(JSON.parse(init.body as string)).toEqual({ entryId: id, type: 'text', dayIndex: 20644, wordCount: 2, chunks: ['two words'] })
+
+      // A refusal (no consent, no plan) is final: the edit is saved, one request, no retry.
+      fetchMock.mockResolvedValueOnce(new Response('{"error":"AI data-sharing consent required"}', { status: 403 }))
+      await journals.updateContent(id, 'three more words')
+      await device.session.engine.drain()
+      await vi.waitFor(() => expect(sent()).toHaveLength(2))
+      expect((await journals.getEntry(id))?.content).toBe('three more words')
+      await device.session.engine.drain()
+
+      await journals.deleteEntry(id)
+      await device.session.engine.drain()
+      await vi.waitFor(() => expect(sent()).toEqual(['PUT /api/rag/index', 'PUT /api/rag/index', `DELETE /api/rag/${id}`]))
+
+      // Another user signs in before a staged entry commits: nothing is sent for it.
+      await journals.createTextEntry({ title: 'T', content: 'private words' })
+      mocks.uid = 'bob'
+      await device.session.engine.drain()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(sent()).toHaveLength(3)
+      for (const spy of Object.values(mocks.journals)) expect(spy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 
@@ -311,9 +355,6 @@ describe('a vault account', () => {
       await vi.waitFor(() => expect(errors).toHaveLength(4))
       expect(errors.every(isJournalUnavailable)).toBe(true)
       expect(data).not.toHaveBeenCalled()
-
-      // requestIndex never throws, and does nothing here.
-      await expect(journals.requestIndex('entry-1')).resolves.toBeUndefined()
 
       expect(await journalBackend()).toEqual({ kind: 'unavailable', reason })
       expect(openSession).not.toHaveBeenCalled()

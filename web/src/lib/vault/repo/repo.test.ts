@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { encryptLLM1, readVault, seal, sha256Hex, type VaultRecord } from '@argo/vault'
 import type { Chat, JournalEntry } from '@/lib/firestore/models'
 import { closeSyncConnections, PendingOperationStore } from '../sync/pendingStore'
@@ -191,6 +191,126 @@ describe('journal entries', () => {
     await vaultJournals.deleteEntry(a.session, id)
     await expect.poll(() => seen.at(-1)).toBeNull()
     stop()
+  })
+})
+
+describe('search index', () => {
+  function recordingIndex() {
+    const calls: string[] = []
+    return {
+      calls,
+      index: vi.fn(async (entryId: string, content: string, createdAt: Date) => {
+        calls.push(`index ${entryId} ${content} ${createdAt.getTime()}`)
+      }),
+      remove: vi.fn(async (entryId: string) => {
+        calls.push(`remove ${entryId}`)
+      }),
+    }
+  }
+
+  it('indexes an entry once its create or content edit is committed, and never for other edits', async () => {
+    const world = await createWorld()
+    const index = (world.searchIndex = recordingIndex())
+    const a = world.device('a')
+    const createdAt = new Date(1_765_700_000_000)
+
+    const id = await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'first words', createdAt })
+    // Staged only: the server could not serve search hits for it yet.
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.calls).toEqual([])
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls).toEqual([`index ${id} first words ${createdAt.getTime()}`]))
+
+    // A save of the same draft again, a content edit and a full edit each index the new text.
+    await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'saved again' }, id)
+    await a.session.engine.drain()
+    await vaultJournals.updateContent(a.session, id, 'edited words')
+    await a.session.engine.drain()
+    await vaultJournals.applyEntryEdit(a.session, id, 'T2', 'edited twice', ['title', 'content'], new Date(world.clock()))
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls).toHaveLength(4))
+    expect(index.calls.slice(1)).toEqual([
+      `index ${id} saved again ${createdAt.getTime()}`,
+      `index ${id} edited words ${createdAt.getTime()}`,
+      `index ${id} edited twice ${createdAt.getTime()}`,
+    ])
+
+    // A title-only edit, the share switch and a cognitive map leave the index alone.
+    await vaultJournals.applyEntryEdit(a.session, id, 'T3', 'edited twice', ['title'])
+    await vaultJournals.setExcludeFromShare(a.session, id, true)
+    await a.session.engine.drain()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.calls).toHaveLength(4)
+    expect(index.remove).not.toHaveBeenCalled()
+  })
+
+  it('removes an entry from the index once its delete is committed', async () => {
+    const world = await createWorld()
+    const index = (world.searchIndex = recordingIndex())
+    const a = world.device('a')
+    const id = await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'short lived' })
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls).toHaveLength(1))
+
+    await vaultJournals.deleteEntry(a.session, id)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.remove).not.toHaveBeenCalled()
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls.at(-1)).toBe(`remove ${id}`))
+  })
+
+  it('an entry deleted before its edit commits is not indexed again', async () => {
+    const world = await createWorld()
+    const index = (world.searchIndex = recordingIndex())
+    const a = world.device('a')
+    const id = await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'one' })
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls).toHaveLength(1))
+
+    await vaultJournals.updateContent(a.session, id, 'two')
+    await vaultJournals.deleteEntry(a.session, id)
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.calls.at(-1)).toBe(`remove ${id}`))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.calls.filter((c) => c.startsWith('index'))).toHaveLength(1)
+  })
+
+  it('a failing index never fails or delays the save, and is not retried', async () => {
+    const world = await createWorld()
+    const index = recordingIndex()
+    index.index.mockRejectedValue(new Error('index down'))
+    index.remove.mockRejectedValue(new Error('index down'))
+    world.searchIndex = index
+    const a = world.device('a')
+
+    const id = await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'kept' })
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.index).toHaveBeenCalledTimes(1))
+    expect((await vaultJournals.getEntry(a.session, id))?.content).toBe('kept')
+    await vaultJournals.deleteEntry(a.session, id)
+    await a.session.engine.drain()
+    await vi.waitFor(() => expect(index.remove).toHaveBeenCalledTimes(1))
+    // Later passes do not try again.
+    await a.session.engine.drain()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.index).toHaveBeenCalledTimes(1)
+    expect(index.remove).toHaveBeenCalledTimes(1)
+    expect(a.session.engine.status).toMatchObject({ phase: 'idle', pending: 0 })
+  })
+
+  it('a session closed before the commit (sign-out, account switch) indexes nothing', async () => {
+    const world = await createWorld()
+    const index = (world.searchIndex = recordingIndex())
+    const a = world.device('a', 'search-index-switch')
+    await vaultJournals.createTextEntry(a.session, { title: 'T', content: 'staged' })
+    a.session.dispose()
+
+    // The same device later commits the staged entry in a new session.
+    const again = world.device('a', 'search-index-switch')
+    await again.session.start()
+    expect(again.session.engine.status.pending).toBe(0)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(index.calls).toEqual([])
   })
 })
 

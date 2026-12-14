@@ -21,6 +21,15 @@ export type SessionStore = ObjectStore & {
   dispose?: () => void
 }
 
+/**
+ * The server's chunk index for search, kept in step with committed entries.
+ * Both calls are side effects of a save: they must never throw into it.
+ */
+export interface EntrySearchIndex {
+  index(entryId: string, content: string, createdAt: Date): Promise<unknown>
+  remove(entryId: string): Promise<unknown>
+}
+
 export interface VaultSessionParts {
   uid: string
   account: Pick<VaultAccount, 'vaultId' | 'storageGeneration' | 'headRevision'>
@@ -37,6 +46,8 @@ export interface VaultSessionParts {
   pollMs?: number
   /** Passed to the sync engine. Default true. */
   autoDrain?: boolean
+  /** Where committed entries are indexed for search. Omitted: nothing is indexed. */
+  searchIndex?: EntrySearchIndex
 }
 
 export class VaultSession {
@@ -49,6 +60,7 @@ export class VaultSession {
   readonly reader: VaultReader
   readonly dek: () => CryptoKey
   readonly now: () => number
+  readonly searchIndex: EntrySearchIndex | null
   /** Decoded (decrypted) models, keyed by the sealed record they came from. Session memory only. */
   readonly decoded: BoundedCache<object, unknown>
   private readonly pollMs: number
@@ -66,6 +78,7 @@ export class VaultSession {
     this.dek = parts.dek
     this.now = parts.now ?? Date.now
     this.pollMs = parts.pollMs ?? 0
+    this.searchIndex = parts.searchIndex ?? null
     this.engine = new VaultSyncEngine({
       uid: parts.uid,
       vaultId: parts.account.vaultId,

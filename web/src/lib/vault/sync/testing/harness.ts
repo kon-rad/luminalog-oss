@@ -4,7 +4,7 @@
 // view of storage.
 
 import { MemoryObjectStore, createVault, importDek, open, type EntryRecord } from '@argo/vault'
-import { VaultSession } from '../../repo/session'
+import { VaultSession, type EntrySearchIndex } from '../../repo/session'
 import { PendingOperationStore } from '../pendingStore'
 import { FakeCatalog } from './fakeCatalog'
 import { FaultStore } from './faultStore'
@@ -21,6 +21,8 @@ export interface TestWorld {
   catalog: FakeCatalog
   /** The clock every device of this world uses. Replace it to control timestamps. */
   clock: () => number
+  /** Set before `device()` to give its session a search index. Default: none. */
+  searchIndex?: EntrySearchIndex
   /** A new session for a device. Calling it again with the same name is a reload of that device. */
   device(name: string, dbName?: string): TestDevice
 }
@@ -67,6 +69,7 @@ export async function createWorld(options: { uid?: string; catalog?: FakeCatalog
         now: () => world.clock(),
         // Tests step through a commit themselves.
         autoDrain: false,
+        searchIndex: world.searchIndex,
       })
       return { name, store, session }
     },

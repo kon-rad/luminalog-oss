@@ -52,14 +52,19 @@ function outcomeOf(err: unknown): IndexOutcome {
 
 /**
  * Replace the indexed chunks of one entry. `createdAt` may be a promise so a
- * caller that has to look the date up does not delay its save. Never throws.
+ * caller that has to look the date up does not delay its save. `account`, when
+ * given, is the uid the entry belongs to: the call is skipped unless that user
+ * is still signed in. Never throws.
  */
 export async function indexEntryChunks(
   entryId: string,
   content: string,
   createdAt: Date | Promise<Date | undefined>,
+  account?: string,
 ): Promise<IndexOutcome> {
   const uid = auth.currentUser?.uid
+  // A caller bound to one account (a vault session) never indexes for another.
+  if (account !== undefined && uid !== account) return 'skipped'
   // A browser that cannot count graphemes like iOS would store chunks that no
   // client can line up again, so it does not index.
   if (!uid || !entryId || entryId.includes('/') || !canChunkLikeIOS()) return 'skipped'
@@ -74,9 +79,10 @@ export async function indexEntryChunks(
   }
 }
 
-/** Purge the indexed chunks of a deleted entry. Never throws. */
-export async function removeEntryChunks(entryId: string): Promise<IndexOutcome> {
+/** Purge the indexed chunks of a deleted entry. `account` as in `indexEntryChunks`. Never throws. */
+export async function removeEntryChunks(entryId: string, account?: string): Promise<IndexOutcome> {
   if (!auth.currentUser || !entryId || entryId.includes('/')) return 'skipped'
+  if (account !== undefined && auth.currentUser.uid !== account) return 'skipped'
   try {
     await apiDelete(`/api/rag/${encodeURIComponent(entryId)}`)
     return 'removed'
