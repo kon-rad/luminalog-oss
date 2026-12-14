@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 
 const API_URL = process.env.API_URL ?? 'https://api.luminalog.com'
 
-// Same-origin proxies for the vault sync routes, so the browser never calls
-// the API cross-origin (no CORS). Each forwards the caller's Firebase ID token
-// and nothing else that identifies the browser: no cookies, no other headers.
-// The API takes the account from the token, never from the request.
+// Same-origin proxies for the vault routes, so the browser never calls the API
+// cross-origin (no CORS). There is one proxy per API route, used by the sync
+// engine and by the migration screen alike. Each forwards the caller's
+// Firebase ID token and, on a POST, the content type, the client's vault format
+// version, the device ID where the route reads it, and the JSON body (which
+// carries `migrationRunId` during a migration). Nothing else that identifies
+// the browser is passed on: no cookies, no other headers. The API takes the
+// account from the token, never from the request, and decides everything.
 
 /** The two request headers the vault routes read besides the token. */
 const FORMAT_HEADER = 'x-argo-vault-format'
@@ -17,7 +21,7 @@ export interface VaultProxyOptions {
   method: 'GET' | 'POST'
   /** Query parameters passed through. Anything else in the query string is dropped. */
   query?: readonly string[]
-  /** Forward `X-Argo-Device-Id` (the commit route requires it). */
+  /** Forward `X-Argo-Device-Id` (the commit and migration routes read it). */
   device?: boolean
 }
 

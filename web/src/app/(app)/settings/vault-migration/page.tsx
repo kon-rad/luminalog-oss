@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/auth-context'
 import { db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { createSessionVaultStore } from '@/lib/vault/storage/sessionStore'
+import { CLIENT_FORMAT_VERSION } from '@/lib/vault/sync/catalogClient'
 import {
   createFirebaseReader,
   createHttpMigrationApi,
@@ -130,9 +131,9 @@ export default function VaultMigrationPage() {
       // A dry run calls neither the API nor a write URL, so it needs no stored run.
       const runId = mode === 'migrate' ? ensureRunId(window.localStorage, user.uid) : crypto.randomUUID()
       if (mode === 'migrate') setHasRun(true)
-      const store = createSessionVaultStore({
-        endpoint: `/api/vault/migration/object-urls?runId=${encodeURIComponent(runId)}`,
-      })
+      // The same object URL route as the sync engine. The run ID in the body is
+      // what lets a write through once old writers are fenced.
+      const store = createSessionVaultStore({ formatVersion: CLIENT_FORMAT_VERSION, migrationRunId: runId })
       try {
         const migrator = createMigrator({
           uid: user.uid,

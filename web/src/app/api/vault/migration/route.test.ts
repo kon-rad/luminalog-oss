@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('next/server', () => ({
   NextResponse: class extends Response {
@@ -7,11 +10,11 @@ vi.mock('next/server', () => ({
   },
 }))
 import { POST as migration } from './route'
-import { POST as objectUrls } from './object-urls/route'
-import { POST as revisions } from './revisions/route'
+import { POST as objectUrls } from '../object-urls/route'
+import { POST as revisions } from '../revisions/route'
 afterEach(() => vi.unstubAllGlobals())
 
-const BASE = 'https://fixture/api/vault/migration'
+const BASE = 'https://fixture/api/vault'
 const RUN = '0f0e0d0c-1111-4222-8333-444455556666'
 
 function upstreamOk(body = '{"ok":true}') {
@@ -23,23 +26,37 @@ function upstreamOk(body = '{"ok":true}') {
 const request = (url: string, headers: Record<string, string>, body: string) =>
   new Request(url, { method: 'POST', headers, body }) as any
 
-it('refuses every route without a token and calls nothing', async () => {
+it('there is exactly one proxy per API route', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const routes = (readdirSync(root, { recursive: true }) as string[])
+    .filter((file) => file.endsWith('route.ts'))
+    .map((file) => relative('.', dirname(file)).split('\\').join('/'))
+    .sort()
+  expect(routes).toEqual(['account', 'changes', 'items', 'migration', 'object-urls', 'revisions', 'timeline'])
+})
+
+it('refuses a migration action without a token and calls nothing', async () => {
   const upstream = upstreamOk()
-  for (const [post, url] of [[migration, BASE], [revisions, `${BASE}/revisions`], [objectUrls, `${BASE}/object-urls?runId=${RUN}`]] as const) {
-    const response = await post(request(url, { 'x-argo-device-id': 'd1' }, '{}'))
-    expect(response.status).toBe(401)
-  }
+  const response = await migration(request(`${BASE}/migration`, { 'x-argo-device-id': 'd1' }, '{}'))
+  expect(response.status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()
 })
 
-it('forwards a migration action with the token, the device and the vault format, and nothing else', async () => {
+it('forwards a migration action with the token, the device, the vault format and the body, and nothing else', async () => {
   const upstream = upstreamOk('{"backend":"firestore"}')
   const body = JSON.stringify({ action: 'start', runId: RUN })
-  const response = await migration(request(BASE, { authorization: 'Bearer t', cookie: 'session=1', 'x-argo-device-id': 'dev-1', 'x-argo-vault-format': '9' }, body))
+  const response = await migration(
+    request(
+      `${BASE}/migration?uid=someone-else`,
+      { authorization: 'Bearer t', cookie: 'session=1', 'x-ai-provider': 'x', 'x-argo-device-id': 'dev-1', 'x-argo-vault-format': '1' },
+      body,
+    ),
+  )
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('no-store')
   const [url, init] = upstream.mock.calls[0]
   expect(url).toMatch(/\/v1\/vault\/migration$/)
+  expect(init.method).toBe('POST')
   expect(init.body).toBe(body)
   expect(init.headers).toEqual({
     authorization: 'Bearer t', 'content-type': 'application/json', 'x-argo-vault-format': '1', 'x-argo-device-id': 'dev-1',
@@ -49,51 +66,42 @@ it('forwards a migration action with the token, the device and the vault format,
 it('passes the allow-list refusal through unchanged', async () => {
   const refusal = '{"error":"migration_not_allowed"}'
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(refusal, { status: 403 })))
-  const response = await migration(request(BASE, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, '{}'))
+  const response = await migration(request(`${BASE}/migration`, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, '{}'))
   expect(response.status).toBe(403)
   expect(await response.text()).toBe(refusal)
 })
 
-it('refuses a missing or malformed device ID', async () => {
-  const upstream = upstreamOk()
-  expect((await migration(request(BASE, { authorization: 'Bearer t' }, '{}'))).status).toBe(400)
-  expect((await revisions(request(`${BASE}/revisions`, { authorization: 'Bearer t', 'x-argo-device-id': 'a b' }, '{}'))).status).toBe(400)
-  expect(upstream).not.toHaveBeenCalled()
-})
-
-it('forwards a revision commit to the revisions route', async () => {
+it('the migrator commits through the same revisions proxy as the sync engine, run ID in the body', async () => {
   const upstream = upstreamOk('{"committed":true}')
   const body = JSON.stringify({ revision: 1, migrationRunId: RUN })
-  await revisions(request(`${BASE}/revisions`, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, body))
+  await revisions(
+    request(`${BASE}/revisions`, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1', 'x-argo-vault-format': '1' }, body),
+  )
   const [url, init] = upstream.mock.calls[0]
   expect(url).toMatch(/\/v1\/vault\/revisions$/)
   expect(init.body).toBe(body)
+  expect(init.headers).toEqual({
+    authorization: 'Bearer t', 'content-type': 'application/json', 'x-argo-vault-format': '1', 'x-argo-device-id': 'dev-1',
+  })
 })
 
-it('names the run and the vault format on an object URL request', async () => {
+it('the migrator asks for object URLs through the same proxy, run ID in the body and format in the header', async () => {
   const upstream = upstreamOk('{"objects":[]}')
-  const body = JSON.stringify({ objects: [{ key: 'vault/vault.json', op: 'put' }], migrationRunId: 'client-value-is-replaced' })
-  const response = await objectUrls(request(`${BASE}/object-urls?runId=${RUN}`, { authorization: 'Bearer t' }, body))
+  const body = JSON.stringify({ objects: [{ key: 'vault/vault.json', op: 'put' }], migrationRunId: RUN })
+  const response = await objectUrls(
+    request(`${BASE}/object-urls?runId=ignored`, { authorization: 'Bearer t', 'x-argo-vault-format': '1' }, body),
+  )
   expect(response.status).toBe(200)
   const [url, init] = upstream.mock.calls[0]
   expect(url).toMatch(/\/v1\/vault\/object-urls$/)
-  expect(JSON.parse(init.body)).toEqual({ objects: [{ key: 'vault/vault.json', op: 'put' }], migrationRunId: RUN })
+  expect(init.body).toBe(body)
   expect(init.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/json', 'x-argo-vault-format': '1' })
-})
-
-it('refuses an object URL request without a valid run ID or with a body that is not an object', async () => {
-  const upstream = upstreamOk()
-  expect((await objectUrls(request(`${BASE}/object-urls`, { authorization: 'Bearer t' }, '{"objects":[]}'))).status).toBe(400)
-  expect((await objectUrls(request(`${BASE}/object-urls?runId=nope`, { authorization: 'Bearer t' }, '{"objects":[]}'))).status).toBe(400)
-  expect((await objectUrls(request(`${BASE}/object-urls?runId=${RUN}`, { authorization: 'Bearer t' }, '[1]'))).status).toBe(400)
-  expect((await objectUrls(request(`${BASE}/object-urls?runId=${RUN}`, { authorization: 'Bearer t' }, 'not json'))).status).toBe(400)
-  expect(upstream).not.toHaveBeenCalled()
 })
 
 it('answers 502 when the API cannot be reached', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
-  const response = await migration(request(BASE, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, '{}'))
+  const response = await migration(request(`${BASE}/migration`, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, '{}'))
   expect(response.status).toBe(502)
   quiet.mockRestore()
 })

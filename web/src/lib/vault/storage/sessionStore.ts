@@ -10,7 +10,10 @@ import { auth } from '@/lib/firebase'
 import { AccountChangedError } from './objectUrls'
 import { SignedUrlObjectStore, type SignedUrlStoreOptions } from './signedUrlStore'
 
-export type SessionVaultStoreOptions = Pick<SignedUrlStoreOptions, 'storageGeneration' | 'listKeys' | 'endpoint'>
+export type SessionVaultStoreOptions = Pick<
+  SignedUrlStoreOptions,
+  'storageGeneration' | 'listKeys' | 'endpoint' | 'formatVersion' | 'migrationRunId'
+>
 
 /** A vault object store for the user who is signed in now. Throws AccountChangedError when nobody is. */
 export function createSessionVaultStore(options: SessionVaultStoreOptions = {}): SignedUrlObjectStore {

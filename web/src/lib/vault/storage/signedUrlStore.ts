@@ -44,6 +44,17 @@ export interface SignedUrlStoreOptions {
   storageGeneration?: number | (() => number | undefined)
   /** Default `/api/vault/object-urls`. */
   endpoint?: string
+  /**
+   * The vault format this client writes, sent as `X-Argo-Vault-Format` on the
+   * URL request only (never to storage). The API refuses to sign a write for a
+   * client that does not state it.
+   */
+  formatVersion?: number
+  /**
+   * The migration run this store writes for, sent in the body of every URL
+   * request. Once old writers are fenced, the API signs a write only for the run.
+   */
+  migrationRunId?: string
   /** Default: the global fetch. */
   fetch?: typeof fetch
   /** Clock, for tests. */
@@ -314,11 +325,15 @@ export class SignedUrlObjectStore implements ObjectStore {
       typeof this.options.storageGeneration === 'function'
         ? this.options.storageGeneration()
         : this.options.storageGeneration
-    const body = generation === undefined ? { objects: requests } : { storageGeneration: generation, objects: requests }
+    const body: Record<string, unknown> = { objects: requests }
+    if (generation !== undefined) body.storageGeneration = generation
+    if (this.options.migrationRunId !== undefined) body.migrationRunId = this.options.migrationRunId
+    const headers: Record<string, string> = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+    if (this.options.formatVersion !== undefined) headers['x-argo-vault-format'] = String(this.options.formatVersion)
     try {
       return await this.doFetch(this.options.endpoint ?? OBJECT_URLS_PATH, {
         method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
         signal: this.abort.signal,
         cache: 'no-store',

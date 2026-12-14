@@ -13,8 +13,7 @@ import { indexEntryChunks, removeEntryChunks } from '@/lib/search/chunkIndex'
 import { sessionVaultKey } from '../format/sessionKey'
 import { AccountChangedError } from '../storage/objectUrls'
 import { SignedUrlObjectStore } from '../storage/signedUrlStore'
-import { OBJECT_URLS_PATH } from '../storage/objectUrls'
-import { CLIENT_FORMAT_VERSION, CatalogClient, FORMAT_HEADER, type VaultAccount } from '../sync/catalogClient'
+import { CLIENT_FORMAT_VERSION, CatalogClient, type VaultAccount } from '../sync/catalogClient'
 import { PendingOperationStore } from '../sync/pendingStore'
 import { VaultSession } from './session'
 
@@ -37,21 +36,6 @@ function listen(): void {
   })
 }
 
-/**
- * The object URL route checks the client's vault format before it signs a
- * write. Add the header to calls to that route only: requests to storage must
- * carry exactly the signed headers and nothing else.
- */
-function withFormatHeader(endpoint: string): typeof fetch {
-  return (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url !== endpoint) return fetch(input, init)
-    const headers = new Headers(init?.headers)
-    headers.set(FORMAT_HEADER, String(CLIENT_FORMAT_VERSION))
-    return fetch(input, { ...init, headers })
-  }
-}
-
 async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
   const user = auth.currentUser
   if (!user || user.uid !== uid) throw new AccountChangedError()
@@ -65,7 +49,8 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
     currentAccount,
     getToken,
     storageGeneration: account.storageGeneration,
-    fetch: withFormatHeader(OBJECT_URLS_PATH),
+    // The object URL route checks the client's vault format before it signs a write.
+    formatVersion: CLIENT_FORMAT_VERSION,
   })
   const session = new VaultSession({
     uid,

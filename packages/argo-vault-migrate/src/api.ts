@@ -83,7 +83,7 @@ export interface HttpMigrationApiOptions {
   deviceId: string
   /** Default `/api/vault/migration`. */
   migrationPath?: string
-  /** Default `/api/vault/migration/revisions`. */
+  /** Default `/api/vault/revisions`, the route every vault client commits through. */
   revisionsPath?: string
   fetch?: typeof fetch
 }
@@ -119,6 +119,6 @@ export function createHttpMigrationApi(options: HttpMigrationApiOptions): Migrat
   }
   return {
     migration: (request) => post<MigrationStatus>(options.migrationPath ?? '/api/vault/migration', request),
-    commitRevision: (commit) => post<RevisionResult>(options.revisionsPath ?? '/api/vault/migration/revisions', commit),
+    commitRevision: (commit) => post<RevisionResult>(options.revisionsPath ?? '/api/vault/revisions', commit),
   }
 }
