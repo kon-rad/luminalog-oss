@@ -42,6 +42,23 @@ it('forwards only the bearer token, the content type and the body', async () => 
   expect(init.headers).toEqual({ authorization: 'Bearer t', 'content-type': 'application/json' })
 })
 
+it('passes the vault format version on, which the API needs before it signs a write', async () => {
+  const upstream = vi.fn().mockResolvedValue(new Response('{"objects":[]}', { status: 200 }))
+  vi.stubGlobal('fetch', upstream)
+  await POST(
+    new Request(URL_, {
+      method: 'POST',
+      headers: { authorization: 'Bearer t', 'x-argo-vault-format': '1', 'x-argo-device-id': 'd', cookie: 'session=1' },
+      body: '{}',
+    }) as any,
+  )
+  expect(upstream.mock.calls[0][1].headers).toEqual({
+    authorization: 'Bearer t',
+    'content-type': 'application/json',
+    'x-argo-vault-format': '1',
+  })
+})
+
 it('passes a refusal through with its status and body', async () => {
   const refusal = '{"error":"x","code":"condition_required","index":0}'
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(refusal, { status: 400 })))
