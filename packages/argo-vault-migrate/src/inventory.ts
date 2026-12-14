@@ -139,7 +139,9 @@ export interface DeltaRule {
  * reading that one collection again.
  */
 export const DELTA_RULES: Record<Exclude<CollectionKey, 'user' | 'chats'>, DeltaRule> = {
-  // Needs the composite index journals(userId, updatedAt). Without it the query
+  // Needs the composite index journals(userId ASC, updatedAt ASC), declared in
+  // the repository's firestore.indexes.json. The query filters on userId ==,
+  // updatedAt > and orders by updatedAt ascending. Without the index the query
   // fails and the collection is read again.
   journals: { field: 'updatedAt', kind: 'timestamp' },
   // Report IDs start with the date, and a report is written once.

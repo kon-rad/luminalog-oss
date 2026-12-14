@@ -27,13 +27,16 @@ import {
   catalogDeltaFor,
   countVault,
   createMigrator,
+  DOCUMENT_ID,
   MemoryCheckpointStore,
   MigrationApiError,
   MigrationNotAllowed,
+  type FirestoreReader,
   type MigrationReport,
   type MigratorDeps,
   type MigratorOptions,
   type ProgressEvent,
+  type SourcePageQuery,
 } from '../src/index.ts'
 import { createBackend, emulatorAddress, MemorySource, ts, type SourceBackend } from './support/backend.ts'
 import { buildSeed, sealedFor, T0, TEST_RECOVERY_CODE, type Seed } from './support/seed.ts'
@@ -716,5 +719,50 @@ describe('final delta without the journals(userId, updatedAt) index (in-memory r
     expect(report.delta.recordsWritten).toBe(2)
     expect(report.firestoreReads.delta).toBeGreaterThanOrEqual(seed.counts.entry)
     expect((await standalone(h.objects)).files.get('j-extra-02')).toContain('# Retitled during the copy')
+  })
+
+  it('the dry run probe and the delta ask the same journals query, and firestore.indexes.json declares its index', async () => {
+    const source = new MemorySource()
+    const seed = await seedInto(source)
+    const h = await harness(seed, source)
+    const asked: SourcePageQuery[] = []
+    const recording = (): FirestoreReader => {
+      const inner = source.reader()
+      return {
+        ...inner,
+        getPage: (query) => {
+          if (query.path === 'journals' && query.orderBy !== undefined && query.orderBy !== DOCUMENT_ID) asked.push(query)
+          return inner.getPage(query)
+        },
+      }
+    }
+    const dry = await createMigrator(h.deps({ reader: recording() })).dryRun()
+    expect(dry.delta.journalsIndexAvailable).toBe(true)
+    const probes = asked.length
+    expect(probes).toBe(1)
+    const report = await createMigrator(h.deps({ reader: recording() })).migrate()
+    expect(report.outcome, report.error).toBe('switched')
+    expect(report.delta.strategy.journals).toBe('narrow')
+    expect(asked.length).toBeGreaterThan(probes)
+
+    // The index a query needs: its equality fields, then the field it orders by, in that direction.
+    // The reader orders ascending, with the document ID as the tie-break Firestore adds by itself.
+    const shapes = new Set(
+      asked.map((query) => {
+        const filters = query.filters ?? []
+        const equal = filters.filter((f) => f.op === '==').map((f) => `${f.field} ASCENDING`)
+        expect(filters.filter((f) => f.op !== '==').map((f) => f.field)).toEqual([query.orderBy])
+        return [...equal, `${query.orderBy} ASCENDING`].join(', ')
+      }),
+    )
+    expect([...shapes]).toEqual(['userId ASCENDING, updatedAt ASCENDING'])
+
+    const declared = JSON.parse(await readFile(new URL('../../../firestore.indexes.json', import.meta.url), 'utf8')) as {
+      indexes: { collectionGroup: string; queryScope: string; fields: { fieldPath: string; order?: string }[] }[]
+    }
+    const journals = declared.indexes
+      .filter((index) => index.collectionGroup === 'journals' && index.queryScope === 'COLLECTION')
+      .map((index) => index.fields.map((f) => `${f.fieldPath} ${f.order}`).join(', '))
+    expect(journals).toContain([...shapes][0])
   })
 })
