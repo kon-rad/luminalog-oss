@@ -3,6 +3,7 @@ import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { stageRecording, deleteStaging } from '../services/voiceRecordingStore'
 import { PROMPTS } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
@@ -165,7 +166,7 @@ export async function callConfigHandler(req: Request, res: Response) {
 // Voice calls send name/bio/profile/RAG context to the Anthropic-powered assistant,
 // so gate on AI-data-sharing consent like the other /v1/ai routes (defense in depth;
 // the client ConsentGate already blocks the UI path until consent is recorded).
-vapiRouter.post('/call-config', firebaseAuth, requireAiConsent, callConfigHandler)
+vapiRouter.post('/call-config', firebaseAuth, creditsGate({ feature: 'voice_call', ownKey: false }), requireAiConsent, callConfigHandler)
 
 // ── custom-LLM proxy (per-turn RAG on Morpheus) ───────────────────────────────
 
@@ -538,7 +539,7 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
     const llmStart = Date.now()
     let aiRes: Awaited<ReturnType<typeof chatCompletion>>
     try {
-      aiRes = await usageContext.run({ uid: session.uid, route: '/v1/vapi/llm' }, () => chatCompletion(messages, {
+      aiRes = await usageContext.run({ uid: session.uid, route: '/v1/vapi/llm', feature: 'voice_call', origin: 'user', payer: 'argo', charge: true }, () => chatCompletion(messages, {
         stream: true,
         provider,
         retry: {

@@ -22,7 +22,9 @@ vi.mock('../services/posthog', async () => {
 })
 
 import { capturePostHog } from '../services/posthog'
-import { creditsForProduct, proExpiryFromEvent, revenueCatWebhookHandler, computeEntitlement, entitlementHandler, forwardToPostHog } from './revenuecat'
+import { creditsForProduct, proExpiryFromEvent, revenueCatWebhookHandler, computeEntitlement, entitlementHandler, forwardToPostHog, grantReasonFromEvent } from './revenuecat'
+import { MemoryFirestore, asFirestore } from '../test/memoryFirestore'
+import { charge } from '../services/credits/accounts'
 
 describe('computeEntitlement', () => {
   const now = 1_000_000
@@ -410,5 +412,113 @@ describe('revenueCatWebhookHandler analytics safety', () => {
     // production incident caused by an analytics vendor. Never let that happen.
     expect(res.statusCode).toBe(200)
     expect(res.body).toEqual({ ok: true })
+  })
+})
+
+describe('revenueCatWebhookHandler: tier and monthly allowance', () => {
+  const secret = 'rc_secret_test'
+  const DAY = 24 * 60 * 60 * 1000
+  const P = Date.now() - 60_000 // purchased a minute ago
+  const EXPIRY = P + 30 * DAY
+
+  function subEvent(overrides: Record<string, unknown> = {}) {
+    return {
+      query: { secret }, headers: {},
+      body: { event: {
+        id: 'evt_a', type: 'INITIAL_PURCHASE', app_user_id: 'uid_1', entitlement_ids: ['pro'],
+        expiration_at_ms: EXPIRY, purchased_at_ms: P, store: 'APP_STORE', ...overrides,
+      } },
+    } as any
+  }
+  async function deliver(memory: MemoryFirestore, overrides: Record<string, unknown> = {}) {
+    const res = mockRes()
+    await revenueCatWebhookHandler(subEvent(overrides), res, asFirestore(memory))
+    return res
+  }
+
+  it('maps event types to allowance changes', () => {
+    expect(grantReasonFromEvent({ type: 'INITIAL_PURCHASE' })).toBe('purchase')
+    expect(grantReasonFromEvent({ type: 'RENEWAL' })).toBe('renewal')
+    expect(grantReasonFromEvent({ type: 'PRODUCT_CHANGE' })).toBe('product_change')
+    expect(grantReasonFromEvent({ type: 'CANCELLATION', cancel_reason: 'CUSTOMER_SUPPORT' })).toBe('refund')
+    // An ordinary cancellation keeps the allowance until the period ends.
+    expect(grantReasonFromEvent({ type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE' })).toBeNull()
+    expect(grantReasonFromEvent({ type: 'EXPIRATION' })).toBeNull()
+    expect(grantReasonFromEvent({ type: 'UNCANCELLATION' })).toBeNull()
+  })
+
+  it('writes entitlement.tier pro with the existing entitlement fields', async () => {
+    const memory = new MemoryFirestore()
+    expect((await deliver(memory)).body).toEqual({ ok: true })
+    expect(memory.data('users/uid_1')?.entitlement).toMatchObject({ proExpiresAtMs: EXPIRY, source: 'app_store', tier: 'pro' })
+  })
+
+  it('writes entitlement.tier pro_plus when the event carries the pro_plus entitlement', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory, { entitlement_ids: ['pro', 'pro_plus'], product_id: 'com.luminalog.proplus.monthly' })
+    expect(memory.data('users/uid_1')?.entitlement.tier).toBe('pro_plus')
+    expect(memory.data('creditAccounts/uid_1')).toMatchObject({ tier: 'pro_plus', allowanceMicroUsd: 60_000_000 })
+  })
+
+  it('grants the monthly allowance on INITIAL_PURCHASE, starting at the purchase time', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory)
+    expect(memory.data('creditAccounts/uid_1')).toMatchObject({
+      tier: 'pro', periodStartMs: P, allowanceMicroUsd: 20_000_000, usedMicroUsd: 0,
+    })
+    expect(memory.data(`creditGrants/uid_1_${P}`)).toMatchObject({
+      uid: 'uid_1', tier: 'pro', allowanceMicroUsd: 20_000_000, reason: 'purchase', eventId: 'evt_a',
+    })
+  })
+
+  it('a replayed event changes nothing', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory)
+    await charge({ uid: 'uid_1', microUsd: 123_000, origin: 'user', nowMs: Date.now() }, asFirestore(memory))
+    const writes = memory.writes
+    const res = await deliver(memory)
+    expect(res.body).toEqual({ ok: true })
+    expect(memory.writes).toBe(writes)
+    expect(memory.data('creditAccounts/uid_1')).toMatchObject({ periodStartMs: P, usedMicroUsd: 123_000 })
+    expect(memory.ids('creditGrants')).toHaveLength(1)
+  })
+
+  it('a PRODUCT_CHANGE to Pro Plus keeps what was used and raises the allowance', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory)
+    await charge({ uid: 'uid_1', microUsd: 9_000_000, origin: 'user', nowMs: Date.now() }, asFirestore(memory))
+    await deliver(memory, { id: 'evt_up', type: 'PRODUCT_CHANGE', entitlement_ids: ['pro', 'pro_plus'] })
+    expect(memory.data('users/uid_1')?.entitlement.tier).toBe('pro_plus')
+    expect(memory.data('creditAccounts/uid_1')).toMatchObject({
+      tier: 'pro_plus', periodStartMs: P, allowanceMicroUsd: 60_000_000, usedMicroUsd: 9_000_000,
+    })
+  })
+
+  it('a refund leaves nothing remaining', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory)
+    await charge({ uid: 'uid_1', microUsd: 2_500_000, origin: 'user', nowMs: Date.now() }, asFirestore(memory))
+    await deliver(memory, { id: 'evt_refund', type: 'CANCELLATION', cancel_reason: 'CUSTOMER_SUPPORT' })
+    expect(memory.data('creditAccounts/uid_1')).toMatchObject({ allowanceMicroUsd: 2_500_000, usedMicroUsd: 2_500_000 })
+  })
+
+  it('an ordinary cancellation or expiry does not touch the account', async () => {
+    const memory = new MemoryFirestore()
+    await deliver(memory)
+    const before = { ...memory.data('creditAccounts/uid_1') }
+    await deliver(memory, { id: 'evt_cancel', type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE' })
+    await deliver(memory, { id: 'evt_exp', type: 'EXPIRATION' })
+    expect(memory.data('creditAccounts/uid_1')).toEqual(before)
+  })
+
+  it('still stores the entitlement and returns 200 when the allowance write fails', async () => {
+    const memory = new MemoryFirestore()
+    memory.failWhen = (_op, path) => path.startsWith('creditAccounts/')
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await deliver(memory)
+    err.mockRestore()
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toEqual({ ok: true })
+    expect(memory.data('users/uid_1')?.entitlement).toMatchObject({ proExpiresAtMs: EXPIRY, tier: 'pro' })
   })
 })

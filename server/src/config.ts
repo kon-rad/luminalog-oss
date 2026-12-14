@@ -157,12 +157,21 @@ export const schema = z.object({
   // same reason as ENFORCE_AI_CONSENT: the shipped iOS v1.0 client hits these
   // same routes, so the guard ships dark, gets watched, and is flipped on only
   // once the would-have-blocked rate is confirmed near zero.
+  // Since monthly allowances shipped, the hosted AI routes are gated by
+  // `requireCredits` whatever this flag says, and `requirePro` is mounted on no
+  // route. The flag is kept so an existing .env line stays valid.
   ENFORCE_PRO: z.string().optional(),
   // RevenueCat REST v1 secret key, used by `requirePro` to self-heal a missed
   // webhook: when Firestore says not-Pro we ask RevenueCat directly before
   // rejecting. OPTIONAL: with no key the guard degrades to Firestore-only
   // rather than to an outage.
   REVENUECAT_REST_API_KEY: z.string().optional(),
+  // Monthly AI allowances. A subscriber on an app build that does not understand
+  // the allowance error codes keeps working after the allowance is used, up to
+  // this many credits per UTC day (one credit is USD 0.01 of list value).
+  // OPTIONAL with a default, and a malformed value falls back to the default
+  // instead of failing validation: this must never crash-loop the server.
+  CREDITS_LEGACY_DAILY_CAP_CREDITS: z.coerce.number().min(0).default(200).catch(200),
   // PostHog product analytics. BOTH optional, and that is load-bearing: a newly
   // required env var missing from the droplet `.env` crash-loops the process
   // into a 502 even when the build succeeds (see CLAUDE.md). With either unset,
