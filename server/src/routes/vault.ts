@@ -4,6 +4,7 @@ import type { S3Client } from '@aws-sdk/client-s3'
 import { config } from '../config'
 import { journalPool } from '../db/journalDb'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
+import { forgetAccountBackend } from '../services/vault/accountBackend'
 import { SqlCatalogStore, type CatalogStore } from '../services/vault/catalogStore'
 import {
   createFirestoreFence,
@@ -66,6 +67,9 @@ function defaultStore(): CatalogStore | null {
 }
 
 type Handler = (req: Request, res: Response, store: CatalogStore, uid: string) => Promise<void>
+
+/** Migration actions that change which store an account is on, or whether it accepts writes. */
+const BACKEND_CHANGING_ACTIONS: ReadonlySet<string> = new Set(['fence', 'switch', 'rollback', 'fail'])
 
 export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
   const getStore = deps.getStore ?? defaultStore
@@ -154,7 +158,15 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
 
   router.post('/migration', withStore('migration', async (req, res, store, uid) => {
     const request = parseMigrationRequest(req.body)
-    const outcome = await runMigrationAction({ store, fence, allowList }, uid, request)
+    let outcome
+    try {
+      outcome = await runMigrationAction({ store, fence, allowList }, uid, request)
+    } finally {
+      // The account's backend is cached for other routes' permission checks.
+      // An action that can move the account drops that answer, whether it
+      // succeeded or stopped part way, so the next check reads the catalog.
+      if (BACKEND_CHANGING_ACTIONS.has(request.action)) forgetAccountBackend(uid)
+    }
     const body = {
       ...accountResponse(uid, outcome.account),
       runId: outcome.run.runId,

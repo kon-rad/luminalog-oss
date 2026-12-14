@@ -28,6 +28,7 @@ import { createVaultRouter } from './vault'
 import { MemoryCatalogStore } from '../services/vault/catalogStore.memory'
 import { CatalogUnavailableError, type CatalogStore } from '../services/vault/catalogStore'
 import type { JournalStoreFence } from '../services/vault/migrationState'
+import { _setVaultCatalogForTests, accountBackend } from '../services/vault/accountBackend'
 
 const servers: Server[] = []
 afterEach(async () => {
@@ -625,6 +626,43 @@ describe('POST /migration', () => {
       writesPaused: false, headRevision: 1, runId, runState: 'switched',
     })
     expect(h.fenceValues.get('u1')).toBe('vault')
+  })
+
+  it('a switch and a rollback are visible to the next backend check at once, not after the cache expires', async () => {
+    const h = await harness({ allow: ['u1'] })
+    // The permission checks of the hosted routes read the same catalog through a 30 second cache.
+    _setVaultCatalogForTests(() => h.store)
+    try {
+      const runId = randomUUID()
+      await h.call('POST', '/migration', 'u1', { action: 'start', runId })
+      const at = 1_000_000
+      expect(await accountBackend('u1', at)).toBe('firestore')
+      await h.call('POST', '/revisions', 'u1', commit(1, [item('copied')], { storageGeneration: 0 }))
+      await h.call('POST', '/migration', 'u1', { action: 'fence', runId })
+      // Asked again while fenced, so the answer cached before the switch is 'firestore'.
+      expect(await accountBackend('u1', at)).toBe('firestore')
+      await h.call('POST', '/migration', 'u1', { action: 'counts', runId, counts })
+      expect((await h.call('POST', '/migration', 'u1', { action: 'switch', runId })).body).toMatchObject({ backend: 'vault' })
+      // The same instant: the cached answer would still be valid for 30 seconds.
+      expect(await accountBackend('u1', at)).toBe('vault')
+
+      expect((await h.call('POST', '/migration', 'u1', { action: 'rollback', runId })).body).toMatchObject({ backend: 'firestore' })
+      expect(await accountBackend('u1', at)).toBe('firestore')
+
+      // An action that does not move the account leaves the cached answer alone.
+      const reads = vi.spyOn(h.store, 'getAccount')
+      const next = randomUUID()
+      await h.call('POST', '/migration', 'u1', { action: 'start', runId: next })
+      reads.mockClear()
+      expect(await accountBackend('u1', at)).toBe('firestore')
+      expect(reads).not.toHaveBeenCalled()
+      // A failed run drops it too.
+      await h.call('POST', '/migration', 'u1', { action: 'fail', runId: next, reason: 'test' })
+      expect(await accountBackend('u1', at)).toBe('firestore')
+      expect(reads).toHaveBeenCalled()
+    } finally {
+      _setVaultCatalogForTests()
+    }
   })
 
   it('refuses every action for a user who is not on the allow list', async () => {
