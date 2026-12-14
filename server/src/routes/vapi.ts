@@ -6,7 +6,14 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { stageRecording, deleteStaging } from '../services/voiceRecordingStore'
 import { PROMPTS } from '../services/prompts'
 import type { ProfileFields } from '../services/profileContext'
-import { hostedConversationSnapshot } from '../services/hostedConversation'
+import { hostedConversationBinding } from '../services/hostedConversation'
+import { accountBackend, vaultConversation } from '../services/vault/accountBackend'
+import {
+  deleteRecordingPointer,
+  isCallId,
+  listRecordingPointers,
+  writeRecordingPointer,
+} from '../services/voiceRecordingPointers'
 import { config } from '../config'
 import { usageContext } from '../services/usageLog'
 import { createSession, getSession, evictSession, evictByChatId } from '../services/voiceCallSessions'
@@ -35,9 +42,17 @@ export function buildFirstMessage(name: string): string {
 
 // A deleted chat can be recreated at the same path. Bind a call token to the
 // original document using Firestore's immutable, server-assigned create time.
+// For an account on the vault the binding comes from the catalog item of the
+// conversation instead (prefix "vault:"), with no Firestore read.
 async function hostedChatCreation(uid: string, chatId: string): Promise<string | undefined> {
-  const created = (await hostedConversationSnapshot(uid, chatId))?.createTime
-  return created && `${created.seconds}:${created.nanoseconds}`
+  const binding = await hostedConversationBinding(uid, chatId)
+  // 'firestore' means a document without a create time, which was never accepted here.
+  return binding === 'firestore' ? undefined : binding
+}
+
+/** True when a call binding was issued from the vault catalog. */
+function isVaultBinding(binding: string): boolean {
+  return binding.startsWith('vault:')
 }
 
 export async function callConfigHandler(req: Request, res: Response) {
@@ -86,9 +101,13 @@ export async function callConfigHandler(req: Request, res: Response) {
 
   // Base assistant overrides shared by both paths (custom-LLM proxy and legacy
   // baked-prompt). Model routing is layered on below.
+  // A vault account has no chat document the webhook could read to find the owner,
+  // so the owner travels in the call metadata. It is a claim, not a credential: the
+  // webhook accepts it only after the catalog confirms that uid owns the conversation.
+  const onVault = isVaultBinding(chatCreatedAt)
   const assistantOverrides: Record<string, unknown> = {
     // chatId lets the end-of-call webhook associate transcript + recording.
-    metadata: { chatId },
+    metadata: onVault ? { chatId, vaultUid: uid } : { chatId },
     // Record the call so we can offer playback on the detail page.
     artifactPlan: { recordingEnabled: true },
     // Deliver the end-of-call report to our webhook (belt-and-suspenders with
@@ -122,12 +141,16 @@ export async function callConfigHandler(req: Request, res: Response) {
   // the system prompt fresh each turn.
   const dekB64 = req.body?.dek as string | undefined
   if (dekB64) {
-    const dek = Buffer.from(dekB64, 'base64')
+    // Vault account: the server reads no journals, so it needs no key. The key the
+    // client sent is neither decoded nor kept, and the passages the client resolved
+    // itself (ragContext) are held for the call instead of per-turn retrieval.
+    const dek = onVault ? Buffer.alloc(0) : Buffer.from(dekB64, 'base64')
     const token = createSession({
       uid,
       chatId,
       chatCreatedAt,
       dek,
+      ...(onVault ? { ragContext } : {}),
       name,
       bio,
       profile,
@@ -497,15 +520,20 @@ export async function llmProxyHandler(req: Request, res: Response, database = db
     // Pure backchannel ("yeah", "mhm") skips retrieval entirely — it can't produce
     // a useful query, so paying up to RAG_BUDGET_MS for it is pure dead air on the
     // turn where the user most expects an instant reply. ADR-0109.
-    const skipRag = isBackchannel(query)
+    // Vault account: no retrieval on the server at all (no vector search, no
+    // journals read, no decryption). The context is what the client sent at call start.
+    const onVault = isVaultBinding(current)
+    const skipRag = onVault || isBackchannel(query)
     const ragStart = Date.now()
-    const ragContext = skipRag
-      ? ''
-      : await withBudget(
-          buildPastRagContext(session.uid, session.dek, query, database),
-          RAG_BUDGET_MS,
-          '',
-        )
+    const ragContext = onVault
+      ? (session.ragContext ?? '')
+      : skipRag
+        ? ''
+        : await withBudget(
+            buildPastRagContext(session.uid, session.dek, query, database),
+            RAG_BUDGET_MS,
+            '',
+          )
     const ragMs = Date.now() - ragStart
 
     const systemPrompt = PROMPTS.voiceChat(
@@ -675,6 +703,8 @@ export interface ParsedWebhook {
   rawTranscript: string
   recordingUrl: string
   durationSeconds: number | null
+  /** Owner claimed in the call metadata of a vault account. Empty otherwise. Verified before use. */
+  vaultUid: string
 }
 
 // Vapi wraps server messages under `message`; older/manual payloads are flat.
@@ -707,6 +737,13 @@ export function parseWebhookMessage(body: any): ParsedWebhook {
       m.assistant?.metadata?.chatId ??
       m.metadata?.chatId ??
       '',
+    vaultUid: String(
+      m.call?.metadata?.vaultUid ??
+      m.call?.assistantOverrides?.metadata?.vaultUid ??
+      m.assistant?.metadata?.vaultUid ??
+      m.metadata?.vaultUid ??
+      '',
+    ),
     callId: m.call?.id ?? '',
     endedReason: m.endedReason ?? '',
     rawTranscript: transcript,
@@ -771,6 +808,27 @@ async function updateChatWithGraphRegistry(
   })
 }
 
+/**
+ * Stage a vault account's call recording and leave a pointer the client can list.
+ * Requires a live conversation in the owner's catalog and a call ID that is safe
+ * as an object name. Writes to object storage only.
+ */
+async function stageVaultRecording(uid: string, parsed: ParsedWebhook): Promise<void> {
+  if (!isCallId(parsed.callId) || !(await vaultConversation(uid, parsed.chatId))) {
+    console.error('[vapi/webhook] no vault conversation for recording', { chatId: parsed.chatId })
+    return
+  }
+  const key = await stageRecording(uid, parsed.callId)
+  if (!key) return
+  await writeRecordingPointer(uid, {
+    chatId: parsed.chatId,
+    callId: parsed.callId,
+    pendingRecordingKey: key,
+    recordingDurationSeconds: parsed.durationSeconds,
+    stagedAtMs: Date.now(),
+  })
+}
+
 export async function webhookHandler(req: Request, res: Response, database = db): Promise<void> {
   // Vapi auth = a shared secret (NOT an HMAC of the body). The end-of-call-report
   // arrives with no custom headers, so accept ?secret= (always sent verbatim),
@@ -808,18 +866,31 @@ export async function webhookHandler(req: Request, res: Response, database = db)
   // does not retry.
   if (parsed.recordingUrl && parsed.chatId && parsed.callId) {
     try {
-      const snap = await database.collection('chats').doc(parsed.chatId).get()
-      const uid = snap.data()?.userId as string | undefined
-      if (!uid) {
-        console.error('[vapi/webhook] no chat/uid for recording', { chatId: parsed.chatId })
+      // Vault account (owner claimed in the call metadata and confirmed by the
+      // catalog): stage, then leave the pointer beside the staged audio. No
+      // Firestore read or write. A claim the catalog does not confirm as a vault
+      // account falls through to the chat document, which names the real owner.
+      if (parsed.vaultUid && (await accountBackend(parsed.vaultUid)) === 'vault') {
+        await stageVaultRecording(parsed.vaultUid, parsed)
       } else {
-        // recordingUrl only signals that a recording exists; it is not fetchable
-        // (private storage), so staging downloads by callId instead.
-        const key = await stageRecording(uid, parsed.callId)
-        if (key) {
-          const update: Record<string, unknown> = { pendingRecordingKey: key }
-          if (parsed.durationSeconds != null) update.recordingDurationSeconds = parsed.durationSeconds
-          await updateChatWithGraphRegistry(database, parsed.chatId, uid, update)
+        const snap = await database.collection('chats').doc(parsed.chatId).get()
+        const uid = snap.data()?.userId as string | undefined
+        if (!uid) {
+          console.error('[vapi/webhook] no chat/uid for recording', { chatId: parsed.chatId })
+        } else if ((await accountBackend(uid)) === 'vault') {
+          // The call began before the account moved to the vault (no owner in its
+          // metadata). The old chat document only named the owner: nothing is
+          // written to it.
+          await stageVaultRecording(uid, parsed)
+        } else {
+          // recordingUrl only signals that a recording exists; it is not fetchable
+          // (private storage), so staging downloads by callId instead.
+          const key = await stageRecording(uid, parsed.callId)
+          if (key) {
+            const update: Record<string, unknown> = { pendingRecordingKey: key }
+            if (parsed.durationSeconds != null) update.recordingDurationSeconds = parsed.durationSeconds
+            await updateChatWithGraphRegistry(database, parsed.chatId, uid, update)
+          }
         }
       }
     } catch (err) {
@@ -842,6 +913,19 @@ export async function recordingFinalizeHandler(req: Request, res: Response, data
   // The client may only point recordingPath at its own namespace.
   if (!recordingPath.startsWith(`users/${uid}/`)) { res.status(403).json({ error: 'forbidden' }); return }
 
+  let backend: 'firestore' | 'vault'
+  try {
+    backend = await accountBackend(uid)
+  } catch {
+    // The account cannot be placed, so nothing is written to either store.
+    res.status(503).json({ error: 'vault_unavailable' })
+    return
+  }
+  if (backend === 'vault') {
+    await finalizeVaultRecording(req, res, uid, chatId, recordingPath)
+    return
+  }
+
   const result = await updateChatWithGraphRegistry(database, chatId, uid, {
     recordingPath,
     pendingRecordingKey: admin.firestore.FieldValue.delete(),
@@ -854,5 +938,57 @@ export async function recordingFinalizeHandler(req: Request, res: Response, data
   }
   res.json({ ok: true })
 }
+
+/**
+ * Finalize for a vault account. The client has already uploaded the encrypted
+ * recording and commits `recordingPath` to its own vault conversation record; the
+ * server writes nothing to Firestore. It confirms the conversation in the catalog
+ * and deletes the staged audio and its pointer.
+ *
+ * The call is named by `callId` (from GET /pending-recordings). Without one it is
+ * taken from a `users/<uid>/voice/<callId>.wav` recording path.
+ */
+async function finalizeVaultRecording(
+  req: Request, res: Response, uid: string, chatId: string, recordingPath: string,
+): Promise<void> {
+  let known: boolean
+  try {
+    known = (await vaultConversation(uid, chatId)) !== undefined
+  } catch {
+    res.status(503).json({ error: 'vault_unavailable' })
+    return
+  }
+  if (!known) { res.status(403).json({ error: 'forbidden' }); return }
+
+  const legacyPrefix = `users/${uid}/voice/`
+  const fromPath = recordingPath.startsWith(legacyPrefix) && recordingPath.endsWith('.wav')
+    ? recordingPath.slice(legacyPrefix.length, -4)
+    : undefined
+  const callId = req.body?.callId ?? fromPath
+  if (!isCallId(callId)) { res.status(400).json({ error: 'callId required' }); return }
+
+  try { await deleteRecordingPointer(uid, callId) } catch (err) {
+    console.error('[vapi/recording-finalize] staging delete failed', err)
+  }
+  res.json({ ok: true, backend: 'vault', recordingPath })
+}
+
+/**
+ * Pending call recordings of the caller, for accounts on the vault. A Firestore
+ * account learns of a recording from `chats/{id}.pendingRecordingKey` and gets an
+ * empty list here without any storage call.
+ */
+export async function pendingRecordingsHandler(req: Request, res: Response): Promise<void> {
+  const uid = (req as any).uid as string
+  try {
+    if ((await accountBackend(uid)) !== 'vault') { res.json({ recordings: [] }); return }
+    res.set('Cache-Control', 'no-store').json({ recordings: await listRecordingPointers(uid) })
+  } catch (err) {
+    console.error('[vapi/pending-recordings] failed:', (err as any)?.name ?? 'Error')
+    res.status(503).json({ error: 'vault_unavailable' })
+  }
+}
+
+vapiRouter.get('/pending-recordings', firebaseAuth, (req: Request, res: Response) => pendingRecordingsHandler(req, res))
 
 vapiRouter.post('/recording-finalize', firebaseAuth, (req: Request, res: Response) => recordingFinalizeHandler(req, res))
