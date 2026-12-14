@@ -48,6 +48,8 @@ aiRouter.post(
   transcribeClipHandler,
 )
 
+const LEGACY_HANDWRITING_MODEL = 'gemini-3-5-flash'
+
 /** Stateless image transcription. Journal plaintext is returned only to the authenticated caller. */
 aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '15mb' }),
@@ -55,7 +57,10 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
     if (!Buffer.isBuffer(req.body) || req.body.length === 0 || !config.VENICE_AI_API_KEY) {
       res.status(400).json({ error: 'Image or transcription provider unavailable' }); return
     }
-    const model = 'gemini-3-5-flash'
+    // Builds that send ?models=server accept whatever model the API names. Older builds check for
+    // Gemini 3.5 Flash and reject any other model, so they stay on it.
+    const model = req.query.models === 'server' ? config.HANDWRITING_MODEL : LEGACY_HANDWRITING_MODEL
+    const effort = config.HANDWRITING_REASONING_EFFORT
     // Older app builds pin v1 and reject any other prompt ID, so v2 is opt-in (?prompt=v2).
     const prompt = req.query.prompt === 'v2' ? HANDWRITING_TRANSCRIPTION_V2 : HANDWRITING_TRANSCRIPTION
     const mimeType = req.headers['content-type']?.split(';')[0] ?? 'image/jpeg'
@@ -63,7 +68,9 @@ aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
       const response = await fetch(`${config.VENICE_BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${config.VENICE_AI_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: [
+        // reasoning_effort low: at the default effort Gemini billed 3.5k to 23k hidden reasoning
+        // tokens for about 200 tokens of transcript, and the slow calls outlived the phone's request.
+        body: JSON.stringify({ model, stream: false, ...(effort && effort !== 'off' ? { reasoning_effort: effort } : {}), messages: [{ role: 'user', content: [
           { type: 'text', text: prompt.text },
           { type: 'image_url', image_url: { url: `data:${mimeType};base64,${req.body.toString('base64')}` } },
         ] }], venice_parameters: { enable_web_search: 'off', enable_web_scraping: false } }),

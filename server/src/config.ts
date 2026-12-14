@@ -31,6 +31,11 @@ export const schema = z.object({
   VENICE_BASE_URL: z.string().default('https://api.venice.ai/api/v1'),
   VENICE_CHAT_MODEL: z.string().default('deepseek-v4-1-flash-uncensored'),
   VENICE_STT_MODEL: z.string().default('openai/whisper-large-v3'),
+  // Handwriting transcription. Change the model here and release the API; no app update needed for
+  // builds that send ?models=server. Older builds are pinned to Gemini 3.5 Flash. HANDWRITING_REASONING_EFFORT
+  // applies to reasoning models only; set it to 'off' for a model that has none.
+  HANDWRITING_MODEL: z.string().default('gemini-3-5-flash'),
+  HANDWRITING_REASONING_EFFORT: z.string().default('low'),
   // Venice embedding model (ADR-0139). text-embedding-bge-m3 is the same open-weights
   // BAAI BGE-M3 model Morpheus embeds with: on a live probe (2026-08-30) Venice and
   // Morpheus returned vectors with cosine 1.000000 for every probe text, so switching

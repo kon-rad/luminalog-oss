@@ -226,7 +226,8 @@ export function PrivacyContent() {
         feature (chat, insights, summaries, and daily prompts) is processed by one of two
         providers depending on which is active for that feature: either inside a hardware secure
         enclave (Morpheus), or, currently the default, through Venice AI's anonymized,
-        encrypted-in-transit pipeline. This transient, in-memory decryption happens only during a
+        encrypted-in-transit pipeline running DeepSeek V4.1 Flash Uncensored. If you pick a
+        different model in the app's AI settings, the features you use send their content to that model instead. This transient, in-memory decryption happens only during a
         live voice call; your stored entries, text features, transcription, and search continue to
         work without our servers reading your journal.
       </P>

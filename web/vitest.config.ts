@@ -18,5 +18,6 @@ export default defineConfig({
     // Node 22 provides a global `crypto.subtle`, matching the browser runtime.
     environment: 'node',
     globals: true,
+    setupFiles: ['src/testSetup/noNetwork.ts'],
   },
 })
