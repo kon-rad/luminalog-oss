@@ -1,0 +1,27 @@
+{
+  "name": "@argo/vault-migrate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Copies one account's journal content from Firestore into an Argo vault, verifies it and switches the account",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:emulator": "mkdir -p test/.emulator && cp ../../firestore.rules test/.emulator/firestore.rules && npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-vault-migrate --config test/firebase-emulator.json --only firestore 'vitest run --reporter=verbose'",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "firebase": "^13.4.0",
+    "typescript": "^5.7",
+    "vitest": "^4.1.9"
+  }
+}
