@@ -22,9 +22,13 @@
         "name": "next"
       }
     ],
+    "allowImportingTsExtensions": true,
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@argo/vault": [
+        "../packages/argo-vault/src/index.ts"
       ]
     }
   },

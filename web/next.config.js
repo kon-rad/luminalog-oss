@@ -1,5 +1,15 @@
+const path = require('node:path')
+
+// The vault codec is imported from source in ../packages/argo-vault (tsconfig
+// path `@argo/vault`). Turbopack only compiles files under its root, which
+// defaults to this directory, so the root is the repository root. File tracing
+// uses the same root so the two settings agree.
+const REPO_ROOT = path.join(__dirname, '..')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  turbopack: { root: REPO_ROOT },
+  outputFileTracingRoot: REPO_ROOT,
   // Defaults to .next. Override so a `next dev` and a `next start` preview can
   // run side by side without overwriting each other's build manifests, which
   // shows up as the dev server serving 404s for its own chunks:
