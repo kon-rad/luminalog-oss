@@ -72,6 +72,11 @@ export interface CommitInput {
   manifestSha256: string
   deviceId: string
   formatVersion: number
+  /**
+   * The migrator's run. While the account is fenced, a commit is accepted only
+   * when it names the run that holds the fence. Ignored when writes are not paused.
+   */
+  migrationRunId?: string
   delta: DeltaItem[]
 }
 
@@ -85,6 +90,8 @@ export interface CommitResult {
 export interface WriteGuard {
   storageGeneration: number
   formatVersion: number
+  /** See CommitInput.migrationRunId. */
+  migrationRunId?: string
 }
 
 export interface ChangesQuery {
@@ -142,9 +149,16 @@ export interface RollbackResult extends MigrationResult {
 export interface CatalogStore {
   /** Account row, or null when the user has none (still on Firestore). */
   getAccount(uid: string): Promise<AccountState | null>
-  /** Write gate for every mutating vault route: generation, pause, client format. */
+  /**
+   * Write gate for every mutating vault route: generation, pause, client format.
+   * A guard naming the fenced migration run passes the pause of that fence.
+   */
   assertWritable(uid: string, guard: WriteGuard): Promise<AccountState>
-  /** Transactional, idempotent commit of one revision and its catalog delta. */
+  /**
+   * Transactional, idempotent commit of one revision and its catalog delta.
+   * A commit made through a fence (input.migrationRunId) clears the run's counts,
+   * so the switch needs counts recorded after the last commit.
+   */
   commitRevision(uid: string, input: CommitInput): Promise<CommitResult>
   /** Items changed after a cursor, ordered by (revision, itemId). Never splits a revision. */
   listChanges(uid: string, query: ChangesQuery): Promise<ChangesPage>
@@ -293,6 +307,7 @@ export function compareItemIds(a: string, b: string): number {
 /** Validates a commit and returns its delta with defaults filled in. */
 export function normalizeCommit(input: CommitInput, revision = input.revision): CatalogItem[] {
   assertUuid(input.operationId, 'operationId')
+  guardRunId(input)
   for (const field of ['storageGeneration', 'expectedPredecessor', 'revision', 'formatVersion'] as const) {
     if (!isCount(input[field])) throw new CatalogValidationError(`${field} must be a non-negative integer`)
   }
@@ -342,8 +357,30 @@ export function normalizeCommit(input: CommitInput, revision = input.revision): 
   })
 }
 
-/** Generation, pause and client format, in the order a writer should react to them. */
-export function checkWritable(account: AccountState | null, guard: WriteGuard): AccountState {
+/** The run a guard names, lower-cased, or null. Throws on a value that is not a UUID. */
+export function guardRunId(guard: { migrationRunId?: string }): string | null {
+  if (guard.migrationRunId === undefined || guard.migrationRunId === null) return null
+  assertUuid(guard.migrationRunId, 'migrationRunId')
+  return guard.migrationRunId.toLowerCase()
+}
+
+/**
+ * True when the write goes through a migration fence: the account is fenced and
+ * `run` (the run the guard names, loaded for this uid) is the one in the fenced
+ * state. This is the migrator copying the last changes; any other writer on a
+ * paused account is refused.
+ */
+export function writesThroughFence(account: AccountState, run: MigrationRun | null): boolean {
+  return account.writesPaused && account.migrationState === 'fenced' && run?.state === 'fenced'
+}
+
+/**
+ * Generation, pause and client format, in the order a writer should react to them.
+ * `run` is the migration run named by guard.migrationRunId, or null.
+ */
+export function checkWritable(
+  account: AccountState | null, guard: WriteGuard, run: MigrationRun | null = null,
+): AccountState {
   if (!account) throw new AccountNotFoundError()
   if (!isCount(guard.storageGeneration) || !isCount(guard.formatVersion)) {
     throw new CatalogValidationError('storageGeneration and formatVersion must be non-negative integers')
@@ -351,7 +388,7 @@ export function checkWritable(account: AccountState | null, guard: WriteGuard): 
   if (guard.storageGeneration !== account.storageGeneration) {
     throw new StaleGenerationError(account.storageGeneration)
   }
-  if (account.writesPaused) throw new WritesPausedError()
+  if (account.writesPaused && !writesThroughFence(account, run)) throw new WritesPausedError()
   if (guard.formatVersion < account.minFormatVersion) {
     throw new ClientUpdateRequiredError(account.minFormatVersion)
   }
@@ -362,8 +399,10 @@ export function checkWritable(account: AccountState | null, guard: WriteGuard): 
  * The commit gate. The revision must extend the head by exactly one, so a stale
  * delta is refused and the cursor only ever moves forward.
  */
-export function checkCommit(account: AccountState | null, input: CommitInput): AccountState {
-  const ok = checkWritable(account, input)
+export function checkCommit(
+  account: AccountState | null, input: CommitInput, run: MigrationRun | null = null,
+): AccountState {
+  const ok = checkWritable(account, input, run)
   if (input.expectedPredecessor !== ok.headRevision || input.revision !== ok.headRevision + 1) {
     throw new PredecessorMismatchError(ok.headRevision)
   }
@@ -714,7 +753,12 @@ export class SqlCatalogStore implements CatalogStore {
   }
 
   assertWritable(uid: string, guard: WriteGuard): Promise<AccountState> {
-    return this.withUid(uid, async (db) => checkWritable(await this.account(db, uid, false), guard))
+    const runId = guardRunId(guard)
+    return this.withUid(uid, async (db) => {
+      const account = await this.account(db, uid, false)
+      const run = account && runId ? await this.run(db, uid, runId, false) : null
+      return checkWritable(account, guard, run)
+    })
   }
 
   async commitRevision(uid: string, input: CommitInput): Promise<CommitResult> {
@@ -733,7 +777,17 @@ export class SqlCatalogStore implements CatalogStore {
       )
       if (prior.rows[0]) return { ...(prior.rows[0].response as CommitResult), replayed: true }
 
-      checkCommit(account, input)
+      const runId = guardRunId(input)
+      const run = runId ? await this.run(db, uid, runId) : null
+      checkCommit(account, input, run)
+      if (runId && writesThroughFence(account, run)) {
+        // Counts recorded before this commit no longer describe the vault.
+        await db.query(
+          `UPDATE vault_migration_runs SET source_counts = NULL, vault_counts = NULL, updated_at = now()
+           WHERE uid = $1 AND run_id = $2`,
+          [uid, runId],
+        )
+      }
       const result: CommitResult = {
         committed: true, revision: input.revision, cursor: input.revision, replayed: false,
       }
@@ -840,9 +894,9 @@ export class SqlCatalogStore implements CatalogStore {
     return this.withUid(uid, (db) => this.run(db, uid, runId))
   }
 
-  private async run(db: PoolClient, uid: string, runId: string): Promise<MigrationRun | null> {
+  private async run(db: PoolClient, uid: string, runId: string, lock = true): Promise<MigrationRun | null> {
     const { rows } = await db.query(
-      `SELECT ${RUN_COLUMNS} FROM vault_migration_runs WHERE uid = $1 AND run_id = $2 FOR UPDATE`,
+      `SELECT ${RUN_COLUMNS} FROM vault_migration_runs WHERE uid = $1 AND run_id = $2${lock ? ' FOR UPDATE' : ''}`,
       [uid, runId],
     )
     return rows[0] ? toRun(rows[0]) : null

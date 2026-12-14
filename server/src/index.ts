@@ -27,6 +27,7 @@ import { analyticsRouter } from './routes/analytics'
 import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
+import { vaultRouter } from './routes/vault'
 import { createDeletionRouter } from './accountDeletion/routes'
 import { createUserDataDeleter } from './accountDeletion/deleteUserData'
 import { deleteFirebaseIdentity } from './accountDeletion/authAdapter'
@@ -91,6 +92,8 @@ app.use('/v1/profile', profileRouter) // authed: public username claim/check (ag
 // zero-knowledge; audio lives under the public/cardgame/ S3 prefix (ADR-0129).
 app.use('/v1/cardgame', cardGameRouter)
 app.use('/v1/inbox', inboxRouter) // agent info requests: POST /requests + GET /signer public, rest authed
+// Portable journal vault: catalog sync, object URLs, migration. Answers "firestore" or 503 until JOURNAL_DATABASE_URL is set.
+app.use('/v1/vault', vaultRouter)
 
 // Backstop error middleware: catches anything routes forward via next(err).
 // (Express 4 does not auto-forward async-handler rejections; that's handled

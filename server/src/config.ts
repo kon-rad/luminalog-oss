@@ -185,6 +185,9 @@ export const schema = z.object({
   // Postgres catalog for the portable journal vault. OPTIONAL on purpose: when it
   // is unset the pool accessor returns null and nothing connects.
   JOURNAL_DATABASE_URL: z.string().optional(),
+  // Comma separated uids allowed to migrate their account to the vault (every
+  // action of POST /v1/vault/migration, and vault object writes before the switch). OPTIONAL on purpose: unset or empty means nobody.
+  VAULT_MIGRATION_UIDS: z.string().optional(),
 })
 
 const parsed = schema.safeParse(process.env)

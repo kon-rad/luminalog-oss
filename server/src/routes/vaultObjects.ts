@@ -18,7 +18,9 @@ export interface VaultObjectUrlsDeps {
   /**
    * Optional gate run before anything is signed, for the storage generation
    * and write fencing checks that need the catalog. Throw
-   * `{ httpStatus, message }` to refuse the request.
+   * `{ httpStatus, message }` to refuse the request with `{ "error": message }`,
+   * or `{ httpStatus, body }` to choose the whole JSON body. httpStatus may be
+   * any 4xx or 5xx, for example 503 when the catalog cannot be reached.
    */
   authorize?: (uid: string, storageGeneration: number | undefined, req: Request) => void | Promise<void>
 }
@@ -53,8 +55,13 @@ export function createVaultObjectUrlsHandler(deps: VaultObjectUrlsDeps = {}): Re
         return
       }
       const status = (err as any)?.httpStatus
-      if (typeof status === 'number' && status >= 400 && status < 500) {
-        res.status(status).json({ error: (err as any).message ?? 'Request refused' })
+      if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 600) {
+        const body = (err as any).body
+        res.status(status).json(
+          typeof body === 'object' && body !== null
+            ? body
+            : { error: (err as any).message ?? 'Request refused' },
+        )
         return
       }
       console.error('[vault/object-urls]', err)
