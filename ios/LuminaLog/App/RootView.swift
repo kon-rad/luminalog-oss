@@ -178,6 +178,7 @@ struct RootView: View {
                 onSaveStarted: { toastMessage = "Saving journal entry" }
             )
             .tracksInterruptionSurface(services.activity)
+            .allowancePrompts(services.allowance, auth: services.auth)
         }
         .toast(message: $toastMessage)
         .fullScreenCover(item: $journalChatRequest, onDismiss: presentPendingAfterCover) { request in
@@ -190,6 +191,7 @@ struct RootView: View {
                     speech: services.speech
                 )
                 .tracksInterruptionSurface(services.activity)
+                .allowancePrompts(services.allowance, auth: services.auth)
             case .voice:
                 VoiceCallView(
                     voice: services.voice,
@@ -202,6 +204,7 @@ struct RootView: View {
                     onInsufficientCredits: { journalChatRequest = nil }
                 )
                 .tracksInterruptionSurface(services.activity)
+                .allowancePrompts(services.allowance, auth: services.auth)
             }
         }
         .sheet(item: $mirrorRoute, onDismiss: presentPendingChat) { route in
@@ -215,6 +218,18 @@ struct RootView: View {
             }
             .presentationCornerRadius(CornerRadius.xLarge)
             .presentationBackground(Color.appBackground)
+        }
+        // The paywall or the allowance screen for a refused call. A sheet cannot
+        // rise from under a cover, so each cover above carries its own copy and
+        // this one stands down while a cover or the Mirror sheet is up.
+        .allowancePrompts(
+            services.allowance, auth: services.auth,
+            isActive: createRequest == nil && journalChatRequest == nil && mirrorRoute == nil
+        )
+        .task {
+            // This view is rebuilt per account: drop the previous account's numbers.
+            services.allowance.reset()
+            await refreshAllowance()
         }
         .onAppear(perform: presentPendingMirror)
         .onChange(of: mirrorRouter.pendingMirrorId) { _, _ in presentPendingMirror() }
@@ -243,12 +258,20 @@ struct RootView: View {
                 // "Memory" catch-up. Throttled inside the reconciler (30 min).
                 Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
                 services.drafts.reload()
+                Task { await refreshAllowance() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .encouragementRefreshRequested)) { _ in
             Task { await encouragements?.runCycle(profile: latestProfile) }
             Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
         }
+    }
+
+    /// Reads the monthly AI allowance and the Pro Plus products. Silent: a
+    /// failure only hides the meter.
+    private func refreshAllowance() async {
+        await services.allowance.refresh()
+        await services.allowance.loadProducts()
     }
 
     /// True whenever the custom bottom navigation bar is shown over tab content.
