@@ -113,7 +113,10 @@ final class EncouragementCoordinator: ObservableObject {
         // History is encrypted at rest and decrypted only on device. If it is
         // unavailable, generation still proceeds with the week's entries.
         let previous = (try? await repository.recentDelivered(limit: 12, before: reference, after: nil)) ?? []
-        let echoes = try await ai.generateMirrorEchoes(previousMirrors: previous.map(\.text))
+        // Daily content is automatic work.
+        let echoes = try await AIRequestContext.$origin.withValue(.background) {
+            try await ai.generateMirrorEchoes(previousMirrors: previous.map(\.text))
+        }
         let messages = EncouragementSlot.all.compactMap { slot -> EncouragementMessage? in
             guard let text = echoes.text(for: slot.timeOfDay)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !text.isEmpty else { return nil }

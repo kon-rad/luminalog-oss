@@ -231,7 +231,11 @@ final class LocalVoiceCallService: VoiceCallService {
             let api = self.api
             warmup.setRemote { samples in
                 try await HostedWarmupSpeech.transcribe(samples, sampleRate: VoiceCapturePipeline.sampleRate) { audio in
-                    try await api.postRaw(path: HostedWarmupSpeech.path, body: audio, contentType: "audio/wav")
+                    // The phone's own recognizer takes over when this fails, so a
+                    // refusal here raises no screen.
+                    try await AIRequestContext.$presentsRefusal.withValue(false) {
+                        try await api.postRaw(path: HostedWarmupSpeech.path, body: audio, contentType: "audio/wav")
+                    }
                 }
             }
         }
@@ -570,6 +574,9 @@ final class LocalVoiceCallService: VoiceCallService {
     private func selectedModelFailure(_ error: Error) -> String? {
         if let error = error as? AIModelSettingsError { return error.localizedDescription }
         if case ProxyAPIError.selectedVoiceUnavailable = error { return error.localizedDescription }
+        // No subscription, or the month's credits are used: end the call with
+        // that sentence. The paywall or the allowance screen is raised separately.
+        if let refusal = (error as? ProxyAPIError)?.allowanceRefusal { return refusal.message }
         return nil
     }
 
@@ -655,7 +662,11 @@ final class LocalVoiceCallService: VoiceCallService {
         let started = Date()
         do {
             let samples = try await HostedWarmupVoice.synthesize(speakable, voice: choice) { request in
-                try await api.postForData(path: HostedWarmupVoice.path, body: request)
+                // The on-device voice takes over when this fails, so a refusal
+                // here raises no screen.
+                try await AIRequestContext.$presentsRefusal.withValue(false) {
+                    try await api.postForData(path: HostedWarmupVoice.path, body: request)
+                }
             }
             guard isCurrent(turnGeneration) else { return nil }
             hostedVoiceFailures = 0
