@@ -202,6 +202,16 @@ final class VaultMigrationModelTests: XCTestCase {
         let failed = model(down)
         await failed.start()
         XCTAssertEqual(failed.state, .failed(VaultMigrationModel.noConnection))
+
+        // A 409 or 400 that is not "already on the vault" is a refusal, never a success.
+        for (status, code) in [(409, "too_many_runs"), (400, "data_key_rejected")] {
+            let refusing = StubMigrationAPI()
+            refusing.answerStart(.failure(VaultCatalogError.http(status: status, code: code)))
+            let refused = model(refusing)
+            await refused.start()
+            XCTAssertEqual(refused.state, .failed(VaultMigrationModel.refused))
+        }
+        XCTAssertEqual(switchedCalls, 1)
     }
 
     // MARK: Progress

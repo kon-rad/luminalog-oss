@@ -27,6 +27,7 @@ final class VaultMigrationModel: ObservableObject {
     static let snoozeSeconds: TimeInterval = 24 * 3600
     private static let snoozeKey = "vaultMigration.snoozedUntil"
     static let noConnection = "Argo could not be reached. Nothing was moved. Check your connection and try again."
+    static let refused = "The move could not start. Nothing was moved. Try again later."
     static let locked = "Your journal is locked on this device. Unlock it and try again."
     static let stopped = "The move stopped before it finished. Your journal is unchanged. Try again."
 
@@ -86,11 +87,16 @@ final class VaultMigrationModel: ObservableObject {
         if !isRunning { state = .running(VaultMigrationRun(state: "running")) }
         do {
             await apply(try await api.startMigrationRun(dataKey: key), sent: true)
-        } catch VaultCatalogError.http(let status, _) where status == 409 {
+        } catch VaultCatalogError.http(409, "already_on_vault") {
             await finish()
+        } catch VaultCatalogError.http(503, _) {
+            state = .failed(Self.noConnection)
         } catch VaultCatalogError.http(let status, _) where status == 403 {
             state = .hidden
             presented = false
+        } catch VaultCatalogError.http {
+            // Any other refusal (wrong key, too many runs): nothing was moved.
+            state = .failed(Self.refused)
         } catch {
             state = .failed(Self.noConnection)
         }
