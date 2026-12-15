@@ -444,3 +444,21 @@ describe('server-side vault migration runner', () => {
     expect(runner.usage(UID)!.reads).toBe(w.db.reads)
   })
 })
+
+describe('object size bounds of the storage adapter', () => {
+  const answering = (ContentLength: number) => ({
+    send: async () => ({ ContentLength, ETag: '"e"', Body: { transformToByteArray: async () => new Uint8Array(1) } }),
+  }) as never
+  const storeFor = (length: number) =>
+    createS3VaultStore({ client: answering(length), bucket: 'test-bucket', uid: UID, authorizePut: async () => {} })
+  const checkpoint = `vault/checkpoints/000000000008-${'a'.repeat(32)}`
+
+  it('reads a checkpoint larger than a segment may be, because it holds the whole journal', async () => {
+    expect((await storeFor(12 * 1024 * 1024).get(checkpoint))?.etag).toBe('"e"')
+  })
+
+  it('refuses a checkpoint past its own bound, and any other oversized object', async () => {
+    await expect(storeFor(65 * 1024 * 1024).get(checkpoint)).rejects.toMatchObject({ name: 'StorageError', status: 413 })
+    await expect(storeFor(9 * 1024 * 1024).get('vault/current')).rejects.toMatchObject({ name: 'StorageError', status: 413 })
+  })
+})

@@ -28,6 +28,13 @@ import {
 
 /** Vault objects are small (a segment holds at most 1 MiB of plaintext). Anything larger is refused. */
 export const MAX_VAULT_OBJECT_BYTES = 8 * 1024 * 1024
+/**
+ * A vault checkpoint holds every record of the account, so it grows with the
+ * journal. The reader has to load it whole. This bound keeps one object from
+ * taking the memory of the API process: a larger account fails its
+ * verification before the fence and stays on Firestore.
+ */
+export const MAX_VAULT_CHECKPOINT_BYTES = 64 * 1024 * 1024
 
 export class StorageError extends Error {
   readonly op: string
@@ -87,7 +94,8 @@ export function createS3VaultStore(options: S3StoreOptions): S3VaultStore {
       }
       try {
         const res = await client.send(new GetObjectCommand({ Bucket: bucket, Key: planned.storageKey }))
-        if (typeof res.ContentLength === 'number' && res.ContentLength > MAX_VAULT_OBJECT_BYTES) {
+        const limit = planned.kind === 'checkpoint' ? MAX_VAULT_CHECKPOINT_BYTES : MAX_VAULT_OBJECT_BYTES
+        if (typeof res.ContentLength === 'number' && res.ContentLength > limit) {
           throw new StorageError('get of an oversized object', 413)
         }
         if (!res.Body || !res.ETag) throw new StorageError('get', 502)
