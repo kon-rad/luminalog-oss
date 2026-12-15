@@ -106,6 +106,7 @@ describe('app boot with JOURNAL_DATABASE_URL unset', () => {
   it('answers 503 vault_unavailable on every other vault route, after checking the token', async () => {
     expect((await call('POST', '/v1/vault/object-urls', undefined, { objects: [] })).status).toBe(401)
     expect((await call('GET', '/v1/vault/changes')).status).toBe(401)
+    expect((await call('POST', '/v1/vault/migration/run', undefined, {})).status).toBe(401)
     for (const [method, path, body] of [
       ['POST', '/v1/vault/object-urls', { objects: [{ key: 'vault/current', op: 'get' }] }],
       ['POST', '/v1/vault/revisions', {}],
@@ -113,6 +114,9 @@ describe('app boot with JOURNAL_DATABASE_URL unset', () => {
       ['GET', '/v1/vault/timeline', undefined],
       ['GET', '/v1/vault/items?ids=a', undefined],
       ['POST', '/v1/vault/migration', { action: 'fence', runId: '7b1d6c1e-0000-4000-8000-000000000000' }],
+      // Temporary server-side migration: delete these two with routes/vaultMigrationRun.ts.
+      ['POST', '/v1/vault/migration/run', { dataKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' }],
+      ['GET', '/v1/vault/migration/run', undefined],
     ] as const) {
       const res = await call(method, path, 'u1', body)
       expect([path, res.status, res.body]).toEqual([path, 503, { error: 'vault_unavailable' }])
