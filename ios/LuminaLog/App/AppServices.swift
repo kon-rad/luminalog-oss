@@ -116,6 +116,8 @@ final class AppServices: ObservableObject {
     let vaultSync: VaultSyncStatusModel
     /// Chooses Firestore or the vault per account. Nil in mock wiring, where every repository is a mock.
     let vaultRouter: VaultBackendRouter?
+    /// Offers the move to the vault to an account that is still on Firestore and allowed to make it.
+    let vaultMigration: VaultMigrationModel
 
     /// Changes staged on this device that have not reached the account's storage. 0 for a Firestore account.
     func pendingVaultChanges() async -> Int {
@@ -167,9 +169,11 @@ final class AppServices: ObservableObject {
         inboxService: InboxService,
         infoAnswerDrafter: InfoAnswerDrafting? = nil,
         userFacts: UserFactRepository? = nil,
-        vaultRouter: VaultBackendRouter? = nil
+        vaultRouter: VaultBackendRouter? = nil,
+        vaultMigration: VaultMigrationModel = VaultMigrationModel()
     ) {
         self.vaultRouter = vaultRouter
+        self.vaultMigration = vaultMigration
         self.vaultSync = vaultRouter?.runtime.status ?? VaultSyncStatusModel()
         self.auth = auth
         self.keys = keys
@@ -517,7 +521,18 @@ final class AppServices: ObservableObject {
             ),
             userFacts: RoutedUserFactRepository(
                 firestore: FirestoreUserFactRepository(auth: auth, keys: keys), router: vaultRouter),
-            vaultRouter: vaultRouter
+            vaultRouter: vaultRouter,
+            vaultMigration: VaultMigrationModel(environment: .init(
+                api: {
+                    guard let uid = auth.currentUserId else { return nil }
+                    return await vaultFactory.migrationClient(uid: uid)
+                },
+                dataKey: {
+                    guard keys.ownerID == auth.currentUserId else { return nil }
+                    return keys.currentDataKey?.withUnsafeBytes { Data($0) }
+                },
+                // A fresh answer from the account route, not the cached one.
+                switched: { _ = await vaultRouter.resolver.recheck() }))
         )
     }
 

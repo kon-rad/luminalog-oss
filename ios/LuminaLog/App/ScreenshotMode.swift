@@ -74,6 +74,10 @@ struct ScreenshotHost: View {
     }
 
     /// Menu > Storage with a synthetic sync state of a portable-vault account.
+    private func vaultMigration(_ state: VaultMigrationModel.State) -> some View {
+        VaultMigrationSheet(model: VaultMigrationModel(state: state)) {}
+    }
+
     private func storageSync(_ display: VaultSyncDisplay) -> some View {
         NavigationStack { StorageSettingsView(sync: VaultSyncStatusModel(display: display)) }
     }
@@ -201,6 +205,12 @@ struct ScreenshotHost: View {
             storageSync(VaultSyncDisplay.from(VaultSyncStatus(phase: .blocked, block: .clientUpdateRequired, pending: 1)))
         case "storage-sync-changed": storageSync(.storageChanged(count: 1))
         case "storage-sync-unavailable": storageSync(.unavailable)
+        case "vault-migration-offer": vaultMigration(.offer)
+        case "vault-migration-progress":
+            vaultMigration(.running(VaultMigrationRun(state: "running", stage: "copying_entries", done: 120, total: 340)))
+        case "vault-migration-done": vaultMigration(.done)
+        case "vault-migration-failed":
+            vaultMigration(.failed("3 entries could not be read, so the move was stopped."))
 
         // MARK: Journal entries
         case "entry-detail-main": entry("demo-entry-01", tab: .main)

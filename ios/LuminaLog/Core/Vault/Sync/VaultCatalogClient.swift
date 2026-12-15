@@ -82,6 +82,8 @@ struct VaultAccount: Equatable {
     var writesPaused = false
     var minFormatVersion = 1
     var root = ""
+    /// True when the API says this account may move its journal to a vault. Absent on an older API: false.
+    var migrationAllowed = false
 
     var isVault: Bool { backend == "vault" }
 }
@@ -369,7 +371,9 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
     static func parseAccount(_ value: VaultJSON) throws -> VaultAccount {
         guard let backend = value["backend"]?.stringValue else { throw VaultCatalogError.malformed("account") }
         if backend == "firestore" {
-            return VaultAccount(backend: backend, migrationState: value["migrationState"]?.stringValue ?? "none")
+            var account = VaultAccount(backend: backend, migrationState: value["migrationState"]?.stringValue ?? "none")
+            account.migrationAllowed = value["migrationAllowed"]?.boolValue ?? false
+            return account
         }
         guard backend == "vault", let generation = value["storageGeneration"]?.safeInt,
               let vaultId = value["vaultId"]?.stringValue, !vaultId.isEmpty,
@@ -405,6 +409,8 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if method == "POST" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if method == "POST" || device {
             request.setValue(String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
         }
         if device { request.setValue(deviceId, forHTTPHeaderField: VaultSyncConstants.deviceHeader) }
@@ -446,5 +452,55 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         }
         guard let parsed, parsed.objectValue != nil else { throw VaultCatalogError.malformed(path) }
         return parsed
+    }
+}
+
+// MARK: - Migration run
+
+/// The move of an account from Firestore to its vault. It runs on the server;
+/// the app starts it and reads its progress.
+struct VaultMigrationRun: Equatable {
+    /// `idle`, `running`, `interrupted`, `done` or `failed`.
+    var state: String
+    var stage = "starting"
+    /// Counts for the current stage.
+    var done = 0
+    var total = 0
+    var error: String?
+    var dryRun = false
+
+    init(state: String, stage: String = "starting", done: Int = 0, total: Int = 0, error: String? = nil, dryRun: Bool = false) {
+        self.state = state
+        self.stage = stage
+        self.done = done
+        self.total = total
+        self.error = error
+        self.dryRun = dryRun
+    }
+
+    init(json: VaultJSON) throws {
+        guard let state = json["state"]?.stringValue else { throw VaultCatalogError.malformed("migration run") }
+        self.init(
+            state: state, stage: json["stage"]?.stringValue ?? "starting", done: json["done"]?.safeInt ?? 0,
+            total: json["total"]?.safeInt ?? 0, error: json["error"]?.stringValue, dryRun: json["dryRun"]?.boolValue ?? false)
+    }
+}
+
+protocol VaultMigrationAPI: Sendable {
+    func getAccount() async throws -> VaultAccount
+    /// Start the run, or continue one the server interrupted. The key is sent
+    /// for the run only; the server does not store it.
+    func startMigrationRun(dataKey: Data) async throws -> VaultMigrationRun
+    func migrationRun() async throws -> VaultMigrationRun
+}
+
+extension URLSessionCatalogClient: VaultMigrationAPI {
+    func startMigrationRun(dataKey: Data) async throws -> VaultMigrationRun {
+        let body: VaultJSON = ["dataKey": .string(dataKey.base64EncodedString()), "dryRun": false]
+        return try VaultMigrationRun(json: try await request("POST", "migration/run", body: body, device: true))
+    }
+
+    func migrationRun() async throws -> VaultMigrationRun {
+        try VaultMigrationRun(json: try await request("GET", "migration/run", device: true))
     }
 }

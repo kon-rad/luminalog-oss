@@ -189,6 +189,7 @@ struct LuminaLogApp: App {
                                 ) {
                                     RootView()
                                         .id(uid)
+                                        .modifier(VaultMigrationHost(model: services.vaultMigration, uid: uid))
                                         // Resume only after this account's encryption key is available.
                                         .task(id: uid) {
                                             await services.entryProcessor.resumePendingJobs()

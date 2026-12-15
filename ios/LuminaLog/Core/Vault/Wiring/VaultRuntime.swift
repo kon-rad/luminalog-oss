@@ -210,6 +210,15 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
             token: token)
     }
 
+    /// The client that starts and follows the move of a Firestore account to its vault.
+    func migrationClient(uid: String) async -> VaultMigrationAPI? {
+        guard let directory = try? VaultPendingOperationStore.defaultDirectory(),
+              let deviceId = try? await VaultPendingOperationStore(uid: uid, directory: directory).deviceId() else { return nil }
+        return URLSessionCatalogClient(
+            baseURL: vaultURL, gate: VaultAccountGate(account: uid, currentAccount: currentAccount), deviceId: deviceId,
+            token: token)
+    }
+
     func stagedCount(uid: String) async -> Int {
         guard let directory = try? VaultPendingOperationStore.defaultDirectory(),
               let pending = try? VaultPendingOperationStore(uid: uid, directory: directory) else { return 0 }
