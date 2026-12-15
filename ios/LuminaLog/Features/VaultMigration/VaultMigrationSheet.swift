@@ -18,7 +18,6 @@ struct VaultMigrationSheet: View {
                     point("Your entries, conversations, reports and memories move into your own encrypted vault.")
                     point("Nothing is deleted. Your journal stays where it is until the copy has been checked.")
                     point("It takes a few minutes and runs on Argo's server. You can leave the app and come back.")
-                    point("Argo's server uses your journal key during the move and does not keep it.")
                 }
                 Spacer(minLength: 0)
                 KeyGatePrimaryButton(title: "Move my journal") { Task { await model.start() } }
