@@ -122,7 +122,7 @@ describe('availability', () => {
 
   it('falls back to the probe when the account answer has no migrationAllowed', async () => {
     const account = async () => ({ backend: 'firestore', migrationState: 'copying' })
-    expect(await checkAvailability(account, allowedProbe(), () => RUN)).toEqual({
+    expect(await checkAvailability(account, allowedProbe(), false, () => RUN)).toEqual({
       state: 'available', migrationState: 'copying', decidedBy: 'probe',
     })
     expect(await checkAvailability(account, refusedProbe())).toEqual({ state: 'hidden' })
@@ -131,12 +131,15 @@ describe('availability', () => {
     expect(await checkAvailability(async () => ({ backend: 'firestore', migrationState: 'none' }), unavailable)).toEqual({ state: 'hidden' })
   })
 
-  it('reports an allowed account that is already on its vault as switched, never as available', async () => {
-    expect(await checkAvailability(async () => ({ backend: 'vault', migrationAllowed: true }), refusedProbe())).toEqual({
-      state: 'switched', decidedBy: 'account',
-    })
-    expect(await checkAvailability(async () => ({ backend: 'vault' }), allowedProbe())).toEqual({ state: 'switched', decidedBy: 'probe' })
-    expect(await checkAvailability(async () => ({ backend: 'vault', migrationAllowed: false }), allowedProbe())).toEqual({ state: 'hidden' })
+  it('hides an account that is already on its vault, unless this browser holds its run and is still allowed', async () => {
+    // The account route answers migrationAllowed false for every account on its vault.
+    const vault = async () => ({ backend: 'vault', migrationState: 'switched', migrationAllowed: false })
+    const unused = allowedProbe()
+    expect(await checkAvailability(vault, unused)).toEqual({ state: 'hidden' })
+    expect(unused.migration).not.toHaveBeenCalled()
+    expect(await checkAvailability(vault, allowedProbe(), true)).toEqual({ state: 'switched', decidedBy: 'probe' })
+    expect(await checkAvailability(vault, refusedProbe(), true)).toEqual({ state: 'hidden' })
+    expect(await checkAvailability(async () => ({ backend: 'vault' }), allowedProbe(), true)).toEqual({ state: 'switched', decidedBy: 'probe' })
   })
 
   it('hides the screen when the account cannot be read or makes no sense', async () => {

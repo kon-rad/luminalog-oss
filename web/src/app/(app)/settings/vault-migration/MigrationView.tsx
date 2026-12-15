@@ -63,16 +63,22 @@ const ink = { color: 'var(--text)' }
 const ink2 = { color: 'var(--text2)' }
 const danger = { color: 'var(--danger)' }
 
-const card = 'flex flex-col gap-2 rounded-[8px] border px-3 py-2.5'
-const cardStyle = { background: 'var(--surface)', borderColor: 'var(--hairline2)' }
+// The 1 px line of the design system, set as a variable on the screen's root.
+// The app's own hairline is too faint to outline a button.
+const lineVar = '[--vm-line:#E2DACB] dark:[--vm-line:rgba(255,240,220,0.13)]'
+const line = 'border-[color:var(--vm-line)]'
+const card = `flex flex-col gap-2 rounded-[8px] border px-3 py-2.5 ${line}`
+const cardStyle = { background: 'var(--surface)' }
 const label = 'text-[11px] font-semibold uppercase tracking-[0.06em]'
 const body = 'text-[13px] leading-[18px]'
 // The darker accent of the design system: white text on it passes contrast.
 const primary =
   'flex h-11 w-full items-center justify-center rounded-[8px] bg-[#B85A1A] text-[15px] font-semibold text-white disabled:opacity-50 dark:bg-[#E5A063] dark:text-[#16130E]'
-const secondary = 'flex h-11 w-full items-center justify-center rounded-[8px] border text-[15px] font-semibold disabled:opacity-50'
+const secondary = `flex h-11 w-full items-center justify-center rounded-[8px] text-[15px] font-semibold disabled:opacity-50`
 const quiet = 'flex h-11 w-full items-center justify-center text-[13px] font-medium disabled:opacity-50'
-const outline = { color: 'var(--text)', borderColor: 'var(--hairline2)' }
+// Inline, because the global button reset removes a border set by a class.
+const buttonLine = '1px solid var(--vm-line)'
+const outline = { color: 'var(--text)', border: buttonLine }
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -86,7 +92,7 @@ export default function MigrationView(props: MigrationViewProps) {
   const running = busy === 'dry-run' || busy === 'migrate'
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex flex-col gap-2 ${lineVar}`}>
       <h1 className="serif pb-1 text-[26px] font-semibold leading-[30px]" style={ink}>
         Vault migration
       </h1>
@@ -225,7 +231,7 @@ export default function MigrationView(props: MigrationViewProps) {
               <button
                 type="button"
                 className={secondary}
-                style={{ ...danger, borderColor: 'var(--hairline2)' }}
+                style={{ ...danger, border: buttonLine }}
                 onClick={() => {
                   setConfirmingRollback(false)
                   props.onRollBack()
@@ -241,7 +247,7 @@ export default function MigrationView(props: MigrationViewProps) {
             <button
               type="button"
               className={secondary}
-              style={{ ...danger, borderColor: 'var(--hairline2)' }}
+              style={{ ...danger, border: buttonLine }}
               disabled={busy !== null}
               onClick={() => setConfirmingRollback(true)}
             >
@@ -272,7 +278,7 @@ function StageRow({ stage, index }: { stage: Stage; index: number }) {
       ? { background: 'var(--text)', color: 'var(--surface)', borderColor: 'var(--text)' }
       : current
         ? { background: 'transparent', color: 'var(--text)', borderColor: 'var(--text)' }
-        : { background: 'transparent', color: 'var(--text3)', borderColor: 'var(--hairline2)' }
+        : { background: 'transparent', color: 'var(--text3)', borderColor: 'var(--text3)' }
   return (
     <li className="flex items-start gap-2" data-state={stage.state}>
       <span

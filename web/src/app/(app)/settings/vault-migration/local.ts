@@ -90,19 +90,26 @@ export type Availability =
   | { state: 'hidden' }
   /** On Firestore and allowed to migrate. `migrationState` is the server's view of an unfinished run. */
   | { state: 'available'; migrationState: string; decidedBy: 'account' | 'probe' }
-  /** Allowed, and already on its vault. Nothing to migrate; a roll back may still be possible. */
-  | { state: 'switched'; decidedBy: 'account' | 'probe' }
+  /** Already on its vault, and this browser holds the run that moved it. A roll back may still be possible. */
+  | { state: 'switched'; decidedBy: 'probe' }
 
 /**
  * Decide from `GET /v1/vault/account` whether the screen is shown.
  *
- * The answer may carry `migrationAllowed` (an additive boolean). When it does,
- * it decides. When it does not, the allow-list is asked through `probeAllowed`,
- * which changes nothing on the server. Any failure hides the screen.
+ * For an account on Firestore the answer may carry `migrationAllowed` (an
+ * additive boolean, true only while the account is on Firestore and on the
+ * allow-list). When it does, it decides. When it does not, the allow-list is
+ * asked through `probeAllowed`, which changes nothing on the server.
+ *
+ * An account already on its vault has nothing to migrate and the screen stays
+ * hidden, with one exception: the browser that ran the migration still holds
+ * the run (`heldRun`), and until the first vault write it can roll back. For
+ * that case the allow-list is probed. Any failure hides the screen.
  */
 export async function checkAvailability(
   getAccount: () => Promise<unknown>,
   api: MigrationApi,
+  heldRun = false,
   newId: () => string = () => crypto.randomUUID(),
 ): Promise<Availability> {
   let account: unknown
@@ -113,16 +120,18 @@ export async function checkAvailability(
   }
   if (!account || typeof account !== 'object' || Array.isArray(account)) return { state: 'hidden' }
   const fields = account as Record<string, unknown>
-  if (fields.backend !== 'firestore' && fields.backend !== 'vault') return { state: 'hidden' }
+  if (fields.backend === 'vault') {
+    if (!heldRun || !(await probeAllowed(api, newId))) return { state: 'hidden' }
+    return { state: 'switched', decidedBy: 'probe' }
+  }
+  if (fields.backend !== 'firestore') return { state: 'hidden' }
   const flagged = typeof fields.migrationAllowed === 'boolean'
   const allowed = flagged ? fields.migrationAllowed === true : await probeAllowed(api, newId)
   if (!allowed) return { state: 'hidden' }
-  const decidedBy = flagged ? 'account' : 'probe'
-  if (fields.backend === 'vault') return { state: 'switched', decidedBy }
   return {
     state: 'available',
     migrationState: typeof fields.migrationState === 'string' ? fields.migrationState : 'none',
-    decidedBy,
+    decidedBy: flagged ? 'account' : 'probe',
   }
 }
 

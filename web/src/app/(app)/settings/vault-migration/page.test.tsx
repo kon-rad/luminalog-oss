@@ -93,11 +93,20 @@ it('offers to continue after a reload when this browser holds an unfinished run'
   expect(screen.getByText(/40 entries, 2 conversations, 30 messages, 4 reports, 5 memories copied\. Vault revision 3\./)).toBeTruthy()
 })
 
-it('shows an allowed account that is already on its vault as done, without a Migrate button', async () => {
-  api({ backend: 'vault', migrationState: 'switched', migrationAllowed: true }, () => refused)
+it('shows nothing for an account that is already on its vault', async () => {
+  api({ backend: 'vault', migrationState: 'switched', migrationAllowed: false }, () => [404, { error: 'migration_run_not_found' }])
+  render(<VaultMigrationPage />)
+  await waitFor(() => expect(screen.getByText('Page not found.')).toBeTruthy())
+  expect(calls.map((c) => c.path)).toEqual(['/api/vault/account'])
+})
+
+it('keeps roll back within reach in the browser that ran the migration', async () => {
+  window.localStorage.setItem('argo.vaultMigration.run.owner', '0f0e0d0c-1111-4222-8333-444455556666')
+  api({ backend: 'vault', migrationState: 'switched', migrationAllowed: false }, () => [404, { error: 'migration_run_not_found' }])
   render(<VaultMigrationPage />)
   await waitFor(() => expect(screen.getByText('This account is on its vault. There is nothing to migrate.')).toBeTruthy())
   expect(screen.queryByRole('button', { name: 'Migrate' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeTruthy()
 })
 
 it('asks for the recovery code when the journal is locked', async () => {

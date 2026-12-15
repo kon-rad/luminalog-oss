@@ -132,7 +132,8 @@ function client(uid: string, runId: string) {
       formatVersion: CLIENT_FORMAT_VERSION,
       migrationRunId: runId,
     }),
-    availability: () => checkAvailability(() => fetchAccount(getToken), createHttpMigrationApi({ getToken, deviceId: DEVICE })),
+    availability: (heldRun = false) =>
+      checkAvailability(() => fetchAccount(getToken), createHttpMigrationApi({ getToken, deviceId: DEVICE }), heldRun),
     account: () => fetchAccount(getToken) as Promise<Record<string, unknown>>,
   }
 }
@@ -293,7 +294,9 @@ describe('migration screen against the API routes', () => {
 
     const account = await client(OWNER, runId).account()
     expect(account).toMatchObject({ backend: 'vault', migrationState: 'switched', storageGeneration: 1, headRevision: report.vaultRevision })
-    expect(await client(OWNER, runId).availability()).toMatchObject({ state: 'switched' })
+    // After the switch the screen is hidden, except in the browser that holds the run.
+    expect(await client(OWNER, runId).availability()).toEqual({ state: 'hidden' })
+    expect(await client(OWNER, runId).availability(true)).toMatchObject({ state: 'switched' })
   })
 
   it('leaves a vault that a fresh signed URL store reads back complete', async () => {

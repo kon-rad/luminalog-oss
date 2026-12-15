@@ -90,7 +90,7 @@ export default function VaultMigrationPage() {
     const held = loadRunId(window.localStorage, user.uid) !== null
     setHasRun(held)
     void (async () => {
-      const availability = await checkAvailability(() => fetchAccount((force) => user.getIdToken(force)), api)
+      const availability = await checkAvailability(() => fetchAccount((force) => user.getIdToken(force)), api, held)
       if (!current) return
       if (availability.state === 'hidden') return setAccess('hidden')
       if (availability.state === 'switched') return setAccess('vault')
