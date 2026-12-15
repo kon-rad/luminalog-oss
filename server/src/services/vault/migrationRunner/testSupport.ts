@@ -274,7 +274,12 @@ export interface Seeded {
   entryText(id: string): string
 }
 
-export async function seedAccount(db: FakeFirestore, s3: FakeS3, uid: string, options: SeedOptions = {}): Promise<Seeded> {
+/** Where seed documents go: the in-memory Firestore, or a collector for the emulator. */
+export interface SeedTarget {
+  seed(path: string, id: string, data: Record<string, unknown>): void
+}
+
+export async function seedAccount(db: SeedTarget, s3: FakeS3, uid: string, options: SeedOptions = {}): Promise<Seeded> {
   const dek = await importDek(fromHex(TEST_DEK_HEX))
   const enc = (text: string, aad: string) => sealField(dek, text, aad)
   const entries = options.entries ?? 12
