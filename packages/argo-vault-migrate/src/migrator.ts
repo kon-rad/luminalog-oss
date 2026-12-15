@@ -10,9 +10,10 @@
 // Order of a run, and what each failure does:
 //
 //   start                         403: the account is not allowed, nothing happened
-//   count unmapped collections    graph candidates or info archive not empty: fail, account
-//                                 stays on Firestore. Persona conversations and memories
-//                                 never block: they are reported as left on Firebase.
+//   count unmapped collections    never a failure. Persona data, graph candidates and owner
+//                                 decisions and the info archive are not copied: they are
+//                                 reported as left on Firebase, with a count where a
+//                                 client can count them, and need no confirmation.
 //   copy in bounded pages         one vault revision per 200 records, catalog commit and
 //                                 checkpoint after each; any error: fail
 //   verify                        any finding: fail

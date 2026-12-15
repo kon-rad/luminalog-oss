@@ -1,6 +1,7 @@
 // The Firestore inventory the migrator works from: which collections map to
 // which vault record, and which collections hold personal data with no mapping
-// yet. The second list is what stops a switch when it is not empty.
+// yet. The second list is counted for the report. Nothing in it stops a switch
+// today: those collections stay on Firebase and keep working there.
 
 import { DOCUMENT_ID, type SourceCollection } from './source.ts'
 
@@ -65,7 +66,10 @@ export interface UnmappedCollection {
   label: string
   /** Null when the client cannot count it (no list permission, or IDs unknown). */
   collection: ((uid: string) => SourceCollection) | null
-  /** False for collections that do not stop a switch: counted for the report only. */
+  /**
+   * True only for a collection that must be empty before a switch. No
+   * collection is listed that way today; the check stays for a future one.
+   */
   blocksSwitch: boolean
   /**
    * True for data that stays in Firestore after the switch and is not copied
@@ -77,10 +81,23 @@ export interface UnmappedCollection {
 
 const facts = (name: string) => (uid: string): SourceCollection => ({ path: `userFacts/${uid}/${name}` })
 
+const LEFT = 'Left on Firebase, not migrated.'
+
+const leftGraph = (id: string, label: string, name: string): UnmappedCollection => ({
+  id,
+  blocker: 'B3',
+  label,
+  collection: facts(name),
+  blocksSwitch: false,
+  leftOnFirebase: true,
+  note: `${LEFT} The app keeps reading and writing it in Firestore after the switch.`,
+})
+
 /**
- * Personal data in Firestore that no vault record carries yet. Graph candidate
- * collections and the info archive block a switch while they hold documents.
- * Persona data is left on Firebase, and the graph source registry is replaced.
+ * Personal data in Firestore that no vault record carries yet. Persona data,
+ * the graph candidate and owner collections and the info archive are left on
+ * Firebase: they are not copied, never block a switch and need no confirmation.
+ * The graph source registry is replaced by the catalog.
  */
 export const UNMAPPED_COLLECTIONS: UnmappedCollection[] = [
   // Personas are not part of the vault yet and will be adapted later. Their
@@ -92,7 +109,7 @@ export const UNMAPPED_COLLECTIONS: UnmappedCollection[] = [
     collection: (uid) => ({ path: 'personaChats_dev', filters: [{ field: 'userId', op: '==', value: uid }] }),
     blocksSwitch: false,
     leftOnFirebase: true,
-    note: 'Left on Firebase, not migrated. The count is of conversations; their messages are not counted.',
+    note: `${LEFT} The count is of conversations; their messages are not counted.`,
   },
   {
     id: 'personaMemories',
@@ -101,21 +118,25 @@ export const UNMAPPED_COLLECTIONS: UnmappedCollection[] = [
     collection: null,
     blocksSwitch: false,
     leftOnFirebase: true,
-    note: 'Left on Firebase, not migrated. The rules do not let a client list persona IDs, so this cannot be counted from here.',
+    note: `${LEFT} The rules do not let a client list persona IDs, so this cannot be counted from here.`,
   },
-  { id: 'graphCandidates', blocker: 'B3', label: 'Graph candidates', collection: facts('graphCandidates'), blocksSwitch: true },
-  { id: 'graphCandidateTombstones', blocker: 'B3', label: 'Graph candidate tombstones', collection: facts('graphCandidateTombstones'), blocksSwitch: true },
-  { id: 'graphOwnerMentionDecisions', blocker: 'B3', label: 'Graph owner mention decisions', collection: facts('graphOwnerMentionDecisions'), blocksSwitch: true },
-  { id: 'graphOwnerRelationDecisions', blocker: 'B3', label: 'Graph owner relation decisions', collection: facts('graphOwnerRelationDecisions'), blocksSwitch: true },
-  { id: 'graphOwnerIdentities', blocker: 'B3', label: 'Graph owner identities', collection: facts('graphOwnerIdentities'), blocksSwitch: true },
-  { id: 'graphOwnerRelationships', blocker: 'B3', label: 'Graph owner relationships', collection: facts('graphOwnerRelationships'), blocksSwitch: true },
-  { id: 'graphOwnerNotes', blocker: 'B3', label: 'Graph owner notes', collection: facts('graphOwnerNotes'), blocksSwitch: true },
+  // Graph suggestions, owner decisions and the info archive are treated the
+  // same way as personas (owner decision): left where they are.
+  leftGraph('graphCandidates', 'Graph candidates', 'graphCandidates'),
+  leftGraph('graphCandidateTombstones', 'Graph candidate tombstones', 'graphCandidateTombstones'),
+  leftGraph('graphOwnerMentionDecisions', 'Graph owner mention decisions', 'graphOwnerMentionDecisions'),
+  leftGraph('graphOwnerRelationDecisions', 'Graph owner relation decisions', 'graphOwnerRelationDecisions'),
+  leftGraph('graphOwnerIdentities', 'Graph owner identities', 'graphOwnerIdentities'),
+  leftGraph('graphOwnerRelationships', 'Graph owner relationships', 'graphOwnerRelationships'),
+  leftGraph('graphOwnerNotes', 'Graph owner notes', 'graphOwnerNotes'),
   {
     id: 'infoArchive',
     blocker: 'B4',
     label: 'Info archive (users/{uid}/infoArchive)',
     collection: (uid) => ({ path: `users/${uid}/infoArchive` }),
-    blocksSwitch: true,
+    blocksSwitch: false,
+    leftOnFirebase: true,
+    note: `${LEFT} The app keeps reading and writing it in Firestore after the switch.`,
   },
   {
     id: 'graphSourceRegistry',
