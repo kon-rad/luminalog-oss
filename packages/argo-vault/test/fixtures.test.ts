@@ -164,6 +164,13 @@ describe('reading the fixture vault from a directory with only the recovery code
     }
   })
 
+  it('the memory carries the status and origin values the clients write', () => {
+    // UserFactStatus.active and UserFactOrigin.extracted in the iOS app; the
+    // web app and the migrator read and copy the same strings.
+    const memory = liveRecords(snapshot.state).filter(isGeneric).find((r) => r.t === 'memory')!
+    expect(memory.meta).toMatchObject({ status: 'active', origin: 'extracted', userAuthored: false })
+  })
+
   it('keeps the deletion deleted, ignores the write over it, and honours the explicit undelete', () => {
     expect(tombstones(snapshot.state).map((t) => ({ id: t.id, itemType: t.itemType, rev: t.rev }))).toEqual(expected.tombstones)
     expect(snapshot.state.ignored).toEqual(expected.ignoredRecords)
