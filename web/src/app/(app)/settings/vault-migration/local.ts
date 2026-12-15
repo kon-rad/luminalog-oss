@@ -84,3 +84,93 @@ export async function probeAllowed(api: MigrationApi, newId: () => string = () =
     return false
   }
 }
+
+/** What the screen shows for this account. `hidden` renders nothing that names the feature. */
+export type Availability =
+  | { state: 'hidden' }
+  /** On Firestore and allowed to migrate. `migrationState` is the server's view of an unfinished run. */
+  | { state: 'available'; migrationState: string; decidedBy: 'account' | 'probe' }
+  /** Allowed, and already on its vault. Nothing to migrate; a roll back may still be possible. */
+  | { state: 'switched'; decidedBy: 'account' | 'probe' }
+
+/**
+ * Decide from `GET /v1/vault/account` whether the screen is shown.
+ *
+ * The answer may carry `migrationAllowed` (an additive boolean). When it does,
+ * it decides. When it does not, the allow-list is asked through `probeAllowed`,
+ * which changes nothing on the server. Any failure hides the screen.
+ */
+export async function checkAvailability(
+  getAccount: () => Promise<unknown>,
+  api: MigrationApi,
+  newId: () => string = () => crypto.randomUUID(),
+): Promise<Availability> {
+  let account: unknown
+  try {
+    account = await getAccount()
+  } catch {
+    return { state: 'hidden' }
+  }
+  if (!account || typeof account !== 'object' || Array.isArray(account)) return { state: 'hidden' }
+  const fields = account as Record<string, unknown>
+  if (fields.backend !== 'firestore' && fields.backend !== 'vault') return { state: 'hidden' }
+  const flagged = typeof fields.migrationAllowed === 'boolean'
+  const allowed = flagged ? fields.migrationAllowed === true : await probeAllowed(api, newId)
+  if (!allowed) return { state: 'hidden' }
+  const decidedBy = flagged ? 'account' : 'probe'
+  if (fields.backend === 'vault') return { state: 'switched', decidedBy }
+  return {
+    state: 'available',
+    migrationState: typeof fields.migrationState === 'string' ? fields.migrationState : 'none',
+    decidedBy,
+  }
+}
+
+/** `GET /api/vault/account` as the signed-in user, unparsed so additive fields are kept. */
+export async function fetchAccount(
+  getToken: (forceRefresh: boolean) => Promise<string>,
+  doFetch: typeof fetch = (input, init) => fetch(input, init),
+  path = '/api/vault/account',
+): Promise<unknown> {
+  const send = async (forceRefresh: boolean): Promise<Response> =>
+    doFetch(path, { headers: { authorization: `Bearer ${await getToken(forceRefresh)}` }, cache: 'no-store' })
+  let res = await send(false)
+  if (res.status === 401) res = await send(true)
+  if (!res.ok) throw new Error(`account: ${res.status}`)
+  return res.json()
+}
+
+/**
+ * A failure in plain words. `detail` is the technical text it was read from,
+ * shown small under the sentence so nothing is hidden.
+ */
+export interface PlainFailure {
+  reason: string
+  detail: string | null
+}
+
+const FAILURES: [RegExp, string][] = [
+  [/migration_not_allowed/, 'Migration is not available for this account.'],
+  [/vault_unavailable/, 'The server has no journal database configured, or cannot reach it. Nothing was changed.'],
+  [/fence_unavailable/, 'The server could not stop older app versions from saving, so nothing was switched. Try again later.'],
+  [/reconcile_required/, 'This account has already saved to its vault. Going back now would lose those changes, so it needs a manual reconcile.'],
+  [/client_update_required/, 'This version of the web app is too old to write to the vault. Reload the page and try again.'],
+  [/writes_paused/, 'Saving is paused for this account on the server. Another migration step may be in progress. Try again in a minute.'],
+  [/migration_counts/, 'The server compared the Firestore and vault counts and they do not match, so it refused the switch.'],
+  [/predecessor_mismatch|stale_generation/, 'The vault and the server disagree about the latest revision. Press Migrate again: the run continues and brings them level.'],
+  [/invalid_state|MigrationStateError|migration_state/, 'The server refused this step because the run is in a different state. Press Migrate again to continue the run.'],
+  [/did not expose an ETag/, 'Storage answered, but hid the ETag header. The storage bucket must expose ETag to this site (CORS).'],
+  [/failed with status 403/, 'Storage refused a request (status 403). The storage bucket must accept signed requests from this site and answer 404 for an object that does not exist.'],
+  [/failed with status 5\d\d/, 'Storage had an error. Nothing was lost. Press Migrate again to continue.'],
+  [/Failed to fetch|Load failed|NetworkError|network/i, 'A request did not get through. Check the connection and press Migrate again. If it fails every time, the storage bucket may not allow requests from this site (CORS).'],
+  [/permission-denied|insufficient permissions/i, 'Firestore refused a read. Sign out, sign in again and retry.'],
+  [/signed-in account changed/, 'The signed-in account changed while the run was working. Sign in to the account you are migrating and continue.'],
+  [/different ID than the one the API assigned/, 'Storage already holds a vault that does not belong to this run. This needs a manual check before migrating.'],
+  [/The vault is at revision \d+ and the catalog at \d+/, 'The vault in storage and the server catalog are at different revisions. This needs a manual check before continuing.'],
+]
+
+export function plainFailure(error: unknown): PlainFailure {
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  for (const [pattern, reason] of FAILURES) if (pattern.test(detail)) return { reason, detail }
+  return { reason: 'The run stopped on an error that has no plain description yet.', detail }
+}
