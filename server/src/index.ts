@@ -27,6 +27,7 @@ import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
 import { vaultRouter } from './routes/vault'
+import { vaultMigrationRunRouter } from './routes/vaultMigrationRun' // TEMPORARY: delete with the server-side vault migration
 import { createDeletionRouter } from './accountDeletion/routes'
 import { createUserDataDeleter } from './accountDeletion/deleteUserData'
 import { createJournalCatalogDeleter } from './accountDeletion/journalCatalogData'
@@ -50,6 +51,11 @@ const app = express()
 app.set('trust proxy', 1) // nginx is the single proxy hop; needed so req.ip is the client, not 127.0.0.1 (info-request IP rate limit)
 
 app.use('/v1/ai', aiCors)
+
+// TEMPORARY (server-side vault migration). Mounted before the JSON parser on purpose:
+// its POST body carries the account data key, so the route parses that body itself and
+// no shared parser or error handler ever holds it.
+app.use('/v1/vault/migration/run', vaultMigrationRunRouter)
 
 app.use(express.json({ limit: '10mb' }))
 

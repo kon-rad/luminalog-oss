@@ -437,7 +437,7 @@ export async function buildFixtures(): Promise<Fixtures> {
       id: 'fact-0001',
       aadPrefix: 'userFacts.',
       fields: { category: 'habit', subject: 'writing', statement: 'Writes in the morning.' },
-      meta: { status: 'accepted', origin: 'extraction', userAuthored: false },
+      meta: { status: 'active', origin: 'extracted', userAuthored: false },
     },
     { t: 'state', id: 'state:extraction', aadPrefix: '', fields: {}, meta: { processed: 3, failures: 0, skipped: 0, promptVersion: 2 } },
     {

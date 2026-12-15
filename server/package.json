@@ -9,6 +9,7 @@
     "test": "vitest run",
     "migrate:journal": "tsx src/db/migrate.ts",
     "test:graph-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-graph-candidates --config tests/firebase-emulator.json --only firestore 'node --test tests/graph-candidate-rules-emulator.cjs'",
+    "test:vault-migration-emulator": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-vault-runner --config tests/firebase-emulator.json --only firestore 'vitest run src/services/vault/migrationRunner/runner.emulator.test.ts'",
     "test:vault-fence-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-vault-fence --config tests/firebase-emulator.json --only firestore 'node --test tests/vault-fence-rules-emulator.cjs'"
   },
   "dependencies": {

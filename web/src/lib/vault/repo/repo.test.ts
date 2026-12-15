@@ -449,6 +449,54 @@ describe('profile, reports, memories and media', () => {
     ])
   })
 
+  it('finds a daily report by its date when the record ID carries the generation time', async () => {
+    const world = await createWorld()
+    const a = world.device('a')
+    await a.session.start()
+    const report = async (id: string, kind: string, text: string) => ({
+      kind: 'upsert' as const,
+      id,
+      itemType: 'report',
+      baseRev: null,
+      result: {
+        t: 'report', id, kind, createdAtMs: 1, updatedAtMs: 1, meta: {},
+        fields: { insights: await seal(world.dek, text, 'dailyReports.insights') },
+      } as never,
+      patch: null,
+      onDivergence: 'overwrite' as const,
+      contentFields: [],
+      baseFields: {},
+    })
+    // The IDs the iOS app and the migrator write: report:daily:<date>_<millis>.
+    await a.session.engine.enqueue([
+      await report('report:daily:2026-12-02_1764662400000', 'daily', 'morning'),
+      await report('report:daily:2026-12-02_1764698400000', 'daily', 'evening'),
+      await report('report:daily:2026-12-02_999', 'daily', 'short suffix'),
+      await report('report:daily:2026-12-03_1764748800000', 'daily', 'next day'),
+      await report('report:daily:2026-12-04', 'daily', 'date only'),
+      await report('report:daily:2026-12-04_1764835200000', 'daily', 'date and time'),
+      // Same date in the ID, other kinds: never returned as a daily report.
+      await report('report:encouragement:2026-12-02_1', 'encouragement', 'encouragement'),
+      await report('report:mirror-inputs:2026-12-02', 'mirror-inputs', 'inputs'),
+    ])
+    // Still pending on this device: found through the overlay.
+    expect((await vaultReports.getDailyReport(a.session, '2026-12-02'))?.fields.insights).toBe('evening')
+    await a.session.engine.drain()
+    expect(a.session.engine.status).toMatchObject({ phase: 'idle', pending: 0 })
+
+    const b = world.device('b')
+    await b.session.start()
+    const found = await vaultReports.getDailyReport(b.session, '2026-12-02')
+    expect(found).toMatchObject({ id: 'report:daily:2026-12-02_1764698400000', kind: 'daily' })
+    expect(found?.fields.insights).toBe('evening')
+    expect((await vaultReports.getDailyReport(b.session, '2026-12-03'))?.fields.insights).toBe('next day')
+    // A timed report is newer than one named by the date alone.
+    expect((await vaultReports.getDailyReport(b.session, '2026-12-04'))?.fields.insights).toBe('date and time')
+    expect(await vaultReports.getDailyReport(b.session, '2026-12-05')).toBeNull()
+    // A date prefix is not a match: 2026-12-0 must not find 2026-12-02.
+    expect(await vaultReports.getDailyReport(b.session, '2026-12-0')).toBeNull()
+  })
+
   it('fetches an original on demand and thumbnails in one batch', async () => {
     const world = await createWorld()
     const a = world.device('a')
