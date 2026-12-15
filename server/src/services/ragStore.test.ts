@@ -16,7 +16,9 @@ vi.mock('../db/chroma', () => ({
 }))
 vi.mock('./aiClient', () => ({ embed: vi.fn(async (t: string[]) => t.map(() => [0.1, 0.2, 0.3])) }))
 
-import { indexEntryChunks, deleteEntryChunks, searchChunks, getEntryDay, CHUNKER_VERSION } from './ragStore'
+import {
+  indexEntryChunks, deleteEntryChunks, searchChunks, searchWhere, getEntryDay, CHUNKER_VERSION,
+} from './ragStore'
 import { embed } from './aiClient'
 
 beforeEach(() => { vi.clearAllMocks() })
@@ -38,7 +40,7 @@ describe('indexEntryChunks', () => {
     expect(addArg.embeddings.length).toBe(2)
     expect(addArg.metadatas[1]).toEqual({
       userId: 'u1', entryId: 'e1', chunkIndex: 1, chunkerVersion: CHUNKER_VERSION,
-      type: 'text', dayIndex: 5, wordCount: 12,
+      kind: 'journal', type: 'text', dayIndex: 5, wordCount: 12,
     })
     // NO document/text field anywhere in the payload
     expect(JSON.stringify(addArg)).not.toContain('alpha')
@@ -57,6 +59,15 @@ describe('indexEntryChunks', () => {
     expect(n).toBe(1)
     expect(resetJournalsCollection).toHaveBeenCalledTimes(1)
     expect(col.add).toHaveBeenCalledTimes(1) // add still ran after the retry
+  })
+
+  it('marks conversation transcripts (chat: ids) so journal search can exclude them', async () => {
+    await indexEntryChunks({
+      userId: 'u1', entryId: 'chat:t1', type: 'text', dayIndex: 5, wordCount: 3, chunks: ['a'],
+    })
+    const addArg = (col.add as any).mock.calls[0][0]
+    expect(addArg.metadatas[0].kind).toBe('conversation')
+    expect(addArg.metadatas[0]).not.toHaveProperty('revision')
   })
 
   it('deletes and adds nothing for an empty chunk list', async () => {
@@ -108,5 +119,110 @@ describe('searchChunks', () => {
       { entryId: 'e1', chunkIndex: 0, score: 0.9 },
       { entryId: 'e2', chunkIndex: 3, score: 0.6 },
     ])
+  })
+})
+
+// A stand-in for Chroma that applies the where clause BEFORE truncating to nResults,
+// the way the real store does, so these tests fail if a filter moves out of the clause.
+// Rows are listed best match first. `$ne` matches rows that lack the key, as Chroma does.
+type Row = Record<string, string | number>
+function matches(row: Row, where: any): boolean {
+  if (where.$and) return where.$and.every((w: any) => matches(row, w))
+  const [key, cond] = Object.entries(where)[0] as [string, any]
+  if ('$eq' in cond) return row[key] === cond.$eq
+  if ('$ne' in cond) return row[key] !== cond.$ne
+  throw new Error('unsupported where clause in test store')
+}
+function storeWith(rows: Row[]) {
+  ;(col.query as any).mockImplementation(async (arg: any) => {
+    const kept = rows.filter(row => matches(row, arg.where)).slice(0, arg.nResults)
+    return { metadatas: [kept], distances: [kept.map(row => rows.indexOf(row) / 100)] }
+  })
+}
+const ids = (hits: { entryId: string }[]) => hits.map(h => h.entryId)
+
+describe('searchChunks filters', () => {
+  const rows: Row[] = [
+    { userId: 'u2', entryId: 'other-user-entry', chunkIndex: 0, kind: 'journal' },
+    { userId: 'u1', entryId: 'chat:t1', chunkIndex: 0, kind: 'conversation' },
+    { userId: 'u1', entryId: 'chat:t1', chunkIndex: 1, kind: 'conversation' },
+    { userId: 'u1', entryId: 'chat:t2', chunkIndex: 0, kind: 'conversation' },
+    { userId: 'u1', entryId: 'j-new', chunkIndex: 0, kind: 'journal', revision: 'r7' },
+    { userId: 'u1', entryId: 'j-legacy', chunkIndex: 2 },
+    { userId: 'u1', entryId: 'chat:legacy', chunkIndex: 0 },
+    { userId: 'u1', entryId: 'j-numbered', chunkIndex: 0, kind: 'journal', revision: 4 },
+    { userId: 'u1', entryId: 'j-blank-revision', chunkIndex: 0, kind: 'journal', revision: '' },
+  ]
+  beforeEach(() => { storeWith(rows) })
+
+  it('never returns another account’s chunks, in any scope', async () => {
+    for (const options of [{}, { scope: 'journal' as const }, { scope: 'conversation' as const }]) {
+      expect(ids(await searchChunks('u1', 'q', 50, options))).not.toContain('other-user-entry')
+      expect(ids(await searchChunks('u2', 'q', 50, options))).toEqual(['other-user-entry'])
+      expect(await searchChunks('u3', 'q', 50, options)).toEqual([])
+    }
+  })
+
+  it('puts the owner in every where clause, from the argument only', () => {
+    expect(searchWhere('u1')).toEqual({ userId: { $eq: 'u1' } })
+    expect(searchWhere('u1', { scope: 'conversation' })).toEqual({ userId: { $eq: 'u1' } })
+    expect(searchWhere('u1', { scope: 'journal' })).toEqual({
+      $and: [{ userId: { $eq: 'u1' } }, { kind: { $ne: 'conversation' } }],
+    })
+    expect(searchWhere('u1', { scope: 'conversation', excludeThreadId: 't1' })).toEqual({
+      $and: [{ userId: { $eq: 'u1' } }, { entryId: { $ne: 'chat:t1' } }],
+    })
+    // excludeThreadId means nothing outside conversation scope.
+    expect(searchWhere('u1', { excludeThreadId: 't1' })).toEqual({ userId: { $eq: 'u1' } })
+  })
+
+  it('no scope keeps the released behaviour: journal entries and conversations together', async () => {
+    expect(ids(await searchChunks('u1', 'q', 4))).toEqual(['chat:t1', 'chat:t1', 'chat:t2', 'j-new'])
+    expect((col.query as any).mock.calls[0][0].nResults).toBe(4)
+  })
+
+  it('journal scope filters conversations out before ranking, so they take no slots', async () => {
+    // Three conversation chunks outrank every journal chunk. A post-filter on the
+    // top 2 would return nothing.
+    expect(ids(await searchChunks('u1', 'q', 2, { scope: 'journal' }))).toEqual(['j-new', 'j-legacy'])
+  })
+
+  it('journal scope keeps journal rows indexed before `kind` existed and drops old chat rows', async () => {
+    expect(ids(await searchChunks('u1', 'q', 50, { scope: 'journal' })))
+      .toEqual(['j-new', 'j-legacy', 'j-numbered', 'j-blank-revision'])
+  })
+
+  it('journal scope never returns more than topK', async () => {
+    expect((await searchChunks('u1', 'q', 1, { scope: 'journal' })).length).toBe(1)
+    expect((col.query as any).mock.calls[0][0].nResults).toBe(2)
+  })
+
+  it('conversation scope searches journal entries and prior conversations', async () => {
+    expect(ids(await searchChunks('u1', 'q', 5, { scope: 'conversation' })))
+      .toEqual(['chat:t1', 'chat:t1', 'chat:t2', 'j-new', 'j-legacy'])
+  })
+
+  it('excludeThreadId drops the current thread before ranking, including old rows', async () => {
+    expect(ids(await searchChunks('u1', 'q', 3, { scope: 'conversation', excludeThreadId: 't1' })))
+      .toEqual(['chat:t2', 'j-new', 'j-legacy'])
+    expect(ids(await searchChunks('u1', 'q', 50, { scope: 'conversation', excludeThreadId: 'legacy' })))
+      .not.toContain('chat:legacy')
+  })
+
+  it('returns a revision only where the stored metadata has one', async () => {
+    const hits = await searchChunks('u1', 'q', 50, { scope: 'journal' })
+    expect(hits.find(h => h.entryId === 'j-new')).toEqual({
+      entryId: 'j-new', chunkIndex: 0, score: 1 - 0.04, revision: 'r7',
+    })
+    expect(hits.find(h => h.entryId === 'j-numbered')?.revision).toBe(4)
+    expect(hits.find(h => h.entryId === 'j-legacy')).toEqual({ entryId: 'j-legacy', chunkIndex: 2, score: 1 - 0.05 })
+    expect(hits.find(h => h.entryId === 'j-blank-revision')).not.toHaveProperty('revision')
+  })
+
+  it('rejects when the embedding provider or the store fails, instead of returning no hits', async () => {
+    ;(embed as any).mockRejectedValueOnce(new Error('provider down'))
+    await expect(searchChunks('u1', 'q', 5)).rejects.toThrow('provider down')
+    ;(col.query as any).mockRejectedValueOnce(new Error('store down'))
+    await expect(searchChunks('u1', 'q', 5, { scope: 'journal' })).rejects.toThrow('store down')
   })
 })

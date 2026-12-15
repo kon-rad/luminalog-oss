@@ -152,13 +152,15 @@ protocol AIService: AnyObject {
     /// the Firestore record — the client owns that.
     func deleteEntry(journalId: String) async throws
 
-    /// Full-corpus keyword search across all user journals (server-side).
-    /// Returns up to 100 results newest-first, each with a decrypted snippet.
-    func searchKeyword(query: String) async throws -> [SearchResult]
+    /// Search the journal. Ranks passages on the server, then resolves only the
+    /// referenced entries on this device. Returns an empty outcome when nothing
+    /// matches and throws `JournalSearchError` when search cannot run. Never
+    /// reads the whole library and never substitutes other entries.
+    func searchJournal(query: String) async throws -> JournalSearchOutcome
 
-    /// Semantic vector search across journal chunks and summaries (server-side).
-    /// Returns the top 20 results ranked by cosine similarity.
-    func searchSemantic(query: String) async throws -> [SearchResult]
+    /// The account whose data this service reads, when known. Search uses it to
+    /// discard results that arrive after the account changed.
+    var signedInAccountID: String? { get }
 
     /// Generates (or returns the cached) daily insights report for `date` ("yyyy-MM-dd", default today).
     func generateDailyReport(date: String?, force: Bool) async throws -> DailyInsightsReport
@@ -204,6 +206,13 @@ extension AIService {
     }
 
     func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext? { nil }
+
+    /// Default: search is served only by the production proxy.
+    func searchJournal(query: String) async throws -> JournalSearchOutcome {
+        throw JournalSearchError.unavailable
+    }
+
+    var signedInAccountID: String? { nil }
 
     /// Default: no on-device index to warm (non-ZK paths and mocks). Only the
     /// zero-knowledge `ProxyAIService` overrides this.

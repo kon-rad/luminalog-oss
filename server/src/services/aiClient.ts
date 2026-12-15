@@ -28,7 +28,7 @@ const DEFAULT_VENICE_EMBEDDING_MODEL = 'text-embedding-bge-m3'
 // see the VOICE_AI_PROVIDER note in config.ts.
 // The Morpheus one is deliberately `deepseek-v4-flash` (a routable slug that
 // returns real `content`), NOT `deepseek-v4-pro` (a reasoning model whose output
-// lands in `reasoning_content`, so it would stream an empty reply to Vapi).
+// lands in `reasoning_content`, so it would stream an empty reply to the call).
 const DEFAULT_VOICE_TOGETHER_MODEL = 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
 const DEFAULT_VOICE_MORPHEUS_MODEL = 'deepseek-v4-flash'
 const DEFAULT_VOICE_VENICE_MODEL = DEFAULT_VENICE_CHAT_MODEL
@@ -152,7 +152,7 @@ export function chatModelChain(): string[] {
 /**
  * The provider + model for a LIVE VOICE turn. Selected by `VOICE_AI_PROVIDER`,
  * which is INDEPENDENT of the global `AI_PROVIDER`: voice has a hard latency
- * deadline (Vapi drops the call as `custom-llm-llm-failed` on a slow turn), so it
+ * deadline (a slow turn is dead air on the call), so it
  * may need a different provider than the reflective/quality path. `VOICE_CHAT_MODEL`
  * overrides the chosen provider's voice default. ADR-0109.
  */

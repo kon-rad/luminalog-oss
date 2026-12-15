@@ -1,0 +1,346 @@
+import XCTest
+@testable import LuminaLog
+
+/// Records every request and answers from a script: the API routes and storage in one fake.
+private final class RecordingTransport: VaultHTTPTransport, @unchecked Sendable {
+    struct Answer {
+        var status = 200
+        var body = Data()
+        var headers: [String: String] = [:]
+    }
+
+    private let lock = NSLock()
+    private var recorded: [URLRequest] = []
+    private let respond: @Sendable (URLRequest, Int) throws -> Answer
+
+    init(_ respond: @escaping @Sendable (URLRequest, Int) throws -> Answer) {
+        self.respond = respond
+    }
+
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.lock()
+        recorded.append(request)
+        let index = recorded.count - 1
+        lock.unlock()
+        let answer = try respond(request, index)
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+        return (answer.body, response)
+    }
+}
+
+final class VaultSyncTransportTests: XCTestCase {
+
+    private let api = URL(string: "https://api.example.test/v1/vault")!
+    private let objectURLs = URL(string: "https://api.example.test/v1/vault/object-urls")!
+
+    private func json(_ value: VaultJSON) -> Data { Data(value.encodedString().utf8) }
+
+    private func body(_ request: URLRequest) throws -> VaultJSON {
+        try VaultJSON.parse(try XCTUnwrap(request.httpBody))
+    }
+
+    /// Signs whatever is asked: a storage URL per object and the conditional headers a put must carry.
+    private static func sign(_ request: URLRequest, suffix: String = "") throws -> RecordingTransport.Answer {
+        let asked = try VaultJSON.parse(request.httpBody ?? Data())["objects"]?.arrayValue ?? []
+        let objects: [VaultJSON] = asked.map { object in
+            let key = object["key"]?.stringValue ?? ""
+            let op = object["op"]?.stringValue ?? ""
+            var headers = VaultJSONObject()
+            if let match = object["ifMatch"]?.stringValue { headers["If-Match"] = .string(match) }
+            if object["ifNoneMatch"] != nil || (op == "put" && object["ifMatch"] == nil) { headers["If-None-Match"] = "*" }
+            if let type = object["contentType"]?.stringValue { headers["Content-Type"] = .string(type) }
+            return [
+                "key": .string(key), "op": .string(op), "method": .string(op.uppercased()),
+                "url": .string("https://storage.example.test/\(key)?sig=\(op)\(suffix)"),
+                "headers": .object(headers), "expiresAtMs": 2_000_000_000_000,
+            ]
+        }
+        return .init(body: Data(VaultJSON.object(["objects": .array(objects)]).encodedString().utf8))
+    }
+
+    private func store(_ transport: RecordingTransport, account: TestBox<String?>, generation: Int? = 3) -> (SignedURLVaultObjectStore, VaultAccountGate) {
+        let gate = VaultAccountGate(account: "alice", currentAccount: { account.value })
+        let store = SignedURLVaultObjectStore(
+            endpoint: objectURLs, gate: gate, storageGeneration: { generation }, token: { _ in "token-1" },
+            transport: transport, now: { 1_900_000_000_000 })
+        return (store, gate)
+    }
+
+    // MARK: Signed URL store
+
+    func testPutSendsExactlyTheReturnedHeadersAndMaps412() async throws {
+        let transport = RecordingTransport { request, _ in
+            if request.url?.host == "api.example.test" { return try Self.sign(request) }
+            if request.url?.path == "/vault/current" { return .init(status: 412) }
+            return .init(status: 200, headers: ["ETag": "\"abc\""])
+        }
+        let (store, _) = store(transport, account: TestBox("alice"))
+        let etag = try await store.put("vault/segments/ab/one", bytes: Data([1, 2, 3]), condition: .ifNoneMatch)
+        XCTAssertEqual(etag, "\"abc\"")
+
+        let signing = transport.requests[0]
+        XCTAssertEqual(signing.value(forHTTPHeaderField: "X-Argo-Vault-Format"), "1", "the URL request states the format")
+        XCTAssertEqual(signing.value(forHTTPHeaderField: "Authorization"), "Bearer token-1")
+        let asked = try body(signing)
+        XCTAssertEqual(asked["storageGeneration"]?.safeInt, 3)
+        XCTAssertEqual(asked["objects"]?.arrayValue?.first?["ifNoneMatch"]?.stringValue, "*")
+        XCTAssertEqual(asked["objects"]?.arrayValue?.first?["contentType"]?.stringValue, "application/octet-stream")
+
+        let upload = transport.requests[1]
+        XCTAssertEqual(upload.httpMethod, "PUT")
+        XCTAssertEqual(upload.httpBody, Data([1, 2, 3]))
+        XCTAssertEqual(upload.allHTTPHeaderFields, ["If-None-Match": "*", "Content-Type": "application/octet-stream"],
+                       "storage gets the signed headers and nothing else: no token, no format header")
+
+        do {
+            _ = try await store.put("vault/current", bytes: Data("{}".utf8), condition: .ifMatch("\"old\""))
+            XCTFail("a refused condition must throw")
+        } catch {
+            XCTAssertEqual(error as? VaultError, .preconditionFailed(key: "vault/current", status: 412))
+        }
+        let pointer = try XCTUnwrap(transport.requests.last)
+        XCTAssertEqual(pointer.allHTTPHeaderFields, ["If-Match": "\"old\"", "Content-Type": "application/json"])
+    }
+
+    func testURLsAreSignedInBatchesOfAtMostOneHundred() async throws {
+        let transport = RecordingTransport { request, _ in
+            if request.url?.host == "api.example.test" { return try Self.sign(request) }
+            return .init(status: 200, body: Data("x".utf8), headers: ["ETag": "\"e\""])
+        }
+        let (store, _) = store(transport, account: TestBox("alice"))
+        let keys = (0..<230).map { "vault/segments/aa/\($0)" }
+        let objects = try await store.getMany(keys)
+        XCTAssertEqual(objects.count, 230)
+        XCTAssertTrue(objects.allSatisfy { $0?.etag == "\"e\"" })
+        let signing = transport.requests.filter { $0.url?.host == "api.example.test" }
+        XCTAssertEqual(try signing.map { try body($0)["objects"]?.arrayValue?.count ?? 0 }, [100, 100, 30])
+        XCTAssertEqual(transport.requests.filter { $0.url?.host == "storage.example.test" }.count, 230)
+        // A read URL is reused while it is valid.
+        _ = try await store.get(keys[0])
+        XCTAssertEqual(transport.requests.filter { $0.url?.host == "api.example.test" }.count, 3)
+    }
+
+    func testAnExpiredURLIsRefreshedOnceOnly() async throws {
+        let signed = TestBox(0)
+        let transport = RecordingTransport { request, _ in
+            if request.url?.host == "api.example.test" {
+                signed.update { $0 += 1 }
+                return try Self.sign(request, suffix: "-\(signed.value)")
+            }
+            // The first URL has expired; the second is good.
+            if request.url?.query == "sig=get-1" { return .init(status: 403) }
+            return .init(status: 200, body: Data("ok".utf8), headers: ["ETag": "\"e\""])
+        }
+        let (store, _) = store(transport, account: TestBox("alice"))
+        let object = try await store.get("vault/vault.json")
+        XCTAssertEqual(object?.bytes, Data("ok".utf8))
+        XCTAssertEqual(signed.value, 2)
+
+        let always403 = RecordingTransport { request, _ in
+            request.url?.host == "api.example.test" ? try Self.sign(request) : .init(status: 403)
+        }
+        let (refused, _) = self.store(always403, account: TestBox("alice"))
+        do {
+            _ = try await refused.get("vault/vault.json")
+            XCTFail("a second 403 is a failure")
+        } catch {
+            XCTAssertEqual(error as? VaultCatalogError, .storage(key: "vault/vault.json", op: "get", status: 403))
+        }
+        XCTAssertEqual(always403.requests.count, 4, "one refresh, then stop")
+        let missing = RecordingTransport { request, _ in
+            request.url?.host == "api.example.test" ? try Self.sign(request) : .init(status: 404)
+        }
+        let (empty, _) = self.store(missing, account: TestBox("alice"))
+        let none = try await empty.get("vault/current")
+        XCTAssertNil(none)
+    }
+
+    func testNothingIsSentAfterSignOutOrAccountChange() async throws {
+        let account = TestBox<String?>("alice")
+        let transport = RecordingTransport { request, _ in
+            if request.url?.host == "api.example.test" { return try Self.sign(request) }
+            // The account changes while the storage request is in flight.
+            if request.url?.path == "/vault/segments/aa/late" { account.value = "bob" }
+            return .init(status: 200, body: Data("secret".utf8), headers: ["ETag": "\"e\""])
+        }
+        let (store, _) = store(transport, account: account)
+        _ = try await store.get("vault/vault.json")
+        let sentWhileSignedIn = transport.requests.count
+
+        do {
+            _ = try await store.get("vault/segments/aa/late")
+            XCTFail("an answer for another account must be discarded")
+        } catch {
+            XCTAssertEqual(error as? VaultCatalogError, .accountChanged)
+        }
+        let afterChange = transport.requests.count
+        XCTAssertEqual(afterChange, sentWhileSignedIn + 2)
+
+        // Even when the first account signs in again, this store stays closed.
+        account.value = "alice"
+        for attempt in 0..<3 {
+            do {
+                if attempt == 0 { _ = try await store.get("vault/vault.json") }
+                if attempt == 1 { _ = try await store.put("vault/segments/aa/x", bytes: Data(), condition: .ifNoneMatch) }
+                if attempt == 2 { _ = try await store.getMany(["a", "b"]) }
+                XCTFail("a closed store must refuse")
+            } catch {
+                XCTAssertEqual(error as? VaultCatalogError, .accountChanged)
+            }
+        }
+        XCTAssertEqual(transport.requests.count, afterChange, "nothing was sent")
+
+        let signedOut = TestBox<String?>(nil)
+        let quiet = RecordingTransport { _, _ in .init() }
+        let (other, _) = self.store(quiet, account: signedOut)
+        do {
+            _ = try await other.get("vault/vault.json")
+            XCTFail("signed out: nothing may be sent")
+        } catch {
+            XCTAssertEqual(error as? VaultCatalogError, .accountChanged)
+        }
+        XCTAssertTrue(quiet.requests.isEmpty)
+    }
+
+    func testTheObjectURLRouteRefusalsAreTyped() async throws {
+        let transport = RecordingTransport { _, index in
+            let answers: [(Int, VaultJSON)] = [
+                (409, ["error": "stale_generation", "storageGeneration": 4]),
+                (423, ["error": "writes_paused"]),
+                (426, ["error": "client_update_required", "minFormatVersion": 2]),
+                (503, ["error": "vault_unavailable"]),
+            ]
+            return .init(status: answers[index].0, body: Data(answers[index].1.encodedString().utf8))
+        }
+        let (store, _) = store(transport, account: TestBox("alice"))
+        var seen: [VaultCatalogError] = []
+        for _ in 0..<4 {
+            do {
+                _ = try await store.put("vault/segments/aa/x", bytes: Data(), condition: .ifNoneMatch)
+            } catch let error as VaultCatalogError {
+                seen.append(error)
+            }
+        }
+        XCTAssertEqual(seen, [
+            .staleGeneration(storageGeneration: 4), .writesPaused, .clientUpdateRequired(minFormatVersion: 2),
+            .unavailable(status: 503),
+        ])
+        XCTAssertEqual(transport.requests.count, 4, "storage is never contacted without a signed URL")
+    }
+
+    // MARK: Catalog client
+
+    private func client(_ transport: RecordingTransport, account: TestBox<String?> = TestBox("alice")) -> URLSessionCatalogClient {
+        URLSessionCatalogClient(
+            baseURL: api, gate: VaultAccountGate(account: "alice", currentAccount: { account.value }),
+            deviceId: "ios-device-1", token: { refresh in refresh ? "token-2" : "token-1" }, transport: transport)
+    }
+
+    private var commit: VaultCommitRequest {
+        VaultCommitRequest(
+            operationId: "7b1d6c1e-0000-4000-8000-000000000001", storageGeneration: 1, expectedPredecessor: 41, revision: 42,
+            manifestKey: "vault/manifests/000000000042-x", manifestSha256: String(repeating: "a", count: 64),
+            delta: [VaultDeltaRow(itemId: "e1", itemType: "entry", entryType: "voice", createdAtMs: 5, updatedAtMs: 6,
+                                  deleted: false, segmentKey: "vault/segments/ab/x", refs: ["journals/e1/a.m4a"])])
+    }
+
+    func testCommitCarriesTheFormatAndDeviceHeaders() async throws {
+        let transport = RecordingTransport { _, _ in
+            .init(body: Data(#"{"committed":true,"revision":42,"cursor":42,"replayed":true}"#.utf8))
+        }
+        let response = try await client(transport).commitRevision(commit)
+        XCTAssertEqual(response, VaultCommitResponse(committed: true, revision: 42, cursor: 42, replayed: true))
+        let request = transport.requests[0]
+        XCTAssertEqual(request.url?.absoluteString, "https://api.example.test/v1/vault/revisions")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Argo-Vault-Format"), "1")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Argo-Device-Id"), "ios-device-1")
+        let sent = try body(request)
+        XCTAssertEqual(sent["operationId"]?.stringValue, commit.operationId)
+        XCTAssertEqual(sent["expectedPredecessor"]?.safeInt, 41)
+        XCTAssertEqual(sent["delta"]?.arrayValue?.first?["entryType"]?.stringValue, "voice")
+        XCTAssertEqual(sent["delta"]?.arrayValue?.first?["refs"]?.arrayValue?.first?.stringValue, "journals/e1/a.m4a")
+        XCTAssertNil(sent["uid"], "the owner is the token, never a body field")
+    }
+
+    func testEveryDocumentedRefusalIsATypedError() async throws {
+        let answers: [(Int, String, VaultCatalogError)] = [
+            (409, #"{"error":"predecessor_mismatch","headRevision":44}"#, .predecessorMismatch(headRevision: 44)),
+            (409, #"{"error":"stale_generation","storageGeneration":2}"#, .staleGeneration(storageGeneration: 2)),
+            (423, #"{"error":"writes_paused"}"#, .writesPaused),
+            (426, #"{"error":"client_update_required","minFormatVersion":2}"#, .clientUpdateRequired(minFormatVersion: 2)),
+            (503, #"{"error":"vault_unavailable"}"#, .unavailable(status: 503)),
+            (500, "not json", .http(status: 500, code: "http_500")),
+        ]
+        for (status, text, expected) in answers {
+            let transport = RecordingTransport { _, _ in .init(status: status, body: Data(text.utf8)) }
+            do {
+                _ = try await client(transport).commitRevision(commit)
+                XCTFail("status \(status) must throw")
+            } catch {
+                XCTAssertEqual(error as? VaultCatalogError, expected)
+            }
+        }
+        let offline = RecordingTransport { _, _ in throw URLError(.notConnectedToInternet) }
+        do {
+            _ = try await client(offline).getAccount()
+            XCTFail("offline must throw")
+        } catch VaultCatalogError.network {
+        }
+    }
+
+    func testReadsParseTheDocumentedShapesAndRefreshTheTokenOnce() async throws {
+        let transport = RecordingTransport { request, index in
+            if index == 0 { return .init(status: 401) }
+            switch request.url?.path {
+            case "/v1/vault/account":
+                return .init(body: Data(#"{"backend":"vault","migrationState":"switched","storageGeneration":1,"storageKind":"argo_s3","vaultId":"v-1","headRevision":42,"headManifestSha256":"ab","writesPaused":false,"minFormatVersion":1,"root":"users/alice/"}"#.utf8))
+            case "/v1/vault/timeline":
+                return .init(body: Data(#"{"refs":[{"itemId":"e1","entryType":"voice","createdAtMs":1765700000000,"revision":42,"segmentKey":"vault/segments/ab/x","thumbnailRef":null}],"next":"1765612800000.e1","headRevision":42}"#.utf8))
+            default:
+                return .init(body: Data(#"{"refs":[]}"#.utf8))
+            }
+        }
+        let client = client(transport)
+        let account = try await client.getAccount()
+        XCTAssertEqual(account.vaultId, "v-1")
+        XCTAssertEqual(account.headRevision, 42)
+        XCTAssertTrue(account.isVault)
+        XCTAssertEqual(transport.requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer token-1", "Bearer token-2"])
+        XCTAssertNil(transport.requests[0].value(forHTTPHeaderField: "X-Argo-Device-Id"))
+
+        let page = try await client.timeline(type: .entry, before: "1765700000000.e0", limit: 50)
+        XCTAssertEqual(page.refs.first?.itemId, "e1")
+        XCTAssertEqual(page.next, "1765612800000.e1")
+        let query = try XCTUnwrap(URLComponents(url: try XCTUnwrap(transport.requests.last?.url), resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "limit" }?.value, "20", "a page is never larger than 20")
+        XCTAssertEqual(query.first { $0.name == "before" }?.value, "1765700000000.e0")
+
+        let before = transport.requests.count
+        _ = try await client.items(ids: (0..<250).map { "id-\($0)" })
+        XCTAssertEqual(transport.requests.count - before, 3, "IDs are asked for 100 at a time")
+
+        let firestore = RecordingTransport { _, _ in .init(body: Data(#"{"backend":"firestore","migrationState":"none"}"#.utf8)) }
+        let old = try await self.client(firestore).getAccount()
+        XCTAssertFalse(old.isVault)
+    }
+
+    func testTheCatalogClientSendsNothingForAnotherAccount() async throws {
+        let account = TestBox<String?>("bob")
+        let transport = RecordingTransport { _, _ in .init(body: Data("{}".utf8)) }
+        let client = client(transport, account: account)
+        do {
+            _ = try await client.getAccount()
+            XCTFail("another account is signed in")
+        } catch {
+            XCTAssertEqual(error as? VaultCatalogError, .accountChanged)
+        }
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+}

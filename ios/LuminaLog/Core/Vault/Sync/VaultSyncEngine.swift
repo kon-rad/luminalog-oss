@@ -1,0 +1,717 @@
+import Foundation
+
+// The sync engine: drains the pending operation queue into the vault and the
+// catalog, one operation at a time, in staging order.
+//
+// One operation goes through three steps, and its progress is written to the
+// pending store before each step whose outcome could be lost:
+//
+//   1. Upload the new immutable objects and the manifest revision. All are new
+//      keys written with If-None-Match: *, so repeating the step is harmless.
+//   2. Replace the pointer conditionally against the one that was read. This
+//      write is the commit. On a conflict the head is read again, the
+//      operation is rebased (see VaultMutation.swift) and retried with a new
+//      revision number and the same operation ID.
+//   3. Submit the revision and its catalog delta to the API. The API stores the
+//      answer by operation ID, so repeating the call returns the first answer.
+//
+// What happens when a step is interrupted or its response is lost:
+//
+//   after 1  The row says `staged` or `objectsUploaded`. On resume the head is
+//            read; the operation is not on it, so it is planned and committed
+//            again. A manifest left by the first try is reused when the head is
+//            unchanged; otherwise it is an orphan no pointer names.
+//   after 2  The row says `objectsUploaded` with the attempted revision. On
+//            resume the head is read and searched for that attempt (operation
+//            ID of the head manifest, or the attempt's segments further back).
+//            Found: the row moves to `pointerCommitted` with the delta rebuilt
+//            from the vault, and no second revision is written.
+//   after 3  The row says `pointerCommitted`. The same request is sent again
+//            and the API answers `replayed`.
+//
+// On start, and after any failure, the vault head is compared with the catalog
+// head. Revisions the catalog lacks are rebuilt from the vault and submitted in
+// order, whoever wrote them.
+//
+// Refusals that mean "stop writing" (stale storage generation, paused writes,
+// client too old, a read-only future format, a pointer older than one already
+// seen) stop the queue, keep every staged change, and are reported through
+// `status` for the UI.
+
+enum VaultSyncBlock: String {
+    /// The account moved to another storage generation. Reload the account before writing.
+    case staleGeneration
+    /// A migration, provider switch or rollback holds writes. Retry later.
+    case writesPaused
+    /// This build is too old to write to the account.
+    case clientUpdateRequired
+    /// The vault declares a newer format: it opens read-only.
+    case readOnlyFormat
+    /// The pointer in storage is older than a revision this device already saw.
+    case rollbackDetected
+    /// No data key is installed for the session.
+    case locked
+
+    /// Blocks that a later attempt cannot clear on its own.
+    var isSticky: Bool {
+        switch self {
+        case .staleGeneration, .clientUpdateRequired, .readOnlyFormat, .rollbackDetected: return true
+        case .writesPaused, .locked: return false
+        }
+    }
+}
+
+enum VaultSyncPhase: String {
+    case idle, syncing, offline, blocked, error
+}
+
+struct VaultSyncStatus: Equatable {
+    var phase: VaultSyncPhase = .idle
+    /// Set when `phase` is `blocked`.
+    var block: VaultSyncBlock?
+    /// Changes staged on this device that the catalog has not accepted yet.
+    var pending = 0
+    /// Extra facts for the message the UI shows. Never content.
+    var storageGeneration: Int?
+    var minFormatVersion: Int?
+    var message: String?
+    /// Conflict siblings and recovered copies created since the session started.
+    var notes: [VaultConflictNote] = []
+}
+
+enum VaultSyncEngineError: Error, Equatable {
+    /// The app is locked: no data key for the session.
+    case locked
+    case emptyOperation
+    case tooManyMutations
+    case tooManyRecords
+    /// The head kept moving, or the catalog could not be brought up to it. The change stays queued.
+    case stillBehind(String)
+}
+
+/// Passes writes through and reports the moment before the pointer write.
+private final class VaultStepStore: VaultObjectStore, @unchecked Sendable {
+    private let inner: VaultObjectStore
+    private let beforePointer: ([String]) async throws -> Void
+    private var segmentKeys: [String] = []
+
+    init(inner: VaultObjectStore, beforePointer: @escaping ([String]) async throws -> Void) {
+        self.inner = inner
+        self.beforePointer = beforePointer
+    }
+
+    func get(_ key: String) async throws -> VaultStoredObject? { try await inner.get(key) }
+
+    func list(prefix: String) async throws -> [String] { try await inner.list(prefix: prefix) }
+
+    @discardableResult
+    func put(_ key: String, bytes: Data, condition: VaultPutCondition) async throws -> String {
+        if key == VaultFormat.pointerKey { try await beforePointer(segmentKeys) }
+        let etag = try await inner.put(key, bytes: bytes, condition: condition)
+        if key.hasPrefix(VaultFormat.segmentPrefix) { segmentKeys.append(key) }
+        return etag
+    }
+}
+
+actor VaultSyncEngine {
+
+    static let maxMutations = 200
+
+    nonisolated let uid: String
+    nonisolated let vaultId: String
+    nonisolated let deviceId: String
+    private var storageGeneration: Int
+    private let store: VaultObjectStore
+    private let catalog: CatalogClient
+    private let pending: VaultPendingOperationStore
+    private let key: @Sendable () throws -> VaultKey
+    private let now: @Sendable () -> Int
+    private let maxRebase: Int
+    private let autoDrain: Bool
+
+    private var snapshot: VaultSnapshot?
+    private var header: VaultHeader?
+    private var lastSeen: VaultLastSeen?
+    private var lastSeenLoaded = false
+    private var queue: [VaultPendingOperation] = []
+    private var queueLoaded = false
+    private var reconciled = false
+    private var running: Task<VaultSyncStatus, Never>?
+    private var rerun = false
+    private var disposed = false
+    private var current = VaultSyncStatus()
+    private var statusListeners: [UUID: @Sendable (VaultSyncStatus) -> Void] = [:]
+    private var changeListeners: [UUID: @Sendable ([String]) -> Void] = [:]
+    private var opened: [(key: String, records: [VaultRecord])] = []
+    private var commitWaiters: [String: [CheckedContinuation<[VaultConflictNote]?, Never>]] = [:]
+
+    /// `key` returns the session data key and throws `VaultSyncEngineError.locked` when the app is locked.
+    /// `autoDrain` starts a pass as soon as a change is staged; tests turn it off to step through a commit.
+    init(uid: String, vaultId: String, storageGeneration: Int, store: VaultObjectStore, catalog: CatalogClient,
+         pending: VaultPendingOperationStore, deviceId: String, key: @escaping @Sendable () throws -> VaultKey,
+         now: @escaping @Sendable () -> Int = { Int(Date().timeIntervalSince1970 * 1000) },
+         maxRebaseAttempts: Int = 8, autoDrain: Bool = true) throws {
+        guard pending.uid == uid else { throw VaultError.storage("The pending store belongs to another account") }
+        self.uid = uid
+        self.vaultId = vaultId
+        self.storageGeneration = storageGeneration
+        self.store = store
+        self.catalog = catalog
+        self.pending = pending
+        self.deviceId = deviceId
+        self.key = key
+        self.now = now
+        self.maxRebase = maxRebaseAttempts
+        self.autoDrain = autoDrain
+    }
+
+    // MARK: - Public
+
+    var status: VaultSyncStatus { current }
+
+    /// Called with every status change. Returns a token for `removeListener`.
+    @discardableResult
+    func onStatus(_ listener: @escaping @Sendable (VaultSyncStatus) -> Void) -> UUID {
+        let token = UUID()
+        statusListeners[token] = listener
+        return token
+    }
+
+    /// Called with the IDs of items whose pending or committed state changed.
+    @discardableResult
+    func onChange(_ listener: @escaping @Sendable ([String]) -> Void) -> UUID {
+        let token = UUID()
+        changeListeners[token] = listener
+        return token
+    }
+
+    func removeListener(_ token: UUID) {
+        statusListeners[token] = nil
+        changeListeners[token] = nil
+    }
+
+    /// Load the queue left by an earlier session and start draining it.
+    @discardableResult
+    func start() async -> VaultSyncStatus {
+        _ = try? await loadQueue()
+        return await drain()
+    }
+
+    /// The operations staged on this device, in order. The repositories overlay them on what the catalog shows.
+    func pendingOperations() async -> [VaultPendingOperation] {
+        (try? await loadQueue()) ?? queue
+    }
+
+    @discardableResult
+    func loadQueue() async throws -> [VaultPendingOperation] {
+        if !queueLoaded {
+            queue = try await pending.list()
+            queueLoaded = true
+            setStatus { $0.pending = queue.count }
+        }
+        return queue
+    }
+
+    /// Stage a change. Returns once the change is durable on this device, with
+    /// its operation ID; upload continues in the background. A blocked or
+    /// offline engine still stages: the change waits in the queue.
+    @discardableResult
+    func enqueue(_ mutations: [VaultMutation], objects: [(key: String, bytes: Data)] = []) async throws -> String {
+        if disposed { throw VaultCatalogError.accountChanged }
+        if mutations.isEmpty { throw VaultSyncEngineError.emptyOperation }
+        if mutations.count > Self.maxMutations { throw VaultSyncEngineError.tooManyMutations }
+        try await loadQueue()
+        let operation = try await pending.add(
+            createdAtMs: now(), vaultId: vaultId, storageGeneration: storageGeneration, mutations: mutations, objects: objects)
+        queue.append(operation)
+        setStatus { $0.pending = queue.count }
+        emitChange(mutations.map(\.itemId))
+        if autoDrain { Task { await self.drain() } }
+        return operation.operationId
+    }
+
+    /// Returns once the catalog has accepted a staged operation, with the
+    /// conflict notes of its commit. Returns nil when the engine stops first:
+    /// the operation then commits in a later session. An operation that is no
+    /// longer queued has been committed.
+    func whenCommitted(_ operationId: String) async -> [VaultConflictNote]? {
+        if disposed { return nil }
+        if !queue.contains(where: { $0.operationId == operationId }) { return [] }
+        return await withCheckedContinuation { continuation in
+            commitWaiters[operationId, default: []].append(continuation)
+        }
+    }
+
+    /// Run the queue until it is empty or something stops it. Concurrent calls share one run.
+    @discardableResult
+    func drain() async -> VaultSyncStatus {
+        if disposed { return current }
+        if let running {
+            rerun = true
+            return await running.value
+        }
+        let task = Task { () -> VaultSyncStatus in
+            repeat {
+                self.clearRerun()
+                await self.pass()
+            } while await self.shouldRerun()
+            return await self.finishRun()
+        }
+        running = task
+        return await task.value
+    }
+
+    private func clearRerun() { rerun = false }
+    private func shouldRerun() -> Bool { rerun && !disposed }
+    private func finishRun() -> VaultSyncStatus {
+        running = nil
+        return current
+    }
+
+    /// The account state was loaded again (after `staleGeneration`, or a client
+    /// update). Clears a sticky block when the facts behind it changed.
+    @discardableResult
+    func resume(storageGeneration generation: Int) async -> VaultSyncStatus {
+        storageGeneration = generation
+        if current.block != .rollbackDetected && current.block != .readOnlyFormat {
+            setStatus {
+                $0.phase = .idle
+                $0.block = nil
+                $0.message = nil
+            }
+        }
+        reconciled = false
+        snapshot = nil
+        return await drain()
+    }
+
+    /// The resolved vault head. Reads storage on first use; `fresh` reads it again.
+    func head(fresh: Bool = false) async throws -> VaultSnapshot {
+        if !fresh, let snapshot { return snapshot }
+        return try await readHead()
+    }
+
+    /// Compare the vault head with the catalog head and submit what the catalog lacks.
+    func reconcile() async throws {
+        let account = try await catalog.getAccount()
+        guard account.isVault else { throw VaultCatalogError.unavailable(status: 503) }
+        if account.storageGeneration != storageGeneration {
+            throw VaultCatalogError.staleGeneration(storageGeneration: account.storageGeneration)
+        }
+        if account.minFormatVersion > VaultSyncConstants.clientFormatVersion {
+            throw VaultCatalogError.clientUpdateRequired(minFormatVersion: account.minFormatVersion)
+        }
+        // The pointer alone answers "is the catalog at the vault head". The whole
+        // vault is read only when revisions have to be rebuilt.
+        let pointerRevision = try await peekRevision()
+        if account.headRevision > pointerRevision {
+            throw VaultError.rollback(
+                message: "The catalog is at revision \(account.headRevision) but the pointer names revision \(pointerRevision)",
+                seenRevision: account.headRevision, foundRevision: pointerRevision)
+        }
+        // A paused account accepts no write on any route. Checked here, before the
+        // first object is uploaded, so a pause never leaves the vault ahead of the catalog.
+        if account.writesPaused && (!queue.isEmpty || account.headRevision < pointerRevision) {
+            throw VaultCatalogError.writesPaused
+        }
+        if account.headRevision < pointerRevision {
+            let snap = try await readHead()
+            let replayed = try await replay(from: account.headRevision + 1, to: snap.revision, snap: snap)
+            emitChange(replayed)
+        }
+        reconciled = true
+    }
+
+    /// Stop. Staged changes stay in the pending store for the next session of this account.
+    func dispose() {
+        disposed = true
+        let waiting = commitWaiters.values.flatMap { $0 }
+        commitWaiters.removeAll()
+        for continuation in waiting { continuation.resume(returning: nil) }
+        statusListeners.removeAll()
+        changeListeners.removeAll()
+        opened.removeAll()
+        snapshot = nil
+    }
+
+    // MARK: - Status
+
+    private func setStatus(_ change: (inout VaultSyncStatus) -> Void) {
+        var next = current
+        change(&next)
+        guard next != current else { return }
+        current = next
+        for listener in statusListeners.values { listener(next) }
+    }
+
+    private func emitChange(_ itemIds: [String]) {
+        if itemIds.isEmpty { return }
+        for listener in changeListeners.values { listener(itemIds) }
+    }
+
+    private func addNotes(_ notes: [VaultConflictNote]) {
+        let fresh = notes.filter { $0.kind != .dropped && !current.notes.contains($0) }
+        if !fresh.isEmpty { setStatus { $0.notes += fresh } }
+    }
+
+    private func fail(_ error: Error) {
+        if disposed { return }
+        func block(_ kind: VaultSyncBlock, generation: Int? = nil, minFormat: Int? = nil, message: String? = nil) {
+            setStatus {
+                $0.phase = .blocked
+                $0.block = kind
+                $0.storageGeneration = generation
+                $0.minFormatVersion = minFormat
+                $0.message = message
+            }
+        }
+        func phase(_ phase: VaultSyncPhase, _ message: String) {
+            setStatus {
+                $0.phase = phase
+                $0.block = nil
+                $0.message = message
+            }
+        }
+        switch error {
+        case VaultCatalogError.accountChanged:
+            return
+        case VaultCatalogError.staleGeneration(let generation):
+            block(.staleGeneration, generation: generation)
+        case VaultCatalogError.writesPaused:
+            block(.writesPaused)
+        case VaultCatalogError.clientUpdateRequired(let minFormat):
+            block(.clientUpdateRequired, minFormat: minFormat)
+        case VaultError.unsupportedFormatVersion:
+            block(.readOnlyFormat)
+        case VaultError.rollback(let message, _, _):
+            block(.rollbackDetected, message: message)
+        case VaultSyncEngineError.locked:
+            block(.locked)
+        case VaultCatalogError.unavailable, VaultCatalogError.network, VaultSyncEngineError.stillBehind:
+            phase(.offline, String(describing: error))
+        case VaultCatalogError.storage(_, _, let status) where status == 0 || status >= 500:
+            phase(.offline, String(describing: error))
+        case VaultCatalogError.http(let status, _) where status >= 500:
+            phase(.offline, String(describing: error))
+        case is URLError:
+            phase(.offline, error.localizedDescription)
+        default:
+            phase(.error, String(describing: error))
+        }
+    }
+
+    // MARK: - One pass
+
+    private func pass() async {
+        if let block = current.block, block.isSticky { return }
+        setStatus {
+            $0.phase = .syncing
+            $0.block = nil
+            $0.message = nil
+        }
+        do {
+            queue = try await pending.list()
+            queueLoaded = true
+            setStatus { $0.pending = queue.count }
+            // With work to do, the account is asked again every pass: generation, pause and
+            // required client version are checked before anything is written.
+            if !reconciled || !queue.isEmpty { try await reconcile() }
+            for operation in queue {
+                if disposed { return }
+                try await process(operation)
+            }
+            if !disposed {
+                setStatus {
+                    $0.phase = .idle
+                    $0.block = nil
+                    $0.message = nil
+                }
+            }
+        } catch {
+            // Whatever went wrong, the next pass compares vault and catalog again.
+            reconciled = false
+            fail(error)
+        }
+    }
+
+    private func process(_ operation: VaultPendingOperation) async throws {
+        var op = operation
+        if op.vaultId != vaultId {
+            // Staged for a vault this account no longer has. It is kept, and never written into another vault.
+            throw VaultCatalogError.staleGeneration(storageGeneration: storageGeneration)
+        }
+        if op.state == .staged || op.state == .objectsUploaded {
+            guard let next = try await commitToVault(op) else { return }
+            op = next
+        } else if op.state == .pointerCommitted, op.committed?.storageGeneration != storageGeneration {
+            // Committed to a vault of another storage generation. Never replay that here.
+            throw VaultCatalogError.staleGeneration(storageGeneration: storageGeneration)
+        }
+        if op.state == .pointerCommitted, let committed = op.committed {
+            try await sendRevision(operationId: op.operationId, committed: committed)
+            op = try await pending.update(op.operationId, state: .catalogCommitted)
+        }
+        try await finish(op)
+    }
+
+    private func finish(_ op: VaultPendingOperation) async throws {
+        try await pending.complete(op.operationId)
+        queue.removeAll { $0.operationId == op.operationId }
+        addNotes(op.notes)
+        setStatus { $0.pending = queue.count }
+        var ids = op.mutations.map(\.itemId)
+        ids += (op.committed?.delta ?? []).map(\.itemId)
+        var seen = Set<String>()
+        emitChange(ids.filter { seen.insert($0).inserted })
+        let waiting = commitWaiters.removeValue(forKey: op.operationId) ?? []
+        for continuation in waiting { continuation.resume(returning: op.notes) }
+    }
+
+    // MARK: - Steps 1 and 2
+
+    private func loadLastSeen() async {
+        if !lastSeenLoaded {
+            lastSeen = await pending.lastSeen()
+            lastSeenLoaded = true
+        }
+    }
+
+    private func readHead() async throws -> VaultSnapshot {
+        let dataKey = try key()
+        await loadLastSeen()
+        let snap = try await VaultStorage.read(store: store, key: dataKey, lastSeen: lastSeen)
+        guard snap.header.vaultId == vaultId else { throw VaultCatalogError.vaultMismatch }
+        try await accept(snap)
+        return snap
+    }
+
+    /// The revision the pointer in storage names, refused when older than one already seen.
+    private func peekRevision() async throws -> Int {
+        let dataKey = try key()
+        let vaultHeader: VaultHeader
+        if let header {
+            vaultHeader = header
+        } else {
+            vaultHeader = try await VaultStorage.readHeader(store: store)
+            try VaultCodec.verifyKeyCheck(key: dataKey, header: vaultHeader)
+            guard vaultHeader.vaultId == vaultId else { throw VaultCatalogError.vaultMismatch }
+            header = vaultHeader
+        }
+        await loadLastSeen()
+        var revision = 0
+        if let stored = try await store.get(VaultFormat.pointerKey) {
+            revision = try VaultCodec.openPointer(key: dataKey, bytes: stored.bytes, header: vaultHeader).revision
+        }
+        if let lastSeen, revision < lastSeen.revision {
+            throw VaultError.rollback(
+                message: "The pointer names revision \(revision), older than revision \(lastSeen.revision) seen before",
+                seenRevision: lastSeen.revision, foundRevision: revision)
+        }
+        return revision
+    }
+
+    private func accept(_ snap: VaultSnapshot) async throws {
+        snapshot = snap
+        guard snap.pointer != nil else { return }
+        let seen = snap.lastSeen
+        if lastSeen?.revision != seen.revision || lastSeen?.manifestSha256 != seen.manifestSha256 {
+            lastSeen = seen
+            lastSeenLoaded = true
+            try await pending.setLastSeen(seen)
+        }
+    }
+
+    /// Whether the pointer write this operation last attempted is part of the head.
+    private func landed(_ snap: VaultSnapshot, _ op: VaultPendingOperation) -> Bool {
+        guard let attempt = op.attempt, let manifest = snap.manifest, snap.revision >= attempt.revision else { return false }
+        if snap.revision == attempt.revision { return manifest.operationId == op.operationId }
+        if (manifest.checkpoint?.revision ?? 0) < attempt.revision {
+            // Segments of that revision are still listed. Ours have random names.
+            return manifest.segments.contains { $0.firstRevision == attempt.revision && attempt.segmentKeys.contains($0.key) }
+        }
+        // Folded into a checkpoint: look for a record of that revision that is ours.
+        return attempt.records.contains { draft in
+            guard let id = draft.id, let held = snap.state.latest[id] else { return false }
+            return held.rev == attempt.revision && VaultPlanning.sameDraft(held.json, draft.json)
+        }
+    }
+
+    private func recordAttempt(_ operationId: String, _ attempt: VaultCommitAttempt) async throws {
+        _ = try await pending.update(operationId, state: .objectsUploaded, attempt: attempt)
+    }
+
+    /// Steps 1 and 2. Returns the operation in `pointerCommitted`, or nil when it needed no write.
+    private func commitToVault(_ operation: VaultPendingOperation) async throws -> VaultPendingOperation? {
+        var op = operation
+        let dataKey = try key()
+        // An attempt whose outcome is unknown is settled against a fresh head first.
+        var snap = op.state == .objectsUploaded ? try await readHead() : try await head()
+        for _ in 0..<maxRebase {
+            if let attempt = op.attempt, landed(snap, op) {
+                return try await markPointerCommitted(op, snap: snap, revision: attempt.revision)
+            }
+            let plan = VaultPlanning.rebase(
+                state: snap.state, headRevision: snap.revision, operationId: op.operationId, mutations: op.mutations)
+            if plan.records.isEmpty {
+                // The head already holds everything this operation wanted.
+                op = try await pending.update(op.operationId, state: .catalogCommitted, notes: plan.notes)
+                try await finish(op)
+                return nil
+            }
+            if plan.records.count > VaultSyncConstants.maxDeltaRows { throw VaultSyncEngineError.tooManyRecords }
+
+            let revision = snap.revision + 1
+            let earlier = op.attempt?.revision == revision ? (op.attempt?.segmentKeys ?? []) : []
+            let base = snap
+            let operationId = op.operationId
+            let manifestKey = try VaultFormat.manifestKey(revision: revision, operationId: operationId)
+            let stepStore = VaultStepStore(inner: store) { [weak self] segmentKeys in
+                // Recorded before the pointer request leaves, so a lost response can be settled later.
+                var seen = Set<String>()
+                try await self?.recordAttempt(operationId, VaultCommitAttempt(
+                    baseRevision: base.revision, revision: revision, manifestKey: manifestKey,
+                    segmentKeys: (earlier + segmentKeys).filter { seen.insert($0).inserted },
+                    records: plan.records, notes: plan.notes))
+            }
+            let result = try await VaultStorage.commit(
+                store: stepStore, key: dataKey, base: snap,
+                input: VaultCommitInput(
+                    records: plan.records, operationId: op.operationId, deviceId: deviceId, committedAtMs: now(),
+                    objects: try await pending.objects(for: op), storageGeneration: storageGeneration))
+            if let stored = try await pending.get(op.operationId) { op = stored }
+            switch result {
+            case .committed(_, let committed):
+                try await accept(committed)
+                return try await markPointerCommitted(op, snap: committed, revision: revision)
+            case .conflict:
+                // Another writer replaced the pointer first. Read the new head and rebase.
+                snap = try await readHead()
+            }
+        }
+        throw VaultSyncEngineError.stillBehind("The vault head kept moving; the change stays queued")
+    }
+
+    private func markPointerCommitted(_ op: VaultPendingOperation, snap: VaultSnapshot, revision: Int) async throws -> VaultPendingOperation {
+        let manifestKey: String
+        let sha256: String
+        if snap.revision == revision, let pointer = snap.pointer {
+            manifestKey = pointer.manifestKey
+            sha256 = pointer.manifestSha256
+        } else {
+            manifestKey = try VaultFormat.manifestKey(revision: revision, operationId: op.operationId)
+            guard let stored = try await store.get(manifestKey) else { throw VaultError.missingObject(key: manifestKey) }
+            sha256 = VaultHash.sha256Hex(stored.bytes)
+        }
+        let committed = VaultCommittedRevision(
+            storageGeneration: snap.storageGeneration, expectedPredecessor: revision - 1, revision: revision,
+            manifestKey: manifestKey, manifestSha256: sha256, delta: try await deltaForRevision(snap, revision))
+        let next = try await pending.update(
+            op.operationId, state: .pointerCommitted, committed: committed, notes: op.attempt?.notes ?? [])
+        if let index = queue.firstIndex(where: { $0.operationId == next.operationId }) { queue[index] = next }
+        addNotes(next.notes)
+        return next
+    }
+
+    // MARK: - Step 3 and replay
+
+    private func records(of objectKey: String, expectedSha256: String?) async throws -> [VaultRecord] {
+        if let cached = opened.first(where: { $0.key == objectKey }) { return cached.records }
+        guard let stored = try await store.get(objectKey) else { throw VaultError.missingObject(key: objectKey) }
+        let records = try VaultCatalogDelta.openRecordObject(
+            key: try key(), vaultId: vaultId, objectKey: objectKey, bytes: stored.bytes, expectedSha256: expectedSha256)
+        if opened.count >= 16 { opened.removeFirst() }
+        opened.append((objectKey, records))
+        return records
+    }
+
+    /// The catalog rows of one revision, rebuilt from the vault.
+    private func deltaForRevision(_ snap: VaultSnapshot, _ revision: Int) async throws -> [VaultDeltaRow] {
+        guard let manifest = snap.manifest else { return [] }
+        var rows: [String: VaultDeltaRow] = [:]
+        var order: [String] = []
+        func set(_ row: VaultDeltaRow) {
+            if rows[row.itemId] == nil { order.append(row.itemId) }
+            rows[row.itemId] = row
+        }
+        if let checkpoint = manifest.checkpoint, checkpoint.revision >= revision {
+            // Only the records that are still the latest survive in a checkpoint. A
+            // superseded one is covered by the row of the revision that replaced it.
+            for record in snap.state.checkpointRecords where record.rev == revision {
+                set(VaultCatalogDelta.row(for: record, segmentKey: checkpoint.key))
+            }
+        }
+        for segment in manifest.segments where segment.firstRevision <= revision && segment.lastRevision >= revision {
+            for record in try await records(of: segment.key, expectedSha256: segment.sha256) where record.rev == revision {
+                set(VaultCatalogDelta.row(for: record, segmentKey: segment.key))
+            }
+        }
+        return order.compactMap { rows[$0] }
+    }
+
+    private func sendRevision(operationId: String, committed: VaultCommittedRevision) async throws {
+        for _ in 0..<3 {
+            do {
+                _ = try await catalog.commitRevision(committed.request(operationId: operationId))
+                return
+            } catch VaultCatalogError.predecessorMismatch(let headRevision) {
+                // The catalog already holds this revision: another client replayed it.
+                if headRevision >= committed.revision { return }
+                // The catalog is behind: an earlier revision never reached it. Rebuild it from the vault.
+                let snap = try await head(fresh: snapshot == nil || (snapshot?.revision ?? 0) < committed.revision)
+                _ = try await replay(from: headRevision + 1, to: committed.revision - 1, snap: snap)
+            }
+        }
+        throw VaultSyncEngineError.stillBehind("The catalog could not be brought up to the vault head")
+    }
+
+    private static func isUUID(_ text: String) -> Bool {
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.map(\.count) == [8, 4, 4, 4, 12] else { return false }
+        return parts.allSatisfy { $0.allSatisfy(\.isHexDigit) }
+    }
+
+    /// Submit revisions `from...to` to the catalog, in order, from what the vault
+    /// holds. Returns the IDs of the items named.
+    ///
+    /// A revision's own operation ID and manifest hash are known for the head
+    /// (from the pointer and its manifest) and for revisions this device wrote
+    /// (from the pending store). For any other revision they cannot be read back:
+    /// storage has no list operation and the manifest key contains the operation
+    /// ID. Such a revision is submitted under an operation ID derived from the
+    /// vault, generation and revision, so two clients replaying it agree, with the
+    /// manifest key prefix of the revision and the hash the next manifest recorded
+    /// when that is the head (`unknown` otherwise).
+    private func replay(from: Int, to: Int, snap: VaultSnapshot) async throws -> [String] {
+        var touched: [String] = []
+        guard from <= to else { return [] }
+        for revision in from...to {
+            let delta = try await deltaForRevision(snap, revision)
+            let derived = VaultPlanning.derivedUUID("argo-vault-replay|\(vaultId)|\(snap.storageGeneration)|\(revision)")
+            let request: VaultCommitRequest
+            if let own = queue.first(where: { $0.committed?.revision == revision && $0.committed?.storageGeneration == snap.storageGeneration }),
+               let committed = own.committed {
+                request = committed.request(operationId: own.operationId)
+            } else if revision == snap.revision, let pointer = snap.pointer, let manifest = snap.manifest {
+                request = VaultCommitRequest(
+                    // The API takes a UUID. Every Argo client uses one; anything else is mapped to a stable UUID.
+                    operationId: Self.isUUID(manifest.operationId) ? manifest.operationId : derived,
+                    storageGeneration: snap.storageGeneration, expectedPredecessor: revision - 1, revision: revision,
+                    manifestKey: pointer.manifestKey, manifestSha256: pointer.manifestSha256, delta: delta)
+            } else {
+                let previous = snap.manifest?.previous
+                request = VaultCommitRequest(
+                    operationId: derived, storageGeneration: snap.storageGeneration, expectedPredecessor: revision - 1,
+                    revision: revision, manifestKey: VaultFormat.manifestRevisionPrefix(revision) + "unknown",
+                    manifestSha256: revision == snap.revision - 1 ? (previous?.manifestSha256 ?? "unknown") : "unknown",
+                    delta: delta)
+            }
+            do {
+                _ = try await catalog.commitRevision(request)
+            } catch VaultCatalogError.predecessorMismatch(let headRevision) where headRevision >= revision {
+                // Another client submitted it in the meantime.
+            }
+            touched += delta.map(\.itemId)
+        }
+        return touched
+    }
+}

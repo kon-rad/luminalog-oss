@@ -1,6 +1,41 @@
 import Foundation
 import OSLog
 
+/// Headers a signed upload URL must be sent with, beyond the content type.
+///
+/// A portable-vault object is created with `If-None-Match: *`, which is part
+/// of what the API signed, so the PUT must carry it. Media-route URLs register
+/// nothing here, and their requests are sent exactly as before.
+final class SignedUploadHeaders: @unchecked Sendable {
+    static let shared = SignedUploadHeaders()
+    private let lock = NSLock()
+    private var stored: [URL: [String: String]] = [:]
+
+    func set(_ headers: [String: String], for url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        if stored.count > 256 { stored.removeAll() }
+        stored[url] = headers
+    }
+
+    func headers(for url: URL) -> [String: String] {
+        lock.lock(); defer { lock.unlock() }
+        return stored[url] ?? [:]
+    }
+
+    /// Add the registered headers to a PUT of `url`.
+    func apply(to request: inout URLRequest) {
+        guard let url = request.url else { return }
+        for (name, value) in headers(for: url) { request.setValue(value, forHTTPHeaderField: name) }
+    }
+
+    /// The status to act on. An object created with `If-None-Match: *` that
+    /// answers 412 is already stored by an earlier attempt of the same upload.
+    func outcome(_ status: Int, for url: URL) -> Int {
+        let created = headers(for: url).contains { $0.key.lowercased() == "if-none-match" && $0.value == "*" }
+        return created && status == 412 ? 200 : status
+    }
+}
+
 protocol UploadTransport {
     /// PUT `file` to `url`, returns the HTTP status code (or 0 for a transport error).
     func put(file: URL, to url: URL) async -> Int
@@ -25,11 +60,13 @@ final class BackgroundUploadTransport: NSObject, UploadTransport, URLSessionData
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        SignedUploadHeaders.shared.apply(to: &req)
         let task = session.uploadTask(with: req, fromFile: file)
-        return await withCheckedContinuation { cont in
+        let status = await withCheckedContinuation { cont in
             lock.lock(); continuations[task.taskIdentifier] = cont; lock.unlock()
             task.resume()
         }
+        return SignedUploadHeaders.shared.outcome(status, for: url)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

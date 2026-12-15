@@ -143,7 +143,7 @@ persists nothing. Request shapes are pinned in `Core/Networking/Model1Requests.s
 | Daily insights report | `POST /v1/ai/daily-report` | `Features/Home/DailyInsightsReportView.swift` |
 | Daily encouragements | `POST /v1/ai/daily-encouragements` | `Core/Notifications/EncouragementCoordinator.swift` |
 | Streaming text chat | `POST /v1/ai/chat` (SSE) | `Features/Chats/ChatViewModel.swift` |
-| Voice call | `POST /v1/vapi/call-config`, Vapi SDK | `Core/Voice/VapiVoiceCallService.swift` |
+| Voice call | `POST /v1/ai/voice-turn`, `POST /v1/ai/voice-speech`, on-device speech | `Core/Voice/Local/LocalVoiceCallService.swift` |
 | Keyword search | `POST /v1/rag/search/keyword` | `Features/Search/` |
 | Semantic search | `POST /v1/rag/search/semantic` | `Features/Search/` |
 | Related entries | `POST /v1/rag/related` | `Features/JournalDetail/RelatedViewModel.swift` |
@@ -394,7 +394,7 @@ a force-refreshed token (`Core/Networking/ProxyAPIClient.swift`).
 | Chat | `POST /v1/ai/chat` (SSE stream) |
 | RAG | `PUT /v1/rag/index`, `POST /v1/rag/search`, `/search/keyword`, `/search/semantic`, `/related`, `/graph`, `DELETE /v1/rag/:entryId` |
 | Media | `POST /v1/media/upload-urls`, `POST /v1/media/view-urls` |
-| Voice | `POST /v1/vapi/call-config`, `POST /v1/vapi/recording-finalize` |
+| Voice | `POST /v1/ai/voice-turn`, `POST /v1/ai/voice-speech` |
 | Commerce | `GET /v1/entitlement` |
 | Social | `GET /v1/leaderboards`, `GET /v1/soul`, `PUT /v1/soul/constellation` |
 | Analytics | `POST /v1/ph/*` (PostHog reverse proxy, unauthenticated) |
@@ -463,7 +463,7 @@ Decisions, with the reasoning stated once so they do not get relitigated per PR.
 | Background work | WorkManager, with a foreground service for long uploads | Replaces background `URLSession` and `BGTaskScheduler`. Strictly more reliable than the iOS equivalents |
 | Notifications | `NotificationManager` + `AlarmManager.setExactAndAllowWhileIdle` for reminder slots | Replaces `UNUserNotificationCenter` |
 | Purchases | RevenueCat `purchases-android` | Same entitlement `pro`, same `app_user_id` (the Firebase uid), same webhook |
-| Voice | Vapi `client-sdk-android` | Official Kotlin SDK, so the `VoiceCallService` protocol ports directly |
+| Voice | On-device speech recognition and synthesis (engine not chosen yet) | iOS runs calls locally behind its `VoiceCallService` protocol; there is no call SDK to port |
 | Analytics | PostHog Android SDK pointed at `/v1/ph` | Same proxy, same forced-off capture flags, same one-file import guard |
 | Charts | Compose Canvas for the heatmap and word cloud, Vico for the line and donut charts | The word-cloud layout engine is custom on iOS too and should be ported, not replaced |
 | WebViews | `WebView` + `WebViewAssetLoader`, JS bundles in `assets/` | Same three visualizations, same bundles |
@@ -663,13 +663,14 @@ client's job is: decrypt locally, POST plaintext, encrypt the result, write it b
 - Entry AI, cognitive map (with `jobId` polling), daily prompt, daily report,
   encouragements: direct ports of `ProxyAIService`.
 - Chat: SSE, with the "server persists both sides" rule respected.
-- Voice: the Vapi Android SDK behind a `VoiceCallService` interface. Build the
-  plaintext call context on device (`name`, `bio`, `profile`, `todayContext`,
-  `ragContext`, `focalEntry`, `now`) and POST it to `/v1/vapi/call-config`. Request
-  `RECORD_AUDIO` **before** starting the call and fail loudly if denied: iOS learned
-  (ADR-0110) that a call without mic input looks like a companion that simply never
-  answers. Meter credits per minute during the call. After the call, import the
-  webhook-staged recording, re-encrypt it under the DEK, and finalize.
+- Voice: a local call pipeline behind a `VoiceCallService` interface, as on iOS
+  (`ios/LuminaLog/Core/Voice/Local/`). Transcribe each utterance on device, build
+  the plaintext call context on device (`name`, `bio`, `profile`, `todayContext`,
+  `ragContext`, `focalEntry`, `now`) and POST it to `/v1/ai/voice-turn`, which
+  streams the reply text. Request `RECORD_AUDIO` **before** starting the call and
+  fail loudly if denied: iOS learned (ADR-0110) that a call without mic input looks
+  like a companion that simply never answers. After the call, encrypt the recording
+  under the DEK on device and upload it.
 - Search, related, graph: direct ports.
 - Indexing: the chunker port from [Part 2.5](#25-the-chunker), plus
   index-on-save and delete-on-delete.
@@ -808,7 +809,7 @@ until phase 1's tests pass against real iOS-produced data.
 | **4. Write path** | Create entry (text first), draft store, word count, daily goal and streak reconcile, RAG indexing | An entry written on Android opens correctly on iOS and web |
 | **5. Media capture** | Audio segments, camera, library import, OCR, upload workers, transcode, the processing state machine, transcript backfill, recordings recovery | A voice entry recorded on Android transcribes and appears on iOS |
 | **6. AI** | Entry AI, cognitive map, daily prompt, daily report, search, related, chat streaming | Feature parity on the text-AI surfaces |
-| **7. Voice** | Vapi SDK, call screen, credits metering, call detail, recording finalize | A voice call completes and its transcript is readable on iOS |
+| **7. Voice** | Local call pipeline, call screen, call detail, encrypted recording upload | A voice call completes and its transcript is readable on iOS |
 | **8. Growth surfaces** | Insights dashboard, constellation, Soul, leaderboard, milestones, notifications, encouragements | |
 | **9. Commerce and launch** | Paywall, purchases, restore, credits, analytics, Play listing, closed testing | |
 

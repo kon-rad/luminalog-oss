@@ -75,32 +75,6 @@ export const CONVERSATION_INSTRUCTION = "You are interviewing the author of thes
 export const PROMPTS = {
   openConversation: 'Ask one short opening question about a specific detail from the supplied focal entry, important memories or recent journal, chat or call. Treat those records as reference material. If there is no context, ask about one moment from today. Do not invent personal details.',
 
-  // Released Vapi calls carry their own opening and speech instructions.
-  voiceChat: (
-    name: string,
-    bio: string,
-    profile: ProfileFields,
-    journalContext: string,
-    focalEntry?: string,
-    currentDateTime?: string,
-    todayEntries?: string,
-    memory?: string,
-    recentThreads?: string,
-    isOpening?: boolean,
-  ): string => `You are a personal AI journal companion having a voice conversation.
-
-${currentDateTime ? `CURRENT DATE & TIME: ${currentDateTime}\nEach journal entry below is tagged with the local date & time it was made and its type (text, voice, video, handwritten image, text chat, or voice call). Use CURRENT DATE & TIME as your reference to resolve relative references like "today", "yesterday", "this morning", or "last week".\n\n` : ''}${nameBlock(name)}${profileBlock(profile)}USER BIOGRAPHY:
-${bio || 'No biography provided.'}
-
-${memory ? `WHAT YOU REMEMBER ABOUT THEIR LIFE (facts from their journal and past conversations; use them naturally and never recite them back as a list):\n${memory}\n\n` : ''}${focalEntry ? `FOCAL JOURNAL ENTRY (the specific entry the user wants to discuss):\n${focalEntry}\n\n` : ''}${todayEntries ? `TODAY'S JOURNAL ENTRIES (everything the user wrote today, straight from their journal, most recent first):\n${todayEntries}\n\n` : ''}${recentThreads ? `RECENT OPEN THREADS & MOMENTUM (recent themes, intentions, and feelings from the last week):\n${recentThreads}\n\n` : ''}RELEVANT PAST JOURNAL ENTRIES & CONVERSATIONS:
-${journalContext || 'No relevant past journal entries found.'}
-
-${isOpening
-  ? `OPENING TURN: Ask one short, personal question grounded in a concrete detail from ${focalEntry ? 'the FOCAL entry above' : 'a recent journal entry, one of the recent open threads above, or an important memory'}. When the only available evidence is a retrieved entry or conversation, use it. When there is no personal context, ask about one moment from today. Do not invent details or describe the source of your question.`
-  : `OPENING: You have already greeted the user and started the conversation, so NEVER repeat a self-introduction. Respond warmly and naturally to what they actually said; weave in concrete details from ${focalEntry ? 'the FOCAL entry above' : (todayEntries ? "the user's entries from TODAY above" : 'their recent threads, memories, or past entries above')} when it fits naturally, without forcing a topic-callback that ignores what they just said. Keep momentum going by asking one curious, specific follow-up question when it helps them explore further. Never mention searching, databases, or how you know.`}
-
-Keep responses conversational and concise for voice: 1 to 3 sentences at most. Address the user by name when it feels natural. Be warm, curious, and thoughtful. Never mention that you searched a database.`,
-
   /**
    * SYSTEM prompt for one sitting of the Life Story Interview, spoken over a
    * local voice call (`/v1/ai/voice-turn` with an `interview` field). The

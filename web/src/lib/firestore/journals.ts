@@ -2,8 +2,8 @@
 // `Core/Persistence/FirestoreJournalRepository.swift` (design §6). Handles the
 // exact text-entry create mapping, the live decrypted entry stream, targeted
 // content/edit updates, exclude-from-share, delete, and the fire-and-forget
-// `POST /v1/rag/index` trigger (design §10). Every read/write filters on the
-// caller's own `uid` (via `auth.currentUser`) — no cross-tenant access, and no
+// search index update after each of them. Every read/write filters on the
+// caller's own `uid` (via `auth.currentUser`): no cross-tenant access, and no
 // external caller can pass a different uid in.
 
 import {
@@ -26,8 +26,8 @@ import { auth, db } from '@/lib/firebase'
 import { AAD } from '@/lib/crypto/aad'
 import { encryptField } from '@/lib/crypto/envelope'
 import { getCachedDEK } from '@/lib/crypto/dek'
-import { apiPost } from '@/lib/api/client'
-import { decodeEntry, encodeCognitiveMap, encodeTextEntryCreate } from '@/lib/firestore/codec'
+import { decodeEntry, encodeCognitiveMap, encodeTextEntryCreate, tsToDate } from '@/lib/firestore/codec'
+import { indexEntryChunks, removeEntryChunks } from '@/lib/search/chunkIndex'
 import { journalRegistryRef, newGraphSourceIncarnation } from '@/lib/firestore/graphSourceRegistry'
 import { wordCount } from '@/lib/wordCount'
 import type { CognitiveMapGeneration, JournalEntry } from '@/lib/firestore/models'
@@ -79,12 +79,26 @@ export interface CreateTextEntryInput {
 // Fire-and-forget on-device semantic (re)index. Dynamically imports the
 // coordinator so the heavy embedder stack (onnxruntime-web + transformers) stays
 // out of the main journal bundle and only loads when a write actually happens.
-// Never blocks or throws — indexing failures must not affect saving.
-function fireIndex(entryId: string, content: string): void {
-  void import('@/lib/vectors/coordinator-singleton').then((m) => m.indexEntrySafe(entryId, content))
+// Never blocks or throws: indexing failures must not affect saving.
+// Two indexes are kept: the per-entry encrypted vector blob (on-device
+// embedding) and the server chunk index that Search and chat retrieval query.
+function fireIndex(entryId: string, content: string, createdAt: () => Date | undefined | Promise<Date | undefined>): void {
+  // Resolved inside a promise chain so a failed date lookup cannot throw here.
+  void indexEntryChunks(entryId, content, Promise.resolve().then(createdAt).catch(() => undefined))
+  void import('@/lib/vectors/coordinator-singleton').then((m) => m.indexEntrySafe(entryId, content)).catch(() => {})
 }
 function fireRemove(entryId: string): void {
-  void import('@/lib/vectors/coordinator-singleton').then((m) => m.removeEntrySafe(entryId))
+  void removeEntryChunks(entryId)
+  void import('@/lib/vectors/coordinator-singleton').then((m) => m.removeEntrySafe(entryId)).catch(() => {})
+}
+
+/** The entry's stored creation date, for an edit that does not carry it. */
+const storedCreatedAt = async (id: string): Promise<Date | undefined> => {
+  try {
+    return tsToDate((await getDoc(doc(db, COLLECTION, id))).data()?.createdAt)
+  } catch {
+    return undefined
+  }
 }
 
 export const createTextEntry = async (
@@ -110,7 +124,7 @@ export const createTextEntry = async (
     })
     batch.update(registryRef, { generation: increment(1), deleted: false })
     await batch.commit()
-    fireIndex(journalId, input.content)
+    fireIndex(journalId, input.content, () => tsToDate(existing.data()?.createdAt) ?? input.createdAt ?? now)
     return journalId
   }
 
@@ -136,7 +150,7 @@ export const createTextEntry = async (
   })
   batch.set(registryRef, { incarnation, generation: 1, deleted: false })
   await batch.commit()
-  fireIndex(journalId, input.content)
+  fireIndex(journalId, input.content, () => input.createdAt ?? now)
   return journalId
 }
 
@@ -198,6 +212,32 @@ export const getEntry = async (id: string): Promise<JournalEntry | null> => {
 }
 
 /**
+ * Fetch and decode a known set of entries by id, a bounded batch at a time.
+ * Used to resolve search hits: it reads exactly the referenced documents and
+ * never lists the library. An id that is missing, unreadable or fails to
+ * decrypt is left out of the result.
+ */
+export const getEntriesByIds = async (ids: string[], batchSize = 10): Promise<Map<string, JournalEntry>> => {
+  const dek = await requireDEK()
+  const unique = Array.from(new Set(ids.filter((id) => id && !id.includes('/'))))
+  const found = new Map<string, JournalEntry>()
+  for (let i = 0; i < unique.length; i += batchSize) {
+    const batch = unique.slice(i, i + batchSize)
+    const entries = await Promise.all(batch.map(async (id) => {
+      try {
+        const snap = await getDoc(doc(db, COLLECTION, id))
+        if (!snap.exists()) return null
+        return await decodeEntry(id, snap.data() as DocumentData, dek)
+      } catch {
+        return null
+      }
+    }))
+    for (const entry of entries) if (entry) found.set(entry.id, entry)
+  }
+  return found
+}
+
+/**
  * Update an entry's body text (design §6 "Update content"): encrypts
  * `content`, recomputes `wordCount`, stamps `contentEditedAt` with a client
  * `Timestamp`, and writes `updatedAt` as a SERVER timestamp (client ts on
@@ -223,6 +263,7 @@ export const updateContent = async (
     deleted: false,
   })
   await batch.commit()
+  fireIndex(id, content, () => storedCreatedAt(id))
 }
 
 /**
@@ -276,7 +317,7 @@ export const applyEntryEdit = async (
   })
   await batch.commit()
   // Re-embed only when the content changed (contentEditedAt is set iff so).
-  if (contentEditedAt) fireIndex(id, content)
+  if (contentEditedAt) fireIndex(id, content, () => storedCreatedAt(id))
 }
 
 /** Toggle whether an entry is excluded from share/report generation. */
@@ -285,8 +326,8 @@ export const setExcludeFromShare = async (id: string, value: boolean): Promise<v
 }
 
 /**
- * Delete an entry. RAG/S3 cleanup (`DELETE /v1/rag/delete`) is a later
- * milestone — not called here (design §6).
+ * Delete an entry, then purge its search chunks and vector blob in the
+ * background. A failed purge never fails the delete.
  */
 export const deleteEntry = async (id: string): Promise<void> => {
   const user = requireUser()
@@ -298,17 +339,4 @@ export const deleteEntry = async (id: string): Promise<void> => {
   })
   await batch.commit()
   fireRemove(id)
-}
-
-/**
- * Fire-and-forget `POST /v1/rag/index` (design §10). Swallows any failure —
- * the server re-reads the doc and reconciles `vector.status`, so there is no
- * client-side retry.
- */
-export const requestIndex = async (journalId: string): Promise<void> => {
-  try {
-    await apiPost('/api/rag/index', { journalId })
-  } catch {
-    // Swallowed by design — server reconciles vector status independently.
-  }
 }

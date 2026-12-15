@@ -275,14 +275,14 @@ struct SettingsView: View {
             }
         }
         .confirmationDialog(
-            "Sign out of Argo?",
+            viewModel.signOutPrompt.title,
             isPresented: $showSignOutDialog,
             titleVisibility: .visible
         ) {
-            Button("Sign Out", role: .destructive) { viewModel.signOut() }
-            Button("Cancel", role: .cancel) {}
+            Button(viewModel.signOutPrompt.confirm, role: .destructive) { viewModel.signOut() }
+            Button(viewModel.signOutPrompt.cancel, role: .cancel) {}
         } message: {
-            Text("Your journal stays safely in your account.")
+            Text(viewModel.signOutPrompt.message)
         }
         .alert("Nothing to manage", isPresented: $showNotManageableAlert) {
             Button("OK", role: .cancel) {}
@@ -348,7 +348,7 @@ struct SettingsView: View {
         case .lifeStory:
             LifeStoryView(services: services)
         case .storage:
-            StorageSettingsView()
+            StorageSettingsView(sync: services.vaultSync)
         case .recordings:
             RecordingsRecoveryView(
                 viewModel: RecordingsRecoveryViewModel(
@@ -1665,7 +1665,11 @@ struct SettingsView: View {
 
     private var signOutRow: some View {
         Button {
-            showSignOutDialog = true
+            Task {
+                // Changes not yet saved to a portable vault are named before signing out.
+                await viewModel.prepareSignOut(pending: { await services.pendingVaultChanges() })
+                showSignOutDialog = true
+            }
         } label: {
             HStack(spacing: Spacing.m) {
                 settingsIcon("rectangle.portrait.and.arrow.right", tint: .textSecondary)

@@ -7,7 +7,9 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "test:graph-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-graph-candidates --config tests/firebase-emulator.json --only firestore 'node --test tests/graph-candidate-rules-emulator.cjs'"
+    "migrate:journal": "tsx src/db/migrate.ts",
+    "test:graph-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-graph-candidates --config tests/firebase-emulator.json --only firestore 'node --test tests/graph-candidate-rules-emulator.cjs'",
+    "test:vault-fence-rules": "npx --yes firebase-tools@14.9.0 emulators:exec --project demo-argo-vault-fence --config tests/firebase-emulator.json --only firestore 'node --test tests/vault-fence-rules-emulator.cjs'"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
@@ -21,6 +23,7 @@
     "ffmpeg-static": "^5.2.0",
     "firebase-admin": "^12.7.0",
     "jsonwebtoken": "^9.0.2",
+    "pg": "^8.23.1",
     "tweetnacl": "1.0.3",
     "viem": "^2.54.2",
     "zod": "^4.6.7"
@@ -30,6 +33,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/node": "^20.11.0",
+    "@types/pg": "^8.23.1",
     "firebase": "11.10.0",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3",

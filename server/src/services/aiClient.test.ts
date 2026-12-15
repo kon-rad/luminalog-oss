@@ -477,7 +477,7 @@ describe('resolveVoiceProvider', () => {
     const p = resolveVoiceProvider()
     expect(p.name).toBe('morpheus')
     // NOT deepseek-v4-pro: it is a reasoning model whose text lands in
-    // `reasoning_content`, so it would stream an empty reply to Vapi.
+    // `reasoning_content`, so it would stream an empty reply to the call.
     expect(p.chatModel).toBe('deepseek-v4-flash')
     expect(p.chatModel).not.toBe('deepseek-v4-pro')
   })

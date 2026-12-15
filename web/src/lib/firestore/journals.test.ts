@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   writeBatchDelete: vi.fn(),
   writeBatchCommit: vi.fn(),
   apiPost: vi.fn(),
+  apiPut: vi.fn(),
+  apiDelete: vi.fn(),
   dek: null as CryptoKey | null,
 }))
 
@@ -31,8 +33,17 @@ vi.mock('@/lib/crypto/dek', () => ({
   installDEK: async () => mocks.dek,
 }))
 
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
   apiPost: (...args: unknown[]) => mocks.apiPost(...args),
+  apiPut: (...args: unknown[]) => mocks.apiPut(...args),
+  apiDelete: (...args: unknown[]) => mocks.apiDelete(...args),
+}))
+
+// The on-device vector blob path is a separate index with its own tests.
+vi.mock('@/lib/vectors/coordinator-singleton', () => ({
+  indexEntrySafe: vi.fn(async () => {}),
+  removeEntrySafe: vi.fn(async () => {}),
 }))
 
 vi.mock('firebase/firestore', async (importOriginal) => {
@@ -61,7 +72,8 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   }
 })
 
-import { applyEntryEdit, createTextEntry, deleteEntry, requestIndex, updateContent } from '@/lib/firestore/journals'
+import { applyEntryEdit, createTextEntry, deleteEntry, updateContent } from '@/lib/firestore/journals'
+import { ApiError, ProRequiredError } from '@/lib/api/client'
 import { Timestamp } from 'firebase/firestore'
 
 let key: CryptoKey
@@ -84,6 +96,8 @@ beforeEach(() => {
   mocks.writeBatchDelete.mockReset()
   mocks.writeBatchCommit.mockReset()
   mocks.apiPost.mockReset()
+  mocks.apiPut.mockReset().mockResolvedValue({ ok: true })
+  mocks.apiDelete.mockReset().mockResolvedValue({ deleted: true })
   // Default: the doc doesn't exist yet, so `createTextEntry` takes the
   // batch create path (matches today's behavior unless a test overrides).
   mocks.getDoc.mockResolvedValue({ exists: () => false })
@@ -162,12 +176,97 @@ describe('createTextEntry', () => {
   })
 })
 
-describe('requestIndex', () => {
-  it('swallows a rejected apiPost and never throws', async () => {
-    mocks.apiPost.mockRejectedValue(new Error('network down'))
+describe('search index after a save', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
+  const created = new Date('2026-07-10T23:59:59.000Z') // day 20644 (UTC)
 
-    await expect(requestIndex('journal-1')).resolves.toBeUndefined()
-    expect(mocks.apiPost).toHaveBeenCalledWith('/api/rag/index', { journalId: 'journal-1' })
+  it('create sends PUT /api/rag/index with the iOS body shape', async () => {
+    const id = await createTextEntry({ title: 'Trip', content: 'four little words here', createdAt: created })
+    await vi.waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(1))
+
+    expect(mocks.apiPut).toHaveBeenCalledWith('/api/rag/index', {
+      entryId: id, type: 'text', dayIndex: 20644, wordCount: 4, chunks: ['four little words here'],
+    })
+    // The old POST { journalId } request is gone.
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+  })
+
+  it('a long entry is sent as overlapping 600-character chunks, content only', async () => {
+    const content = 'a'.repeat(1300)
+    await createTextEntry({ title: 'Never indexed title', content, createdAt: created })
+    await vi.waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(1))
+
+    const body = mocks.apiPut.mock.calls[0][1]
+    expect(body.chunks.map((chunk: string) => chunk.length)).toEqual([600, 600, 300])
+    expect(JSON.stringify(body)).not.toContain('Never indexed title')
+    expect(Object.keys(body).sort()).toEqual(['chunks', 'dayIndex', 'entryId', 'type', 'wordCount'])
+  })
+
+  it('an edit that changes content reindexes under the stored creation day', async () => {
+    mocks.getDoc.mockResolvedValue({ exists: () => true, data: () => ({ createdAt: Timestamp.fromDate(created) }) })
+
+    await applyEntryEdit('journal-1', 'New Title', 'a longer new body here', ['title', 'content'], new Date())
+    await vi.waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(1))
+
+    expect(mocks.apiPut).toHaveBeenCalledWith('/api/rag/index', {
+      entryId: 'journal-1', type: 'text', dayIndex: 20644, wordCount: 5, chunks: ['a longer new body here'],
+    })
+  })
+
+  it('a title-only edit does not reindex: the chunks come from content alone', async () => {
+    await applyEntryEdit('journal-1', 'Just A New Title', 'unchanged body', ['title'], undefined)
+    await settle()
+    expect(mocks.apiPut).not.toHaveBeenCalled()
+  })
+
+  it('updateContent and a re-save of an existing entry reindex', async () => {
+    mocks.getDoc.mockResolvedValue({ exists: () => true, data: () => ({ createdAt: Timestamp.fromDate(created) }) })
+
+    await updateContent('journal-1', 'appended words')
+    await createTextEntry({ title: 't', content: 'saved again' }, 'journal-2')
+    await vi.waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(2))
+
+    expect(mocks.apiPut.mock.calls.map(([, body]) => [body.entryId, body.dayIndex, body.chunks])).toEqual([
+      ['journal-1', 20644, ['appended words']],
+      ['journal-2', 20644, ['saved again']],
+    ])
+  })
+
+  it('emptied content sends no chunks, which clears the entry on the server', async () => {
+    mocks.getDoc.mockResolvedValue({ exists: () => true, data: () => ({ createdAt: Timestamp.fromDate(created) }) })
+    await applyEntryEdit('journal-1', 'Title', '   ', ['content'], new Date())
+    await vi.waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(1))
+    expect(mocks.apiPut.mock.calls[0][1]).toMatchObject({ entryId: 'journal-1', wordCount: 0, chunks: [] })
+  })
+
+  it('delete purges the chunks through DELETE /api/rag/{id}', async () => {
+    await deleteEntry('journal 1')
+    await vi.waitFor(() => expect(mocks.apiDelete).toHaveBeenCalledTimes(1))
+    expect(mocks.apiDelete).toHaveBeenCalledWith('/api/rag/journal%201')
+    expect(mocks.apiPut).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a consent refusal (403)', () => new ApiError(403, 'AI data-sharing consent required')],
+    ['a plan refusal (402)', () => new ProRequiredError('/api/rag/index')],
+    ['a server error', () => new ApiError(500, 'Index failed')],
+    ['a network failure', () => new TypeError('Failed to fetch')],
+  ])('%s never fails the save and is tried once', async (_name, failure) => {
+    mocks.apiPut.mockRejectedValue(failure())
+    mocks.apiDelete.mockRejectedValue(failure())
+    mocks.getDoc.mockResolvedValueOnce({ exists: () => false }).mockRejectedValue(new Error('lookup failed'))
+
+    const id = await createTextEntry({ title: 't', content: 'kept' })
+    await expect(applyEntryEdit(id, 't', 'kept and edited', ['content'], new Date())).resolves.toBeUndefined()
+    await expect(deleteEntry(id)).resolves.toBeUndefined()
+    await settle()
+
+    // The three writes committed; each side effect made exactly one attempt.
+    expect(mocks.writeBatchCommit).toHaveBeenCalledTimes(3)
+    expect(mocks.apiPut).toHaveBeenCalledTimes(2)
+    expect(mocks.apiDelete).toHaveBeenCalledTimes(1)
+    // Nothing tried to grant consent or reach another route.
+    expect(mocks.apiPost).not.toHaveBeenCalled()
   })
 })
 

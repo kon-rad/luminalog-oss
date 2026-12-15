@@ -1,7 +1,7 @@
 import Foundation
 
 /// A one-time purchasable credit pack shown on the credit store screen.
-/// 1 credit = $1 = 6 minutes of VAPI voice call time (see docs/PRICING.md).
+/// 1 credit = $1 = 6 minutes of voice call time (see docs/PRICING.md).
 struct CreditPack: Equatable, Identifiable, Sendable {
     var id: String       // App Store product identifier
     var credits: Int     // credits awarded on purchase

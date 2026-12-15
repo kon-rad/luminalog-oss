@@ -197,7 +197,7 @@ final class VoiceCallRecorderTests: XCTestCase {
         let chat = Chat(id: "call-async", userId: "u1", kind: .voice)
         let repo = MockChatRepository(chats: [chat])
         let media = MockMediaUploader()
-        let vm = VoiceCallDetailViewModel(chatId: "call-async", repository: repo, media: media, importer: nil)
+        let vm = VoiceCallDetailViewModel(chatId: "call-async", repository: repo, media: media)
 
         await vm.start()
         XCTAssertEqual(vm.recordingState, .unavailable)

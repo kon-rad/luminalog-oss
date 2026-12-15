@@ -3920,9 +3920,7 @@ function ArgoEncryptionContent() {
       <P>
         The first time you set up Argo, your phone generates a random 256-bit key. There are
         so many possible keys of that size that guessing yours is not a realistic attack.
-        This key, which we call your data key, stays on your side. The only time it ever
-        reaches our servers is during a live voice call, an exception we explain in full
-        below.
+        This key, which we call your data key, stays on your side.
       </P>
       <P>
         Every time you save an entry, the app locks it with that key before it leaves your
@@ -4056,7 +4054,7 @@ function ArgoEncryptionContent() {
         and does not keep it for other purposes. Dictating into a text field is different:
         that runs entirely on your phone.
       </P>
-      <H2>The one exception: live voice calls</H2>
+      <H2>Live voice calls</H2>
       <Figure
         src="/blog/how-argo-encryption-works-4.jpg"
         alt="An old brass desk microphone in a dim room, a warm glow fading around it as if the light is about to go out"
@@ -4064,23 +4062,19 @@ function ArgoEncryptionContent() {
         height={1792}
       />
       <P>
-        Live voice calls are the one place where our server does see your key, and it is
-        worth spelling out.
+        Live voice calls used to be the one place where our server saw your key. That is no
+        longer the case, and it is worth spelling out how a call works now.
       </P>
       <P>
         During a call, the AI needs to recall relevant moments from your past entries while
-        you are talking, faster than your phone could look them up and send them over. So
-        when a call starts, your phone hands our server your data key for the length of that
-        call. The server uses it to open only the past entries needed to answer you, and
-        holds the key and the opened text in memory only. Nothing from the call is written
-        to disk or logged. When the call ends, the key is wiped from memory, and if the
-        end-of-call signal never arrives, a 30-minute timer wipes it anyway.
+        you are talking. Your phone does that lookup itself: it finds the entries that matter,
+        opens them with your key, and sends that text along with your words to our server,
+        which passes it to the AI model to write the reply. Your key stays on your phone. Our
+        server does not write the text of a call turn to disk or to its logs.
       </P>
       <P>
-        The call recording takes a short detour too. Our voice-call partner, Vapi, produces
-        the recording, and our server briefly holds an unencrypted copy until your phone
-        next opens, encrypts it, and stores the locked version. Our unencrypted copy is then
-        deleted. Vapi also keeps its own copy for a limited period.
+        The call recording follows the same rule as the rest of your journal. Your phone
+        encrypts it before it is uploaded and stored.
       </P>
       <P>
         The model that talks with you during a call runs on Venice AI, not inside a secure

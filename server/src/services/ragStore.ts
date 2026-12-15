@@ -44,7 +44,33 @@ export interface ChunkHit {
   entryId: string
   chunkIndex: number
   score: number
+  /** Present only when the stored chunk metadata carries one. Never synthesised. */
+  revision?: string | number
 }
+
+/** Conversation transcripts are indexed under `chat:<threadId>`; everything else is a journal entry. */
+export const CHAT_ENTRY_PREFIX = 'chat:'
+
+export type ChunkKind = 'journal' | 'conversation'
+export type SearchScope = 'journal' | 'conversation'
+
+export interface SearchOptions {
+  /** Omitted: every chunk the caller owns (the behaviour released clients rely on). */
+  scope?: SearchScope
+  /** Conversation scope only: drop this thread's own transcript chunks. */
+  excludeThreadId?: string
+}
+
+export function kindForEntry(entryId: string): ChunkKind {
+  return entryId.startsWith(CHAT_ENTRY_PREFIX) ? 'conversation' : 'journal'
+}
+
+// Rows indexed before `kind` existed have no such key, and Chroma cannot prefix-match
+// a metadata string, so a where clause cannot tell an old conversation row from an old
+// journal row. Journal scope over-fetches by this factor and drops `chat:` rows after
+// the query, which keeps old conversation rows out of the results. They can still use
+// up result slots until those threads are indexed again.
+const JOURNAL_OVERFETCH = 2
 
 function chunkId(userId: string, entryId: string, i: number): string {
   return `${userId}__${entryId}__${i}`
@@ -96,6 +122,7 @@ export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
     entryId: p.entryId,
     chunkIndex: i,
     chunkerVersion: CHUNKER_VERSION,
+    kind: kindForEntry(p.entryId),
     type: p.type,
     dayIndex: p.dayIndex,
     wordCount: p.wordCount,
@@ -112,30 +139,64 @@ export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
 }
 
 /**
+ * The Chroma filter for a search. The owner always comes first and always from the
+ * caller's argument. Scope and thread exclusion are part of the same clause, so they
+ * apply before ranking instead of trimming an already truncated list.
+ */
+export function searchWhere(userId: string, options: SearchOptions = {}): Record<string, unknown> {
+  const owner = { userId: { $eq: userId } }
+  if (options.scope === 'journal') {
+    // `$ne` also matches rows without the key, so journal rows indexed before `kind`
+    // existed stay searchable.
+    return { $and: [owner, { kind: { $ne: 'conversation' } }] }
+  }
+  if (options.scope === 'conversation' && options.excludeThreadId) {
+    return { $and: [owner, { entryId: { $ne: CHAT_ENTRY_PREFIX + options.excludeThreadId } }] }
+  }
+  return owner
+}
+
+/**
  * Embed the query, cosine ANN over the caller's chunks only, and return chunk
  * references (never text). Cosine distance is mapped to a [0,1] similarity score.
+ * Throws when the embedding provider or Chroma fails, so callers can tell a failed
+ * search from one that completed with no matches.
  */
 export async function searchChunks(
   userId: string,
   queryText: string,
   topK: number,
+  options: SearchOptions = {},
 ): Promise<ChunkHit[]> {
+  const journalOnly = options.scope === 'journal'
   const [queryEmbedding] = await embed([queryText])
   const res = await withJournalsCollection(col =>
     col.query({
       queryEmbeddings: [queryEmbedding],
-      nResults: topK,
-      where: { userId: { $eq: userId } },
+      nResults: journalOnly ? topK * JOURNAL_OVERFETCH : topK,
+      where: searchWhere(userId, options) as any,
       include: ['metadatas', 'distances'] as any,
     }),
   )
-  const metas = (res.metadatas?.[0] ?? []) as Array<{ entryId?: string; chunkIndex?: number }>
+  const metas = (res.metadatas?.[0] ?? []) as Array<{
+    entryId?: string; chunkIndex?: number; revision?: unknown
+  }>
   const dists = (res.distances?.[0] ?? []) as number[]
   return metas
-    .map((m, i) => ({
-      entryId: String(m?.entryId ?? ''),
-      chunkIndex: Number(m?.chunkIndex ?? 0),
-      score: 1 - (dists[i] ?? 1),
-    }))
+    .map((m, i) => {
+      const hit: ChunkHit = {
+        entryId: String(m?.entryId ?? ''),
+        chunkIndex: Number(m?.chunkIndex ?? 0),
+        score: 1 - (dists[i] ?? 1),
+      }
+      const revision = m?.revision
+      if ((typeof revision === 'string' && revision.length > 0) ||
+          (typeof revision === 'number' && Number.isFinite(revision))) {
+        hit.revision = revision
+      }
+      return hit
+    })
     .filter(h => h.entryId)
+    .filter(h => !journalOnly || kindForEntry(h.entryId) === 'journal')
+    .slice(0, topK)
 }

@@ -29,7 +29,13 @@ function validateUID(uid: string) {
 
 /** Remove each known account-owned subtree, including children of nonexistent
  * parent documents. Call only after fencing all writers. The API deliberately
- * reports no global completion: the manifest above is a partial inventory. */
+ * reports no global completion: the manifest above is a partial inventory.
+ *
+ * This runs for every account, whichever store holds its journal. An account on
+ * the vault can still own Firestore documents (service data under users/{uid},
+ * and journal copies kept from before its migration), and all of them go here.
+ * Its catalog rows and vault objects are removed by journalCatalogData.ts and the
+ * media purge. */
 export async function deleteOwnedFirestoreData(db: Firestore, uid: string, personaSuffix: string): Promise<void> {
   validateUID(uid)
   const manifest = deletionFirestoreManifest(personaSuffix)

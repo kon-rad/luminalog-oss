@@ -33,8 +33,6 @@ export type SearchResult = {
 
 export type RelatedEntry = SearchResult
 
-const MAX_QUERY_LENGTH = 500
-
 export function fetchSummary(journalId: string): Promise<SummaryResponse> {
   return apiPost('/api/ai/summary', { journalId })
 }
@@ -47,21 +45,65 @@ export function fetchRelated(journalId: string, limit?: number): Promise<{ relat
   return apiPost('/api/rag/related', { journalId, ...(limit != null ? { limit } : {}) })
 }
 
-function assertValidQuery(query: string): string {
-  const trimmed = query.trim()
-  if (!trimmed) throw new Error('empty query')
-  if (trimmed.length > MAX_QUERY_LENGTH) throw new Error('query too long')
-  return trimmed
+/** One ranked chunk reference. The server never returns text: the unlocked
+ * client resolves `entryId` and rebuilds the passage at `chunkIndex`. */
+export type ChunkHit = {
+  entryId: string
+  chunkIndex: number
+  score: number
+  /** Present for newly indexed data; older index rows have none. */
+  revision?: number | string
 }
 
-export function searchKeyword(query: string): Promise<{ results: SearchResult[] }> {
-  const trimmed = assertValidQuery(query)
-  return apiPost('/api/rag/search/keyword', { query: trimmed })
+export type ChunkSearchRequest = {
+  queryText: string
+  topK: number
+  scope?: 'journal' | 'conversation'
+  /** Conversation retrieval: the thread being answered is never a source. */
+  excludeThreadId?: string
 }
 
-export function searchSemantic(query: string): Promise<{ results: SearchResult[] }> {
-  const trimmed = assertValidQuery(query)
-  return apiPost('/api/rag/search/semantic', { query: trimmed })
+export type ChunkSearchResponse = {
+  hits: ChunkHit[]
+  /** False when the service could not run the search. An API that predates
+   * the field omits it, which counts as available. */
+  available: boolean
+  /** False while the index is still catching up, so matches may be missing. */
+  indexComplete: boolean
+}
+
+function validHit(hit: unknown): hit is ChunkHit {
+  const h = hit as Partial<ChunkHit> | null
+  return !!h && typeof h.entryId === 'string' && h.entryId.length > 0 && !h.entryId.includes('/') &&
+    Number.isSafeInteger(h.chunkIndex) && (h.chunkIndex as number) >= 0 &&
+    typeof h.score === 'number' && Number.isFinite(h.score)
+}
+
+/**
+ * The single search call: POST /api/rag/search, the proxy for the
+ * authenticated /v1/rag/search chunk route. Throws synchronously on an empty
+ * or oversize query, and rejects on any transport or HTTP failure, so a caller
+ * can always tell "could not search" from "searched and found nothing".
+ * Malformed hits are dropped here.
+ */
+export function searchChunks(request: ChunkSearchRequest, signal?: AbortSignal): Promise<ChunkSearchResponse> {
+  const queryText = request.queryText.trim()
+  if (!queryText) throw new Error('empty query')
+  const body: ChunkSearchRequest = { queryText, topK: request.topK }
+  if (request.scope) body.scope = request.scope
+  if (request.excludeThreadId) body.excludeThreadId = request.excludeThreadId
+  return apiPost<{ hits?: unknown; available?: unknown; indexComplete?: unknown } | null>('/api/rag/search', body, signal)
+    .then((res) => {
+      if (!res || !Array.isArray(res.hits)) {
+        // A reply without a hits array is not a completed search.
+        return { hits: [], available: false, indexComplete: true }
+      }
+      return {
+        hits: res.hits.filter(validHit),
+        available: res.available !== false,
+        indexComplete: res.indexComplete !== false,
+      }
+    })
 }
 
 export type AIModelsResponse = { models: { id: string; privacy?: string }[]; provider: string }

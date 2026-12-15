@@ -81,7 +81,7 @@ final class VoiceCallContextBudgetTests: XCTestCase {
         )
     }
 
-    func testSlowSearchCancelsOncePerTurnAndKeepsMatchedPassageFromDeepInEntry() async throws {
+    func testSlowSearchCancelsOncePerTurnAndOmitsRetrievedPassages() async throws {
         let journal = JournalEntry(userId: "owner", type: .text, title: "Workshop",
                                    content: String(repeating: "Packing materials. ", count: 95) + "The violin is named Lark.")
         let chat = Chat(userId: "owner")
@@ -92,7 +92,8 @@ final class VoiceCallContextBudgetTests: XCTestCase {
                                      chats: MockChatRepository(chats: [chat], messages: [:]), coordinator: searcher)
         for _ in 0..<2 {
             let context = try await service.hostedConversationContext(for: chat, message: "violin", history: [], interview: false)
-            XCTAssertTrue(context?.ragContext.contains("named Lark") == true)
+            // No local text matching stands in for a search that ran out of budget.
+            XCTAssertEqual(context?.ragContext, "")
         }
         let searches = await searcher.searches
         XCTAssertEqual(searches, 2)
@@ -118,10 +119,16 @@ final class VoiceCallContextBudgetTests: XCTestCase {
         config.protocolClasses = [BodyCapturingURLProtocol.self]
         let api = ProxyAPIClient(baseURL: URL(string: "https://example.test")!, tokenProvider: VCCBStubTokenProvider(),
                                  session: URLSession(configuration: config))
+        let index = RecordingSearchIndex()
+        index.response = RagSearchResponse(hits: [
+            ChunkRef(entryId: old.id, chunkIndex: 0, score: 0.9),
+            ChunkRef(entryId: IndexingChatRepository.vectorId(for: earlier.id), chunkIndex: 0, score: 0.8),
+        ])
         let service = ProxyAIService(
             api: api, journals: MockJournalRepository(entries: [old, today]),
             profiles: MockProfileRepository(profile: profile),
-            chats: MockChatRepository(chats: [linkedChat, voice, earlier], messages: [linkedChat.id: [heard], earlier.id: [past]])
+            chats: MockChatRepository(chats: [linkedChat, voice, earlier], messages: [linkedChat.id: [heard], earlier.id: [past]]),
+            coordinator: index
         )
         service.memoryContextProvider = { words, _ in
             guard words?.contains(heard.text) == true, words?.contains(query) == true else { return nil }
@@ -149,6 +156,8 @@ final class VoiceCallContextBudgetTests: XCTestCase {
         XCTAssertEqual(call.ragContext, textBody["journalContext"] as? String)
         XCTAssertTrue(call.ragContext?.contains(old.content) == true)
         XCTAssertTrue(call.ragContext?.contains(past.text) == true)
+        XCTAssertEqual(index.requests.map(\.scope), [.conversation, .conversation])
+        XCTAssertEqual(index.requests.map(\.excludeThreadId), [linkedChat.id, voice.id])
     }
 
     func testInvalidatedLoginDiscardsPreviouslyReadContextEvenIfTheUIDReturns() async throws {

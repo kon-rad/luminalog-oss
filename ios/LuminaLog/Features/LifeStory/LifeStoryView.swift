@@ -539,10 +539,6 @@ private struct LifePartView: View {
         if let path = sitting.recordingPath, !path.isEmpty {
             LifeSittingPlayer(sitting: sitting, path: path, media: services.media, playingSitting: $playingSitting)
                 .id(path)
-        } else if let key = sitting.pendingRecordingKey {
-            ProgressView("Processing recording").task(id: key) {
-                await services.voiceRecordingImporter?.process(chat: sitting)
-            }
         } else {
             Label("Recording unavailable", systemImage: "waveform.slash")
                 .font(.captionText).foregroundStyle(Color.textSecondary)

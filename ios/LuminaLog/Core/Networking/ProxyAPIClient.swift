@@ -63,6 +63,10 @@ final class ProxyAPIClient {
     /// index and its proxy transport, including token refresh and consent retries.
     @TaskLocal static var retrievalAccount: String?
 
+    /// Set for search and retrieval requests. A consent refusal on those must be
+    /// shown to the user, never answered by writing consent to the server.
+    @TaskLocal static var suppressConsentRecovery = false
+
     private let baseURL: URL
     private let tokenProvider: TokenProvider
     private let session: URLSession
@@ -275,7 +279,7 @@ final class ProxyAPIClient {
         }
 
         // On 403 with a consent error, re-sync consent and retry exactly once.
-        if let recovery = consentRecovery, Self.isConsentDenied(response: response, data: data) {
+        if !Self.suppressConsentRecovery, let recovery = consentRecovery, Self.isConsentDenied(response: response, data: data) {
             try await recovery()
             let retryRequest = try await makeRequest(path: path, body: body, expectedAccountID: accountID)
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))

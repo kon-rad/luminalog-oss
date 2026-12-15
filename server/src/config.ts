@@ -62,10 +62,9 @@ export const schema = z.object({
   // routable lowercase-hyphen slugs only, and NEVER a reasoning model like
   // `deepseek-v4-pro` (empty `content`). Default `glm-5.2` (open-weights, verified 200).
   MORPHEUS_CHAT_MODEL_FALLBACKS: z.string().default('glm-5.2'),
-  // ── LIVE VOICE call model routing (Vapi custom-LLM proxy) ONLY ──────────────
-  // Voice is latency-critical and has a HARD deadline: Vapi tears the call down as
-  // `custom-llm-llm-failed` if a turn is too slow. It therefore gets its own
-  // provider switch, independent of the global `AI_PROVIDER` (ADR-0109).
+  // LIVE VOICE call model routing (`/v1/ai/voice-turn`) ONLY.
+  // Voice is latency-critical: a slow turn is dead air on a call. It therefore
+  // gets its own provider switch, independent of the global `AI_PROVIDER` (ADR-0109).
   //
   // Defaults to `venice` as of ADR-0138, a deliberate product decision made WITHOUT
   // a live-turn latency probe (unlike the together/morpheus numbers below, which
@@ -94,14 +93,6 @@ export const schema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string(),
   AWS_S3_BUCKET: z.string(),
   AWS_REGION: z.string().default('us-east-1'),
-  VAPI_PUBLIC_KEY: z.string(),
-  VAPI_ASSISTANT_ID: z.string(),
-  VAPI_WEBHOOK_SECRET: z.string(),
-  // Private (server-side) Vapi API key. Vapi's recording storage is private, so
-  // the end-of-call `recordingUrl` 400s; recordings must be downloaded through
-  // the authenticated `/call/{id}/mono-recording` endpoint. Optional so a missing
-  // key disables recording staging instead of crash-looping the server.
-  VAPI_PRIVATE_KEY: z.string().optional(),
   REVENUECAT_WEBHOOK_SECRET: z.string(),
   // RAG tuning knobs
   RAG_CHUNK_SIZE: z.coerce.number().int().positive().default(1000),
@@ -182,6 +173,12 @@ export const schema = z.object({
   // Ethereum mainnet RPC for ENS verification of request senders. Falls back to
   // viem's default public transport when unset.
   ETH_MAINNET_RPC_URL: z.string().optional(),
+  // Postgres catalog for the portable journal vault. OPTIONAL on purpose: when it
+  // is unset the pool accessor returns null and nothing connects.
+  JOURNAL_DATABASE_URL: z.string().optional(),
+  // Comma separated uids allowed to migrate their account to the vault (every
+  // action of POST /v1/vault/migration, and vault object writes before the switch). OPTIONAL on purpose: unset or empty means nobody.
+  VAULT_MIGRATION_UIDS: z.string().optional(),
 })
 
 const parsed = schema.safeParse(process.env)

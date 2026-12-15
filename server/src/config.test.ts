@@ -1,17 +1,14 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 
 // The exact set of required (non-optional, non-defaulted) fields on the real Zod
-// schema, confirmed by reading config.ts directly. Note this is 9 fields, not 8:
-// AWS_S3_BUCKET has no `.default()` and no `.optional()`, so it is required too.
+// schema, confirmed by reading config.ts directly. AWS_S3_BUCKET has no
+// `.default()` and no `.optional()`, so it is required too.
 const minimalEnv = {
   FIREBASE_SERVICE_ACCOUNT_JSON: 'test',
   TOGETHER_AI_API_KEY: 'test',
   AWS_ACCESS_KEY_ID: 'test',
   AWS_SECRET_ACCESS_KEY: 'test',
   AWS_S3_BUCKET: 'test',
-  VAPI_PUBLIC_KEY: 'test',
-  VAPI_ASSISTANT_ID: 'test',
-  VAPI_WEBHOOK_SECRET: 'test',
   REVENUECAT_WEBHOOK_SECRET: 'test',
 }
 

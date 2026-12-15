@@ -7,7 +7,6 @@ import { personasRouter } from './routes/personas'
 import { voiceTurnRouter } from './routes/voiceTurn'
 import { voiceSpeechRouter } from './routes/voiceSpeech'
 import { aiRouter } from './routes/ai'
-import { vapiRouter } from './routes/vapi'
 import { revenueCatRouter, entitlementRouter } from './routes/revenuecat'
 import { mediaRouter } from './routes/media'
 import { keysRouter } from './routes/keys'
@@ -27,8 +26,12 @@ import { analyticsRouter } from './routes/analytics'
 import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
+import { vaultRouter } from './routes/vault'
 import { createDeletionRouter } from './accountDeletion/routes'
 import { createUserDataDeleter } from './accountDeletion/deleteUserData'
+import { createJournalCatalogDeleter } from './accountDeletion/journalCatalogData'
+import { journalPool } from './db/journalDb'
+import { forgetAccountBackend } from './services/vault/accountBackend'
 import { deleteFirebaseIdentity } from './accountDeletion/authAdapter'
 import { consumeDeletionProof } from './services/deletionProof'
 import { markAccountDeleted } from './services/deletedAccounts'
@@ -59,6 +62,7 @@ app.use('/v1/account/deletion', createDeletionRouter({
   deleteUserData: createUserDataDeleter({
     db, s3, bucket: config.AWS_S3_BUCKET, personaSuffix: PERSONA_COLLECTION_SUFFIX,
     vectorCollections: async () => [await getJournalsCollection(), await getSummariesCollection()] as unknown as AccountVectorCollection[],
+    deleteJournalCatalog: createJournalCatalogDeleter(() => journalPool(), forgetAccountBackend),
   }),
   onAuthDeleted: markAccountDeleted,
 }))
@@ -69,7 +73,6 @@ app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/personas', personasRouter) // AI persona catalogue + favorites (personas_dev collections)
 app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-request answers from client context
 app.use('/v1/ai', aiRouter)
-app.use('/v1/vapi', vapiRouter)
 app.use('/v1/revenuecat', revenueCatRouter)
 app.use('/v1/entitlement', entitlementRouter)
 app.use('/v1/media', mediaRouter)
@@ -91,6 +94,8 @@ app.use('/v1/profile', profileRouter) // authed: public username claim/check (ag
 // zero-knowledge; audio lives under the public/cardgame/ S3 prefix (ADR-0129).
 app.use('/v1/cardgame', cardGameRouter)
 app.use('/v1/inbox', inboxRouter) // agent info requests: POST /requests + GET /signer public, rest authed
+// Portable journal vault: catalog sync, object URLs, migration. Answers "firestore" or 503 until JOURNAL_DATABASE_URL is set.
+app.use('/v1/vault', vaultRouter)
 
 // Backstop error middleware: catches anything routes forward via next(err).
 // (Express 4 does not auto-forward async-handler rejections; that's handled

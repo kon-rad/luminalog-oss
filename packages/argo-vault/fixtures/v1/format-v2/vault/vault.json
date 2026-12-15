@@ -1,0 +1,31 @@
+{
+  "format": "argo-vault",
+  "formatVersion": 2,
+  "vaultId": "2b0d6a51-4c1e-4f7a-8a55-9e3c7d1f0a2b",
+  "createdAtMs": 1765756800000,
+  "ciphers": {
+    "record": "A256GCM-envelope-v1",
+    "media": "LLM1"
+  },
+  "recovery": {
+    "kdf": "HKDF-SHA256",
+    "salt": "luminalog-recovery-kek-salt-v1",
+    "info": "luminalog-recovery-kek-v1",
+    "codeAlphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+  },
+  "keySlots": {
+    "recovery": {
+      "v": 1,
+      "iv": "v4CWHXX62UFRccko",
+      "ct": "AwwGZLvDIvpJieT6YJxLOi6v8DWqJt7aAyo6YkEiMjs=",
+      "tag": "JmU2767kWPjTFLGEIfDjPw=="
+    }
+  },
+  "keyCheck": {
+    "v": 1,
+    "alg": "A256GCM",
+    "iv": "da9uZzFyBL+rCNng",
+    "ct": "xQBMt1PQCk8AAaUfhMhPHuDfof3KuXJ847FrxUATTLv2urF0",
+    "tag": "bnQE6JBCX05R1kmSIYdL+w=="
+  }
+}

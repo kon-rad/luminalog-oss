@@ -275,7 +275,7 @@ enum MockData {
                 title: "Evening check-in call",
                 createdAt: daysAgo(3, hour: 21),
                 lastMessageAt: daysAgo(3, hour: 21, minute: 18),
-                vapiCallId: "demo-vapi-call-7f3a"
+                vapiCallId: "demo-call-7f3a"
             ),
             Chat(
                 id: "demo-chat-03",

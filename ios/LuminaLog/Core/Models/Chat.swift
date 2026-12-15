@@ -14,14 +14,16 @@ struct Chat: Codable, Equatable, Identifiable, Sendable {
     var title: String
     var createdAt: Date
     var lastMessageAt: Date
+    /// Call id stored on older voice-call chats. The stored field keeps its
+    /// original name so existing documents still decode.
     var vapiCallId: String?
-    /// Voice-call metadata, populated by the end-of-call webhook.
+    /// Voice-call metadata.
     var voiceStatus: String?
     var endedReason: String?
     var recordingPath: String?
     var recordingDurationSeconds: Double?
-    /// S3 key of the plaintext recording staged by the webhook, awaiting on-device
-    /// encryption + re-upload. Cleared by the server once `recordingPath` is set.
+    /// Storage key of a staged recording on older voice-call chats. Nothing
+    /// imports it any more; it is read so deleting the chat removes the object.
     var pendingRecordingKey: String?
     var rawTranscript: String?
     /// ID of the focal journal entry this chat is anchored to, if any.

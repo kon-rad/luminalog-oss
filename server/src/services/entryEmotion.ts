@@ -1,9 +1,12 @@
 // Score a finalized entry with Hume and write `journals/{id}.emotion`.
 // Best-effort + idempotent: never throws into the caller; skips if already scored.
+// No route or job calls this at present (Hume scoring is disabled); it stays store-aware
+// so that enabling it again cannot write to Firestore for an account on the vault.
 import crypto from 'node:crypto'
 import { db } from '../middleware/firebaseAuth'
 import { scoreText, scoreAudio, topN } from './humeService'
 import admin from 'firebase-admin'
+import { accountBackend } from './vault/accountBackend'
 
 const GRAPH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -30,10 +33,16 @@ export async function scoreEntryEmotion(args: ScoreEntryArgs): Promise<void> {
     // tenants even if a mismatched journalId is supplied.
     if (args.data?.userId && args.data.userId !== args.uid) return
 
+    // An account on the vault has no `journals/{id}` document the server may write.
+    // Skip before any scoring call. If the catalog cannot be read the lookup throws
+    // and the catch below ends the attempt without a write. No database configured:
+    // this resolves 'firestore' with no I/O.
+    if ((await accountBackend(args.uid)) === 'vault') return
+
     const media: Array<{ kind?: string }> = args.data?.media ?? []
     const hasAudio = media.some(m => m.kind === 'audio' || m.kind === 'video')
 
-    // Text and audio jobs are independent — run them concurrently.
+    // Text and audio jobs are independent: run them concurrently.
     const [text, audio] = await Promise.all([
       scoreText(args.content),
       hasAudio

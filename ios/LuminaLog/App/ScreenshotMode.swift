@@ -52,6 +52,32 @@ struct ScreenshotHost: View {
     @State private var tab: AppTab = .home
     private let onboardingStore = OnboardingStore()
 
+    /// Demo search service for the `search-*` routes, fed with fixture entries.
+    private static func searchDemoAI(for route: String) -> AIService {
+        let ai = MockAIService(generationDelay: 0)
+        let results = MockData.journalEntries.prefix(6).enumerated().map { index, entry in
+            SearchResult(
+                journalId: entry.id, title: entry.title, type: entry.type,
+                date: ISO8601DateFormatter().string(from: entry.createdAt).prefix(10).description,
+                snippet: String(entry.content.prefix(200)), score: 1 - Double(index) * 0.1
+            )
+        }
+        switch route {
+        case "search-results": ai.searchOutcome = .success(JournalSearchOutcome(results: results))
+        case "search-incomplete": ai.searchOutcome = .success(JournalSearchOutcome(results: results, indexComplete: false))
+        case "search-unavailable": ai.searchOutcome = .failure(.unavailable)
+        case "search-consent": ai.searchOutcome = .failure(.consentRequired)
+        case "search-plan": ai.searchOutcome = .failure(.planRequired)
+        default: ai.searchOutcome = nil
+        }
+        return ai
+    }
+
+    /// Menu > Storage with a synthetic sync state of a portable-vault account.
+    private func storageSync(_ display: VaultSyncDisplay) -> some View {
+        NavigationStack { StorageSettingsView(sync: VaultSyncStatusModel(display: display)) }
+    }
+
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
@@ -167,6 +193,14 @@ struct ScreenshotHost: View {
                 PendingReflectionCard(date: "2026-06-21", badge: nil)
             }
         case "appearance": NavigationStack { AppearanceSettingsView() }
+        case "storage-sync-synced": storageSync(.synced)
+        case "storage-sync-waiting": storageSync(.waiting(count: 3))
+        case "storage-sync-paused":
+            storageSync(VaultSyncDisplay.from(VaultSyncStatus(phase: .blocked, block: .writesPaused, pending: 2)))
+        case "storage-sync-update":
+            storageSync(VaultSyncDisplay.from(VaultSyncStatus(phase: .blocked, block: .clientUpdateRequired, pending: 1)))
+        case "storage-sync-changed": storageSync(.storageChanged(count: 1))
+        case "storage-sync-unavailable": storageSync(.unavailable)
 
         // MARK: Journal entries
         case "entry-detail-main": entry("demo-entry-01", tab: .main)
@@ -184,10 +218,13 @@ struct ScreenshotHost: View {
                 RecordingOverlayView(recorder: RecordingSession(), onStop: {}, onResume: {})
             }
         case "search":
-            NavigationStack {
-                SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
-                           media: services.media, onPrompt: noPrompt)
-            }
+            SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,
+                       media: services.media, onPrompt: noPrompt)
+        case "search-results", "search-incomplete", "search-empty", "search-unavailable",
+             "search-consent", "search-plan":
+            SearchView(ai: Self.searchDemoAI(for: ScreenshotMode.route), journals: services.journals,
+                       profiles: services.profiles, media: services.media, onPrompt: noPrompt,
+                       initialQuery: "feeling calmer after walks")
 
         // MARK: Chats and calls
         case "chat-text":
@@ -213,7 +250,7 @@ struct ScreenshotHost: View {
         case "voice-call-detail":
             NavigationStack {
                 VoiceCallDetailView(chatId: "demo-chat-02", repository: services.chats,
-                                    media: services.media, importer: nil)
+                                    media: services.media)
             }
         case "call-voice-picker":
             NavigationStack { CallVoiceSelectionView(inCall: false) }
@@ -388,8 +425,7 @@ struct ScreenshotHost: View {
                 ChatListView(
                     chats: services.chats, ai: services.ai, speech: services.speech,
                     voice: services.voice, credits: services.credits, api: services.api,
-                    journals: services.journals, profiles: services.profiles, media: services.media,
-                    voiceRecordingImporter: services.voiceRecordingImporter)
+                    journals: services.journals, profiles: services.profiles, media: services.media)
             case .settings:
                 SettingsView(
                     auth: services.auth, profiles: services.profiles,

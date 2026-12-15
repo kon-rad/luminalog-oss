@@ -206,16 +206,18 @@ export function PrivacyContent() {
         Your journal is never used to train AI models, not ours, and not those of our providers.
       </P>
 
-      <H3>Live voice calls, a transient exception</H3>
+      <H3>Live voice calls</H3>
       <P>
         For storage and text features, our servers cannot read your journal: entries are kept
-        encrypted and are only ever decrypted on your device. Live voice calls are the one
-        exception. So that the AI can recall relevant memories from your past entries in
-        real time as you speak, at the start of a call your device sends its encryption key to our
-        server for the duration of that call. The server uses it to decrypt only the specific past
-        entries needed to answer you, holding the key and the decrypted text <strong>in memory
-        only</strong>. Nothing decrypted during a call is written to disk, logged, or retained, and
-        the key and any decrypted content are wiped from memory when the call ends.
+        encrypted and are only ever decrypted on your device. Live voice calls follow the same
+        rule: your encryption key stays on your device and is not sent to our servers. So that
+        the AI can recall relevant memories from your past entries as you speak, your device
+        decrypts the entries needed for a reply and sends that text, together with your
+        conversation, over an encrypted connection through our server to the AI provider that
+        generates the reply. Speech recognition and speech playback run on your device once its
+        speech models have loaded. While they are loading, a call may use our server for them
+        instead, in which case the audio of what you say, or the text of the reply, is sent over
+        an encrypted connection to produce the transcript or the spoken reply.
       </P>
       <P>
         For live voice calls specifically, the model that reasons over those memories currently
@@ -227,9 +229,7 @@ export function PrivacyContent() {
         providers depending on which is active for that feature: either inside a hardware secure
         enclave (Morpheus), or, currently the default, through Venice AI's anonymized,
         encrypted-in-transit pipeline running DeepSeek V4.1 Flash Uncensored. If you pick a
-        different model in the app's AI settings, the features you use send their content to that model instead. This transient, in-memory decryption happens only during a
-        live voice call; your stored entries, text features, transcription, and search continue to
-        work without our servers reading your journal.
+        different model in the app's AI settings, the features you use send their content to that model instead.
       </P>
 
       <H2>Advertising and analytics: the website and the app are different</H2>
@@ -268,8 +268,7 @@ export function PrivacyContent() {
         'Cloud hosting and database / authentication providers (for example, Google Firebase / Firestore) to store accounts and encrypted data.',
         'AI model providers (for example, Morpheus or Venice AI) to generate insights, summaries, prompts, and conversation, and to run the conversational model during live voice calls.',
         'Speech-to-text providers (for example, Deepgram) to transcribe your voice and video journal entries into text.',
-        'Live voice-conversation transport (for example, Vapi), which carries the call audio and uses Deepgram for speech-to-text, to run real-time spoken conversations with the AI; your audio is processed to run the call.',
-        'AI inference processors for chat, insights, summaries, and daily prompts: depending on which is active for a given feature, our models run either inside a hardware secure enclave (Morpheus, a trusted execution environment) or, currently the default, through Venice AI\'s anonymized, encrypted-in-transit pipeline. Live voice calls always run on Venice AI specifically, since no enclave model is yet fast enough for real-time speech, so the past entries our server transiently decrypts during a call (see Section 5) go to that provider rather than to an enclave. Moving live voice into the enclave is on our roadmap.',
+        'AI inference processors for chat, insights, summaries, and daily prompts: depending on which is active for a given feature, our models run either inside a hardware secure enclave (Morpheus, a trusted execution environment) or, currently the default, through Venice AI\'s anonymized, encrypted-in-transit pipeline. Live voice calls currently default to Venice AI, since no enclave model is yet fast enough for real-time speech, so the journal context your device sends during a call (see Section 5) goes to that provider rather than to an enclave. Moving live voice into the enclave is on our roadmap.',
         'Subscription-management providers (for example, RevenueCat) to process purchases and manage your subscription and entitlement status.',
         'An image provider (for example, Unsplash) used to match a themed photograph to your daily insight card; photographer attribution is shown on the card.',
         'Apple, for sign-in, subscriptions, and in-app purchases.',

@@ -32,6 +32,8 @@ marketing landing page.
 |-------------|------------|
 | `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth/Firestore, RevenueCat, on-device voice via FluidAudio). |
 | `server/`   | Node + TypeScript proxy API (AI, RAG/Chroma, S3 media, transcription, per-user key service). |
+| `web/`      | Next.js web app. Imports `packages/` by path (see "Building the web app"). |
+| `packages/` | Shared TypeScript packages: the vault format codec and reader (`argo-vault`), the vault migrator (`argo-vault-migrate`). |
 | `landing/`  | Marketing landing page (static `index.html`). |
 | `design/`   | Brand strategy, design specs, and HTML/JSX UI mockups. |
 | `docs/`     | Design specs and implementation plans for notable features. |
@@ -73,9 +75,8 @@ What this means:
 - **TTS is not a provider setting.** There is no TTS API key, voice id or provider variable on the
   server. Kokoro and the system voice are bundled with or downloaded by the app
   (`ios/LuminaLog/Core/Voice/Local/`).
-- **Vapi is gone from the client.** The Vapi SDK and `VapiVoiceCallService` were removed.
-  `/v1/vapi/*` stays on the server only so older shipped app versions keep working; new work
-  should not depend on it.
+- **The third-party call service is gone.** Its SDK, its client call service and its server
+  routes were removed. App versions that still call those routes get a 404.
 - **Deepgram is gone** from the transcription routes. Clip transcription uses Whisper through the
   configured provider, and calls transcribe on device.
 - **Failure mode:** if the voice provider is unreachable or rejects the request, the call fails
@@ -121,7 +122,22 @@ npm test                    # vitest
 ```
 
 Required secrets (see `.env.example`): Firebase service account, Together AI key, AWS S3
-credentials, Vapi keys, and the encryption master key. Deployment recipe: `server/DEPLOY.md`.
+credentials, and the encryption master key. Deployment recipe: `server/DEPLOY.md`.
+
+### Web (`web/`)
+
+```bash
+cd web
+npm install
+npm run build
+npm test                    # vitest
+```
+
+**Building the web app.** The web app imports the vault codec and the vault migrator from source,
+by path: `packages/argo-vault` and `packages/argo-vault-migrate` (see `web/next.config.js` and
+`web/tsconfig.json`). They are not installed from a registry. Any build or deployment that copies
+only `web/` and `server/` to the build machine must also include `packages/`, at the same place
+relative to `web/`, or the build fails on the missing imports.
 
 ## Contributing
 

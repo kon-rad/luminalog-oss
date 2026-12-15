@@ -5,11 +5,12 @@ import { encryptField, openField, openFieldSafe } from '@/lib/crypto/envelope'
 import { AAD, PROFILE_DETAIL_KEYS } from '@/lib/crypto/aad'
 import { decodeChat, decodeEntry, decodeMessage } from './codec'
 import { chatRegistryRef } from './graphSourceRegistry'
-import { getEntry } from './journals'
-import type { Chat, ChatMessage } from './models'
+import { getEntriesByIds, getEntry } from './journals'
+import type { Chat, ChatMessage, JournalEntry } from './models'
 import { formatContext, type ContextEntry } from '@/lib/ai/model1'
-import { topKByKeyword, tokenize } from '@/lib/ai/entryRetriever'
-import { apiPost } from '@/lib/api/client'
+import { tokenize } from '@/lib/ai/entryRetriever'
+import { passages } from '@/lib/ai/passages'
+import { searchChunks, type ChunkHit } from '@/lib/api/ai'
 
 export function checkOwner(chat: Chat, key: CryptoKey | null): asserts key is CryptoKey {
   if (!key || getCachedDEK() !== key || auth.currentUser?.uid !== chat.userId || chat.localModelID !== undefined) {
@@ -51,73 +52,61 @@ async function focalEntryContext(chat: Chat, key: CryptoKey | null) {
   return focal?.userId === chat.userId ? focal.content.slice(0, 1000) : undefined
 }
 
-/** Query chunks use JournalChunker v1's 600 graphemes with 100 overlapping. */
-function passages(content: string): string[] {
-  if (!content.trim()) return []
-  const chars = typeof Intl.Segmenter === 'function'
-    ? Array.from(new Intl.Segmenter().segment(content), part => part.segment)
-    : Array.from(content)
-  const chunks: string[] = []
-  for (let i = 0; i < chars.length; i += 500) {
-    chunks.push(chars.slice(i, i + 600).join(''))
-    if (i + 600 >= chars.length) break
-  }
-  return chunks
-}
-
 function transcript(turns: ChatMessage[]) {
   return turns.filter(turn => turn.text.trim()).map(turn =>
     (turn.role === 'user' ? 'User: ' : 'Argo: ') + turn.text.trim()).join('\n')
 }
 
+/** Passages the server ranked for this turn, or '' when there are none.
+ * A failure, a timeout, a refusal (plan or consent) and an unavailable service
+ * all omit retrieved passages: nothing is ranked locally in their place. */
 async function retrievePassages(chat: Chat, key: CryptoKey, queryText: string, entries: ContextEntry[]) {
+  if (!queryText.trim() || typeof Intl.Segmenter !== 'function') return ''
   const byID = new Map(entries.map(entry => [entry.id, entry]))
-  // Server hit ids may point beyond the recent fallback corpus. Resolve each
-  // against this owner and key before accepting its grapheme-based chunk index.
-  if (queryText.trim() && typeof Intl.Segmenter === 'function') {
-    const result = await apiPost<{ hits: { entryId: string; chunkIndex: number }[] }>(
-      '/api/rag/search', { queryText, topK: 5 }, AbortSignal.timeout(1500),
-    ).catch(() => ({ hits: [] }))
-    checkOwner(chat, key)
-    const matches: ContextEntry[] = []
-    for (const hit of (Array.isArray(result?.hits) ? result.hits : []).slice(0, 5)) {
-      if (typeof hit?.entryId !== 'string' || hit.entryId.includes('/') || !Number.isSafeInteger(hit.chunkIndex) || hit.chunkIndex < 0) continue
-      checkOwner(chat, key)
-      let entry = byID.get(hit.entryId)
-      if (hit.entryId.startsWith('chat:')) {
-        const id = hit.entryId.slice(5)
-        if (!id || id === chat.id) continue
-        const ref = doc(db, 'chats', id)
-        const snapshot = await getDoc(ref).catch(() => null)
-        const data = snapshot?.data()
-        if (!data || data.userId !== chat.userId || 'localModelID' in data) continue
-        const prior = await decodeChat(id, data, key)
-        checkOwner(chat, key)
-        const messages = await getDocs(query(collection(ref, 'messages'), orderBy('createdAt'))).catch(() => null)
-        if (!messages) continue
-        const turns = await Promise.all(messages.docs.map(m => decodeMessage(m.id, m.data(), key)))
-        if (turns.some(turn => turn === null)) continue
-        entry = { id: hit.entryId, type: prior.kind, title: prior.title, createdAt: prior.createdAt,
-          content: transcript(turns.filter(turn => turn !== null)) }
-      } else if (!entry) {
-        const journal = await getEntry(hit.entryId).catch(() => null)
-        if (journal?.userId !== chat.userId) continue
-        entry = journal
-      }
-      const passage = passages(entry.content)[hit.chunkIndex]
-      if (passage) matches.push({ ...entry, content: passage })
-    }
-    if (matches.length) return formatContext(matches, 600)
+  let hits: ChunkHit[]
+  try {
+    const result = await searchChunks(
+      { queryText, topK: 5, scope: 'conversation', excludeThreadId: chat.id }, AbortSignal.timeout(1500),
+    )
+    hits = result.available ? result.hits.slice(0, 5) : []
+  } catch {
+    hits = []
   }
-  const ranked = topKByKeyword(5, queryText, entries)
-  return formatContext(ranked.map(({ entry }) => {
-    const original = byID.get(entry.id)!
-    const parts = passages(original.content)
-    const best = topKByKeyword(1, queryText, parts.map((content, index) => ({
-      id: String(index).padStart(8, '0'), title: '', createdAt: original.createdAt, content,
-    })))[0]
-    return { ...original, content: best?.entry.content ?? '' }
-  }), 600)
+  checkOwner(chat, key)
+  // Hit ids may point beyond the recent context already loaded. Fetch only
+  // those entries, in one batch, and check each against this owner.
+  const missing = hits.map(hit => hit.entryId).filter(id => !id.startsWith('chat:') && !byID.has(id))
+  const none = new Map<string, JournalEntry>()
+  const fetched = missing.length ? await getEntriesByIds(missing).catch(() => none) : none
+  checkOwner(chat, key)
+  const matches: ContextEntry[] = []
+  for (const hit of hits) {
+    checkOwner(chat, key)
+    let entry = byID.get(hit.entryId)
+    if (hit.entryId.startsWith('chat:')) {
+      const id = hit.entryId.slice(5)
+      if (!id || id === chat.id) continue
+      const ref = doc(db, 'chats', id)
+      const snapshot = await getDoc(ref).catch(() => null)
+      const data = snapshot?.data()
+      if (!data || data.userId !== chat.userId || 'localModelID' in data) continue
+      const prior = await decodeChat(id, data, key)
+      checkOwner(chat, key)
+      const messages = await getDocs(query(collection(ref, 'messages'), orderBy('createdAt'))).catch(() => null)
+      if (!messages) continue
+      const turns = await Promise.all(messages.docs.map(m => decodeMessage(m.id, m.data(), key)))
+      if (turns.some(turn => turn === null)) continue
+      entry = { id: hit.entryId, type: prior.kind, title: prior.title, createdAt: prior.createdAt,
+        content: transcript(turns.filter(turn => turn !== null)) }
+    } else if (!entry) {
+      const journal = fetched.get(hit.entryId)
+      if (journal?.userId !== chat.userId) continue
+      entry = journal
+    }
+    const passage = passages(entry.content)[hit.chunkIndex]
+    if (passage) matches.push({ ...entry, content: passage })
+  }
+  return formatContext(matches, 600)
 }
 
 export async function conversationContext(chat: Chat, key: CryptoKey | null, message?: string, history: ChatMessage[] = []) {

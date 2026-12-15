@@ -5,6 +5,7 @@ vi.mock('../services/ragStore', () => ({
   deleteEntryChunks: vi.fn(async () => {}),
   searchChunks: vi.fn(async () => [{ entryId: 'e1', chunkIndex: 0, score: 0.9 }]),
   getEntryDay: vi.fn(async () => 42),
+  CHAT_ENTRY_PREFIX: 'chat:',
 }))
 vi.mock('../services/constellation/constellationService', () => ({
   updateConstellationForDay: vi.fn(async () => {}),
@@ -111,22 +112,114 @@ describe('graphHandler', () => {
 })
 
 describe('searchHandler', () => {
-  it('400s on missing queryText', async () => {
+  const search = (body: unknown, uid = 'u1') => {
     const res = mockRes()
-    await searchHandler({ uid: 'u1', body: {} } as any, res)
+    return searchHandler({ uid, body } as any, res).then(() => res)
+  }
+
+  it('400s on missing queryText', async () => {
+    const res = await search({})
     expect(res.status).toHaveBeenCalledWith(400)
+    expect(searchChunks).not.toHaveBeenCalled()
   })
 
-  it('clamps topK and returns hits', async () => {
-    const res = mockRes()
-    await searchHandler({ uid: 'u1', body: { queryText: 'hi', topK: 999 } } as any, res)
-    expect(searchChunks).toHaveBeenCalledWith('u1', 'hi', 50)
-    expect(res.json).toHaveBeenCalledWith({ hits: [{ entryId: 'e1', chunkIndex: 0, score: 0.9 }] })
+  it('keeps the released request shape working: clamps topK to 50, no scope', async () => {
+    const res = await search({ queryText: 'hi', topK: 999 })
+    expect(searchChunks).toHaveBeenCalledWith('u1', 'hi', 50, {})
+    expect(res.status).not.toHaveBeenCalled()
+    const payload = res.json.mock.calls[0][0]
+    // Old clients read only `hits`, with the same per-hit fields as before.
+    expect(payload.hits).toEqual([{ entryId: 'e1', chunkIndex: 0, score: 0.9 }])
+    expect(payload).toEqual({ hits: payload.hits, available: true })
+    expect(payload).not.toHaveProperty('indexComplete')
   })
 
   it('defaults topK to 8', async () => {
-    const res = mockRes()
-    await searchHandler({ uid: 'u1', body: { queryText: 'hi' } } as any, res)
-    expect(searchChunks).toHaveBeenCalledWith('u1', 'hi', 8)
+    await search({ queryText: 'hi' })
+    expect(searchChunks).toHaveBeenCalledWith('u1', 'hi', 8, {})
+  })
+
+  it('falls back to the default for a topK that is not a finite number', async () => {
+    await search({ queryText: 'hi', topK: NaN })
+    await search({ queryText: 'hi', topK: '50' })
+    expect((searchChunks as any).mock.calls.map((c: any[]) => c[2])).toEqual([8, 8])
+  })
+
+  it('reports a completed search with no matches as available', async () => {
+    ;(searchChunks as any).mockResolvedValueOnce([])
+    const res = await search({ queryText: 'hi' })
+    expect(res.status).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({ hits: [], available: true })
+  })
+
+  it('reports a failed retrieval as unavailable, still 200 with an empty hits array', async () => {
+    ;(searchChunks as any).mockRejectedValueOnce(new Error('embedding provider down'))
+    const res = await search({ queryText: 'hi' })
+    expect(res.status).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({ hits: [], available: false })
+  })
+
+  it('never logs the query text or the provider message on failure', async () => {
+    const logged: unknown[][] = []
+    const spies = (['error', 'warn', 'log', 'info'] as const).map(level =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args) }))
+    ;(searchChunks as any).mockRejectedValueOnce(new Error('upstream rejected input: my secret diary line'))
+    await search({ queryText: 'my secret diary line' })
+    spies.forEach(spy => spy.mockRestore())
+    expect(logged.length).toBe(1)
+    expect(JSON.stringify(logged)).not.toContain('secret diary')
+  })
+
+  it('takes the owner from the token and ignores a userId in the body', async () => {
+    await search({ queryText: 'hi', userId: 'u1', uid: 'u1' }, 'u2')
+    expect(searchChunks).toHaveBeenCalledTimes(1)
+    expect((searchChunks as any).mock.calls[0][0]).toBe('u2')
+    expect(JSON.stringify((searchChunks as any).mock.calls[0])).not.toContain('u1')
+  })
+
+  it('journal scope allows up to 50 hits and defaults to 8', async () => {
+    await search({ queryText: 'hi', scope: 'journal', topK: 50 })
+    await search({ queryText: 'hi', scope: 'journal', topK: 51 })
+    await search({ queryText: 'hi', scope: 'journal' })
+    expect((searchChunks as any).mock.calls.map((c: any[]) => c.slice(2))).toEqual([
+      [50, { scope: 'journal' }], [50, { scope: 'journal' }], [8, { scope: 'journal' }],
+    ])
+  })
+
+  it('conversation scope caps topK at 5 and defaults to 5', async () => {
+    await search({ queryText: 'hi', scope: 'conversation', topK: 50 })
+    await search({ queryText: 'hi', scope: 'conversation' })
+    await search({ queryText: 'hi', scope: 'conversation', topK: 2 })
+    await search({ queryText: 'hi', scope: 'conversation', topK: 0 })
+    expect((searchChunks as any).mock.calls.map((c: any[]) => c[2])).toEqual([5, 5, 2, 1])
+  })
+
+  it('conversation scope passes excludeThreadId, with or without the chat: prefix', async () => {
+    await search({ queryText: 'hi', scope: 'conversation', excludeThreadId: 't1' })
+    await search({ queryText: 'hi', scope: 'conversation', excludeThreadId: 'chat:t1' })
+    const expected = ['u1', 'hi', 5, { scope: 'conversation', excludeThreadId: 't1' }]
+    expect((searchChunks as any).mock.calls).toEqual([expected, expected])
+  })
+
+  it('ignores excludeThreadId outside conversation scope', async () => {
+    await search({ queryText: 'hi', excludeThreadId: 't1' })
+    await search({ queryText: 'hi', scope: 'journal', excludeThreadId: 't1' })
+    expect((searchChunks as any).mock.calls.map((c: any[]) => c[3])).toEqual([{}, { scope: 'journal' }])
+  })
+
+  it('400s on an unknown scope or a malformed excludeThreadId', async () => {
+    for (const body of [
+      { queryText: 'hi', scope: 'everything' },
+      { queryText: 'hi', scope: 7 },
+      { queryText: 'hi', scope: 'conversation', excludeThreadId: '' },
+      { queryText: 'hi', scope: 'conversation', excludeThreadId: 'chat:' },
+      { queryText: 'hi', scope: 'conversation', excludeThreadId: 12 },
+      { queryText: 'hi', scope: 'conversation', excludeThreadId: 'a/b' },
+      { queryText: 'hi', scope: 'conversation', excludeThreadId: 'x'.repeat(201) },
+    ]) {
+      const res = await search(body)
+      expect(res.status).toHaveBeenCalledWith(400)
+    }
+    expect(searchChunks).not.toHaveBeenCalled()
   })
 })

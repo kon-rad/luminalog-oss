@@ -124,6 +124,39 @@ final class FirestoreJournalRepository: JournalRepository {
         }
     }
 
+    /// Batch size for a document-id `in` query.
+    private static let idBatchSize = 10
+
+    func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
+        guard let uid = auth.currentUserId, let cipher = keys.currentCipher else { return [] }
+        var seen = Set<String>()
+        let unique = ids.filter { !$0.isEmpty && !$0.contains("/") && seen.insert($0).inserted }
+        guard !unique.isEmpty else { return [] }
+        let batches = stride(from: 0, to: unique.count, by: Self.idBatchSize).map {
+            Array(unique[$0..<min($0 + Self.idBatchSize, unique.count)])
+        }
+        let journals = self.journals
+        let found = try await withThrowingTaskGroup(of: [JournalEntry].self) { group in
+            for batch in batches {
+                group.addTask { @MainActor in
+                    let snapshot = try await journals
+                        .whereField("userId", isEqualTo: uid)
+                        .whereField(FieldPath.documentID(), in: batch)
+                        .getDocuments()
+                    return snapshot.documents.compactMap {
+                        JournalEntry(documentId: $0.documentID, data: $0.data(), cipher: cipher)
+                    }
+                }
+            }
+            var all: [JournalEntry] = []
+            for try await entries in group { all += entries }
+            return all
+        }
+        // The account may have changed while the reads were in flight.
+        guard auth.currentUserId == uid else { return [] }
+        return found.filter { $0.userId == uid }
+    }
+
     func fetchAllEntries() async throws -> [JournalEntry] {
         guard let uid = auth.currentUserId else { return [] }
         guard let cipher = keys.currentCipher else { return [] }
