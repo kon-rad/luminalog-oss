@@ -127,6 +127,28 @@ for (const uid of Object.keys(fencedAccounts)) {
     await assertSucceeds(setDoc(doc(own, `personaMemories/${uid}/personas/curie/memories/m1`), { payload: envelope }))
     await assertSucceeds(setDoc(doc(own, `personaChats_dev/${uid}-p1`), { userId: uid, kind: 'voice' }))
     await assertSucceeds(setDoc(doc(own, `personaChats_dev/${uid}-p1/messages/m1`), { role: 'user' }))
+    // The rest of the collections the migration leaves on Firebase: graph
+    // suggestions, owner records and decisions, and persona memory state.
+    const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
+    const owned = { payload: envelope, etag: uuid(2), prior: '' }
+    await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphCandidateTombstones/${'c'.repeat(64)}`), { payload: envelope }))
+    for (const kind of ['graphOwnerIdentities', 'graphOwnerRelationships', 'graphOwnerNotes']) {
+      const ref = doc(own, `userFacts/${uid}/${kind}/${uuid(3)}`)
+      await assertSucceeds(setDoc(ref, owned), `${kind} create`)
+      await assertSucceeds(setDoc(ref, { payload: envelope, etag: uuid(4), prior: uuid(2) }), `${kind} update`)
+      await assertSucceeds(getDoc(ref), `${kind} read`)
+    }
+    await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphOwnerMentionDecisions/${'d'.repeat(64)}`), owned))
+    await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphOwnerRelationDecisions/${'e'.repeat(64)}`), { payload: envelope }))
+    await assertSucceeds(deleteDoc(doc(own, `userFacts/${uid}/graphCandidates/${'b'.repeat(64)}`)))
+    await assertSucceeds(setDoc(doc(own, `personaMemories/${uid}/personas/curie/state/s1`), { payload: envelope }))
+    await assertSucceeds(updateDoc(doc(own, `personaChats_dev/${uid}-p1`), { kind: 'text' }))
+    await assertSucceeds(updateDoc(doc(own, `users/${uid}/infoArchive/r1`), { payload: envelope }))
+    // Another account still cannot touch any of it.
+    const foreign = env.authenticatedContext(other).firestore()
+    await assertFails(getDoc(doc(foreign, `userFacts/${uid}/graphOwnerNotes/${uuid(3)}`)))
+    await assertFails(setDoc(doc(foreign, `users/${uid}/infoArchive/r2`), { payload: envelope }))
+    await assertFails(getDoc(doc(foreign, `personaChats_dev/${uid}-p1`)))
   })
 
   test(`${uid}: the client cannot change, clear or drop journalStore`, async () => {
