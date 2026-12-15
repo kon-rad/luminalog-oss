@@ -128,12 +128,16 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
   router.get('/account', async (req: Request, res: Response) => {
     const store = getStore()
     if (!store) {
+      // No database: nothing can migrate, and a client reads the absent flag as false.
       res.json({ ...FIRESTORE_ACCOUNT })
       return
     }
     const uid = (req as any).uid as string
     try {
-      res.json(accountResponse(uid, await store.getAccount(uid)))
+      // `migrationAllowed` is additive: true only for an account still on Firestore
+      // that the allow list lets migrate. A client that predates it ignores it.
+      const body = accountResponse(uid, await store.getAccount(uid))
+      res.json({ ...body, migrationAllowed: body.backend === 'firestore' && allowList.has(uid) })
     } catch (err) {
       fail(res, 'account', err)
     }

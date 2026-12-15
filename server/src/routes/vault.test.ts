@@ -181,7 +181,25 @@ describe('no database configured', () => {
 describe('GET /account', () => {
   it('answers firestore for a user with no row', async () => {
     const h = await harness()
-    expect((await h.call('GET', '/account', 'u1')).body).toEqual({ backend: 'firestore', migrationState: 'none' })
+    expect((await h.call('GET', '/account', 'u1')).body).toEqual({
+      backend: 'firestore', migrationState: 'none', migrationAllowed: true,
+    })
+  })
+
+  it('says whether an account on Firestore may migrate', async () => {
+    const h = await harness({ allow: ['u1'] })
+    expect((await h.call('GET', '/account', 'u1')).body.migrationAllowed).toBe(true)
+    expect((await h.call('GET', '/account', 'u2')).body).toEqual({
+      backend: 'firestore', migrationState: 'none', migrationAllowed: false,
+    })
+    // A run that is under way keeps the answer: the account is still on Firestore.
+    await h.call('POST', '/migration', 'u1', { action: 'start', runId: randomUUID() })
+    expect((await h.call('GET', '/account', 'u1')).body).toMatchObject({
+      backend: 'firestore', migrationState: 'copying', migrationAllowed: true,
+    })
+    // Once switched there is nothing left to migrate.
+    await switched(h, 'u1')
+    expect((await h.call('GET', '/account', 'u1')).body).toMatchObject({ backend: 'vault', migrationAllowed: false })
   })
 
   it('returns the account state and the storage root', async () => {
@@ -192,7 +210,7 @@ describe('GET /account', () => {
     expect(body).toEqual({
       backend: 'vault', migrationState: 'switched', storageGeneration: 1, storageKind: 'argo_s3',
       vaultId: expect.stringMatching(/^[0-9a-f-]{36}$/), headRevision: 0, headManifestSha256: null,
-      writesPaused: false, minFormatVersion: 1, root: 'users/u1/',
+      writesPaused: false, minFormatVersion: 1, root: 'users/u1/', migrationAllowed: false,
     })
   })
 })
@@ -311,7 +329,7 @@ describe('cross-account denial', () => {
     expect((await h.call('GET', '/changes', 'u2')).body).toEqual({ items: [], cursor: 0, headRevision: 0, hasMore: false })
     expect((await h.call('GET', '/timeline', 'u2')).body).toEqual({ refs: [], next: null, headRevision: 0 })
     expect((await h.call('GET', '/items?ids=secret', 'u2')).body).toEqual({ refs: [] })
-    expect((await h.call('GET', '/account', 'u2')).body).toEqual({ backend: 'firestore', migrationState: 'none' })
+    expect((await h.call('GET', '/account', 'u2')).body).toEqual({ backend: 'firestore', migrationState: 'none', migrationAllowed: true })
     // Another user's run ID is unknown to this user.
     const rollback = await h.call('POST', '/migration', 'u2', { action: 'rollback', runId })
     expect(rollback).toEqual({ status: 404, body: { error: 'migration_run_not_found' } })
