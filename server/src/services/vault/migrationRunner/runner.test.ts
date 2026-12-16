@@ -5,7 +5,7 @@ import { MemoryCatalogStore } from '../catalogStore.memory'
 import { createFirestoreFence, JOURNAL_STORE_FIELD } from '../migrationState'
 import { VaultHttpError } from '../sync'
 import { serverRunId } from './catalogApi.ts'
-import { MigrationRunner, RUN_STAGES, type RunView, type RunnerDeps } from './runner.ts'
+import { MigrationRunner, RUN_STAGES, summarizeFindings, type RunView, type RunnerDeps } from './runner.ts'
 import { createS3VaultStore } from './s3Store.ts'
 import {
   FakeFirestore, FakeS3, T0, TEST_KEY_BYTES, WRONG_KEY_BASE64, seedAccount, seedEntry, seedMessage,
@@ -460,5 +460,33 @@ describe('object size bounds of the storage adapter', () => {
   it('refuses a checkpoint past its own bound, and any other oversized object', async () => {
     await expect(storeFor(65 * 1024 * 1024).get(checkpoint)).rejects.toMatchObject({ name: 'StorageError', status: 413 })
     await expect(storeFor(9 * 1024 * 1024).get('vault/current')).rejects.toMatchObject({ name: 'StorageError', status: 413 })
+  })
+})
+
+describe('findings summary of a blocked run', () => {
+  it('reports numbers per finding and never a document ID or an object key', () => {
+    const report = {
+      blockers: [{ code: 'quarantine', message: 'x' }, { code: 'missing_media', message: 'a' }, { code: 'missing_media', message: 'b' }],
+      source: { entry: 10, conversation: 2 },
+      vault: { entry: 8, conversation: 2 },
+      quarantine: [
+        { path: 'journals', id: 'SECRETDOC1', reason: 'decrypt_failed:text' },
+        { path: 'journals', id: 'SECRETDOC2', reason: 'decrypt_failed:text' },
+        { path: 'chats/SECRETCHAT/messages', id: 'SECRETMSG', reason: 'missing_field:role' },
+      ],
+      refusedMedia: [{ path: 'journals', id: 'SECRETDOC3', key: 'elsewhere/SECRETKEY.m4a', reason: 'outside_account' }],
+      pendingRecordings: ['SECRETCHAT'],
+      media: { refs: 5, checked: 5, missing: ['users/SECRETUID/audio/SECRETFILE.m4a', 'users/SECRETUID/media/x/SECRETFILE.jpg'] },
+    } as unknown as Parameters<typeof summarizeFindings>[0]
+    const out = summarizeFindings(report)
+    expect(JSON.stringify(out)).not.toContain('SECRET')
+    expect(out).toMatchObject({
+      blockers: { quarantine: 1, missing_media: 2 },
+      countDiff: { entry: '10>8' },
+      quarantine: { 'journals decrypt_failed:text': 2, 'chats/*/messages missing_field:role': 1 },
+      refusedMedia: { 'journals outside_account': 1 },
+      pendingRecordings: 1,
+      media: { missing: { 'audio.m4a': 1, 'media.jpg': 1 } },
+    })
   })
 })

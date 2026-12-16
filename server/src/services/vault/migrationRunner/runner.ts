@@ -199,6 +199,45 @@ function stageOfRun(run: MigrationRun): { stage: RunStage; done: number } {
 
 // ---------------------------------------------------------------- runner
 
+const tally = (keys: string[]): Record<string, number> => {
+  const out: Record<string, number> = {}
+  for (const key of keys) out[key] = (out[key] ?? 0) + 1
+  return out
+}
+
+/** Collection names of a document path, with every document ID replaced. */
+const collectionOf = (path: string): string => path.split('/').filter((_, i) => i % 2 === 0).join('/*/')
+
+/** The folder under the account prefix and the file extension of a media key, never the name. */
+const mediaShape = (ref: string): string => {
+  const parts = ref.split('/')
+  const folder = parts[0] === 'users' ? (parts.length > 3 ? parts[2]! : '(root)') : `(outside:${parts[0]})`
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(ref)?.[1]?.toLowerCase() ?? 'none'
+  return `${folder}.${ext}`
+}
+
+/**
+ * What blocked a run, as numbers: how many documents per finding, grouped by
+ * collection and reason. No document ID, no object key, no content.
+ */
+export function summarizeFindings(report: MigrationReport): Record<string, unknown> {
+  const counts: Record<string, string> = {}
+  if (report.vault) {
+    for (const key of Object.keys(report.vault) as (keyof typeof report.vault)[]) {
+      if (report.source[key] !== report.vault[key]) counts[key] = `${report.source[key]}>${report.vault[key]}`
+    }
+  }
+  return {
+    blockers: tally(report.blockers.map((b) => b.code)),
+    source: report.source,
+    countDiff: counts,
+    quarantine: tally(report.quarantine.map((q) => `${collectionOf(q.path)} ${q.reason}`)),
+    refusedMedia: tally(report.refusedMedia.map((r) => `${collectionOf(r.path)} ${r.reason}`)),
+    pendingRecordings: report.pendingRecordings.length,
+    media: { refs: report.media.refs, checked: report.media.checked, missing: tally(report.media.missing.map(mediaShape)) },
+  }
+}
+
 const idleView = (): RunView => ({ runId: null, state: 'idle', stage: 'starting', done: 0, total: 0, error: null, dryRun: false })
 
 export class MigrationRunner {
@@ -299,7 +338,9 @@ export class MigrationRunner {
     let verdict
     try {
       verdict = await verifyDataKey({ uid, dek, reader, store: objects })
-    } catch {
+    } catch (err) {
+      // The name only. A message can quote a document path or an object key.
+      console.error('[vault-migration] key check could not run:', err instanceof Error ? err.name : 'Error')
       throw new VaultHttpError(503, 'vault_unavailable')
     }
     if (verdict === 'wrong') throw new VaultHttpError(400, 'data_key_rejected')
@@ -456,6 +497,7 @@ export class MigrationRunner {
         `[vault-migration] run ${view.dryRun ? '(dry) ' : ''}ended: ${report.outcome}` +
         `${codes.length > 0 ? ` [${[...new Set(codes)].join(',')}]` : ''} reads=${job.reads} puts=${objects.puts}`,
       )
+      if (codes.length > 0) console.log(`[vault-migration] findings: ${JSON.stringify(summarizeFindings(report))}`)
     } catch (err) {
       view.state = 'failed'
       if (err instanceof MigrationNotAllowed) view.error = plainError([], 'migration_not_allowed')
