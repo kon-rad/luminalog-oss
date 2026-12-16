@@ -140,7 +140,7 @@ struct AudioAttachment: Identifiable, Equatable {
 /// Type rules (kept deliberately simple, the design doesn't spec mixing):
 /// - video attached            → `.video` (one video max; adding it clears
 ///   photos, the view confirms first; blocked while recordings exist)
-/// - photos attached, no video → `.image` (up to 10 photos)
+/// - photos attached, no video → `.image` (up to 20 photos)
 /// - audio, no video/photos    → `.voice` (any number of recordings, kept in
 ///   the order they were made)
 /// - nothing attached          → `.text`
@@ -151,7 +151,7 @@ struct AudioAttachment: Identifiable, Equatable {
 ///   behind a delete confirmation.
 struct AttachmentSet: Equatable {
 
-    static let maxPhotos = 10
+    static let maxPhotos = 20
 
     private(set) var photos: [PhotoAttachment] = []
     private(set) var video: VideoAttachment?

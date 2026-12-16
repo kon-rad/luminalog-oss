@@ -497,7 +497,7 @@ final class CreateEntryViewModelTests: XCTestCase {
     @MainActor
     func testPhotoCapEnforced() {
         var set = AttachmentSet()
-        let photos = (0..<12).map { _ in PhotoAttachment(imageData: Data()) }
+        let photos = (0..<(AttachmentSet.maxPhotos + 2)).map { _ in PhotoAttachment(imageData: Data()) }
         let notice = set.addPhotos(photos)
         XCTAssertEqual(set.photos.count, AttachmentSet.maxPhotos)
         XCTAssertNotNil(notice)
