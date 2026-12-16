@@ -73,6 +73,7 @@ export interface RunnerTuning {
   recordsPerCommit?: number
   sampleSize?: number
   headConcurrency?: number
+  maxMissingMedia?: number
 }
 
 export interface RunnerDeps {
@@ -199,6 +200,9 @@ function stageOfRun(run: MigrationRun): { stage: RunStage; done: number } {
 
 // ---------------------------------------------------------------- runner
 
+/** Referenced media objects that may be absent from storage without stopping a run. */
+const MAX_MISSING_MEDIA = 10
+
 const tally = (keys: string[]): Record<string, number> => {
   const out: Record<string, number> = {}
   for (const key of keys) out[key] = (out[key] ?? 0) + 1
@@ -208,12 +212,10 @@ const tally = (keys: string[]): Record<string, number> => {
 /** Collection names of a document path, with every document ID replaced. */
 const collectionOf = (path: string): string => path.split('/').filter((_, i) => i % 2 === 0).join('/*/')
 
-/** The folder under the account prefix and the file extension of a media key, never the name. */
+/** The top folder (media references are relative to the account) and the file extension, never the name. */
 const mediaShape = (ref: string): string => {
-  const parts = ref.split('/')
-  const folder = parts[0] === 'users' ? (parts.length > 3 ? parts[2]! : '(root)') : `(outside:${parts[0]})`
   const ext = /\.([a-z0-9]{1,5})$/i.exec(ref)?.[1]?.toLowerCase() ?? 'none'
-  return `${folder}.${ext}`
+  return `${ref.split('/')[0]}.${ext}`
 }
 
 /**
@@ -471,7 +473,10 @@ export class MigrationRunner {
         deviceId: RUNNER_DEVICE_ID,
         checkpoints: catalog.checkpoints,
         signal: job.abort.signal,
-        options: { ...tuning },
+        // A late call recording is written to the vault by the client after the
+        // switch, and a few entries name audio that was never uploaded: neither
+        // stops the run. Both are still counted in the findings line.
+        options: { allowPendingRecordings: true, maxMissingMedia: MAX_MISSING_MEDIA, ...tuning },
         onProgress: async (event) => {
           if (event.phase === 'delta' && event.step === 'delta-committed') this.enter(job, 'verifying')
           if (view.dryRun && event.phase === 'copy' && event.collection === 'factState') this.enter(job, 'verifying')
@@ -497,7 +502,7 @@ export class MigrationRunner {
         `[vault-migration] run ${view.dryRun ? '(dry) ' : ''}ended: ${report.outcome}` +
         `${codes.length > 0 ? ` [${[...new Set(codes)].join(',')}]` : ''} reads=${job.reads} puts=${objects.puts}`,
       )
-      if (codes.length > 0) console.log(`[vault-migration] findings: ${JSON.stringify(summarizeFindings(report))}`)
+      console.log(`[vault-migration] findings: ${JSON.stringify(summarizeFindings(report))}`)
     } catch (err) {
       view.state = 'failed'
       if (err instanceof MigrationNotAllowed) view.error = plainError([], 'migration_not_allowed')

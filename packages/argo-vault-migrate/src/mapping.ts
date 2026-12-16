@@ -339,7 +339,11 @@ export async function mapChat(doc: SourceDoc, ctx: MapContext): Promise<MappedCh
 
   const callId = str(d.vapiCallId)
   const recordingPath = str(d.recordingPath)
-  const recordingRef = recordingPath ? refFor(ctx, recordingPath) : null
+  // Recordings of the first hosted calls sit at `voice/<uid>/<call>.wav`, outside
+  // the account folder. The vault cannot reference them: the conversation is
+  // kept, and the old key is recorded so the object can still be found.
+  const legacyRecording = recordingPath !== null && recordingPath.startsWith(`voice/${ctx.uid}/`)
+  const recordingRef = recordingPath && !legacyRecording ? refFor(ctx, recordingPath) : null
   const sessionId = callId ?? (recordingRef ? recordingRef.replace(/^voice\//, '').replace(/\.[A-Za-z0-9]+$/, '') : null)
   const sessions: ConversationRecord['sessions'] = []
   if (sessionId !== null) {
@@ -368,6 +372,7 @@ export async function mapChat(doc: SourceDoc, ctx: MapContext): Promise<MappedCh
   const incarnation = str(d.graphSourceIncarnation)
   const generation = num(d.graphSourceGeneration)
   if (incarnation !== null && generation !== null) meta.graph = { incarnation, generation }
+  if (legacyRecording) meta.legacyRecordingKey = recordingPath
   const extra = extras(d, CHAT_FIELDS, 'chats', ctx)
   if (extra) meta.extra = extra
 
@@ -589,6 +594,8 @@ export interface GenericSpec {
   /** Field name to AAD string. */
   encrypted: Record<string, string>
   required?: string[]
+  /** At least one of these fields must be present. */
+  requireOneOf?: string[]
   /** Timestamp fields tried in order for createdAtMs and updatedAtMs. */
   created: string[]
   updated: string[]
@@ -602,6 +609,9 @@ export async function mapGeneric(spec: GenericSpec, doc: SourceDoc, ctx: MapCont
   for (const [name, aad] of Object.entries(spec.encrypted)) {
     const field = await sealed(ctx, d[name], aad, name, spec.required?.includes(name) ?? false)
     if (field) fields[name] = field
+  }
+  if (spec.requireOneOf && !spec.requireOneOf.some((name) => name in fields)) {
+    throw new Unmappable(`missing_field:${spec.requireOneOf.join('|')}`)
   }
   const meta: Data = {}
   for (const key of Object.keys(d).sort()) {
@@ -662,8 +672,13 @@ export const ENCOURAGEMENT: GenericSpec = {
   kind: 'encouragement',
   collection: 'dailyEncouragements.messages',
   idFor: (id) => `report:encouragement:${id}`,
-  encrypted: { text: 'dailyEncouragements.text' },
-  required: ['text'],
+  // The first version of this store wrote `title` and `body` in place of `text`.
+  encrypted: {
+    text: 'dailyEncouragements.text',
+    title: 'dailyEncouragements.title',
+    body: 'dailyEncouragements.body',
+  },
+  requireOneOf: ['text', 'body'],
   created: ['createdAt'],
   updated: ['deliveredAt', 'createdAt'],
 }
