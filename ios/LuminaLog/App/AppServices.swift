@@ -118,6 +118,8 @@ final class AppServices: ObservableObject {
     let vaultRouter: VaultBackendRouter?
     /// Offers the move to the vault to an account that is still on Firestore and allowed to make it.
     let vaultMigration: VaultMigrationModel
+    /// The account route's answer for the signed-in account, for the Storage screen. Nil when it cannot be reached.
+    let journalAccount: () async -> VaultAccount?
 
     /// Changes staged on this device that have not reached the account's storage. 0 for a Firestore account.
     func pendingVaultChanges() async -> Int {
@@ -170,8 +172,10 @@ final class AppServices: ObservableObject {
         infoAnswerDrafter: InfoAnswerDrafting? = nil,
         userFacts: UserFactRepository? = nil,
         vaultRouter: VaultBackendRouter? = nil,
-        vaultMigration: VaultMigrationModel = VaultMigrationModel()
+        vaultMigration: VaultMigrationModel = VaultMigrationModel(),
+        journalAccount: @escaping () async -> VaultAccount? = { nil }
     ) {
+        self.journalAccount = journalAccount
         self.vaultRouter = vaultRouter
         self.vaultMigration = vaultMigration
         self.vaultSync = vaultRouter?.runtime.status ?? VaultSyncStatusModel()
@@ -532,7 +536,11 @@ final class AppServices: ObservableObject {
                     return keys.currentDataKey?.withUnsafeBytes { Data($0) }
                 },
                 // A fresh answer from the account route, not the cached one.
-                switched: { _ = await vaultRouter.resolver.recheck() }))
+                switched: { _ = await vaultRouter.resolver.recheck() })),
+            journalAccount: {
+                guard let uid = auth.currentUserId else { return nil }
+                return try? await vaultFactory.accountClient(uid: uid).getAccount()
+            }
         )
     }
 
