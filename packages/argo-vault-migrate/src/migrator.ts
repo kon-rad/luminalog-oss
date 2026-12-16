@@ -215,6 +215,13 @@ export interface MigratorOptions {
   deltaLookbackMs?: number
   /** Refuse to migrate an account whose key slots hold no recovery slot. Default true. */
   requireRecoverySlot?: boolean
+  /**
+   * Migrate while a call recording is still uploading. Safe only when the client
+   * writes a late recording to the vault after the switch. Default false.
+   */
+  allowPendingRecordings?: boolean
+  /** How many referenced media objects may be absent from storage before the run is blocked. Default 0. */
+  maxMissingMedia?: number
   /** HEAD every media reference during a dry run, to report missing objects and total size. Default true. */
   dryRunHeadMedia?: boolean
   /** Parallel HEAD requests. Default 6. */
@@ -375,6 +382,8 @@ class Run {
       sampleSize: options.sampleSize ?? 60,
       deltaLookbackMs: options.deltaLookbackMs ?? 48 * 3600 * 1000,
       requireRecoverySlot: options.requireRecoverySlot ?? true,
+      allowPendingRecordings: options.allowPendingRecordings ?? false,
+      maxMissingMedia: Math.max(0, options.maxMissingMedia ?? 0),
       dryRunHeadMedia: options.dryRunHeadMedia ?? true,
       headConcurrency: options.headConcurrency ?? 6,
       storageKind: options.storageKind ?? 'argo_s3',
@@ -502,7 +511,7 @@ class Run {
     if (this.cp.refusedMedia.length > 0) {
       add('refused_media_key', `${this.cp.refusedMedia.length} document(s) name a media key the vault object route would refuse.`)
     }
-    if (this.cp.pendingRecordings.length > 0) {
+    if (this.cp.pendingRecordings.length > 0 && !this.o.allowPendingRecordings) {
       add('pending_recording', `${this.cp.pendingRecordings.length} chat(s) have a call recording that is still uploading.`)
     }
     if (this.o.requireRecoverySlot && this.cp.hasRecoverySlot === false) {
@@ -834,6 +843,11 @@ class Run {
     })
   }
 
+  /** Missing media objects, when there are more than the run tolerates. They stay in the report either way. */
+  private blockingMissingMedia(): string[] {
+    return this.missingMedia.size > this.o.maxMissingMedia ? [...this.missingMedia].sort() : []
+  }
+
   private checkOrder(state: VaultState): string[] {
     const problems: string[] = []
     const live = new Map(liveRecords(state).map((r) => [r.id, r]))
@@ -914,7 +928,7 @@ class Run {
     for (const problem of this.checkOrder(state)) add('message_order', problem)
 
     await this.headAll(allMediaRefs(state).map((m) => m.ref))
-    for (const ref of [...this.missingMedia].sort()) add('missing_media', `Media object ${ref} does not answer HEAD`)
+    for (const ref of this.blockingMissingMedia()) add('missing_media', `Media object ${ref} does not answer HEAD`)
 
     for (const problem of await this.sampleDecrypt(state)) add('sample_decrypt', problem)
     out.push(...this.copyBlockers(), ...this.unmappedBlockers())
@@ -1248,7 +1262,7 @@ class Run {
       await this.emit('verify', 'media-checked')
     }
     this.blockers = [...this.unmappedBlockers(), ...this.copyBlockers()]
-    for (const ref of [...this.missingMedia].sort()) {
+    for (const ref of this.blockingMissingMedia()) {
       this.blockers.push({ code: 'missing_media', message: `Media object ${ref} does not answer HEAD` })
     }
     this.log('dry run: nothing was written')

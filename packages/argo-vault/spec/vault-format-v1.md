@@ -475,6 +475,7 @@ Field strings that predate the vault and stay valid forever:
 | `preferences` | `dailyPrompt.text`, list `dailyPrompt.prompts` | `users.dailyPrompt.text`, `users.dailyPrompt.prompts.text` (same string for every list item) |
 | `report`, kind `daily` | `insights`, `findings`, `question`, `emotionSummary` | `dailyReports.<field>` |
 | `report`, kind `encouragement` | `text` | `dailyEncouragements.text` |
+| `report`, kind `encouragement` (first version, no `text`) | `title`, `body` | `dailyEncouragements.title`, `dailyEncouragements.body` |
 | `report`, kind `mirror-inputs` | `sources`, `system`, `user` | `dailyEncouragementInputs.<field>` |
 | `memory` | `category`, `subject`, `statement`, `proposal`, `meta` | `userFacts.<field>` |
 

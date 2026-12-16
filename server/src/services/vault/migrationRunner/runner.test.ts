@@ -15,7 +15,8 @@ import { conversationMessages, isMessages, liveRecords, openEntry, openMessage, 
 import { countVault, type MigrationCheckpoint, type ProgressEvent } from './vendor/argo-vault-migrate/src/index.ts'
 
 const UID = 'synthetic-user-1'
-const SMALL = { pageSize: 5, recordsPerCommit: 8 }
+// One missing media object blocks a run here; the runner itself tolerates a few.
+const SMALL = { pageSize: 5, recordsPerCommit: 8, maxMissingMedia: 0 }
 
 interface World {
   db: FakeFirestore
@@ -476,7 +477,7 @@ describe('findings summary of a blocked run', () => {
       ],
       refusedMedia: [{ path: 'journals', id: 'SECRETDOC3', key: 'elsewhere/SECRETKEY.m4a', reason: 'outside_account' }],
       pendingRecordings: ['SECRETCHAT'],
-      media: { refs: 5, checked: 5, missing: ['users/SECRETUID/audio/SECRETFILE.m4a', 'users/SECRETUID/media/x/SECRETFILE.jpg'] },
+      media: { refs: 5, checked: 5, missing: ['journals/SECRETDOC/SECRETFILE.m4a', 'voice/SECRETFILE.wav'] },
     } as unknown as Parameters<typeof summarizeFindings>[0]
     const out = summarizeFindings(report)
     expect(JSON.stringify(out)).not.toContain('SECRET')
@@ -486,7 +487,7 @@ describe('findings summary of a blocked run', () => {
       quarantine: { 'journals decrypt_failed:text': 2, 'chats/*/messages missing_field:role': 1 },
       refusedMedia: { 'journals outside_account': 1 },
       pendingRecordings: 1,
-      media: { missing: { 'audio.m4a': 1, 'media.jpg': 1 } },
+      media: { missing: { 'journals.m4a': 1, 'voice.wav': 1 } },
     })
   })
 })

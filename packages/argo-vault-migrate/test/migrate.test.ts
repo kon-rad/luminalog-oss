@@ -17,6 +17,7 @@ import {
   isMessages,
   liveRecords,
   MemoryObjectStore,
+  openField,
   openMessage,
   readVault,
   tombstones,
@@ -632,6 +633,54 @@ describe(`migration (${emulatorAddress() ? 'Firestore emulator, security rules e
     await expectOnFirestore(h, 'failed')
     expect(h.server.calls).not.toContain('fence')
     console.log(`quarantine: ${report.quarantine.map((q) => `${q.id} (${q.reason})`).join(', ')}; refused keys: ${report.refusedMedia.map((r) => `${r.id} (${r.reason})`).join(', ')}`)
+  })
+
+  it('old call recordings, first-version encouragements, a pending upload and tolerated missing media do not block a switch', async () => {
+    const seed = await seedInto(undefined, newUid(), { extraEntries: 1, bigChatMessages: 4 })
+    const backend = sources.get(seed)!
+    const chat = seed.docs.find((d) => d.path === 'chats')!
+    const legacyKey = `voice/${seed.uid}/11111111-2222-3333-4444-555555555555.wav`
+    await backend.set('chats', 'c-old-call', {
+      userId: seed.uid, kind: 'voice', createdAt: chat.data.createdAt, vapiCallId: 'call-old', recordingPath: legacyKey,
+    })
+    await backend.set('chats', 'c-uploading', {
+      userId: seed.uid, kind: 'voice', createdAt: chat.data.createdAt,
+      uploadingRecordingKeys: [`users/${seed.uid}/voice/late.m4a`],
+    })
+    await backend.set(`dailyEncouragements/${seed.uid}/messages`, 'old-shape', {
+      title: await sealedFor(seed.dek, 'Old title', 'dailyEncouragements.title'),
+      body: await sealedFor(seed.dek, 'Old body', 'dailyEncouragements.body'),
+      createdAt: ts(T0 - 5000), deliveredAt: ts(T0 - 4000),
+    })
+    const missing = 'journals/j-image/image-4444.jpg'
+    const gone = async (h: Harness): Promise<Harness> => {
+      const head = h.store.head.bind(h.store)
+      h.store.head = async (key) => (key === missing ? null : head(key))
+      return h
+    }
+
+    // With the defaults the pending upload and the missing object still block.
+    const strict = await createMigrator((await gone(await harness(seed))).deps()).dryRun()
+    expect(codes(strict)).toEqual(['missing_media', 'pending_recording'])
+
+    const h = await gone(await harness(seed))
+    const report = await createMigrator(h.deps({}, { allowPendingRecordings: true, maxMissingMedia: 1 })).migrate()
+    expect(report.blockers).toEqual([])
+    expect(report.outcome).toBe('switched')
+    expect(report.quarantine).toEqual([])
+    expect(report.refusedMedia).toEqual([])
+    expect(report.pendingRecordings).toEqual(['c-uploading'])
+    expect(report.media.missing).toEqual([missing])
+    expect(report.vault).toEqual(report.source)
+
+    const state = (await readVault(h.objects, seed.dek)).state
+    const live = new Map(liveRecords(state).map((r) => [r.id, r as unknown as Record<string, any>]))
+    const old = live.get('c-old-call')!
+    expect(old.meta.legacyRecordingKey).toBe(legacyKey)
+    expect(old.sessions).toEqual([{ sessionId: 'call-old', mode: 'voice', startedAtMs: expect.any(Number), recording: null }])
+    const note = live.get('report:encouragement:old-shape')!
+    expect(Object.keys(note.fields).sort()).toEqual(['body', 'title'])
+    expect(await openField(seed.dek, note.fields.body.env, 'dailyEncouragements.body')).toBe('Old body')
   })
 
   it('graph candidates, owner decisions and the info archive do not block a switch and are reported as left on Firebase', async () => {
