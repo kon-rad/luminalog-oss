@@ -320,6 +320,27 @@ final class VaultPersonalRepositoryTests: XCTestCase {
         XCTAssertEqual(facts.first?.createdAt, at(base))
     }
 
+    func testRepeatedDeliveryDoesNotQueueDuplicateChanges() async throws {
+        let h = try await VaultSyncHarness(uid: MockData.userId)
+        let device = try await h.device("a")
+        let session = await h.session(device)
+        let repository = VaultEncouragementRepository(session: session, index: VaultIdIndex(session: session, type: "report"))
+        let id = "2026-12-01_morning"
+        try await repository.save([EncouragementMessage(id: id, timeOfDay: .morning, text: "Begin.", createdAt: at(base), deliveredAt: nil)], inputs: nil)
+        try await repository.markDelivered(id: id, at: at(base + 1000))
+        let before = await device.engine.pendingOperations().count
+        for _ in 0..<20 { try await repository.markDelivered(id: id, at: at(base + 1000)) }
+        let after = await device.engine.pendingOperations().count
+        XCTAssertEqual(after, before)
+        _ = await device.engine.drain()
+        try await repository.markDelivered(id: id, at: at(base + 1000))
+        let pending = await device.engine.pendingOperations().count
+        XCTAssertEqual(pending, 0)
+        try await repository.markDelivered(id: id, at: at(base + 2000))
+        let changed = await device.engine.pendingOperations().count
+        XCTAssertEqual(changed, 1)
+    }
+
     func testWhatEachPathReads() async throws {
         let h = try await VaultSyncHarness(uid: MockData.userId)
         let device = try await h.device("a")

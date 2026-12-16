@@ -90,6 +90,8 @@ final class VaultEncouragementRepository: EncouragementRepository {
             throw VaultError.missingObject(key: recordId)
         }
         let ms = VaultRecordMapping.ms(date)
+        // Re-arming the same notification must not create another vault revision.
+        if record["meta"]?.objectValue?["deliveredAtMs"]?.safeInt == ms { return }
         var patch = VaultRecordPatch()
         patch.meta["deliveredAtMs"] = .int(ms)
         patch.set["updatedAtMs"] = .int(ms)
