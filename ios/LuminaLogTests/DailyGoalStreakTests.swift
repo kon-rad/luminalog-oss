@@ -34,6 +34,14 @@ final class DailyGoalStreakTests: XCTestCase {
         )
     }
 
+    func testUnchangedWordsKeepStatsStableWithinTheSameDay() {
+        let initial = reconcile(UserProfile.Stats(streakCount: 0, lastEntryDate: nil, totalWords: 0), todayTotal: 100, now: date(2026, 6, 10, hour: 9))
+        let repeated = reconcile(initial, todayTotal: 100, now: date(2026, 6, 10, hour: 12))
+        XCTAssertEqual(repeated, initial)
+        let nextDay = reconcile(initial, todayTotal: 100, now: date(2026, 6, 11))
+        XCTAssertNotEqual(nextDay.goalDayDate, initial.goalDayDate)
+    }
+
     func testBelowTargetSetsWordsButDoesNotAdvanceStreak() {
         let start = UserProfile.Stats(streakCount: 3, lastEntryDate: date(2026, 6, 9), totalWords: 100)
         let result = reconcile(start, todayTotal: 300, now: date(2026, 6, 10))

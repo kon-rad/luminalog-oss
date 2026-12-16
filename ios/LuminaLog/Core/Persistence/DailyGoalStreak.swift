@@ -29,7 +29,10 @@ enum DailyGoalStreak {
         var next = current
 
         // goalDayWords is authoritative for today's day.
-        next.goalDayDate = now
+        // Keep the existing day marker stable across identical recalculations.
+        if current.goalDayDate.map({ calendar.isDate($0, inSameDayAs: now) }) != true {
+            next.goalDayDate = now
+        }
         next.goalDayWords = todayTotal
 
         let qualifies = todayTotal >= target

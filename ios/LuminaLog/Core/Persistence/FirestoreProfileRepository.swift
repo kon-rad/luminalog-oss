@@ -188,6 +188,7 @@ final class FirestoreProfileRepository: ProfileRepository {
                 timezone: timezone
             )
 
+            guard next != current else { return nil }
             transaction.setData(["stats": next.firestoreData], forDocument: ref, merge: true)
             return nil
         }
