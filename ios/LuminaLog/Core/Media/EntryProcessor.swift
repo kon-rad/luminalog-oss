@@ -1,8 +1,19 @@
 import Foundation
+import Combine
 import FirebaseFirestore
 import Network
 import OSLog
 import UIKit
+
+/// Device-local progress only; never written into journal storage.
+@MainActor
+final class EntryProcessingProgress: ObservableObject {
+    static let shared = EntryProcessingProgress()
+    @Published private(set) var labels: [String: String] = [:]
+
+    func set(_ label: String, for draftId: String) { labels[draftId] = label }
+    func clear(_ draftId: String) { labels[draftId] = nil }
+}
 
 private struct HandwritingResponse: Decodable {
     let content: String
@@ -319,6 +330,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
     private func process(_ job: EntryProcessingJob) async {
         guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { return }
+        defer { EntryProcessingProgress.shared.clear(job.draftId) }
+        EntryProcessingProgress.shared.set("Preparing entry…", for: job.draftId)
         let type = job.type
         let isAudioVisual = (type == .voice || type == .video)
 
@@ -379,6 +392,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             }
 
             step = "Saving the completed entry"
+            EntryProcessingProgress.shared.set("Saving entry…", for: job.draftId)
             // 4) Persist the final content + media, then settle the status.
             if needsBackgroundWork {
                 entry.processingStatus = .saving
@@ -714,6 +728,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             guard let api = deps.api else { throw ProxyAPIError.emptyResponse }
             var pages: [String] = []
             for (index, photo) in job.attachments.photos.enumerated() {
+                EntryProcessingProgress.shared.set("Transcribing page \(index + 1) of \(job.attachments.photos.count)…", for: job.draftId)
                 if let cached = handwrittenPages[job.draftId]?[photo.id] {
                     pages.append(cached)
                     continue
@@ -723,6 +738,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     throw HandwritingError(message: "Page \(index + 1): the image could not be read.")
                 }
                 let result: HandwritingResponse
+                let started = Date()
                 do {
                     result = try await api.postRaw(
                         path: "/v1/ai/transcribe-handwriting?prompt=v2&models=server", body: jpeg, contentType: "image/jpeg")
@@ -730,6 +746,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     if ConnectivityMonitor.isOffline(error) { throw error }
                     throw HandwritingError(message: "Page \(index + 1) of \(job.attachments.photos.count): \(Self.safeProcessingError(error))")
                 }
+                Self.logger.info("Handwriting page \(index + 1)/\(job.attachments.photos.count) transcribed in \(Date().timeIntervalSince(started), privacy: .public) seconds")
                 // The API picks the model, so any non-empty model and prompt ID is accepted and recorded.
                 guard !result.modelId.isEmpty,
                       !result.promptId.isEmpty,
@@ -835,7 +852,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
         var items: [MediaItem] = []
 
-        for photo in job.attachments.photos {
+        for (index, photo) in job.attachments.photos.enumerated() {
+            EntryProcessingProgress.shared.set("Uploading image \(index + 1) of \(job.attachments.photos.count)…", for: draftId)
             guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
             if let cached = cache[photo.id] { items.append(cached); continue }
             let fileURL = try photo.writeToTemporaryFile()
@@ -846,6 +864,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             item.height = photo.pixelHeight
             try? await deps.profiles.recordMediaUploaded(kind: .image, bytes: photoBytes)
 
+            EntryProcessingProgress.shared.set("Uploading preview \(index + 1) of \(job.attachments.photos.count)…", for: draftId)
             if let thumbData = photo.makeThumbnailData(),
                let thumbURL = try? photo.writeThumbnailToTemporaryFile(data: thumbData) {
                 track(thumbURL, draftId: draftId)

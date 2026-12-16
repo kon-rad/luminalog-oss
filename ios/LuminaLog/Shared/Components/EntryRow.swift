@@ -72,13 +72,14 @@ struct EntryRow: View {
 struct EntryStatusBadge: View {
 
     let entry: JournalEntry
+    @ObservedObject private var processingProgress = EntryProcessingProgress.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
     var body: some View {
         if let baseText = entry.statusBadgeText {
             let isFailed = entry.activityState == .failed
             let isPending = !isFailed && !connectivity.isOnline && entry.activityState != .transcribing
-            let text = isPending ? "Pending upload" : baseText
+            let text = isPending ? "Pending upload" : (isFailed ? baseText : processingProgress.labels[entry.id] ?? baseText)
             let tint = isFailed ? Color.danger : Color.accentWarm
             HStack(spacing: Spacing.xs) {
                 if isPending {

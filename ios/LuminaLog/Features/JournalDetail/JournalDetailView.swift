@@ -11,6 +11,7 @@ struct JournalDetailRoute: Hashable {
 struct JournalDetailView: View {
 
     @StateObject private var viewModel: JournalDetailViewModel
+    @ObservedObject private var processingProgress = EntryProcessingProgress.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
     private let journals: JournalRepository
@@ -218,7 +219,7 @@ struct JournalDetailView: View {
                         .foregroundStyle(Color.accentWarm)
                 }
                 Text(connectivity.isOnline
-                     ? (entry.statusBadgeText ?? "Working…")
+                     ? (processingProgress.labels[entry.id] ?? entry.statusBadgeText ?? "Working…")
                      : "Saved. Pending upload until you're back online.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
