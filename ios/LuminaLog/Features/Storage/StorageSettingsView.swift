@@ -7,6 +7,7 @@ struct StorageSettingsView: View {
     private let inventory: LocalStorageInventory
     private let sync: VaultSyncStatusModel?
     private let migration: VaultMigrationModel?
+    private let account: (() async -> VaultAccount?)?
 
     @State private var items: [LocalStorageInventory.Item] = []
     @State private var loading = true
@@ -16,11 +17,13 @@ struct StorageSettingsView: View {
 
     /// `sync` shows a row only for a portable-vault account; the default shows none.
     /// `migration` shows a row only for an account that may move to its vault.
+    /// `account` shows where the journal is kept; the default shows no such row.
     init(inventory: LocalStorageInventory = .live(), sync: VaultSyncStatusModel? = nil,
-         migration: VaultMigrationModel? = nil) {
+         migration: VaultMigrationModel? = nil, account: (() async -> VaultAccount?)? = nil) {
         self.inventory = inventory
         self.sync = sync
         self.migration = migration
+        self.account = account
     }
 
     private var unneeded: [LocalStorageInventory.Item] { items.filter { !$0.category.isNeeded && $0.bytes > 0 } }
@@ -29,6 +32,13 @@ struct StorageSettingsView: View {
 
     var body: some View {
         ThemedScroll {
+            if let account {
+                if let migration {
+                    StorageLocationRow(load: account, migration: migration)
+                } else {
+                    JournalStorageLocationSection(load: account)
+                }
+            }
             if let sync { VaultSyncStatusSection(model: sync) }
             if let migration { VaultMigrationStorageSection(model: migration) }
 

@@ -348,7 +348,8 @@ struct SettingsView: View {
         case .lifeStory:
             LifeStoryView(services: services)
         case .storage:
-            StorageSettingsView(sync: services.vaultSync, migration: services.vaultMigration)
+            StorageSettingsView(
+                sync: services.vaultSync, migration: services.vaultMigration, account: services.journalAccount)
         case .recordings:
             RecordingsRecoveryView(
                 viewModel: RecordingsRecoveryViewModel(
