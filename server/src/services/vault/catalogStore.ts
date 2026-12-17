@@ -1,3 +1,4 @@
+import { fileRequest, fileVersion, hash, type FileWriter } from './itemFiles'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 
@@ -23,6 +24,7 @@ export type TimelineType = 'entry' | 'conversation'
 export type JsonObject = Record<string, unknown>
 
 export interface AccountState {
+  fileMode?: boolean
   uid: string
   backend: VaultBackend
   migrationState: MigrationState
@@ -190,7 +192,7 @@ export interface CatalogStore {
 // ---------------------------------------------------------------- errors
 
 export type CatalogErrorCode =
-  | 'predecessor_mismatch' | 'stale_generation' | 'writes_paused' | 'client_update_required'
+  | 'item_conflict' | 'predecessor_mismatch' | 'stale_generation' | 'writes_paused' | 'client_update_required'
   | 'account_not_found' | 'invalid_request' | 'migration_run_not_found' | 'migration_state'
   | 'migration_counts' | 'vault_unavailable'
 
@@ -627,7 +629,7 @@ export function planMigration(
 
 // ---------------------------------------------------------------- SQL store
 
-const ACCOUNT_COLUMNS = `uid, backend, migration_state, storage_generation, storage_kind, vault_id,
+const ACCOUNT_COLUMNS = `(to_jsonb(journal_accounts)->>'file_mode')::boolean AS file_mode, uid, backend, migration_state, storage_generation, storage_kind, vault_id,
   head_revision, head_manifest_sha256, writes_paused, min_format_version,
   (extract(epoch from first_vault_write_at) * 1000)::bigint AS first_vault_write_ms`
 
@@ -642,6 +644,7 @@ const ms = (n: number) => MS.replace('$N', `$${n}`)
 
 function toAccount(row: any): AccountState {
   return {
+    ...(row.file_mode ? { fileMode: true } : {}),
     uid: row.uid,
     backend: row.backend,
     migrationState: row.migration_state,
@@ -763,6 +766,99 @@ export class SqlCatalogStore implements CatalogStore {
     })
   }
 
+  // Internal cutover only, after all devices have drained and upgraded.
+  // Compare against the verified v1 head under the same lock as legacy commits.
+  async enableItemFiles(uid: string, expected: Pick<AccountState,
+    'vaultId' | 'storageGeneration' | 'headRevision' | 'headManifestSha256'>): Promise<void> {
+    await this.withUid(uid, async db => {
+      const account = checkWritable(await this.account(db, uid, true), {
+        storageGeneration: expected.storageGeneration, formatVersion: 1,
+      })
+      if (account.backend !== 'vault' || account.storageKind !== 'argo_s3' ||
+          !account.vaultId || account.vaultId !== expected.vaultId ||
+          !['none', 'switched'].includes(account.migrationState) ||
+          account.headRevision !== expected.headRevision ||
+          account.headManifestSha256 !== expected.headManifestSha256 ||
+          (account.headRevision > 0 && !account.headManifestSha256)) {
+        throw new CatalogValidationError('Vault changed before file cutover')
+      }
+      await db.query(`UPDATE journal_accounts SET file_mode=true, min_format_version=2,
+        updated_at=now() WHERE uid=$1`, [uid])
+    })
+  }
+
+  // The cursor orders catalog notifications only. Clients compare each item's
+  // own version, never the head of an unrelated conversation or journal.
+  async saveFiles(uid: string, body: unknown, put: FileWriter) {
+    const parsed = fileRequest.safeParse(body)
+    if (!parsed.success) throw new CatalogValidationError('Invalid sealed files')
+    const { files, objects, operationId, storageGeneration, vaultId } = parsed.data
+    const ids = files.map(f => f.row.itemId)
+    if (new Set(ids).size !== ids.length) throw new CatalogValidationError('Repeated item ID')
+    for (const object of objects) {
+      const data = Buffer.from(object.data, 'base64')
+      if (data.subarray(0,4).toString() !== 'LLM1' || !files.some(f => f.row.itemType === 'conversation' &&
+          !f.row.deleted && f.row.refs.includes(object.key))) throw new CatalogValidationError('Unbound recording')
+    }
+    const result = await this.withUid(uid, async db => {
+      const account = checkWritable(await this.account(db, uid, true), { storageGeneration, formatVersion: 2 })
+      if (!account.fileMode || account.vaultId !== vaultId) throw new CatalogValidationError('Wrong vault format')
+      const receipt = (await db.query('SELECT * FROM vault_file_receipts WHERE uid=$1 AND operation_id=$2', [uid, operationId])).rows[0]
+      if (receipt) {
+        if (receipt.generation !== storageGeneration || JSON.stringify(receipt.item_ids) !== JSON.stringify(ids))
+          throw new CatalogValidationError('Operation ID reused')
+        return { cursor: Number(receipt.cursor), replayed: true }
+      }
+      const cursor = account.headRevision + 1
+      const prior = await db.query('SELECT item_id,item_type,revision,deleted,segment_key,flags FROM vault_items WHERE uid=$1 AND item_id=ANY($2::text[])', [uid, ids])
+      const rows = files.map(({base,row,envelope}) => {
+        const old = prior.rows.find(r => r.item_id === row.itemId)
+        if ((old ? fileVersion(old.segment_key, Number(old.revision)) : 0) !== base ||
+            old?.deleted || (old && old.item_type !== row.itemType) ||
+            (old?.flags.localModel && !row.flags.localModel && !row.deleted))
+          throw new CatalogError('item_conflict', 'Item has changed')
+        const data = Buffer.from(JSON.stringify(envelope))
+        return { ...row, data: data.toString('base64'),
+          key: 'vault/items/' + hash(row.itemId) + '/' + (base + 1) + '/' + hash(data) }
+      })
+      // A call references an immutable recording. Store it before referencing it.
+      for (const object of objects) await put(object.key, Buffer.from(object.data, 'base64'))
+      await db.query(`INSERT INTO vault_items(uid,item_id,item_type,parent_id,entry_type,created_at,updated_at,
+          revision,deleted,segment_key,refs,flags,pending_file)
+        SELECT $1,d."itemId",d."itemType",d."parentId",d."entryType",
+          timestamptz 'epoch' + d."createdAtMs" * interval '1 millisecond',
+          timestamptz 'epoch' + d."updatedAtMs" * interval '1 millisecond',
+          $2,d.deleted,d.key,d.refs,d.flags,decode(d.data,'base64')
+        FROM jsonb_to_recordset($3::jsonb) AS d("itemId" text,"itemType" text,"parentId" text,"entryType" text,
+          "createdAtMs" bigint,"updatedAtMs" bigint,deleted boolean,key text,refs jsonb,flags jsonb,data text)
+        ON CONFLICT(uid,item_id) DO UPDATE SET updated_at=EXCLUDED.updated_at,revision=EXCLUDED.revision,
+          deleted=EXCLUDED.deleted,segment_key=EXCLUDED.segment_key,refs=EXCLUDED.refs,flags=EXCLUDED.flags,
+          pending_file=EXCLUDED.pending_file`, [uid,cursor,JSON.stringify(rows)])
+      await db.query('INSERT INTO vault_file_receipts(uid,operation_id,generation,item_ids,cursor) VALUES($1,$2,$3,$4,$5)',
+        [uid,operationId,storageGeneration,ids,cursor])
+      await db.query('UPDATE journal_accounts SET head_revision=$2,updated_at=now(),first_vault_write_at=COALESCE(first_vault_write_at,now()) WHERE uid=$1',[uid,cursor])
+      return { cursor, replayed: false }
+    })
+    await this.flushFiles(uid, ids, put)
+    return { committed: true, ...result }
+  }
+
+  async flushFiles(uid: string, ids: string[], put: FileWriter, byKey = false) {
+    // No account lock during storage I/O. A failed upload remains durable and
+    // is retried on the next read or replay using exactly the same object key.
+    const pending = await this.withUid(uid, async db => (await db.query(
+      `SELECT item_id FROM vault_items WHERE uid=$1 AND ${byKey ? 'segment_key' : 'item_id'}=ANY($2::text[])
+       AND pending_file IS NOT NULL`, [uid,ids])).rows)
+    for (let n = 0; n < pending.length; n += 6) {
+      await Promise.all(pending.slice(n,n+6).map(({item_id}) => this.withUid(uid, async db => {
+        const row = (await db.query('SELECT pending_file FROM vault_items WHERE uid=$1 AND item_id=$2 FOR UPDATE',[uid,item_id])).rows[0]
+        if (!row?.pending_file) return
+        await put('vault/items/' + hash(item_id), row.pending_file)
+        await db.query('UPDATE vault_items SET pending_file=NULL WHERE uid=$1 AND item_id=$2',[uid,item_id])
+      })))
+    }
+  }
+
   async commitRevision(uid: string, input: CommitInput, publish?: (account: AccountState) => Promise<string>): Promise<CommitResult> {
     const delta = normalizeCommit(input)
     return this.withUid(uid, async (db) => {
@@ -781,6 +877,7 @@ export class SqlCatalogStore implements CatalogStore {
 
       const runId = guardRunId(input)
       const run = runId ? await this.run(db, uid, runId) : null
+      if (account.fileMode) throw new ClientUpdateRequiredError(2)
       checkCommit(account, input, run)
       if (runId && writesThroughFence(account, run)) {
         // Counts recorded before this commit no longer describe the vault.

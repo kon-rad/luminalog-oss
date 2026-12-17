@@ -48,6 +48,63 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
 
   catalogStoreContract('postgres', () => new SqlCatalogStore(pool))
 
+  it('updates the same file, rejects stale edits and recovers a failed upload without duplicating the entry', async () => {
+    const uid = 'files-' + randomUUID()
+    const vaultId = randomUUID()
+    const c = await pool.connect()
+    try {
+      await c.query('BEGIN')
+      await c.query("SELECT set_config('app.uid', $1, true)", [uid])
+      await c.query(`INSERT INTO journal_accounts(uid,backend,storage_kind,vault_id,storage_generation,file_mode,min_format_version)
+        VALUES ($1,'vault','argo_s3',$2,1,false,1)`, [uid, vaultId])
+      await c.query('COMMIT')
+    } finally { c.release() }
+    const store = new SqlCatalogStore(pool)
+    const expected = { vaultId, storageGeneration: 1, headRevision: 0, headManifestSha256: null }
+    await expect(store.enableItemFiles(uid, { ...expected, headRevision: 1 })).rejects.toThrow()
+    await store.enableItemFiles(uid, expected)
+    expect(await store.getAccount(uid)).toMatchObject({ fileMode: true, minFormatVersion: 2 })
+    const files = new Map<string, Buffer>()
+    let offline = false
+    const put = async (key: string, data: Buffer) => {
+      if (offline) throw new Error('offline')
+      files.set(key, data)
+    }
+    const input = (base: number, id = 'same') => ({
+      operationId: randomUUID(), vaultId, storageGeneration: 1,
+      files: [{ base, row: { itemId: id, itemType: 'entry', entryType: 'text', createdAtMs: 12,
+        updatedAtMs: 15, deleted: false, refs: [], flags: {} },
+        envelope: { v: 1, alg: 'A256GCM', iv: Buffer.alloc(12).toString('base64'),
+          tag: Buffer.alloc(16).toString('base64'), ct: Buffer.from('sealed-' + base).toString('base64') } }],
+    })
+    const initial = input(0)
+    await store.saveFiles(uid, initial, put)
+    const key = [...files.keys()][0]
+    const before = files.get(key)
+    const edit = input(1)
+    offline = true
+    await expect(store.saveFiles(uid, edit, put)).rejects.toThrow('offline')
+    offline = false
+    await store.saveFiles(uid, edit, put)
+    await store.saveFiles(uid, initial, put)
+    expect(files.size).toBe(1)
+    expect(files.get(key)).not.toEqual(before)
+    expect(await store.getItems(uid, ['same'])).toHaveLength(1)
+    await expect(store.saveFiles(uid, input(1), put)).rejects.toMatchObject({code: 'item_conflict'})
+    await expect(store.saveFiles(uid, input(0), put)).rejects.toMatchObject({code: 'item_conflict'})
+    await store.saveFiles(uid, input(0, 'another'), put)
+    const writes = await Promise.allSettled([store.saveFiles(uid, input(2), put), store.saveFiles(uid, input(2), put)])
+    expect(writes.filter(w => w.status === 'fulfilled')).toHaveLength(1)
+    expect(files.size).toBe(2)
+    expect((await store.listTimeline(uid, { type: 'entry', limit: 20 })).refs).toHaveLength(2)
+    const deletion = input(3)
+    deletion.files[0].row.deleted = true
+    await store.saveFiles(uid, deletion, put)
+    await expect(store.saveFiles(uid, input(4), put)).rejects.toMatchObject({code: 'item_conflict'})
+    expect((await store.listTimeline(uid, { type: 'entry', limit: 20 })).refs).toHaveLength(1)
+    await expect(store.saveFiles('another-owner', initial, put)).rejects.toThrow()
+  })
+
   it('applies each migration once', async () => {
     const client = new Client({ connectionString: url })
     await client.connect()
@@ -55,7 +112,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
       expect(await runJournalMigrations(client)).toEqual([])
       const { rows } = await client.query('SELECT name FROM schema_migrations ORDER BY name')
       expect(rows.map((r) => r.name)).toEqual([
-        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql',
+        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql',
       ])
     } finally {
       await client.end()

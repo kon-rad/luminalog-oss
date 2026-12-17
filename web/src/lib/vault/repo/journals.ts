@@ -119,7 +119,7 @@ export async function createTextEntry(session: VaultSession, input: CreateTextEn
   const dek = session.dek()
   const journalId = id ?? crypto.randomUUID()
   const now = session.now()
-  const existing = asEntry(await session.reader.get(journalId))
+  const existing = id ? asEntry(await session.reader.get(journalId)) : null
   if (existing) {
     const operationId = await stagePatch(
       session,

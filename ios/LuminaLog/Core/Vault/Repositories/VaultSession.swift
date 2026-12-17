@@ -40,6 +40,7 @@ final class VaultSession {
     private let objectCache: VaultEncryptedObjectCache?
     let now: @Sendable () -> Int
 
+    private var readEntries = VaultBoundedCache<String, VaultRecord>(maxCount: 128)
     private var opened = VaultBoundedCache<String, [VaultRecord]>(maxCount: 64)
     private var decoded = VaultBoundedCache<String, Any>(maxCount: 600, maxCost: 16 * (1 << 20))
     private var listeners: [UUID: ([String], Set<String>) -> Void] = [:]
@@ -75,6 +76,7 @@ final class VaultSession {
         pages.removeAll()
         latest.removeAll()
         decoded.removeAll()
+        readEntries.removeAll()
         opened.removeAll()
         for listener in listeners.values { listener([], []) }
         listeners.removeAll()
@@ -242,6 +244,7 @@ final class VaultSession {
             // The catalog names the revision; an object can hold an older record of the same item.
             if let record = records.last(where: { $0.id == ref.itemId && $0.rev == ref.revision })
                 ?? records.last(where: { $0.id == ref.itemId }), !record.isTombstone {
+                if record.type == "entry" { readEntries.set(ref.itemId, record) }
                 out[ref.itemId] = record
             }
         }
@@ -274,6 +277,13 @@ final class VaultSession {
 
     /// Use the same base the engine will rebase against, including pending edits.
     func recordForSave(id: String) async throws -> VaultJSONObject? {
+        if await engine.fileMode {
+            let staged = await overlay()
+            if let draft = staged.upserts[id] { return draft }
+            let saved = await engine.savedEntry(id)
+            let read = readEntries.get(id)
+            return [saved, read].compactMap { $0 }.max(by: { $0.rev < $1.rev })?.json
+        }
         guard let snapshot = await engine.snapshot else { return try await record(id: id) }
         let pending = await overlay()
         if pending.deleted.contains(id) { return nil }
@@ -396,6 +406,20 @@ final class VaultSession {
     /// Every live record of a type, from the resolved vault head. For the few
     /// callers that need a whole type the catalog has no listing route for.
     func allRecords(type: String) async throws -> [VaultJSONObject] {
+        if await engine.fileMode {
+            var cursor = 0
+            var ids = Set<String>()
+            while true {
+                let page = try await catalog.changes(after: cursor, limit: 500)
+                for item in page.items where item.itemType == type && !item.deleted { ids.insert(item.itemId) }
+                guard page.hasMore && page.cursor > cursor else { break }
+                cursor = page.cursor
+            }
+            let pending = await overlay()
+            ids.formUnion(pending.upserts.filter { $0.value["t"]?.stringValue == type }.keys)
+            let rows = try await records(ids: Array(ids))
+            return rows.keys.sorted(by: VaultState.codeUnitLess).compactMap { rows[$0] }
+        }
         stats.headReads += 1
         let head = try await engine.head(fresh: true)
         let pending = await overlay()

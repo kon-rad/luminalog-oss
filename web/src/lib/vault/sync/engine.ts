@@ -55,7 +55,8 @@ import {
   type ObjectStore,
   type PutCondition,
   type StoredObject,
-  type VaultRecord,
+  emptyState, applyRecords, parseRecord, sealField, utf8, isConversation, messagesBatchId, chunkMapId,
+  type RecordDraft, type VaultRecord,
   type VaultSnapshot,
 } from '@argo/vault'
 import { AccountChangedError, ObjectUrlError, VaultStorageError } from '../storage/objectUrls'
@@ -116,6 +117,7 @@ const STICKY: ReadonlySet<SyncBlock> = new Set([
 ])
 
 export interface SyncEngineOptions {
+  fileMode?: boolean
   uid: string
   vaultId: string
   storageGeneration: number
@@ -183,7 +185,7 @@ export class VaultSyncEngine {
   readonly uid: string
   readonly vaultId: string
   private storageGeneration: number
-  private readonly store: ObjectStore
+  private readonly store: ObjectStore & { getMany?: (keys: string[]) => Promise<(StoredObject | null)[]> }
   private readonly catalog: CatalogApi
   private readonly pending: PendingOperationStore
   private readonly dek: () => CryptoKey
@@ -197,6 +199,7 @@ export class VaultSyncEngine {
   private lastSeen: LastSeen | null = null
   private queue: PendingOperation[] = []
   private queueLoaded = false
+  fileMode = false
   private reconciled = false
   private running: Promise<SyncStatus> | null = null
   private rerun = false
@@ -209,6 +212,7 @@ export class VaultSyncEngine {
 
   constructor(options: SyncEngineOptions) {
     this.uid = options.uid
+    this.fileMode = options.fileMode ?? false
     this.vaultId = options.vaultId
     this.storageGeneration = options.storageGeneration
     this.store = options.store
@@ -272,6 +276,15 @@ export class VaultSyncEngine {
       throw new Error(`syncEngine: an operation holds at most ${MAX_MUTATIONS} mutations`)
     }
     await this.loadQueue()
+    const edit = mutations[0]
+    if (this.fileMode && mutations.length === 1 && edit.kind === 'upsert' &&
+        edit.itemType === 'entry' && edit.patch && edit.baseRev === null) {
+      const previous = [...this.queue].reverse().find(op => touchedIds(op.mutations).includes(edit.id))
+      const prior = previous?.mutations[0]
+      if (previous?.mutations.length === 1 && prior?.kind === 'upsert') {
+        mutations = [{ ...edit, baseRev: (prior.baseRev ?? 0) + 1 }]
+      }
+    }
     const operation = await this.pending.add({
       createdAtMs: this.now(),
       vaultId: this.vaultId,
@@ -346,6 +359,15 @@ export class VaultSyncEngine {
     if (account.storageGeneration !== this.storageGeneration) {
       throw new StaleGenerationError(account.storageGeneration)
     }
+    if (account.fileMode) {
+      if (account.minFormatVersion !== 2 || account.vaultId !== this.vaultId || !this.catalog.saveFiles)
+        throw new ClientUpdateRequiredError(account.minFormatVersion)
+      if (account.writesPaused) throw new WritesPausedError()
+      this.fileMode = true
+      this.reconciled = true
+      return
+    }
+    if (this.fileMode) throw new StaleGenerationError(account.storageGeneration)
     if (account.minFormatVersion > CLIENT_FORMAT_VERSION) {
       throw new ClientUpdateRequiredError(account.minFormatVersion)
     }
@@ -448,11 +470,24 @@ export class VaultSyncEngine {
       this.setStatus({ pending: this.queue.length })
       // With work to do, the account is asked again every pass: generation, pause and
       // required client version are checked before anything is written.
-      if (!this.reconciled || this.queue.length > 0) await this.reconcile()
+      if (!this.reconciled || (!this.fileMode && this.queue.length > 0)) await this.reconcile()
+      const conflicts = new Set<string>()
       for (const operation of [...this.queue]) {
         if (this.disposed) return
-        await this.process(operation)
+        const ids = touchedIds(operation.mutations)
+        if (ids.some(id => conflicts.has(id))) {
+          ids.forEach(id => conflicts.add(id))
+          continue
+        }
+        try {
+          await this.process(operation)
+        } catch (err) {
+          if (!this.fileMode || !(err instanceof CatalogError) || err.code !== 'item_conflict') throw err
+          ids.forEach(id => conflicts.add(id))
+        }
       }
+      if (conflicts.size) throw new CatalogError(409, 'item_conflict',
+        'This item changed on another device. Your local edit is still saved here.')
       if (!this.disposed) this.setStatus({ phase: 'idle', block: null, detail: {} })
     } catch (err) {
       // Whatever went wrong, the next pass compares vault and catalog again.
@@ -461,12 +496,75 @@ export class VaultSyncEngine {
     }
   }
 
+  private async publishFiles(op: PendingOperation): Promise<void> {
+    if (!this.catalog.saveFiles || op.state !== 'staged' || op.storageGeneration !== this.storageGeneration) {
+      throw new StaleGenerationError(this.storageGeneration)
+    }
+    const dek = this.dek()
+    const state = emptyState()
+    const versions = new Map<string, number>()
+    const read = async (ids: string[]) => {
+      if (!ids.length) return
+      const refs = await this.catalog.items(ids)
+      const keys = [...new Set(refs.map(r => r.segmentKey))]
+      const objects = this.store.getMany ? await this.store.getMany(keys) : await Promise.all(keys.map(k => this.store.get(k)))
+      for (const ref of refs) {
+        const object = objects[keys.indexOf(ref.segmentKey)]
+        if (!object) throw new MissingObjectError(ref.segmentKey)
+        const records = await openRecordObject(dek, this.vaultId, ref.segmentKey, object.bytes)
+        const row = records.find(r => r.id === ref.itemId && r.rev === ref.revision)
+        if (!row) throw new Error('Catalog and item disagree')
+        versions.set(row.id, row.rev)
+        applyRecords(state, [row])
+      }
+    }
+    let drafts: RecordDraft[]
+    const edit = op.mutations[0]
+    if (op.mutations.length === 1 && edit?.kind === 'upsert' && edit.itemType === 'entry' &&
+        (edit.baseRev !== null || !edit.patch)) {
+      versions.set(edit.id, edit.baseRev ?? 0)
+      drafts = [edit.result]
+    } else {
+      await read(touchedIds(op.mutations))
+      const children: string[] = []
+      for (const row of state.latest.values()) {
+        if (!isConversation(row)) continue
+        for (let i = 0; i < row.batchCount; i++) children.push(messagesBatchId(row.id, i))
+        children.push(chunkMapId(row.id))
+      }
+      await read(children)
+      const plan = await planRebase(state, Math.max(0, ...versions.values()), op.operationId, op.mutations)
+      if (plan.notes.some(n => n.newItemId)) throw new CatalogError(409, 'item_conflict')
+      drafts = plan.records
+    }
+    const files = await Promise.all(drafts.map(async draft => {
+      const base = versions.get(draft.id) ?? 0
+      const record = parseRecord({ ...draft, rev: base + 1 })
+      const digest = await sha256Hex(utf8(record.id))
+      const envelope = await sealField(dek, JSON.stringify(record), ['item', this.vaultId, digest, record.rev].join('|'))
+      return { base, row: deltaRow(record, ''), envelope }
+    }))
+    if (files.length) {
+      for (const obj of op.objects ?? []) {
+        try { await this.store.put(obj.key, obj.bytes, { ifNoneMatch: '*' }) }
+        catch (err) {
+          const prior = await this.store.get(obj.key)
+          if (!prior || await sha256Hex(prior.bytes) !== await sha256Hex(obj.bytes)) throw err
+        }
+      }
+      await this.catalog.saveFiles({ operationId: op.operationId, storageGeneration: this.storageGeneration,
+        vaultId: this.vaultId, files })
+    }
+    await this.finish(await this.pending.update(op.operationId, { state: 'catalogCommitted' }))
+  }
+
   private async process(operation: PendingOperation): Promise<void> {
     let op = operation
     if (op.vaultId !== this.vaultId) {
       // Staged for a vault this account no longer has. It is kept, and never written into another vault.
       throw new StaleGenerationError(this.storageGeneration)
     }
+    if (this.fileMode && op.state !== 'catalogCommitted') return this.publishFiles(op)
     if (op.state === 'staged' || op.state === 'objectsUploaded') {
       const next = await this.commitToVault(op)
       if (!next) return

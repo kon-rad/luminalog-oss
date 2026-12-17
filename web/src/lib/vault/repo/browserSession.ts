@@ -50,7 +50,7 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
     getToken,
     storageGeneration: account.storageGeneration,
     // The object URL route checks the client's vault format before it signs a write.
-    formatVersion: CLIENT_FORMAT_VERSION,
+    formatVersion: account.fileMode ? 2 : CLIENT_FORMAT_VERSION,
   })
   const session = new VaultSession({
     uid,

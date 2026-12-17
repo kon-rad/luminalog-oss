@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 // Account deletion for the portable journal vault catalog (Postgres).
 //
 // The catalog holds one account row per user and, under it, the revision log, the
-// item index and the migration runs. Deleting an account removes all of them and
+// item index, save receipts and migration runs. Deleting an account removes all of them and
 // then checks that none remain. The vault objects themselves live under the
 // user's storage prefix (users/<uid>/vault/...), which deletePrivateMedia in
 // storageAdapters.ts already purges and verifies as part of users/<uid>/.
@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg'
  */
 export const JOURNAL_CATALOG_TABLES = [
   'vault_items',
+  'vault_file_receipts',
   'vault_revisions',
   'vault_migration_runs',
   'journal_accounts',

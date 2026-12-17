@@ -231,7 +231,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
         let generation = VaultAtomic(account.storageGeneration)
         let store = SignedURLVaultObjectStore(
             endpoint: vaultURL.appendingPathComponent("object-urls"), gate: gate,
-            storageGeneration: { generation.value }, token: token)
+            storageGeneration: { generation.value }, token: token, formatVersion: account.fileMode ? 2 : 1)
         let directory = try VaultPendingOperationStore.defaultDirectory()
         let pending = try VaultPendingOperationStore(uid: uid, directory: directory)
         let deviceId = try await pending.deviceId()
@@ -250,7 +250,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
 
         let engine = try VaultSyncEngine(
             uid: uid, vaultId: account.vaultId, storageGeneration: account.storageGeneration, store: store,
-            catalog: catalog, pending: pending, deviceId: deviceId, key: key)
+            catalog: catalog, pending: pending, deviceId: deviceId, key: key, fileMode: account.fileMode)
         // When the key arrives after the session opened, what was waiting for it starts uploading.
         let observer = keys.observeGeneration {
             refresh()

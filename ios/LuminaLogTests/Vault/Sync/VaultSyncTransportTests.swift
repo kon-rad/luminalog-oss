@@ -237,6 +237,57 @@ final class VaultSyncTransportTests: XCTestCase {
     // MARK: Catalog client
 
     @MainActor
+    func testFileModeCreatesAndUpdatesWithoutReadingTheVault() async throws {
+        let h = try await VaultSyncHarness()
+        let id = h.vaultId
+        let transport = RecordingTransport { request, index in
+            let account: VaultJSON = ["backend": "vault", "vaultId": .string(id), "storageGeneration": 1,
+                                      "minFormatVersion": 2, "fileMode": true, "headRevision": 952]
+            if index == 0 { return .init(body: Data(account.encodedString().utf8)) }
+            XCTAssertEqual(request.url?.lastPathComponent, "files")
+            let data = try XCTUnwrap(request.httpBody)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("hidden body"))
+            let json = try VaultJSON.parse(data)
+            XCTAssertNil(json["manifestKey"])
+            XCTAssertNil(json["pointer"])
+            let files = try XCTUnwrap(json["files"]?.arrayValue)
+            XCTAssertEqual(files.count, 1)
+            XCTAssertEqual(files.first?["base"]?.safeInt, index - 1)
+            XCTAssertEqual(files.first?["row"]?["itemId"]?.stringValue, "fixed-id")
+            return .init(body: Data(#"{"committed":true}"#.utf8))
+        }
+        let key = h.key
+        let pending = try VaultPendingOperationStore(uid: h.uid, directory: h.root)
+        let catalog = client(transport)
+        let engine = try VaultSyncEngine(uid: h.uid, vaultId: id, storageGeneration: 1, store: h.storage,
+            catalog: catalog, pending: pending, deviceId: try await pending.deviceId(), key: { key }, autoDrain: false)
+        await engine.start()
+        let session = VaultSession(uid: h.uid, vaultId: id, store: h.storage, catalog: catalog, engine: engine, key: { key })
+        let journal = VaultJournalRepository(session: session)
+        let date = Date()
+        for text in ["hidden body", "offline hidden body", "edited hidden body"] {
+            try await journal.save(JournalEntry(id: "fixed-id", userId: h.uid, type: .text, title: "Private",
+                                               createdAt: date, updatedAt: date, content: text, processingStatus: .ready))
+            if text == "offline hidden body" { continue }
+            let status = await engine.drain()
+            XCTAssertEqual(status.pending, 0)
+        }
+        XCTAssertEqual(transport.requests.count, 4)
+        XCTAssertEqual(session.stats.itemLookups, 0)
+        let snapshot = await engine.snapshot
+        XCTAssertNil(snapshot)
+        let file = try body(XCTUnwrap(transport.requests.last))["files"]?.arrayValue?.first
+        let encrypted = try XCTUnwrap(file?["envelope"])
+        let bytes = Data(encrypted.encodedString().utf8)
+        let name = "vault/items/" + VaultHash.sha256Hex(Data("fixed-id".utf8)) + "/3/" + VaultHash.sha256Hex(bytes)
+        let rows = try VaultCatalogDelta.openRecordObject(key: key, vaultId: id, objectKey: name, bytes: bytes)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(try h.open(rows.first?.field("content")), "edited hidden body")
+        XCTAssertThrowsError(try VaultCatalogDelta.openRecordObject(key: key, vaultId: id,
+            objectKey: name.replacingOccurrences(of: "/3/", with: "/4/"), bytes: bytes))
+    }
+
+    @MainActor
     func testOneRequestPerSaveAfterOpeningVault() async throws {
         let h = try await VaultSyncHarness()
         let id = h.vaultId

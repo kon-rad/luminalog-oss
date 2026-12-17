@@ -9,6 +9,7 @@ vi.mock('next/server', () => ({
 import { GET as account } from '../account/route'
 import { GET as changes } from '../changes/route'
 import { GET as items } from '../items/route'
+import { POST as files } from '../files/route'
 import { POST as revisions } from '../revisions/route'
 import { GET as timeline } from '../timeline/route'
 
@@ -25,6 +26,7 @@ it('rejects every route without an auth token, before calling the API', async ()
     [changes, 'changes', 'GET'],
     [timeline, 'timeline', 'GET'],
     [items, 'items', 'GET'],
+    [files, 'files', 'POST'],
     [revisions, 'revisions', 'POST'],
   ] as const) {
     const response = await handler(new Request(`${ORIGIN}/${path}`, { method }) as any)

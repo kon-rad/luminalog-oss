@@ -51,6 +51,7 @@ actor SignedURLVaultObjectStore: VaultObjectStore {
     private let gate: VaultAccountGate
     private let token: @Sendable (_ forceRefresh: Bool) async throws -> String
     private let storageGeneration: @Sendable () -> Int?
+    private let formatVersion: Int
     private let transport: VaultHTTPTransport
     private let now: @Sendable () -> Int
     private var cache: [VaultObjectURLRequest: VaultSignedObjectURL] = [:]
@@ -59,8 +60,10 @@ actor SignedURLVaultObjectStore: VaultObjectStore {
     init(endpoint: URL, gate: VaultAccountGate,
          storageGeneration: @escaping @Sendable () -> Int?,
          token: @escaping @Sendable (_ forceRefresh: Bool) async throws -> String,
+         formatVersion: Int = VaultSyncConstants.clientFormatVersion,
          transport: VaultHTTPTransport = URLSessionVaultTransport(),
          now: @escaping @Sendable () -> Int = { Int(Date().timeIntervalSince1970 * 1000) }) {
+        self.formatVersion = formatVersion
         self.endpoint = endpoint
         self.gate = gate
         self.storageGeneration = storageGeneration
@@ -234,7 +237,7 @@ actor SignedURLVaultObjectStore: VaultObjectStore {
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
+        request.setValue(String(formatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
         request.httpBody = Data(VaultJSON.object(body).encodedString().utf8)
         do {
             return try await gate.send(request, via: transport)

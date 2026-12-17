@@ -5,7 +5,7 @@
 // from the vault, including for a revision another device wrote.
 
 import {
-  CHECKPOINT_PREFIX,
+  CHECKPOINT_PREFIX, fromUtf8, utf8, parseRecord, isFieldEnvelope, openField,
   FormatError,
   SEGMENT_PREFIX,
   isConversation,
@@ -109,6 +109,15 @@ export async function openRecordObject(
   expectedSha256?: string,
 ): Promise<VaultRecord[]> {
   const sha256 = expectedSha256 ?? (await sha256Hex(bytes))
+  if (key.startsWith('vault/items/')) {
+    const parts = key.split('/')
+    if (parts.length !== 5 || parts[4] !== await sha256Hex(bytes)) throw new FormatError('Item file changed')
+    const envelope = JSON.parse(fromUtf8(bytes))
+    if (!isFieldEnvelope(envelope)) throw new FormatError('Invalid sealed item')
+    const row = parseRecord(JSON.parse(await openField(dek, envelope, ['item',vaultId,parts[2],parts[3]].join('|'))))
+    if (parts[2] !== await sha256Hex(utf8(row.id)) || parts[3] !== String(row.rev)) throw new FormatError('Wrong item version')
+    return [row]
+  }
   if (key.startsWith(SEGMENT_PREFIX)) {
     return openSegment(dek, bytes, vaultId, {
       key,
