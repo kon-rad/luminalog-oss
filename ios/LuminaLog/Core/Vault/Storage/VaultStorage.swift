@@ -198,7 +198,8 @@ enum VaultStorage {
     /// Refused before any write: a read-only (newer format) vault, an empty or
     /// malformed batch, and a live record for a deleted item without `"undelete": true`.
     static func commit(
-        store: VaultObjectStore, key: VaultKey, base: VaultSnapshot, input: VaultCommitInput
+        store: VaultObjectStore, key: VaultKey, base: VaultSnapshot, input: VaultCommitInput,
+        onSegment: ((String, [VaultRecord]) -> Void)? = nil
     ) async throws -> VaultCommitResult {
         let header = base.header
 
@@ -254,6 +255,7 @@ enum VaultStorage {
         for group in groups {
             let segmentKey = VaultFormat.newSegmentKey()
             let sealed = try VaultCodec.buildSegment(key: key, vaultId: header.vaultId, segmentKey: segmentKey, records: group)
+            onSegment?(segmentKey, group)
             try await putNew(store, segmentKey, sealed.bytes)
             written.append(segmentKey)
             listed.append(VaultManifestSegment(

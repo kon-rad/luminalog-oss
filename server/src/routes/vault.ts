@@ -2,6 +2,8 @@ import { Router, Request, Response, NextFunction, RequestHandler } from 'express
 import type { Pool } from 'pg'
 import type { S3Client } from '@aws-sdk/client-s3'
 import { config } from '../config'
+import { s3 } from '../services/s3'
+import { saveVault } from '../services/vault/save'
 import { journalPool } from '../db/journalDb'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { forgetAccountBackend } from '../services/vault/accountBackend'
@@ -137,11 +139,17 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
       // `migrationAllowed` is additive: true only for an account still on Firestore
       // that the allow list lets migrate. A client that predates it ignores it.
       const body = accountResponse(uid, await store.getAccount(uid))
+      if (body.backend === 'vault' && body.storageKind === 'argo_s3') body.supportsSave = true
       res.json({ ...body, migrationAllowed: body.backend === 'firestore' && allowList.has(uid) })
     } catch (err) {
       fail(res, 'account', err)
     }
   })
+
+  router.post('/save', withStore('save', async (req, res, store, uid) => {
+    const input = parseCommit(req.body, req.headers)
+    res.json(await saveVault(store, uid, input, req.body, deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET))
+  }))
 
   router.post('/revisions', withStore('revisions', async (req, res, store, uid) => {
     res.json(await store.commitRevision(uid, parseCommit(req.body, req.headers)))

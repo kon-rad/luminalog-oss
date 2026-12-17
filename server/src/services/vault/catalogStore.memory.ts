@@ -67,7 +67,7 @@ export class MemoryCatalogStore implements CatalogStore {
     return clone(checkWritable(u?.account ?? null, guard, (runId && u?.runs.get(runId)) || null))
   }
 
-  async commitRevision(uid: string, input: CommitInput): Promise<CommitResult> {
+  async commitRevision(uid: string, input: CommitInput, publish?: (account: AccountState) => Promise<string>): Promise<CommitResult> {
     const delta = normalizeCommit(input)
     const u = this.user(uid)
     if (!u) throw new AccountNotFoundError()
@@ -82,6 +82,7 @@ export class MemoryCatalogStore implements CatalogStore {
       u.runs.set(runId!, { ...run, sourceCounts: null, vaultCounts: null })
     }
     const result: CommitResult = {
+      ...(publish ? { pointerEtag: await publish(u.account) } : {}),
       committed: true, revision: input.revision, cursor: input.revision, replayed: false,
     }
     u.operations.set(input.operationId.toLowerCase(), result)

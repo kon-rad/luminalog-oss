@@ -58,22 +58,27 @@ final class EncouragementCoordinator: ObservableObject {
         return granted
     }
 
+    // Foreground, background refresh and profile observers can race across
+    // the first await. Claim the account/day before any of them read storage.
+    private static var activeDays = Set<String>()
+
     /// The full daily cycle. Safe to call on every foreground.
     func runCycle(profile: UserProfile?) async {
         guard isEnabled else {
             await cancelAllSlots()
             return
         }
-        guard await ensureNotificationPermission() else { return }
-
         let reference = now()
         let timezone = TimeZone(identifier: profile?.timezone ?? "") ?? .current
         let key = Self.dateKey(reference, timezone: timezone)
+        let claim = (profile?.id ?? "") + ":" + key
+        guard Self.activeDays.insert(claim).inserted else { return }
+        defer { Self.activeDays.remove(claim) }
+        guard await ensureNotificationPermission(), isEnabled else { return }
 
         do {
-            try await generateBatchIfNeeded(dateKey: key, reference: reference, profileId: profile?.id)
-
-            let today = try await repository.messages(forDateKey: key)
+            let today = try await dailyMessages(dateKey: key, reference: reference, profileId: profile?.id, timezone: timezone)
+            guard isEnabled, !Task.isCancelled else { return }
             let plan = EncouragementPlanner.plan(
                 now: reference, today: today, slots: EncouragementSlot.all, timezone: timezone
             )
@@ -105,16 +110,17 @@ final class EncouragementCoordinator: ObservableObject {
 
     /// Calls the AI at most once per local day when there is journal context.
     /// A day with no entries can retry after the user writes an entry.
-    private func generateBatchIfNeeded(dateKey: String, reference: Date, profileId: String?) async throws {
-        if try await repository.hasBatch(forDateKey: dateKey) { return }
+    private func dailyMessages(dateKey: String, reference: Date, profileId: String?, timezone: TimeZone) async throws -> [EncouragementMessage] {
+        let existing = try await repository.messages(forDateKey: dateKey)
+        if !existing.isEmpty { return existing }
         let emptyKey = profileId.map { "ll-mirror.emptyBatch.\($0)" }
-        if let emptyKey, defaults.string(forKey: emptyKey) == dateKey { return }
+        if let emptyKey, defaults.string(forKey: emptyKey) == dateKey { return [] }
 
         // History is encrypted at rest and decrypted only on device. If it is
         // unavailable, generation still proceeds with the week's entries.
         let previous = (try? await repository.recentDelivered(limit: 12, before: reference, after: nil)) ?? []
         let echoes = try await ai.generateMirrorEchoes(previousMirrors: previous.map(\.text))
-        let messages = EncouragementSlot.all.compactMap { slot -> EncouragementMessage? in
+        var messages = EncouragementSlot.all.compactMap { slot -> EncouragementMessage? in
             guard let text = echoes.text(for: slot.timeOfDay)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !text.isEmpty else { return nil }
             return EncouragementMessage(
@@ -129,7 +135,7 @@ final class EncouragementCoordinator: ObservableObject {
             // A grounded request with no fresh observation should stay quiet
             // for the day, rather than repeat the AI call on every foreground.
             if !echoes.sources.isEmpty, let emptyKey { defaults.set(dateKey, forKey: emptyKey) }
-            return
+            return []
         }
         let inputs: MirrorInputs? = echoes.sources.isEmpty ? nil : MirrorInputs(
             dateKey: dateKey,
@@ -141,7 +147,13 @@ final class EncouragementCoordinator: ObservableObject {
             fallbackSlots: (echoes.prompt?.fallbackSlots ?? []).compactMap(TimeOfDay.init(rawValue:)),
             createdAt: reference
         )
+        guard isEnabled, !Task.isCancelled else { return [] }
+        // Include the scheduled dates in the same encrypted batch.
+        for slot in EncouragementPlanner.plan(now: reference, today: messages, slots: EncouragementSlot.all, timezone: timezone) {
+            if let i = messages.firstIndex(where: { $0.id == slot.message.id }) { messages[i].deliveredAt = slot.fireDate }
+        }
         try await repository.save(messages, inputs: inputs)
+        return messages
     }
 
     /// Arms each planned slot and cancels any slot the plan did not fill, so a
@@ -163,7 +175,9 @@ final class EncouragementCoordinator: ObservableObject {
                 userInfo: [EncouragementPrefs.messageIdUserInfoKey: assignment.message.id],
                 to: assignment.fireDate
             )
-            try await repository.markDelivered(id: assignment.message.id, at: assignment.fireDate)
+            if assignment.message.deliveredAt != assignment.fireDate {
+                try await repository.markDelivered(id: assignment.message.id, at: assignment.fireDate)
+            }
         }
     }
 

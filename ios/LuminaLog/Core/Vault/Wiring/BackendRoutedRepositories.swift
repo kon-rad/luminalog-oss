@@ -398,6 +398,11 @@ final class RoutedUserFactRepository: UserFactRepository {
         try await firestore.saveState(state)
     }
 
+    func saveBatch(_ facts: [UserFact], progress: UserFactExtractionState?) async throws {
+        if let vault = try await router.vault() { return try await vault.userFacts.saveBatch(facts, progress: progress) }
+        try await firestore.saveBatch(facts, progress: progress)
+    }
+
     func saveExtractionProgress(_ state: UserFactExtractionState) async throws {
         if let vault = try await router.vault() { return try await vault.userFacts.saveExtractionProgress(state) }
         try await firestore.saveExtractionProgress(state)

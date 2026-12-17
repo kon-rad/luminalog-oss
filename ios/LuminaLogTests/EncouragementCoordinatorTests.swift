@@ -17,6 +17,7 @@ final class EncouragementCoordinatorTests: XCTestCase {
 
         func generateMirrorEchoes(previousMirrors: [String]) async throws -> GeneratedMirrorEchoes {
             callCount += 1
+            await Task.yield()
             receivedPrevious = previousMirrors
             if let error { throw error }
             return result
@@ -43,6 +44,7 @@ final class EncouragementCoordinatorTests: XCTestCase {
     private final class InMemoryRepo: EncouragementRepository {
         var stored: [EncouragementMessage] = []
         var batchDateKeys: Set<String> = []
+        var deliveryWrites = 0
         var savedInputs: [MirrorInputs] = []
 
         func hasBatch(forDateKey dateKey: String) async throws -> Bool {
@@ -63,6 +65,7 @@ final class EncouragementCoordinatorTests: XCTestCase {
             stored.filter { EncouragementIds.dateKeyPrefix($0.id) == dateKey }
         }
         func markDelivered(id: String, at date: Date) async throws {
+            deliveryWrites += 1
             guard let i = stored.firstIndex(where: { $0.id == id }) else { return }
             stored[i].deliveredAt = date
         }
@@ -145,6 +148,20 @@ final class EncouragementCoordinatorTests: XCTestCase {
     }
 
     // MARK: - Tests
+
+    func testConcurrentCyclesGenerateOneBatch() async {
+        let ai = StubAI(), repo = InMemoryRepo(), scheduler = SpyScheduler()
+        let runs = (0..<12).map { _ in
+            let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
+            return Task { @MainActor in await coordinator.runCycle(profile: self.utcProfile()) }
+        }
+        for run in runs { await run.value }
+        await makeCoordinator(ai: ai, repo: repo, scheduler: scheduler).runCycle(profile: utcProfile())
+        XCTAssertEqual(repo.deliveryWrites, 0)
+        XCTAssertTrue(repo.stored.allSatisfy { $0.deliveredAt != nil })
+        XCTAssertEqual(ai.callCount, 1)
+        XCTAssertEqual(repo.stored.count, 3)
+    }
 
     func testGeneratesSavesAndSchedulesThreeEchoes() async {
         let ai = StubAI(); let repo = InMemoryRepo(); let scheduler = SpyScheduler()

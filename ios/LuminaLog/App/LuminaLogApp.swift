@@ -201,7 +201,7 @@ struct LuminaLogApp: App {
                             // Resume after key unlock, even while another gate is visible.
                             .task(id: uid) {
                                 await services.entryProcessor.resumePendingJobs()
-                                await services.entryProcessor.sweepStuckEntries()
+                                if await services.allowsLegacyScan() { await services.entryProcessor.sweepStuckEntries() }
                             }
                         }
                         .id(uid)

@@ -272,6 +272,16 @@ final class VaultSession {
         return out
     }
 
+    /// Use the same base the engine will rebase against, including pending edits.
+    func recordForSave(id: String) async throws -> VaultJSONObject? {
+        guard let snapshot = await engine.snapshot else { return try await record(id: id) }
+        let pending = await overlay()
+        if pending.deleted.contains(id) { return nil }
+        if let staged = pending.upserts[id] { return staged }
+        guard let record = snapshot.state.latest[id], !record.isTombstone else { return nil }
+        return record.json
+    }
+
     func record(id: String) async throws -> VaultJSONObject? {
         try await records(ids: [id])[id]
     }

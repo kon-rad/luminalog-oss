@@ -71,6 +71,17 @@ export function catalogStoreContract(label: string, makeStore: () => CatalogStor
       store = await makeStore()
     })
 
+    it('rolls back failed storage and skips publication on retry of a committed operation', async () => {
+      const { uid } = await switchedAccount(store)
+      const input = commitInput(1, [item('entry')])
+      await expect(store.commitRevision(uid, input, async () => { throw new Error('storage failed') })).rejects.toThrow('storage failed')
+      expect((await store.getAccount(uid))?.headRevision).toBe(0)
+      expect(await store.getItems(uid, ['entry'])).toHaveLength(0)
+      await store.commitRevision(uid, input, async () => '"etag"')
+      expect(await store.commitRevision(uid, input, async () => { throw new Error('duplicate') }))
+        .toMatchObject({ pointerEtag: '"etag"', replayed: true })
+    })
+
     describe('account state', () => {
       it('has no account, changes or timeline for an unknown user', async () => {
         const uid = newUid()

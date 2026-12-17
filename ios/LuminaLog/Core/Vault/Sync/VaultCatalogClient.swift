@@ -84,6 +84,7 @@ struct VaultAccount: Equatable {
     var root = ""
     /// True when the API says this account may move its journal to a vault. Absent on an older API: false.
     var migrationAllowed = false
+    var supportsSave = false
 
     var isVault: Bool { backend == "vault" }
 }
@@ -252,7 +253,7 @@ final class VaultAccountGate: @unchecked Sendable {
 
     /// Only repeat safe reads, URL signing and idempotent revision commits.
     func send(_ request: URLRequest, via transport: VaultHTTPTransport) async throws -> (Data, HTTPURLResponse) {
-        let retryable = request.httpMethod == "GET" || ["object-urls", "revisions"].contains(request.url?.lastPathComponent ?? "")
+        let retryable = request.httpMethod == "GET" || ["object-urls", "revisions", "save"].contains(request.url?.lastPathComponent ?? "")
         for attempt in 0...2 {
             try await throttle.wait()
             try Task.checkCancellation()
@@ -344,6 +345,17 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         try Self.parseAccount(try await request("GET", "account"))
     }
 
+    func save(_ commit: VaultCommitRequest, objects: [(String, Data)], pointer: Data, ifMatch: String?) async throws -> String {
+        var body = commit.json.objectValue ?? [:]
+        body["objects"] = .array(objects.map { ["key": .string($0.0), "data": .string($0.1.base64EncodedString())] })
+        body["pointer"] = .string(pointer.base64EncodedString())
+        body["ifMatch"] = ifMatch.map(VaultJSON.string) ?? .null
+        let reply = try await request("POST", "save", body: .object(body), device: true)
+        guard reply["committed"]?.boolValue == true, reply["revision"]?.safeInt == commit.revision,
+              let etag = reply["pointerEtag"]?.stringValue, !etag.isEmpty else { throw VaultCatalogError.malformed("save") }
+        return etag
+    }
+
     func commitRevision(_ commit: VaultCommitRequest) async throws -> VaultCommitResponse {
         if commit.delta.count > VaultSyncConstants.maxDeltaRows {
             throw VaultCatalogError.http(status: 400, code: "invalid_request")
@@ -418,7 +430,8 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             storageGeneration: generation, storageKind: value["storageKind"]?.stringValue, vaultId: vaultId,
             headRevision: head, headManifestSha256: value["headManifestSha256"]?.stringValue,
             writesPaused: value["writesPaused"]?.boolValue ?? false,
-            minFormatVersion: value["minFormatVersion"]?.safeInt ?? 1, root: value["root"]?.stringValue ?? "")
+            minFormatVersion: value["minFormatVersion"]?.safeInt ?? 1, root: value["root"]?.stringValue ?? "",
+            supportsSave: value["supportsSave"]?.boolValue ?? false)
     }
 
     static func parseRef(_ value: VaultJSON) throws -> VaultItemRef {

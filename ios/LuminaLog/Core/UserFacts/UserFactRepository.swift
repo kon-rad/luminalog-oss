@@ -9,6 +9,7 @@ protocol UserFactRepository: AnyObject {
     @MainActor func cached(accountID: String) async throws -> [UserFact]
     /// Writes (replaces) the doc at `fact.id`.
     func save(_ fact: UserFact) async throws
+    func saveBatch(_ facts: [UserFact], progress: UserFactExtractionState?) async throws
     /// Hard delete. Used for a fact whose every source entry was deleted.
     func delete(id: String) async throws
     /// Hard-deletes every fact, tombstones included ("Forget everything").
@@ -24,6 +25,11 @@ protocol UserFactRepository: AnyObject {
 }
 
 extension UserFactRepository {
+    func saveBatch(_ facts: [UserFact], progress: UserFactExtractionState?) async throws {
+        for fact in facts { try await save(fact) }
+        if let progress { try await saveExtractionProgress(progress) }
+    }
+
     @MainActor func cached(accountID: String) async throws -> [UserFact] { [] }
 }
 
