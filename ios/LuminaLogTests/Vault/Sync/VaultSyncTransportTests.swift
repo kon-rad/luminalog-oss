@@ -244,14 +244,19 @@ final class VaultSyncTransportTests: XCTestCase {
             if index == 0 {
                 XCTAssertEqual(request.url?.lastPathComponent, "account")
                 let account: VaultJSON = ["backend": "vault", "vaultId": .string(id), "storageGeneration": 1,
-                                          "headRevision": 0, "supportsSave": true]
+                                          "headRevision": 0, "supportsSave": true, "supportsCallSave": true]
                 return .init(body: Data(account.encodedString().utf8))
             }
             XCTAssertEqual(request.url?.lastPathComponent, "save")
             XCTAssertEqual(request.httpMethod, "POST")
             let body = try VaultJSON.parse(try XCTUnwrap(request.httpBody))
-            XCTAssertEqual(body["objects"]?.arrayValue?.count, 2)
-            XCTAssertEqual(body["delta"]?.arrayValue?.count, index == 1 ? 1 : 3)
+            XCTAssertEqual(body["objects"]?.arrayValue?.count, index == 4 ? 3 : 2)
+            if index == 4 {
+                let audio = try XCTUnwrap(body["objects"]?.arrayValue?.first)
+                XCTAssertTrue(try XCTUnwrap(Data(base64Encoded: audio["data"]?.stringValue ?? "")).starts(with: Data("LLM1".utf8)))
+                XCTAssertEqual(body["delta"]?.arrayValue?.first?["refs"]?.arrayValue?.first, audio["key"])
+            }
+            XCTAssertEqual(body["delta"]?.arrayValue?.count, index == 1 ? 1 : index == 2 ? 3 : index == 3 ? 24 : 2)
             XCTAssertEqual(body["expectedPredecessor"]?.safeInt, index - 1)
             XCTAssertEqual(body["ifMatch"], index == 1 ? .null : .string("\"etag\""))
             let reply: VaultJSON = ["committed": true, "revision": .int(index), "pointerEtag": .string("\"etag\"")]
@@ -283,6 +288,54 @@ final class VaultSyncTransportTests: XCTestCase {
         let second = await engine.drain()
         XCTAssertEqual(second.pending, 0)
         XCTAssertEqual(transport.requests.count, 3)
+        for i in 0..<4 {
+            try await journal.save(JournalEntry(id: "queued-\(i)", userId: h.uid, type: .text, title: "Private",
+                                                createdAt: date, updatedAt: date, content: "Text", processingStatus: .ready))
+        }
+        // The same mix as a device recovering 39 unacknowledged operations.
+        for (spec, count, distinct) in [(VaultDocumentSpec.factState, 3, 1), (.userFact, 13, 13), (.dailyReport, 12, 4)] {
+            for i in 0..<count {
+                let draft = try VaultDocumentMapping.record(spec, documentId: "doc-\(i % distinct)",
+                    data: ["createdAt": VaultDocumentMapping.timestamp(ms: h.tick()), "sequence": i])
+                try await engine.enqueue([VaultDocumentMapping.replace(draft)])
+            }
+        }
+        let previous = Chat(id: "earlier-call", userId: h.uid, kind: .voice, title: "Earlier",
+                            createdAt: date, lastMessageAt: date)
+        let initial = try VaultRecordMapping.conversationRecord(previous, key: key)
+        try await engine.enqueue([VaultDocumentMapping.replace(initial)])
+        for i in 0..<4 {
+            let msg = try VaultRecordMapping.message(ChatMessage(role: .user, text: "Turn \(i)"),
+                                                     voice: true, sessionId: nil, key: key)
+            try await engine.enqueue([.appendMessages(conversationId: previous.id, messages: [msg], onlyIfEmpty: false)])
+        }
+        for i in 0..<2 {
+            var patch = VaultRecordPatch()
+            patch.meta["progress"] = .int(i)
+            try await session.stagePatch(initial.json, itemType: "conversation", patch: patch, onDivergence: .overwrite)
+        }
+        let before = await engine.pendingOperations()
+        XCTAssertEqual(before.count, 39)
+        let caughtUp = await engine.drain()
+        XCTAssertEqual(caughtUp.pending, 0)
+        XCTAssertEqual(transport.requests.count, 4)
+        let chats = VaultChatRepository(session: session, voiceTurnDirectory: h.root.appendingPathComponent("turns"), combineCalls: true)
+        let call = try await chats.createChat(kind: .voice, title: "Call")
+        XCTAssertTrue(call.id.hasPrefix("live-"))
+        try chats.stageVoiceTurn(ChatMessage(role: .user, text: "First private turn"), chatId: call.id)
+        try chats.stageVoiceTurn(ChatMessage(role: .assistant, text: "Second private turn"), chatId: call.id)
+        let during = await engine.pendingOperations()
+        XCTAssertTrue(during.isEmpty)
+        XCTAssertEqual(transport.requests.count, 4)
+        let audio = h.root.appendingPathComponent("sample.m4a")
+        try Data("fake audio".utf8).write(to: audio)
+        try await chats.finishLiveCall(call, recording: VoiceCallRecording(fileURL: audio, durationSeconds: 3))
+        let staged = await engine.pendingOperations()
+        XCTAssertEqual(staged.count, 1)
+        XCTAssertEqual(staged.first?.mutations.count, 2)
+        let ended = await engine.drain()
+        XCTAssertEqual(ended.pending, 0)
+        XCTAssertEqual(transport.requests.count, 5)
         XCTAssertEqual(session.stats.itemLookups, 0)
     }
 

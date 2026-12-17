@@ -31,6 +31,14 @@ export async function saveVault(store: CatalogStore, uid: string, input: CommitI
   const parts = new Map<string, Buffer>()
   for (const part of objects) {
     const kind = classifyVaultKey(part?.key)
+    if (kind === 'object') {
+      const recording = bytes(part.data)
+      if (!recording.subarray(0, 4).equals(Buffer.from('LLM1')) || parts.has(part.key) ||
+          !input.delta.some(row => row.itemType === 'conversation' && !row.deleted &&
+            row.itemId.startsWith('live-') && row.refs?.includes(part.key))) invalid()
+      parts.set(part.key, recording)
+      continue
+    }
     if (kind !== 'segment' && kind !== 'checkpoint' && !(kind === 'manifest' && part.key === input.manifestKey)) invalid()
     if (parts.has(part.key)) invalid()
     parts.set(part.key, bytes(part.data))

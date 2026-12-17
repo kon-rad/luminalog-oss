@@ -834,7 +834,18 @@ final class LocalVoiceCallService: VoiceCallService {
         Self.recordingSaves[chatId] = Task {
             defer { Self.recordingSaves[chatId] = nil }
             guard (try? conversation.checkAccount()) != nil else { recorder.discard(); return }
-            guard let recording = await recorder.finalize() else { return }
+            let result = await recorder.finalize()
+            if chatId.hasPrefix("live-"), let routed = chats {
+                do {
+                    try conversation.checkAccount()
+                    try await routed.finishLiveCall(conversation.chat, recording: result)
+                    if let result { try? FileManager.default.removeItem(at: result.fileURL.deletingLastPathComponent()) }
+                } catch {
+                    Self.logger.error("Call save interrupted. Retaining local call for recovery.")
+                }
+                return
+            }
+            guard let recording = result else { return }
             defer {
                 try? FileManager.default.removeItem(at: recording.fileURL.deletingLastPathComponent())
             }

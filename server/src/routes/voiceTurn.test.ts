@@ -310,3 +310,19 @@ describe('voiceTurn route, life interview', () => {
     expect(res.body.sections.map((s: any) => s.key)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
   })
 })
+
+it('allows a fresh hosted vault call only while its ID is unused', async () => {
+  const { _setVaultCatalogForTests } = await import('../services/vault/accountBackend.js')
+  const getItems = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ flags: { localModel: true } }])
+    .mockResolvedValueOnce([{ deleted: true }]).mockRejectedValueOnce(new Error('offline'))
+  _setVaultCatalogForTests(() => ({ getAccount: async () => ({ backend: 'vault' }), getItems } as any))
+  try {
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    for (const status of [200, 403, 403, 403]) {
+      const res = mockRes()
+      await voiceTurnHandler({ uid: 'u', body: body({ chatId: 'live-105b1612-a173-4a43-ba4c-b30b640263ff' }) } as any, res)
+      expect(res.statusCode).toBe(status)
+    }
+    expect(chatCompletion).toHaveBeenCalledTimes(1)
+  } finally { _setVaultCatalogForTests(undefined) }
+})

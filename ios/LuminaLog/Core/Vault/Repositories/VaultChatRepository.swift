@@ -12,7 +12,11 @@ final class VaultChatRepository: ChatRepository {
     /// The voice turns being staged, in the order they were spoken.
     private var voiceTail: Task<Void, Never>?
 
-    init(session: VaultSession, voiceTurnDirectory: URL? = nil) {
+    private let combineCalls: Bool
+    private var live: [String: Chat] = [:]
+
+    init(session: VaultSession, voiceTurnDirectory: URL? = nil, combineCalls: Bool = false) {
+        self.combineCalls = combineCalls && voiceTurnDirectory != nil
         self.session = session
         self.voiceTurnDirectory = voiceTurnDirectory
     }
@@ -46,6 +50,7 @@ final class VaultChatRepository: ChatRepository {
     }
 
     private func loadChat(_ id: String) async throws -> Chat? {
+        if let chat = live[id] { return chat }
         guard let record = try await session.record(id: id) else { return nil }
         return try await decode([record]).first
     }
@@ -132,6 +137,12 @@ final class VaultChatRepository: ChatRepository {
     // MARK: - Writing
 
     private func create(_ chat: Chat) async throws -> Chat {
+        if combineCalls && chat.kind == .voice {
+            var draft = chat
+            draft.id = "live-" + chat.id
+            try saveDraft(draft)
+            return draft
+        }
         let draft = try VaultRecordMapping.conversationRecord(chat, key: try session.key())
         try await session.stage([.upsert(VaultUpsert(
             id: chat.id, itemType: VaultRecordType.conversation, baseRev: nil, result: draft.json, patch: nil,
@@ -205,7 +216,68 @@ final class VaultChatRepository: ChatRepository {
                 to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             file = target
         }
-        stageInOrder(message, chatId: chatId, file: file)
+        if live[chatId] == nil { stageInOrder(message, chatId: chatId, file: file) }
+    }
+
+    private func saveDraft(_ chat: Chat) throws {
+        guard !session.disposed, let folder = voiceTurnFolder(chat.id) else { throw VaultCatalogError.accountChanged }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let payload = try JSONEncoder().encode(chat).base64EncodedString()
+        let sealed = try session.key().sealEnvelope(payload, aad: "voice.draft." + chat.id)
+        let json: VaultJSON = ["chatId": .string(chat.id), "env": VaultEnvelope.json(sealed)]
+        try Data(json.encodedString().utf8).write(to: folder.appendingPathComponent(".call"),
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        live[chat.id] = chat
+    }
+
+    /// The call and every turn stay sealed on this device until hang-up.
+    func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
+        guard chat.userId == session.uid else { throw VaultCatalogError.accountChanged }
+        try await finishLiveCall(chat.id, recording: recording)
+    }
+
+    func finishLiveCall(_ id: String, recording: VoiceCallRecording?) async throws {
+        guard !session.disposed, var chat = live[id], chat.userId == session.uid,
+              let folder = voiceTurnFolder(id) else { throw VaultCatalogError.accountChanged }
+        let key = try session.key()
+        let fm = FileManager.default
+        let audio = folder.appendingPathComponent(".audio")
+        if let recording {
+            let temp = folder.appendingPathComponent(".encrypting")
+            defer { try? fm.removeItem(at: temp) }
+            try MediaCipher(key: key.symmetricKey).encryptFile(at: recording.fileURL, to: temp)
+            try fm.moveItem(at: temp, to: audio)
+            chat.recordingDurationSeconds = recording.durationSeconds
+            try saveDraft(chat)
+        }
+        let files = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        let messages = try files.map { file -> ChatMessage in
+            let json = try VaultJSON.parse(Data(contentsOf: file))
+            guard json["chatId"]?.stringValue == id, let envelope = VaultEnvelope.field(json["env"]),
+                  let raw = Data(base64Encoded: try key.openEnvelope(envelope, aad: "voice.pending." + id)) else {
+                throw VaultError.format("Unreadable call turn")
+            }
+            let message = try JSONDecoder().decode(ChatMessage.self, from: raw)
+            guard message.id == file.lastPathComponent else { throw VaultError.format("Mismatched call turn") }
+            return message
+        }.sorted(by: ChatMessage.transcriptOrder)
+        var draft = try VaultRecordMapping.conversationRecord(chat, key: key)
+        var objects: [(key: String, bytes: Data)] = []
+        if fm.fileExists(atPath: audio.path) {
+            let ref = VaultFormat.newObjectKey()
+            objects.append((ref, try Data(contentsOf: audio)))
+            draft.json["sessions"] = .array([VaultRecordMapping.session(id: id,
+                startedAtMs: VaultRecordMapping.ms(chat.createdAt), recordingRef: ref, durationSec: chat.recordingDurationSeconds)])
+        }
+        if !messages.isEmpty || !objects.isEmpty {
+            let sealed = try messages.map { try VaultRecordMapping.message($0, voice: true, sessionId: id, key: key) }
+            let create = VaultUpsert(id: id, itemType: VaultRecordType.conversation, baseRev: nil,
+                                     result: draft.json, patch: nil, onDivergence: .overwrite)
+            _ = try await session.engine.enqueue([.upsert(create),
+                .appendMessages(conversationId: id, messages: sealed, onlyIfEmpty: false)], objects: objects)
+        }
+        live[id] = nil
+        try fm.removeItem(at: folder)
     }
 
     private func stageInOrder(_ message: ChatMessage, chatId: String, file: URL?) {
@@ -233,6 +305,27 @@ final class VaultChatRepository: ChatRepository {
                 at: voiceTurnDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return 0 }
         var found: [(message: ChatMessage, chatId: String, file: URL)] = []
         for folder in folders {
+            let draft = folder.appendingPathComponent(".call")
+            if FileManager.default.fileExists(atPath: draft.path) {
+                // Never split an interrupted call into turn-by-turn saves.
+                do {
+                    let json = try VaultJSON.parse(Data(contentsOf: draft))
+                    guard let id = json["chatId"]?.stringValue, live[id] == nil,
+                          voiceTurnFolder(id)?.path == folder.path, let envelope = VaultEnvelope.field(json["env"]),
+                          let raw = Data(base64Encoded: try key.openEnvelope(envelope, aad: "voice.draft." + id)) else { continue }
+                    let chat = try JSONDecoder().decode(Chat.self, from: raw)
+                    guard chat.userId == session.uid, chat.id == id else { continue }
+                    // If termination fell between durable enqueue and cleanup,
+                    // the pending overlay or the catalog already owns this call.
+                    if try await session.record(id: id) != nil {
+                        try FileManager.default.removeItem(at: folder)
+                        continue
+                    }
+                    live[id] = chat
+                    try await finishLiveCall(id, recording: nil)
+                } catch { continue } // Keep the sealed draft for recovery.
+                continue
+            }
             let files = (try? FileManager.default.contentsOfDirectory(
                 at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
             for file in files {
@@ -262,6 +355,12 @@ final class VaultChatRepository: ChatRepository {
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
+        if var chat = live[chatId] {
+            chat.interviewItem = item ?? chat.interviewItem
+            chat.interviewSectionDone = sectionDone
+            try saveDraft(chat)
+            return
+        }
         try await patch(chatId) { record, patch in
             let current = record["interview"]?.objectValue
             patch.set["interview"] = VaultRecordMapping.interview(

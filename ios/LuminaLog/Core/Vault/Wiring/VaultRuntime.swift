@@ -88,7 +88,8 @@ final class VaultStack {
         let session = opened.session
         let reports = VaultIdIndex(session: session, type: VaultDocumentSpec.dailyReport.type, directory: opened.indexDirectory)
         journals = VaultJournalRepository(session: session)
-        chats = VaultChatRepository(session: session, voiceTurnDirectory: opened.voiceTurnDirectory)
+        chats = VaultChatRepository(session: session, voiceTurnDirectory: opened.voiceTurnDirectory,
+                                    combineCalls: account.supportsCallSave)
         profiles = VaultProfileRepository(session: session, base: profileBase)
         dailyReports = VaultDailyReportRepository(session: session, index: reports)
         encouragements = VaultEncouragementRepository(session: session, index: reports)

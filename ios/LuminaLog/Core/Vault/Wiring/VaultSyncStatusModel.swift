@@ -5,6 +5,7 @@ import Combine
 enum VaultSyncDisplay: Equatable {
     /// Every change is saved to the account's storage.
     case synced
+    case saving
     /// Changes are kept on this iPhone and will be saved when possible.
     case waiting(count: Int)
     /// Saving is on hold. `reason` is a plain sentence; changes stay on this iPhone.
@@ -16,6 +17,7 @@ enum VaultSyncDisplay: Equatable {
 
     var title: String {
         switch self {
+        case .saving: return "Saving…"
         case .synced: return "Synced"
         case .waiting(let count): return count == 1 ? "1 change waiting" : "\(count) changes waiting"
         case .paused: return "Sync paused"
@@ -26,6 +28,7 @@ enum VaultSyncDisplay: Equatable {
 
     var detail: String {
         switch self {
+        case .saving: return "Saving changes to your journal storage."
         case .synced:
             return "Everything is saved to your journal storage."
         case .waiting:
@@ -43,7 +46,7 @@ enum VaultSyncDisplay: Equatable {
     var symbol: String {
         switch self {
         case .synced: return "checkmark.circle"
-        case .waiting: return "arrow.triangle.2.circlepath"
+        case .saving, .waiting: return "arrow.triangle.2.circlepath"
         case .paused: return "pause.circle"
         case .storageChanged: return "externaldrive.badge.exclamationmark"
         case .unavailable: return "exclamationmark.triangle"
@@ -72,7 +75,12 @@ enum VaultSyncDisplay: Equatable {
                 return .paused(reason: "Unlock your journal to continue saving.", count: status.pending)
             }
         }
-        return status.pending > 0 ? .waiting(count: status.pending) : .synced
+        guard status.pending > 0 else { return .synced }
+        switch status.phase {
+        case .idle, .syncing: return .saving
+        case .offline: return .waiting(count: status.pending)
+        case .blocked, .error: return .paused(reason: "Your journal could not be saved.", count: status.pending)
+        }
     }
 }
 

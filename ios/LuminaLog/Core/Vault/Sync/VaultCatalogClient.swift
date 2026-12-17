@@ -85,6 +85,7 @@ struct VaultAccount: Equatable {
     /// True when the API says this account may move its journal to a vault. Absent on an older API: false.
     var migrationAllowed = false
     var supportsSave = false
+    var supportsCallSave = false
 
     var isVault: Bool { backend == "vault" }
 }
@@ -431,7 +432,8 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             headRevision: head, headManifestSha256: value["headManifestSha256"]?.stringValue,
             writesPaused: value["writesPaused"]?.boolValue ?? false,
             minFormatVersion: value["minFormatVersion"]?.safeInt ?? 1, root: value["root"]?.stringValue ?? "",
-            supportsSave: value["supportsSave"]?.boolValue ?? false)
+            supportsSave: value["supportsSave"]?.boolValue ?? false,
+            supportsCallSave: value["supportsCallSave"]?.boolValue ?? false)
     }
 
     static func parseRef(_ value: VaultJSON) throws -> VaultItemRef {

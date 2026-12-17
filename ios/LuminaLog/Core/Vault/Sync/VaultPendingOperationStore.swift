@@ -112,6 +112,7 @@ struct VaultPendingOperation: Equatable {
     var storageGeneration: Int
     var state: VaultOperationState
     var mutations: [VaultMutation]
+    var absorbed: [String] = []
     /// Keys of already encrypted media staged with the operation. The bytes are files beside the row.
     var objectKeys: [String] = []
     var attempt: VaultCommitAttempt?
@@ -122,6 +123,7 @@ struct VaultPendingOperation: Equatable {
         [
             "uid": .string(uid), "operationId": .string(operationId), "seq": .int(seq), "createdAtMs": .int(createdAtMs),
             "vaultId": .string(vaultId), "storageGeneration": .int(storageGeneration), "state": .string(state.rawValue),
+            "absorbed": .array(absorbed.map { .string($0) }),
             "mutations": .array(mutations.map(\.json)), "objectKeys": .array(objectKeys.map { .string($0) }),
             "attempt": attempt?.json ?? .null, "committed": committed?.json ?? .null, "notes": .array(notes.map(\.json)),
         ]
@@ -153,6 +155,7 @@ struct VaultPendingOperation: Equatable {
             uid: uid, operationId: operationId, seq: seq, createdAtMs: json["createdAtMs"]?.safeInt ?? 0,
             vaultId: vaultId, storageGeneration: generation, state: state, mutations: mutations,
             objectKeys: (json["objectKeys"]?.arrayValue ?? []).compactMap(\.stringValue))
+        absorbed = (json["absorbed"]?.arrayValue ?? []).compactMap(\.stringValue)
         attempt = VaultCommitAttempt(json: json["attempt"])
         committed = VaultCommittedRevision(json: json["committed"])
         notes = (json["notes"]?.arrayValue ?? []).compactMap(VaultConflictNote.init(json:))
@@ -221,8 +224,44 @@ actor VaultPendingOperationStore {
             out.append(operation)
         }
         out.sort { $0.seq < $1.seq }
+        // A crash after replacing the first row can leave the original files.
+        // The replacement already contains every mutation in staging order.
+        let absorbed = Set(out.flatMap(\.absorbed))
+        for row in out where absorbed.contains(row.operationId) { try remove(row) }
+        out.removeAll { absorbed.contains($0.operationId) }
         loaded = out
         return out
+    }
+
+    /// Only combine rows that have never left the device. Uncertain attempts,
+    /// media and deletes are boundaries. Preserve separate conflict identities
+    /// for repeated user edits. Patches and message appends rebase in order.
+    func batch(_ rows: ArraySlice<VaultPendingOperation>) throws -> VaultPendingOperation {
+        guard var first = rows.first else { throw VaultSyncEngineError.emptyOperation }
+        func eligible(_ row: VaultPendingOperation) -> Bool {
+            row.state == .staged && row.attempt == nil && row.objectKeys.isEmpty &&
+            row.vaultId == first.vaultId && row.storageGeneration == first.storageGeneration &&
+            !row.mutations.contains { if case .delete = $0 { return true }; return false }
+        }
+        guard eligible(first) else { return first }
+        var seen = Set(first.mutations.map(\.itemId))
+        var followers: [VaultPendingOperation] = []
+        for row in rows.dropFirst() {
+            guard eligible(row), first.mutations.count + row.mutations.count <= VaultSyncEngine.maxMutations,
+                  !row.mutations.contains(where: {
+                      if case .upsert(let edit) = $0 { return !edit.contentFields.isEmpty && seen.contains(edit.id) }
+                      return false
+                  }) else { break }
+            first.mutations += row.mutations
+            seen.formUnion(row.mutations.map(\.itemId))
+            first.absorbed += [row.operationId] + row.absorbed
+            followers.append(row)
+        }
+        guard !followers.isEmpty else { return first }
+        try persist(first)
+        loaded = nil
+        _ = try load()
+        return first
     }
 
     /// Stage a change. The row and its media are durable when this returns.

@@ -166,14 +166,21 @@ it('publishes a sealed batch once, with the pointer last and all keys scoped to 
   const nextPointer = Buffer.from(JSON.stringify({
     ...JSON.parse(Buffer.from(pointer, 'base64').toString()), revision: 2, manifestKey: nextKey,
   })).toString('base64')
-  const next = commit(2, [item('a', { segmentKey: nextSegment })], {
+  const call = 'live-' + randomUUID()
+  const ref = 'vault/objects/ab/' + 'c'.repeat(32)
+  const audio = { key: ref, data: Buffer.from('LLM1encrypted').toString('base64') }
+  const nextObjects = [nextSegment, nextKey].map(key => ({ key, data: objects[0].data }))
+  const next = commit(2, [item(call, { itemType: 'conversation', entryType: undefined, refs: [ref], segmentKey: nextSegment })], {
     operationId: nextId, manifestKey: nextKey, manifestSha256, pointer: nextPointer,
-    objects: [nextSegment, nextKey].map(key => ({ key, data: objects[0].data })),
+    objects: [audio, ...nextObjects],
   })
   expect((await save(next)).status).toBe(400)
+  for (const invalid of [{ ...audio, key: 'voice/other.m4a' }, { ...audio, data: 'YQ==' }]) {
+    expect((await save({ ...next, ifMatch: '"etag"', objects: [invalid, ...nextObjects] })).status).toBe(400)
+  }
   expect((await save({ ...next, ifMatch: '"etag"' })).body.revision).toBe(2)
-  expect(send.mock.calls[5][0].input.IfMatch).toBe('"etag"')
-  expect(send.mock.calls[5][0].input.IfNoneMatch).toBeUndefined()
+  expect(send.mock.calls[6][0].input.IfMatch).toBe('"etag"')
+  expect(send.mock.calls[6][0].input.IfNoneMatch).toBeUndefined()
 })
 
 describe('authentication', () => {
@@ -254,7 +261,7 @@ describe('GET /account', () => {
     expect(body).toEqual({
       backend: 'vault', migrationState: 'switched', storageGeneration: 1, storageKind: 'argo_s3',
       vaultId: expect.stringMatching(/^[0-9a-f-]{36}$/), headRevision: 0, headManifestSha256: null,
-      writesPaused: false, minFormatVersion: 1, root: 'users/u1/', migrationAllowed: false, supportsSave: true,
+      writesPaused: false, minFormatVersion: 1, root: 'users/u1/', migrationAllowed: false, supportsSave: true, supportsCallSave: true,
     })
   })
 })

@@ -113,6 +113,11 @@ private final class VaultStepStore: VaultObjectStore, @unchecked Sendable {
             try await beforePointer(segmentKeys)
             if let publish { return try await publish(parts, bytes, rows) }
         } else if publish != nil {
+            // Large audio goes directly to the account's object storage.
+            // Still publish its reference and transcript in a single save.
+            if key.hasPrefix("vault/objects/"), bytes.count > 5_000_000 {
+                return try await inner.put(key, bytes: bytes, condition: condition)
+            }
             // Keep oversized checkpoints outside the JSON body limit.
             if parts.count < 32 && parts.reduce(bytes.count, { $0 + $1.1.count }) <= 6_000_000 {
                 parts.append((key, bytes))
@@ -151,7 +156,10 @@ actor VaultSyncEngine {
     private var queue: [VaultPendingOperation] = []
     private var queueLoaded = false
     private var reconciled = false
+    private var supportsCallSave = false
     private var saveClient: URLSessionCatalogClient?
+    private var retry: Task<Void, Never>?
+    private var retrySeconds = 1
     private var running: Task<VaultSyncStatus, Never>?
     private var rerun = false
     private var disposed = false
@@ -248,7 +256,10 @@ actor VaultSyncEngine {
         queue.append(operation)
         setStatus { $0.pending = queue.count }
         emitChange(mutations.map(\.itemId), types: Set(mutations.map(\.affectedType)))
-        if autoDrain { Task { await self.drain() } }
+        if autoDrain && retry == nil {
+            // Collect edits produced by the same action before publishing.
+            scheduleDrain(milliseconds: 150)
+        }
         return operation.operationId
     }
 
@@ -258,7 +269,7 @@ actor VaultSyncEngine {
     /// longer queued has been committed.
     func whenCommitted(_ operationId: String) async -> [VaultConflictNote]? {
         if disposed { return nil }
-        if !queue.contains(where: { $0.operationId == operationId }) { return [] }
+        if !queue.contains(where: { $0.operationId == operationId || $0.absorbed.contains(operationId) }) { return [] }
         return await withCheckedContinuation { continuation in
             commitWaiters[operationId, default: []].append(continuation)
         }
@@ -268,6 +279,8 @@ actor VaultSyncEngine {
     @discardableResult
     func drain() async -> VaultSyncStatus {
         if disposed { return current }
+        retry?.cancel()
+        retry = nil
         if let running {
             rerun = true
             return await running.value
@@ -285,8 +298,21 @@ actor VaultSyncEngine {
 
     private func clearRerun() { rerun = false }
     private func shouldRerun() -> Bool { rerun && !disposed }
+    private func scheduleDrain(milliseconds: Int) {
+        retry = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(milliseconds)) } catch { return }
+            guard !Task.isCancelled else { return }
+            _ = await self?.drain()
+        }
+    }
+
     private func finishRun() -> VaultSyncStatus {
         running = nil
+        if autoDrain && !disposed && !queue.isEmpty && current.phase == .offline {
+            retry?.cancel()
+            scheduleDrain(milliseconds: retrySeconds * 1000)
+            retrySeconds = min(60, retrySeconds * 2)
+        } else if current.phase == .idle { retrySeconds = 1 }
         return current
     }
 
@@ -341,6 +367,7 @@ actor VaultSyncEngine {
             let replayed = try await replay(from: account.headRevision + 1, to: snap.revision, snap: snap)
             emitChange(replayed.map(\.itemId), types: Set(replayed.map(\.itemType)))
         }
+        supportsCallSave = account.supportsCallSave
         saveClient = account.supportsSave ? catalog as? URLSessionCatalogClient : nil
         reconciled = true
     }
@@ -348,6 +375,7 @@ actor VaultSyncEngine {
     /// Stop. Staged changes stay in the pending store for the next session of this account.
     func dispose() {
         disposed = true
+        retry?.cancel()
         let waiting = commitWaiters.values.flatMap { $0 }
         commitWaiters.removeAll()
         for continuation in waiting { continuation.resume(returning: nil) }
@@ -414,13 +442,18 @@ actor VaultSyncEngine {
             phase(.offline, String(describing: error))
         case VaultCatalogError.storage(_, _, let status) where status == 0 || status >= 500:
             phase(.offline, String(describing: error))
-        case VaultCatalogError.http(let status, _) where status >= 500:
+        case VaultCatalogError.http(let status, _) where status >= 500 || status == 429 || status == 408:
             phase(.offline, String(describing: error))
         case is URLError:
             phase(.offline, error.localizedDescription)
         default:
             phase(.error, String(describing: error))
         }
+    }
+
+    private func inlineObjects(_ op: VaultPendingOperation) -> Bool {
+        op.objectKeys.isEmpty || (supportsCallSave && op.objectKeys.count == 1 &&
+            op.objectKeys[0].hasPrefix("vault/objects/") && op.mutations.first?.itemId.hasPrefix("live-") == true)
     }
 
     // MARK: - One pass
@@ -437,11 +470,21 @@ actor VaultSyncEngine {
             queueLoaded = true
             setStatus { $0.pending = queue.count }
             // The save endpoint checks generation, pause and format under the account lock.
-            if !reconciled || queue.contains(where: { saveClient == nil || $0.state != .staged || !$0.objectKeys.isEmpty }) {
+            if !reconciled || queue.contains(where: { saveClient == nil || $0.state != .staged || !inlineObjects($0) }) {
                 try await reconcile()
             }
-            for operation in queue {
+            var remaining = queue[...]
+            while let first = remaining.first {
                 if disposed { return }
+                let operation = saveClient == nil ? first : try await pending.batch(remaining)
+                let absorbed = Set(operation.absorbed)
+                remaining = remaining.dropFirst().drop { absorbed.contains($0.operationId) }
+                if !absorbed.isEmpty {
+                    queue.removeAll { absorbed.contains($0.operationId) }
+                    if let index = queue.firstIndex(where: { $0.operationId == operation.operationId }) {
+                        queue[index] = operation
+                    }
+                }
                 try await process(operation)
             }
             if !disposed {
@@ -488,7 +531,7 @@ actor VaultSyncEngine {
         var seen = Set<String>()
         let types = Set(op.mutations.map(\.affectedType)).union((op.committed?.delta ?? []).map(\.itemType))
         emitChange(ids.filter { seen.insert($0).inserted }, types: types)
-        let waiting = commitWaiters.removeValue(forKey: op.operationId) ?? []
+        let waiting = ([op.operationId] + op.absorbed).flatMap { commitWaiters.removeValue(forKey: $0) ?? [] }
         for continuation in waiting { continuation.resume(returning: op.notes) }
     }
 
@@ -598,7 +641,7 @@ actor VaultSyncEngine {
                     segmentKeys: (earlier + segmentKeys).filter { seen.insert($0).inserted },
                     records: plan.records, notes: plan.notes))
             }
-            if let saveClient, op.state == .staged, op.objectKeys.isEmpty {
+            if let saveClient, op.state == .staged, inlineObjects(op) {
                 let generation = storageGeneration
                 stepStore.publish = { parts, pointer, rows in
                     guard let manifest = parts.last, manifest.0 == manifestKey else { throw VaultError.missingObject(key: manifestKey) }
