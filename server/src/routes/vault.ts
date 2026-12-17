@@ -1,3 +1,5 @@
+import { objectWriter } from '../services/vault/itemFiles'
+import { classifyVaultKey } from '../services/vault/objectUrls'
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express'
 import type { Pool } from 'pg'
 import type { S3Client } from '@aws-sdk/client-s3'
@@ -23,6 +25,8 @@ import {
   changesResponse,
   parseChangesQuery,
   parseCommit,
+  readDeviceId,
+  readFormatVersion,
   parseItemIds,
   parseTimelineQuery,
   refResponse,
@@ -123,6 +127,10 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
         const store = getStore()
         if (!store) throw { httpStatus: VAULT_UNAVAILABLE.status, body: VAULT_UNAVAILABLE.body }
         await authorizeObjectUrls(store, allowList, uid, storageGeneration, req)
+        if (store instanceof SqlCatalogStore && Array.isArray(req.body?.objects)) {
+          const keys = req.body.objects.map((r: any) => r?.key).filter((k: unknown) => classifyVaultKey(k) === 'itemFile')
+          if (keys.length) await store.flushFiles(uid, keys, objectWriter(deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET, uid), true)
+        }
       },
     }),
   )
@@ -148,6 +156,19 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
       fail(res, 'account', err)
     }
   })
+
+  router.post('/files', withStore('files', async (req, res, store, uid) => {
+    readDeviceId(req.headers)
+    if (readFormatVersion(req.headers) !== 2) {
+      res.status(426).json({ error: 'client_update_required', minFormatVersion: 2 })
+      return
+    }
+    if (!(store instanceof SqlCatalogStore)) {
+      res.status(503).json({ error: 'vault_unavailable' })
+      return
+    }
+    res.json(await store.saveFiles(uid, req.body, objectWriter(deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET, uid)))
+  }))
 
   router.post('/save', withStore('save', async (req, res, store, uid) => {
     const input = parseCommit(req.body, req.headers)

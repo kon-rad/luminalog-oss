@@ -277,6 +277,23 @@ export class VaultReader {
    * types the catalog has no listing route for (memories, reports).
    */
   async listType(type: string): Promise<ViewRecord[]> {
+    if (this.options.engine.fileMode) {
+      let cursor = 0
+      const ids = new Set<string>()
+      for (;;) {
+        const page = await this.options.catalog.changes(cursor, 500)
+        for (const row of page.items) {
+          if (!row.deleted && row.itemType === type) {
+            this.refs.delete(row.itemId)
+            ids.add(row.itemId)
+          }
+        }
+        if (!page.hasMore || page.cursor <= cursor) break
+        cursor = page.cursor
+      }
+      for (const [id, row] of this.overlay().upserts) if (row.t === type) ids.add(id)
+      return [...(await this.getMany([...ids])).values()]
+    }
     let snapshot = await this.options.engine.head()
     if (snapshot.revision < this.headRevision) snapshot = await this.options.engine.head(true)
     const overlay = this.overlay()

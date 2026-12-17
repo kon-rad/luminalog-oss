@@ -231,7 +231,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
         let generation = VaultAtomic(account.storageGeneration)
         let store = SignedURLVaultObjectStore(
             endpoint: vaultURL.appendingPathComponent("object-urls"), gate: gate,
-            storageGeneration: { generation.value }, token: token)
+            storageGeneration: { generation.value }, token: token, formatVersion: account.fileMode ? 2 : 1)
         let directory = try VaultPendingOperationStore.defaultDirectory()
         let pending = try VaultPendingOperationStore(uid: uid, directory: directory)
         let deviceId = try await pending.deviceId()

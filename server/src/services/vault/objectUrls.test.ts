@@ -335,3 +335,12 @@ describe('signed URLs', () => {
     ])
   })
 })
+
+it('signs each version for the same owner file and refuses direct mutation', () => {
+  const path = 'vault/items/' + 'a'.repeat(64)
+  for (const version of [1, 2]) {
+    const key = path + '/' + version + '/' + 'b'.repeat(64)
+    expect(planVaultObject('u', { key, op: 'get' }).storageKey).toBe(vaultRootForUid('u') + path)
+    for (const op of ['put', 'delete']) expect(() => planVaultObject('u', { key, op })).toThrow()
+  }
+})

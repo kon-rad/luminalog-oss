@@ -156,6 +156,10 @@ actor VaultSyncEngine {
     private var queue: [VaultPendingOperation] = []
     private var queueLoaded = false
     private var reconciled = false
+    private(set) var fileMode = false
+    private var entryBases = VaultBoundedCache<String, VaultRecord>(maxCount: 128)
+    func savedEntry(_ id: String) -> VaultRecord? { entryBases.get(id) }
+
     private var supportsCallSave = false
     private var saveClient: URLSessionCatalogClient?
     private var retry: Task<Void, Never>?
@@ -251,6 +255,16 @@ actor VaultSyncEngine {
         if mutations.isEmpty { throw VaultSyncEngineError.emptyOperation }
         if mutations.count > Self.maxMutations { throw VaultSyncEngineError.tooManyMutations }
         try await loadQueue()
+        // A second offline edit was made on the preceding local draft. Persist
+        // its expected version so a restart or lost response cannot change it.
+        var mutations = mutations
+        if fileMode, mutations.count == 1, case .upsert(var edit) = mutations[0],
+           edit.itemType == "entry", edit.patch != nil, edit.baseRev == nil,
+           let prior = queue.last(where: { $0.mutations.contains { $0.itemId == edit.id } }),
+           prior.mutations.count == 1, case .upsert(let previous) = prior.mutations[0] {
+            edit.baseRev = (previous.baseRev ?? 0) + 1
+            mutations[0] = .upsert(edit)
+        }
         let operation = try await pending.add(
             createdAtMs: now(), vaultId: vaultId, storageGeneration: storageGeneration, mutations: mutations, objects: objects)
         queue.append(operation)
@@ -346,6 +360,17 @@ actor VaultSyncEngine {
         if account.storageGeneration != storageGeneration {
             throw VaultCatalogError.staleGeneration(storageGeneration: account.storageGeneration)
         }
+        if account.fileMode {
+            guard account.minFormatVersion == 2, account.vaultId == vaultId,
+                  let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
+            if account.writesPaused { throw VaultCatalogError.writesPaused }
+            fileMode = true
+            saveClient = client
+            supportsCallSave = account.supportsCallSave
+            reconciled = true
+            return
+        }
+        if fileMode { throw VaultCatalogError.vaultMismatch }
         if account.minFormatVersion > VaultSyncConstants.clientFormatVersion {
             throw VaultCatalogError.clientUpdateRequired(minFormatVersion: account.minFormatVersion)
         }
@@ -381,6 +406,7 @@ actor VaultSyncEngine {
         for continuation in waiting { continuation.resume(returning: nil) }
         statusListeners.removeAll()
         changeListeners.removeAll()
+        entryBases.removeAll()
         opened.removeAll()
         snapshot = nil
     }
@@ -442,6 +468,8 @@ actor VaultSyncEngine {
             phase(.offline, String(describing: error))
         case VaultCatalogError.storage(_, _, let status) where status == 0 || status >= 500:
             phase(.offline, String(describing: error))
+        case VaultCatalogError.http(409, "item_conflict"):
+            phase(.error, "This item changed on another device. Your local edit is still saved here.")
         case VaultCatalogError.http(let status, _) where status >= 500 || status == 429 || status == 408:
             phase(.offline, String(describing: error))
         case is URLError:
@@ -476,7 +504,7 @@ actor VaultSyncEngine {
             var remaining = queue[...]
             while let first = remaining.first {
                 if disposed { return }
-                let operation = saveClient == nil ? first : try await pending.batch(remaining)
+                let operation = fileMode || saveClient == nil ? first : try await pending.batch(remaining)
                 let absorbed = Set(operation.absorbed)
                 remaining = remaining.dropFirst().drop { absorbed.contains($0.operationId) }
                 if !absorbed.isEmpty {
@@ -501,11 +529,93 @@ actor VaultSyncEngine {
         }
     }
 
+    // Read only the affected records. A single entry upsert already carries
+    // the complete edited record and the version the editor opened.
+    private func publishFiles(_ op: VaultPendingOperation, client: URLSessionCatalogClient) async throws {
+        guard op.storageGeneration == storageGeneration, op.state == .staged else {
+            throw VaultCatalogError.staleGeneration(storageGeneration: storageGeneration)
+        }
+        let dataKey = try key()
+        var versions: [String: Int] = [:]
+        var drafts: [VaultRecordDraft] = []
+        if op.mutations.count == 1, case .upsert(let edit) = op.mutations[0],
+           edit.itemType == VaultRecordType.entry, edit.baseRev != nil || edit.patch == nil {
+            versions[edit.id] = edit.baseRev ?? 0
+            drafts = [VaultRecordDraft(json: edit.result)]
+        } else {
+            var state = VaultState()
+            func read(_ ids: [String]) async throws {
+                for ref in try await client.items(ids: ids) {
+                    let rows = try await records(of: ref.segmentKey, expectedSha256: nil)
+                    guard let row = rows.first(where: { $0.id == ref.itemId && $0.rev == ref.revision }) else {
+                        throw VaultError.integrity("Catalog and item disagree")
+                    }
+                    versions[row.id] = row.rev
+                    try state.apply([row])
+                }
+            }
+            var ids = Set(op.mutations.map(\.itemId))
+            for case .upsert(let edit) in op.mutations where edit.itemType == "conversation" &&
+                edit.id.hasPrefix("live-") && edit.baseRev == nil && edit.patch == nil {
+                ids.remove(edit.id)
+            }
+            try await read(Array(ids))
+            var children: [String] = []
+            for row in state.liveRecords where row.type == "conversation" {
+                children += (0..<(row.batchCount ?? 0)).map { VaultRecord.messagesBatchId(conversationId: row.id, batch: $0) }
+                children.append(VaultRecord.chunkMapId(conversationId: row.id))
+            }
+            try await read(children)
+            let plan = VaultPlanning.rebase(state: state, headRevision: versions.values.max() ?? 0,
+                                            operationId: op.operationId, mutations: op.mutations)
+            guard !plan.notes.contains(where: { $0.newItemId != nil }) else {
+                throw VaultCatalogError.http(status: 409, code: "item_conflict")
+            }
+            drafts = plan.records
+        }
+        var files: [VaultJSON] = []
+        var saved: [VaultRecord] = []
+        for draft in drafts {
+            guard let id = draft.id else { throw VaultError.format("Missing item ID") }
+            let base = versions[id] ?? 0
+            var json = draft.json
+            json["rev"] = .int(base + 1)
+            let record = try VaultRecord(validating: .object(json))
+            let digest = VaultHash.sha256Hex(Data(id.utf8))
+            let envelope = try dataKey.sealEnvelope(VaultJSON.object(json).encodedString(),
+                aad: "item|\(vaultId)|\(digest)|\(base + 1)")
+            files.append(["base": .int(base), "row": VaultCatalogDelta.row(for: record, segmentKey: "").json,
+                          "envelope": VaultEnvelope.json(envelope)])
+            saved.append(record)
+        }
+        if !files.isEmpty {
+            var audio: [VaultJSON] = []
+            for (name, bytes) in try await pending.objects(for: op) {
+                if bytes.count <= 5_000_000 && inlineObjects(op) {
+                    audio.append(["key": .string(name), "data": .string(bytes.base64EncodedString())])
+                } else {
+                    do { try await store.put(name, bytes: bytes, condition: .ifNoneMatch) }
+                    catch VaultError.preconditionFailed {
+                        guard try await store.get(name)?.bytes == bytes else { throw VaultError.integrity("Media changed") }
+                    }
+                }
+            }
+            try await client.saveFiles(["operationId": .string(op.operationId), "vaultId": .string(vaultId),
+                "storageGeneration": .int(storageGeneration), "files": .array(files), "objects": .array(audio)])
+            for record in saved where record.itemType == "entry" { entryBases.set(record.id, record) }
+        }
+        try await finish(pending.update(op.operationId, state: .catalogCommitted))
+    }
+
     private func process(_ operation: VaultPendingOperation) async throws {
         var op = operation
         if op.vaultId != vaultId {
             // Staged for a vault this account no longer has. It is kept, and never written into another vault.
             throw VaultCatalogError.staleGeneration(storageGeneration: storageGeneration)
+        }
+        if fileMode, op.state != .catalogCommitted, let client = saveClient {
+            try await publishFiles(op, client: client)
+            return
         }
         if op.state == .staged || op.state == .objectsUploaded {
             guard let next = try await commitToVault(op) else { return }

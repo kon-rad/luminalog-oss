@@ -421,3 +421,33 @@ describe('refusals stop writing and keep the change', () => {
     expect(again.session.engine.status).toMatchObject({ phase: 'blocked', block: 'rollback_detected', pending: 1 })
   })
 })
+
+it('creates and edits the same encrypted file without reading the vault head', async () => {
+  const world = await createWorld()
+  const account = world.catalog.user(world.uid).account
+  Object.assign(account, { fileMode: true, minFormatVersion: 2, headRevision: 520 })
+  const { session } = world.device('files')
+  const calls: any[] = []
+  let ref: any
+  const { sha256Hex, utf8 } = await import('@argo/vault')
+  session.catalog.saveFiles = async (body: any) => {
+    calls.push(body)
+    const { base, row, envelope } = body.files[0]
+    expect(base).toBe(calls.length - 1)
+    const bytes = utf8(JSON.stringify(envelope))
+    const segmentKey = 'vault/items/' + await sha256Hex(utf8(row.itemId)) + '/' + (base+1) + '/' + await sha256Hex(bytes)
+    ref = { ...row, revision: base+1, segmentKey }
+    await world.storage.put(segmentKey, bytes)
+  }
+  session.catalog.items = async ids => ref && ids.includes(ref.itemId) ? [ref] : []
+  await session.engine.start()
+  const id = await vaultJournals.createTextEntry(session, { title: 'Private', content: 'Original' })
+  expect((await session.engine.drain()).pending).toBe(0)
+  await vaultJournals.updateContent(session, id, 'Offline change')
+  await vaultJournals.updateContent(session, id, 'Updated private text')
+  expect((await session.engine.drain()).pending).toBe(0)
+  expect(calls.map(c => c.files[0].row.itemId)).toEqual([id,id,id])
+  expect(JSON.stringify(calls)).not.toContain('Updated private text')
+  expect((await plain(world.dek, await session.reader.get(id))).content).toBe('Updated private text')
+  expect(await manifestCount(world)).toBe(0)
+})

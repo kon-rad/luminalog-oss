@@ -86,6 +86,7 @@ struct VaultAccount: Equatable {
     var migrationAllowed = false
     var supportsSave = false
     var supportsCallSave = false
+    var fileMode = false
 
     var isVault: Bool { backend == "vault" }
 }
@@ -346,6 +347,11 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         try Self.parseAccount(try await request("GET", "account"))
     }
 
+    func saveFiles(_ body: VaultJSON) async throws {
+        let reply = try await request("POST", "files", body: body, device: true)
+        guard reply["committed"]?.boolValue == true else { throw VaultCatalogError.malformed("files") }
+    }
+
     func save(_ commit: VaultCommitRequest, objects: [(String, Data)], pointer: Data, ifMatch: String?) async throws -> String {
         var body = commit.json.objectValue ?? [:]
         body["objects"] = .array(objects.map { ["key": .string($0.0), "data": .string($0.1.base64EncodedString())] })
@@ -433,7 +439,8 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             writesPaused: value["writesPaused"]?.boolValue ?? false,
             minFormatVersion: value["minFormatVersion"]?.safeInt ?? 1, root: value["root"]?.stringValue ?? "",
             supportsSave: value["supportsSave"]?.boolValue ?? false,
-            supportsCallSave: value["supportsCallSave"]?.boolValue ?? false)
+            supportsCallSave: value["supportsCallSave"]?.boolValue ?? false,
+            fileMode: value["fileMode"]?.boolValue ?? false)
     }
 
     static func parseRef(_ value: VaultJSON) throws -> VaultItemRef {
@@ -461,7 +468,7 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if method == "POST" || device {
-            request.setValue(String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
+            request.setValue(url.lastPathComponent == "files" ? "2" : String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
         }
         if device { request.setValue(deviceId, forHTTPHeaderField: VaultSyncConstants.deviceHeader) }
         request.httpBody = body

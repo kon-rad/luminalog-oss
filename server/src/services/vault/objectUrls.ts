@@ -38,6 +38,7 @@ export type VaultKeyKind =
   | 'checkpoint'
   | 'object'
   | 'legacyJournalMedia'
+  | 'itemFile'
   | 'legacyVoice'
 
 export type VaultObjectErrorCode =
@@ -97,6 +98,7 @@ export interface SignedVaultObject {
 }
 
 const KEY_SHAPES: ReadonlyArray<readonly [VaultKeyKind, RegExp]> = [
+  ['itemFile', /^vault\/items\/[0-9a-f]{64}\/[1-9][0-9]{0,11}\/[0-9a-f]{64}$/],
   ['header', /^vault\/vault\.json$/],
   ['pointer', /^vault\/current$/],
   ['manifest', /^vault\/manifests\/[0-9]{12}-[A-Za-z0-9-]{8,64}$/],
@@ -167,9 +169,12 @@ export function planVaultObject(uid: string, request: unknown, index?: number): 
     throw new VaultObjectError('invalid_key', 'Key is not part of the vault layout', index)
   }
   const relativeKey = key as string
+  if (kind === 'itemFile' && operation !== 'get' && operation !== 'head') {
+    throw new VaultObjectError(operation === 'put' ? 'put_refused' : 'delete_refused', 'Only the catalog can change item files', index)
+  }
   const planned: PlannedVaultObject = {
     key: relativeKey,
-    storageKey: root + relativeKey,
+    storageKey: root + (kind === 'itemFile' ? relativeKey.split('/').slice(0,3).join('/') : relativeKey),
     kind,
     op: operation,
     method: METHODS[operation],

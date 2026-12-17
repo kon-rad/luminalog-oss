@@ -32,6 +32,7 @@ export interface FirestoreAccount {
 }
 
 export interface VaultAccount {
+  fileMode?: boolean
   backend: 'vault'
   migrationState: string
   storageGeneration: number
@@ -121,6 +122,7 @@ export type TimelineType = 'entry' | 'conversation'
 
 /** The five operations the sync engine and the repositories need. Tests implement it in memory. */
 export interface CatalogApi {
+  saveFiles?(body: unknown): Promise<void>
   getAccount(): Promise<AccountResponse>
   commitRevision(request: CommitRequest): Promise<CommitResponse>
   changes(after: number, limit?: number): Promise<ChangesResponse>
@@ -245,6 +247,7 @@ export function parseAccount(value: unknown): AccountResponse {
     backend: 'vault',
     migrationState: optionalText(value.migrationState) ?? 'switched',
     storageGeneration: count(value.storageGeneration, 'account.storageGeneration'),
+    ...(value.fileMode === true ? { fileMode: true } : {}),
     storageKind: optionalText(value.storageKind),
     vaultId: text(value.vaultId, 'account.vaultId'),
     headRevision: count(value.headRevision, 'account.headRevision'),
@@ -320,6 +323,11 @@ export class CatalogClient implements CatalogApi {
     return parseAccount(await this.request('GET', '/account'))
   }
 
+  async saveFiles(body: unknown): Promise<void> {
+    const reply = await this.request('POST', '/files', body, true)
+    if (!isRecord(reply) || reply.committed !== true) throw malformed('files')
+  }
+
   async commitRevision(request: CommitRequest): Promise<CommitResponse> {
     if (request.delta.length > MAX_DELTA_ROWS) {
       throw new CatalogError(400, 'invalid_request', `A commit holds at most ${MAX_DELTA_ROWS} delta rows`)
@@ -383,7 +391,7 @@ export class CatalogClient implements CatalogApi {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` }
     if (method === 'POST') {
       headers['content-type'] = 'application/json'
-      headers[FORMAT_HEADER] = String(CLIENT_FORMAT_VERSION)
+      headers[FORMAT_HEADER] = path === '/files' ? '2' : String(CLIENT_FORMAT_VERSION)
     }
     if (device) headers[DEVICE_HEADER] = this.options.deviceId
     const doFetch = this.options.fetch ?? fetch

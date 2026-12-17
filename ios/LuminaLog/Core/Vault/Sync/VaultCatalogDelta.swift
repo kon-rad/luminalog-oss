@@ -62,6 +62,19 @@ enum VaultCatalogDelta {
         key: VaultKey, vaultId: String, objectKey: String, bytes: Data, expectedSha256: String? = nil
     ) throws -> [VaultRecord] {
         let sha256 = expectedSha256 ?? VaultHash.sha256Hex(bytes)
+        if objectKey.hasPrefix("vault/items/") {
+            let parts = objectKey.components(separatedBy: "/")
+            guard parts.count == 5, parts[4] == VaultHash.sha256Hex(bytes) else {
+                throw VaultError.integrity("Item file changed")
+            }
+            let envelope = try VaultEnvelope.fieldFromObjectBytes(bytes, what: "Item")
+            let text = try key.openEnvelope(envelope, aad: "item|\(vaultId)|\(parts[2])|\(parts[3])")
+            let record = try VaultRecord(validating: VaultJSON.parse(text))
+            guard VaultHash.sha256Hex(Data(record.id.utf8)) == parts[2], String(record.rev) == parts[3] else {
+                throw VaultError.integrity("Item version mismatch")
+            }
+            return [record]
+        }
         if objectKey.hasPrefix(VaultFormat.segmentPrefix) {
             return try VaultCodec.openSegment(
                 key: key, bytes: bytes, vaultId: vaultId,

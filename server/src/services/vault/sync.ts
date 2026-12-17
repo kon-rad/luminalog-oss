@@ -1,3 +1,4 @@
+import { fileVersion } from './itemFiles'
 import {
   CatalogError,
   CatalogValidationError,
@@ -43,6 +44,7 @@ const STATUS_BY_CODE: Record<CatalogError['code'], number> = {
   account_not_found: 404,
   migration_run_not_found: 404,
   predecessor_mismatch: 409,
+  item_conflict: 409,
   stale_generation: 409,
   migration_state: 409,
   migration_counts: 409,
@@ -184,6 +186,7 @@ export const FIRESTORE_ACCOUNT = { backend: 'firestore', migrationState: 'none' 
 export function accountResponse(uid: string, account: AccountState | null): Record<string, unknown> {
   if (!account) return { ...FIRESTORE_ACCOUNT }
   return {
+    ...(account.fileMode ? { fileMode: true } : {}),
     backend: account.backend,
     migrationState: account.migrationState,
     storageGeneration: account.storageGeneration,
@@ -203,7 +206,7 @@ export function changeResponse(item: CatalogItem): Record<string, unknown> {
     itemType: item.itemType,
     parentId: item.parentId,
     entryType: item.entryType,
-    revision: item.revision,
+    revision: fileVersion(item.segmentKey, item.revision),
     deleted: item.deleted,
     createdAtMs: item.createdAtMs,
     updatedAtMs: item.updatedAtMs,
@@ -236,7 +239,7 @@ export function refResponse(item: CatalogItem): Record<string, unknown> {
     entryType: item.entryType,
     createdAtMs: item.createdAtMs,
     updatedAtMs: item.updatedAtMs,
-    revision: item.revision,
+    revision: fileVersion(item.segmentKey, item.revision),
     segmentKey: item.segmentKey,
     refs: item.refs,
     thumbnailRef: typeof thumbnail === 'string' && thumbnail.length > 0 ? thumbnail : null,
@@ -292,6 +295,10 @@ export async function authorizeObjectUrls(
       formatVersion: readFormatVersion(req.headers),
       migrationRunId: (body.migrationRunId ?? undefined) as string | undefined,
     })
+    if (account.fileMode && Array.isArray(body.objects) && body.objects.some(o =>
+      (o?.op === 'put' || o?.op === 'delete') && !/^vault\/objects\//.test(o.key))) {
+      throw new VaultHttpError(403, 'catalog_write_required')
+    }
     if (account.backend === 'firestore') {
       if (!allowList.has(uid)) throw new VaultHttpError(403, 'migration_not_allowed')
       if (!COPYING_STATES.has(account.migrationState)) {
