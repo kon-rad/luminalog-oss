@@ -33,7 +33,7 @@ struct VaultSyncStatusSection: View {
 
     private func tint(_ display: VaultSyncDisplay) -> Color {
         switch display {
-        case .synced, .waiting: return .textSecondary
+        case .synced, .saving, .waiting: return .textSecondary
         case .paused, .storageChanged, .unavailable: return .danger
         }
     }

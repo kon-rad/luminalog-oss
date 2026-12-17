@@ -59,6 +59,9 @@ protocol ChatRepository {
     /// One-shot fetch of all chats plus whether the snapshot was confirmed by the server.
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool)
 
+    /// Save the completed vault call with all turns and optional audio.
+    func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws
+
     /// Stage a finalized spoken turn on disk before acknowledging it to the caller.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws
 
@@ -77,6 +80,10 @@ enum ConversationHistoryError: LocalizedError {
 }
 
 extension ChatRepository {
+    func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
+        throw ConversationHistoryError.incomplete
+    }
+
     // Legacy repositories already supply a complete snapshot.
     func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
         AsyncStream { continuation in

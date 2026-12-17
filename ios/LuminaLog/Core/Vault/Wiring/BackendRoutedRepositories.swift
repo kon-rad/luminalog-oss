@@ -181,6 +181,12 @@ final class RoutedChatRepository: ChatRepository {
         return try await firestore.fetchAllChatsWithSource()
     }
 
+    /// Save the completed vault call with all turns and optional audio.
+    func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
+        guard let vault = try router.vaultNow(), vault.uid == chat.userId else { throw VaultCatalogError.accountChanged }
+        try await vault.chats.finishLiveCall(chat.id, recording: recording)
+    }
+
     /// Synchronous in the protocol. On the vault the turn is written to a file
     /// on this device before this returns, then staged; see `VaultChatRepository`.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {

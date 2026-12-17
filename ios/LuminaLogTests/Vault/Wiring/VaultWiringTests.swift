@@ -419,7 +419,7 @@ final class VaultWiringTests: XCTestCase {
 
         let pending = await fixture.runtime.pendingCount(uid: fixture.uid)
         XCTAssertEqual(pending, 2)
-        let shown = await eventually { fixture.status.display == .waiting(count: 2) }
+        let shown = await eventually { fixture.status.display == .saving }
         XCTAssertTrue(shown)
 
         let model = ProfileViewModel(
@@ -462,6 +462,9 @@ final class VaultWiringTests: XCTestCase {
             VaultSyncDisplay.from(VaultSyncStatus(phase: block == nil ? phase : .blocked, block: block, pending: pending))
         }
         XCTAssertEqual(display(nil, phase: .idle), .synced)
+        XCTAssertEqual(display(nil, pending: 39, phase: .syncing), .saving)
+        XCTAssertEqual(display(nil, pending: 1, phase: .idle), .saving)
+        XCTAssertEqual(display(nil, pending: 1, phase: .error).title, "Sync paused")
         XCTAssertEqual(display(nil, pending: 3, phase: .offline), .waiting(count: 3))
         XCTAssertEqual(VaultSyncDisplay.waiting(count: 1).title, "1 change waiting")
         XCTAssertEqual(VaultSyncDisplay.waiting(count: 3).title, "3 changes waiting")

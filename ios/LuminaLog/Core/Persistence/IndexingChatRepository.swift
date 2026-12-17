@@ -68,6 +68,10 @@ final class IndexingChatRepository: ChatRepository {
         try await base.fetchAllChatsWithSource()
     }
 
+    func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
+        try await base.finishLiveCall(chat, recording: recording)
+    }
+
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
         try base.stageVoiceTurn(message, chatId: chatId)
     }

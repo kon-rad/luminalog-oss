@@ -1,4 +1,5 @@
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
+import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
@@ -44,6 +45,17 @@ export const voiceTurnRouter = Router()
 const VOICE_FETCH_TIMEOUT_MS = 6_000
 const VOICE_FETCH_ATTEMPTS = 2
 const VOICE_FETCH_BACKOFF_MS = 150
+
+// A new call has no persisted history. Never treat an existing, deleted,
+// local-only or unverified conversation as a new call.
+async function permitsLiveCall(uid: string, id: string): Promise<boolean> {
+  if (!uid || !z.string().uuid().safeParse(id.slice(5)).success) return false
+  try {
+    if (await accountBackend(uid) !== 'vault') return false
+    const catalog = await vaultCatalog()
+    return !!catalog && (await catalog.getItems(uid, [id])).length === 0
+  } catch { return false }
+}
 
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
@@ -95,7 +107,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
     const body = parsed.data
 
-    if (!(await permitsHostedConversation((req as any).uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection()))) {
+    const uid = (req as any).uid
+    const allowed = body.chatId.startsWith('live-') && body.personaId === undefined
+      ? await permitsLiveCall(uid, body.chatId)
+      : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection())
+    if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }

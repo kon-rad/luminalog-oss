@@ -359,6 +359,29 @@ final class VaultSyncEngineTests: XCTestCase {
         XCTAssertEqual(status.pending, 1)
     }
 
+    func testLostAcknowledgementRecoversAutomaticallyWithoutAnotherEdit() async throws {
+        let h = try await VaultSyncHarness()
+        let device = try await h.device("retry")
+        let key = h.key
+        let engine = try VaultSyncEngine(uid: h.uid, vaultId: h.vaultId, storageGeneration: 1,
+            store: device.store, catalog: h.catalog, pending: device.pending,
+            deviceId: try await device.pending.deviceId(), key: { key })
+        await engine.start()
+        await device.store.failNextPut(prefix: VaultFormat.pointerKey, .after)
+        try await engine.enqueue([h.createEntry("retry", title: "One", content: "one")])
+        let interrupted = await engine.drain()
+        XCTAssertEqual(interrupted.phase, .offline)
+        for _ in 0..<80 {
+            if await engine.status.pending == 0 { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let status = await engine.status
+        XCTAssertEqual(status.pending, 0)
+        let head = try await h.vault()
+        XCTAssertEqual(head.revision, 1)
+        await engine.dispose()
+    }
+
     // MARK: Pending store
 
     func testPendingOperationsSurviveARelaunchWithTheirIdsAndMedia() async throws {
