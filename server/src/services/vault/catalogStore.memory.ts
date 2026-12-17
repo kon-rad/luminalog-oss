@@ -115,17 +115,19 @@ export class MemoryCatalogStore implements CatalogStore {
   async listTimeline(uid: string, query: TimelineQuery): Promise<TimelinePage> {
     const limit = clampTimelineLimit(query)
     const u = this.user(uid)
+    const time = (i: { createdAtMs: number; updatedAtMs: number }) =>
+      query.type === 'conversation' && query.activity ? i.updatedAtMs : i.createdAtMs
     const before = query.before
     const ordered = [...(u?.items.values() ?? [])]
       .filter((i) => i.itemType === query.type && !i.deleted)
-      .filter((i) => !before || i.createdAtMs < before.createdAtMs
-        || (i.createdAtMs === before.createdAtMs && compareItemIds(i.itemId, before.itemId) < 0))
-      .sort((a, b) => b.createdAtMs - a.createdAtMs || compareItemIds(b.itemId, a.itemId))
+      .filter((i) => !before || time(i) < before.createdAtMs
+        || (time(i) === before.createdAtMs && compareItemIds(i.itemId, before.itemId) < 0))
+      .sort((a, b) => time(b) - time(a) || compareItemIds(b.itemId, a.itemId))
     const refs = ordered.slice(0, limit)
     const last = refs[refs.length - 1]
     return clone({
       refs,
-      next: ordered.length > limit ? { createdAtMs: last.createdAtMs, itemId: last.itemId } : null,
+      next: ordered.length > limit ? { createdAtMs: time(last), itemId: last.itemId } : null,
       headRevision: u?.account.headRevision ?? 0,
     })
   }

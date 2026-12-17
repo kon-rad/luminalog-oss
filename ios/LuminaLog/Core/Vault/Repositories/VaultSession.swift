@@ -42,7 +42,7 @@ final class VaultSession {
 
     private var opened = VaultBoundedCache<String, [VaultRecord]>(maxCount: 64)
     private var decoded = VaultBoundedCache<String, Any>(maxCount: 600, maxCost: 16 * (1 << 20))
-    private var listeners: [UUID: ([String]) -> Void] = [:]
+    private var listeners: [UUID: ([String], Set<String>) -> Void] = [:]
     private var engineToken: UUID?
     private(set) var stats = VaultReadStats()
     private(set) var disposed = false
@@ -63,17 +63,20 @@ final class VaultSession {
     /// Start listening to the engine. Call once after creating the session.
     func start() async {
         guard engineToken == nil else { return }
-        engineToken = await engine.onChange { [weak self] ids in
-            Task { @MainActor in self?.notify(ids) }
+        engineToken = await engine.onTypedChange { [weak self] ids, types in
+            Task { @MainActor in self?.notify(ids, types: types) }
         }
     }
 
     /// End the session: decrypted values are dropped, streams end, nothing more is read.
     func dispose() async {
         disposed = true
+        pages.values.forEach { $0.task.cancel() }
+        pages.removeAll()
+        latest.removeAll()
         decoded.removeAll()
         opened.removeAll()
-        for listener in listeners.values { listener([]) }
+        for listener in listeners.values { listener([], []) }
         listeners.removeAll()
         if let engineToken { await engine.removeListener(engineToken) }
     }
@@ -88,16 +91,21 @@ final class VaultSession {
 
     // MARK: - Change notifications
 
-    private func notify(_ ids: [String]) {
+    private func notify(_ ids: [String], types: Set<String>) {
         guard !disposed else { return }
-        for listener in listeners.values { listener(ids) }
+        for type in [VaultTimelineType.entry, .conversation] where types.contains(type.rawValue)
+            || (type == .conversation && types.contains(VaultRecordType.messages)) {
+            pages = pages.filter { $0.key.type != type }
+            latest[type] = nil
+        }
+        for listener in listeners.values { listener(ids, types) }
     }
 
     /// Called with the IDs of every change until the session ends. Returns a token for `removeObserver`.
     @discardableResult
     func observe(_ handler: @escaping ([String]) -> Void) -> UUID {
         let token = UUID()
-        listeners[token] = { ids in if !ids.isEmpty { handler(ids) } }
+        listeners[token] = { ids, _ in if !ids.isEmpty { handler(ids) } }
         return token
     }
 
@@ -106,26 +114,34 @@ final class VaultSession {
     /// A stream that yields `load()` now and again after every change that
     /// `isRelevant` accepts. It never throws: a failed load is skipped and the
     /// stream stays silent until the next good one.
-    func live<T>(isRelevant: @escaping ([String]) -> Bool, load: @escaping @MainActor () async throws -> T) -> AsyncStream<T> {
+    func live<T>(types: Set<String> = [], isRelevant: @escaping ([String]) -> Bool,
+                 load: @escaping @MainActor () async throws -> T) -> AsyncStream<T> {
         AsyncStream { continuation in
             let token = UUID()
-            let emit: @MainActor () -> Void = { [weak self] in
-                Task { @MainActor in
-                    guard let self, !self.disposed else { return }
-                    if let value = try? await load() { continuation.yield(value) }
+            // A single consumer runs at most one load and retains one trailing refresh.
+            let signals = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            listeners[token] = { ids, changed in
+                if ids.isEmpty {
+                    signals.continuation.finish()
+                    continuation.finish()
+                } else if (types.isEmpty || !types.isDisjoint(with: changed)), isRelevant(ids) {
+                    signals.continuation.yield(())
                 }
             }
-            listeners[token] = { ids in
-                if ids.isEmpty {
-                    continuation.finish()
-                } else if isRelevant(ids) {
-                    emit()
+            signals.continuation.yield(())
+            let worker = Task { @MainActor [weak self] in
+                for await _ in signals.stream {
+                    guard !Task.isCancelled, self?.disposed == false else { break }
+                    if let value = try? await load(), !Task.isCancelled, self?.disposed == false {
+                        continuation.yield(value)
+                    }
                 }
             }
             continuation.onTermination = { [weak self] _ in
+                worker.cancel()
+                signals.continuation.finish()
                 Task { @MainActor in self?.listeners[token] = nil }
             }
-            emit()
         }
     }
 
@@ -263,7 +279,40 @@ final class VaultSession {
     /// One page of at most 20 items of a type, newest first, from the catalog,
     /// with the text of exactly those items resolved in one batch.
     /// `before` is `<createdAtMs>.<itemId>`; nil asks for the first page.
-    func timelinePage(_ type: VaultTimelineType, before: String?) async throws -> (records: [VaultJSONObject], next: String?) {
+    private struct PageKey: Hashable {
+        let type: VaultTimelineType
+        let before: String?
+    }
+    private typealias Page = (records: [VaultJSONObject], next: String?)
+    // Bridge an explicit first-page load and the immediately following live subscription.
+    // Never reuse a completed page for an explicit read or a whole-library export.
+    private var latest: [VaultTimelineType: (expires: ContinuousClock.Instant, page: Page)] = [:]
+    private var pages: [PageKey: (id: UUID, task: Task<Page, Error>)] = [:]
+
+    func timelinePage(_ type: VaultTimelineType, before: String?, live: Bool = false) async throws -> (records: [VaultJSONObject], next: String?) {
+        guard !disposed else { throw VaultCatalogError.accountChanged }
+        if live, before == nil, let recent = latest[type], recent.expires > .now { return recent.page }
+        let key = PageKey(type: type, before: before)
+        if let pending = pages[key] {
+            let page = try await pending.task.value
+            guard !disposed else { throw VaultCatalogError.accountChanged }
+            return page
+        }
+        let id = UUID()
+        let task = Task { try await self.readPage(type, before: before) }
+        pages[key] = (id, task)
+        defer { if pages[key]?.id == id { pages[key] = nil } }
+        let result = try await task.value
+        guard !disposed else { throw VaultCatalogError.accountChanged }
+        if before == nil, pages[key]?.id == id {
+            latest[type] = (.now.advanced(by: .seconds(1)), result)
+        }
+        return result
+    }
+
+    private func readPage(_ type: VaultTimelineType, before: String?) async throws -> (records: [VaultJSONObject], next: String?) {
+        try Task.checkCancellation()
+        let dateField = type == .conversation ? "updatedAtMs" : "createdAtMs"
         stats.timelinePages += 1
         let page = try await catalog.timeline(type: type, before: before, limit: Self.pageSize)
         let resolved = try await resolve(page.refs)
@@ -283,14 +332,14 @@ final class VaultSession {
         let lower = page.next.flatMap(Self.parseCursor)
         for id in pending.created where !listed.contains(id) {
             guard let staged = pending.upserts[id], staged["t"]?.stringValue == type.rawValue else { continue }
-            let position = (staged["createdAtMs"]?.safeInt ?? 0, id)
+            let position = (staged[dateField]?.safeInt ?? 0, id)
             if let upper, !Self.isNewer(upper, position) { continue }
             if let lower, !Self.isNewer(position, lower) { continue }
             records.append(withStagedTurns(staged, pending))
         }
         records.sort { a, b in
-            Self.isNewer((a["createdAtMs"]?.safeInt ?? 0, a["id"]?.stringValue ?? ""),
-                         (b["createdAtMs"]?.safeInt ?? 0, b["id"]?.stringValue ?? ""))
+            Self.isNewer((a[dateField]?.safeInt ?? 0, a["id"]?.stringValue ?? ""),
+                         (b[dateField]?.safeInt ?? 0, b["id"]?.stringValue ?? ""))
         }
         return (records, page.next)
     }

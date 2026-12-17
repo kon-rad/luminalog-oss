@@ -122,8 +122,15 @@ final class HomeViewModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Starts the streams. Idempotent — Home stays mounted across tab
-    /// switches, so this runs once per signed-in session.
+    func stop() {
+        hasStarted = false
+        entriesTask?.cancel()
+        profileTask?.cancel()
+        todayTask?.cancel()
+        todayChatsTask?.cancel()
+        todaySubscribed = false
+    }
+
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
@@ -187,10 +194,10 @@ final class HomeViewModel: ObservableObject {
         }
         if let chats {
             todayChatsTask = Task { [weak self] in
-                for await allChats in chats.chats() {
+                for await page in chats.window(.today(timezone)) {
                     guard let self, !Task.isCancelled else { return }
                     let msgs = await TodayWords.loadTodaysChatMessages(
-                        from: allChats,
+                        from: page.chats,
                         repository: chats,
                         timezone: timezone
                     )

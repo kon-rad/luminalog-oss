@@ -82,10 +82,10 @@ final class DailyGoalReconciler {
                 }
             }
             group.addTask { @MainActor in
-                for await allChats in chats.chats() {
+                for await page in chats.window(.today(timezone)) {
                     if Task.isCancelled { return }
                     latestChatMessages = await TodayWords.loadTodaysChatMessages(
-                        from: allChats,
+                        from: page.chats,
                         repository: chats,
                         timezone: timezone
                     )

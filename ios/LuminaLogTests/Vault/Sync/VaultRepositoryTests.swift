@@ -379,6 +379,49 @@ final class VaultRepositoryTests: XCTestCase {
         XCTAssertEqual(session.stats.objectFetches, 3)
     }
 
+    func testFirstPageAndLiveReadersShareOneCatalogRead() async throws {
+        let harness = try await VaultSyncHarness()
+        let device = try await harness.device("reader")
+        let session = await harness.session(device)
+        let journal = VaultJournalRepository(session: session)
+        _ = try await journal.entries(after: nil, limit: 20)
+        let streams = (0..<8).map { _ in journal.recentEntries(limit: 10) }
+        for stream in streams { _ = await first(stream) }
+        XCTAssertEqual(harness.catalog.timelineCalls, 1)
+        await session.dispose()
+    }
+
+    func testDemandPagingAndReportIsolation() async throws {
+        let h = try await VaultSyncHarness()
+        let writer = try await h.device("writer")
+        let source = await h.session(writer)
+        let chats = VaultChatRepository(session: source)
+        for i in 0..<23 { _ = try await chats.createChat(kind: .text, title: "Chat \(i)") }
+        _ = await writer.engine.drain()
+        let reader = try await h.device("reader")
+        let session = await h.session(reader)
+        let model = ChatListViewModel(chats: VaultChatRepository(session: session))
+        await model.start()
+        XCTAssertEqual(model.chats.count, 20)
+        XCTAssertEqual(session.stats.timelinePages, 1)
+        await model.loadMore(after: try XCTUnwrap(model.chats.first?.id))
+        XCTAssertEqual(session.stats.timelinePages, 1)
+        let entries = VaultJournalRepository(session: session)
+        var stream = entries.recentEntries(limit: 20).makeAsyncIterator()
+        _ = await stream.next()
+        let start = session.stats.timelinePages
+        try await session.stage([.delete(id: "unused-report", itemType: "report", deletedAtMs: base)])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(session.stats.timelinePages, start)
+        await model.loadMore(after: try XCTUnwrap(model.chats.last?.id))
+        XCTAssertEqual(Set(model.chats.map(\.id)).count, 23)
+        XCTAssertEqual(session.stats.timelinePages, start + 1)
+        await model.loadMore(after: try XCTUnwrap(model.chats.last?.id))
+        XCTAssertEqual(session.stats.timelinePages, start + 1)
+        model.stop()
+        await session.dispose()
+    }
+
     func testAStreamEmitsAgainAfterAStagedAndACommittedChange() async throws {
         let h = try await VaultSyncHarness()
         let device = try await h.device("a")

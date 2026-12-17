@@ -3,6 +3,7 @@ import SwiftUI
 /// Home screen (design §2): wordmark + greeting, daily prompt hero,
 /// streak/word stat cards, and the latest 10 entries.
 struct HomeView: View {
+    @Environment(\.isActiveTab) private var isActiveTab
 
     @StateObject private var viewModel: HomeViewModel
     @StateObject private var soulViewModel: SoulViewModel
@@ -137,7 +138,9 @@ struct HomeView: View {
         .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {
             await drafts.recoverDanglingRecordings(using: RecordingMerger())
-            viewModel.start()
+        }
+        .task(id: isActiveTab) {
+            if isActiveTab { viewModel.start() } else { viewModel.stop() }
         }
     }
 

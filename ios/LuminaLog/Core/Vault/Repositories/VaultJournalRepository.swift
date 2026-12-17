@@ -30,12 +30,13 @@ final class VaultJournalRepository: JournalRepository {
 
     /// Pages the catalog from `cursor` until `accept` says stop, the limit is reached, or the list ends.
     /// `complete` is false when a record was listed but could not be decoded.
-    private func page(from cursor: String?, limit: Int, while accept: (JournalEntry) -> Bool = { _ in true }) async throws -> (entries: [JournalEntry], complete: Bool) {
+    private func page(from cursor: String?, limit: Int, live: Bool = false, while accept: (JournalEntry) -> Bool = { _ in true }) async throws -> (entries: [JournalEntry], complete: Bool) {
         var out: [JournalEntry] = []
         var complete = true
         var next = cursor
         repeat {
-            let page = try await session.timelinePage(.entry, before: next)
+            try Task.checkCancellation()
+            let page = try await session.timelinePage(.entry, before: next, live: live)
             let entries = try decode(page.records)
             if entries.count != page.records.count { complete = false }
             for entry in entries {
@@ -52,9 +53,9 @@ final class VaultJournalRepository: JournalRepository {
     private func cursor(before date: Date) -> String { "\(VaultRecordMapping.ms(date)).!" }
 
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
-        session.live(isRelevant: { _ in true }) { [weak self] in
+        session.live(types: [VaultRecordType.entry], isRelevant: { _ in true }) { [weak self] in
             guard let self else { return [] }
-            return try await self.page(from: nil, limit: limit).entries
+            return try await self.page(from: nil, limit: limit, live: true).entries
         }
     }
 
@@ -63,12 +64,12 @@ final class VaultJournalRepository: JournalRepository {
     }
 
     func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> {
-        session.live(isRelevant: { _ in true }) { [weak self] in
+        session.live(types: [VaultRecordType.entry], isRelevant: { _ in true }) { [weak self] in
             guard let self else { return [] }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timezone
             let startOfDay = calendar.startOfDay(for: VaultRecordMapping.date(self.session.now()))
-            return try await self.page(from: nil, limit: .max) { $0.createdAt >= startOfDay }.entries
+            return try await self.page(from: nil, limit: .max, live: true) { $0.createdAt >= startOfDay }.entries
         }
     }
 

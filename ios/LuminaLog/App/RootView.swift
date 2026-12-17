@@ -1,5 +1,13 @@
 import SwiftUI
 
+private struct ActiveTabKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var isActiveTab: Bool {
+        get { self[ActiveTabKey.self] }
+        set { self[ActiveTabKey.self] = newValue }
+    }
+}
+
 /// Root navigation shell: switches between the four tabs above the custom
 /// bottom bar, presents the Create flow from the raised "+" button, and
 /// hides the bar while the keyboard is visible.
@@ -19,6 +27,7 @@ struct RootView: View {
     @State private var encouragements: EncouragementCoordinator?
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var visited: Set<AppTab> = [.home]
     @State private var selectedTab: AppTab = .home
     /// Bumped per tab on each tab bar tap; the tab's stack pops to its first page.
     @State private var tabResetTokens: [AppTab: Int] = [:]
@@ -71,7 +80,7 @@ struct RootView: View {
             Color.appBackground
                 .ignoresSafeArea()
 
-            // All tabs stay mounted so scroll positions and NavigationStack
+            // Visited tabs stay mounted so scroll positions and NavigationStack
             // paths survive tab switches; only the selected one is visible.
             tabContent(for: .home) {
                 HomeView(
@@ -167,6 +176,7 @@ struct RootView: View {
         .environmentObject(reminders)
         .observingKeyboard(isVisible: $isKeyboardVisible)
         .onChange(of: selectedTab) { _, tab in
+            visited.insert(tab)
             services.activity.setOnHomeTab(tab == .home)
         }
         .onAppear { services.activity.setOnHomeTab(selectedTab == .home) }
@@ -239,14 +249,14 @@ struct RootView: View {
                 // Catch-up path: iOS may run the 5 AM background refresh late or
                 // not at all, so every foreground re-runs the (idempotent) cycle.
                 Task { await encouragements?.runCycle(profile: latestProfile) }
-                // "Memory" catch-up. Throttled inside the reconciler (30 min).
-                Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
+                // Legacy accounts only. Vault extraction runs on save or from Memory.
+                Task { await services.catchUpLegacyMemory() }
                 services.drafts.reload()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .encouragementRefreshRequested)) { _ in
             Task { await encouragements?.runCycle(profile: latestProfile) }
-            Task { await services.userFactReconciler?.run(budget: UserFactReconciler.foregroundBudget) }
+            Task { await services.catchUpLegacyMemory() }
         }
     }
 
@@ -266,7 +276,10 @@ struct RootView: View {
     ) -> some View {
         let isSelected = selectedTab == tab
         let bottomMargin: CGFloat = isTabBarVisible ? AppTabBar.scrollBottomPadding : 0
-        content()
+        return Group {
+            if isSelected || visited.contains(tab) { content() }
+        }
+            .environment(\.isActiveTab, isSelected)
             .environment(\.tabResetToken, tabResetTokens[tab, default: 0])
             .contentMargins(.bottom, bottomMargin, for: .scrollContent)
             .opacity(isSelected ? 1 : 0)

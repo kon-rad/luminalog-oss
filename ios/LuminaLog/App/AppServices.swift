@@ -121,6 +121,16 @@ final class AppServices: ObservableObject {
     /// The account route's answer for the signed-in account, for the Storage screen. Nil when it cannot be reached.
     let journalAccount: () async -> VaultAccount?
 
+    func allowsLegacyScan() async -> Bool {
+        guard let uid = auth.currentUserId, let vaultRouter else { return false }
+        return await vaultRouter.resolver.allowsLegacyScan(uid: uid)
+    }
+
+    func catchUpLegacyMemory() async {
+        guard let userFactReconciler, await allowsLegacyScan() else { return }
+        await userFactReconciler.run(budget: UserFactReconciler.foregroundBudget)
+    }
+
     /// Changes staged on this device that have not reached the account's storage. 0 for a Firestore account.
     func pendingVaultChanges() async -> Int {
         guard let vaultRouter, let uid = auth.currentUserId else { return 0 }
@@ -549,6 +559,7 @@ final class AppServices: ObservableObject {
     /// signed-in user from `LuminaLogApp`. New entries index themselves via
     /// `IndexingJournalRepository` on save/edit. See `ProxyAIService.warmSemanticIndex`.
     func migrateServerIndexIfNeeded() async {
+        guard await allowsLegacyScan() else { return }
         await ai.warmSemanticIndex()
     }
 

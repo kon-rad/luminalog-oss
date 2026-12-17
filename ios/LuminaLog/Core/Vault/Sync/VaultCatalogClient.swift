@@ -219,6 +219,20 @@ protocol CatalogClient: AnyObject, Sendable {
     func items(ids: [String]) async throws -> [VaultItemRef]
 }
 
+private actor VaultThrottle {
+    private var until = ContinuousClock.now
+    func wait() async throws {
+        while until > .now { try await Task.sleep(until: until, clock: .continuous) }
+    }
+
+    func pause(attempt: Int, header: String?) -> Double {
+        let backoff = Double(1 << attempt) + Double.random(in: 0...0.25)
+        let seconds = max(backoff, min(header.flatMap(Double.init) ?? 0, 3600))
+        until = max(until, .now.advanced(by: .seconds(seconds)))
+        return seconds
+    }
+}
+
 // MARK: - Account binding
 
 /// Ties a client or store to one account. Once the signed-in account differs,
@@ -226,6 +240,7 @@ protocol CatalogClient: AnyObject, Sendable {
 /// flight are discarded.
 final class VaultAccountGate: @unchecked Sendable {
     let account: String
+    private let throttle = VaultThrottle()
     private let current: @Sendable () -> String?
     private let lock = NSLock()
     private var closed = false
@@ -233,6 +248,25 @@ final class VaultAccountGate: @unchecked Sendable {
     init(account: String, currentAccount: @escaping @Sendable () -> String?) {
         self.account = account
         self.current = currentAccount
+    }
+
+    /// Only repeat safe reads, URL signing and idempotent revision commits.
+    func send(_ request: URLRequest, via transport: VaultHTTPTransport) async throws -> (Data, HTTPURLResponse) {
+        let retryable = request.httpMethod == "GET" || ["object-urls", "revisions"].contains(request.url?.lastPathComponent ?? "")
+        for attempt in 0...2 {
+            try await throttle.wait()
+            try Task.checkCancellation()
+            try check()
+            let result = try await transport.send(request)
+            try check()
+            let status = result.1.statusCode
+            // The edge returns HTML on rate limits. A structured 503 is a
+            // catalog refusal and must reach the sync engine immediately.
+            guard status == 429 || (status == 503 && (try? VaultJSON.parse(result.0))?.objectValue == nil) else { return result }
+            let delay = await throttle.pause(attempt: attempt, header: result.1.value(forHTTPHeaderField: "Retry-After"))
+            if !retryable || attempt == 2 || delay > 30 { return result }
+        }
+        throw URLError(.cannotConnectToHost)
     }
 
     var isActive: Bool {
@@ -343,6 +377,7 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
 
     func timeline(type: VaultTimelineType, before: String?, limit: Int) async throws -> VaultTimelinePage {
         var query = [("type", type.rawValue), ("limit", String(min(max(limit, 1), VaultSyncConstants.timelinePageSize)))]
+        if type == .conversation { query.append(("order", "activity")) }
         if let before { query.append(("before", before)) }
         let body = try await request("GET", "timeline", query: query)
         guard let refs = body["refs"]?.arrayValue, let head = body["headRevision"]?.safeInt else {
@@ -416,7 +451,7 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         if device { request.setValue(deviceId, forHTTPHeaderField: VaultSyncConstants.deviceHeader) }
         request.httpBody = body
         do {
-            return try await transport.send(request)
+            return try await gate.send(request, via: transport)
         } catch {
             try gate.check()
             throw VaultCatalogError.network(error.localizedDescription)

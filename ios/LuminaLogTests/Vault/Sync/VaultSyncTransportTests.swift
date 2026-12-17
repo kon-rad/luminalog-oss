@@ -269,6 +269,19 @@ final class VaultSyncTransportTests: XCTestCase {
         XCTAssertNil(sent["uid"], "the owner is the token, never a body field")
     }
 
+    func testRateLimitAndEdge503BackOffBeforeReadingAgain() async throws {
+        let transport = RecordingTransport { _, index in
+            if index == 0 { return .init(status: 429, headers: ["Retry-After": "1"]) }
+            if index == 1 { return .init(status: 503, body: Data("<html>".utf8)) }
+            return .init(body: Data(#"{"refs":[],"headRevision":1}"#.utf8))
+        }
+        let start = ContinuousClock.now
+        _ = try await client(transport).timeline(type: .conversation, before: nil, limit: 20)
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .seconds(3))
+        XCTAssertEqual(transport.requests.count, 3)
+        XCTAssertTrue(transport.requests.allSatisfy { $0.url?.query?.contains("order=activity") == true })
+    }
+
     func testEveryDocumentedRefusalIsATypedError() async throws {
         let answers: [(Int, String, VaultCatalogError)] = [
             (409, #"{"error":"predecessor_mismatch","headRevision":44}"#, .predecessorMismatch(headRevision: 44)),

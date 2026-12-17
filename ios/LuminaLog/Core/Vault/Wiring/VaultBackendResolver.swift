@@ -106,6 +106,13 @@ final class VaultBackendResolver {
     /// True when this device has seen the account on the vault and no rollback since.
     func isKnownVault(_ uid: String) -> Bool { lastKnown.backend(for: uid) == "vault" }
 
+    /// A vault uses per-entry processing and explicit history tools. Never
+    /// start a legacy corpus scan while the account is unknown or offline.
+    func allowsLegacyScan(uid: String) async -> Bool {
+        guard currentUid() == uid, await resolve() == .firestore else { return false }
+        return !Task.isCancelled && currentUid() == uid && !isKnownVault(uid) && cache[uid]?.expiresAt == nil
+    }
+
     /// The backend of the signed-in account, if already determined in this session.
     func peek() -> JournalBackend? {
         guard let uid = currentUid() else { return .firestore }

@@ -136,6 +136,14 @@ enum VaultMutation: Equatable {
     /// Add messages to a conversation. `onlyIfEmpty` writes only when it holds none yet (the opening turn).
     case appendMessages(conversationId: String, messages: [VaultJSON], onlyIfEmpty: Bool)
 
+    var affectedType: String {
+        switch self {
+        case .upsert(let value): return value.itemType
+        case .delete(_, let type, _): return type
+        case .appendMessages: return VaultRecordType.conversation
+        }
+    }
+
     /// The item the mutation names.
     var itemId: String {
         switch self {

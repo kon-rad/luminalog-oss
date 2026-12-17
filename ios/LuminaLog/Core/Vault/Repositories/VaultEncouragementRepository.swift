@@ -84,7 +84,22 @@ final class VaultEncouragementRepository: EncouragementRepository {
         try await load(dayIds(dateKey))
     }
 
+    private var deliveries: [String: (ms: Int, task: Task<Void, Error>)] = [:]
+
     func markDelivered(id: String, at date: Date) async throws {
+        let ms = VaultRecordMapping.ms(date)
+        if let current = deliveries[id], current.ms == ms { return try await current.task.value }
+        let previous = deliveries[id]?.task
+        let task = Task {
+            _ = await previous?.result
+            try await self.persistDelivery(id: id, at: date)
+        }
+        deliveries[id] = (ms, task)
+        defer { if deliveries[id]?.task == task { deliveries[id] = nil } }
+        try await task.value
+    }
+
+    private func persistDelivery(id: String, at date: Date) async throws {
         let recordId = Self.spec.recordId(id)
         guard let record = try await session.record(id: recordId), record["kind"]?.stringValue == Self.spec.kind else {
             throw VaultError.missingObject(key: recordId)
