@@ -3,6 +3,7 @@ import SwiftUI
 /// Journal list screen (design §3): type-filterable, date-grouped archive of
 /// all entries with infinite scroll. Search is handled by `SearchView`.
 struct JournalListView: View {
+    @Environment(\.isActiveTab) private var isActiveTab
 
     @StateObject private var viewModel: JournalListViewModel
     @ObservedObject private var localDrafts: DraftStore
@@ -127,7 +128,8 @@ struct JournalListView: View {
             }
         }
         .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
-        .task {
+        .task(id: isActiveTab) {
+            guard isActiveTab else { viewModel.stop(); return }
             await viewModel.start()
         }
     }
@@ -217,6 +219,7 @@ struct JournalListView: View {
                 }
                 .buttonStyle(.plain)
                 .onAppear {
+                    guard isActiveTab else { return }
                     Task { await viewModel.loadNextPageIfNeeded(after: entry) }
                 }
             }

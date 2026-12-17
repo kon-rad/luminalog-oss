@@ -128,15 +128,18 @@ final class MockCatalogClient: CatalogClient, @unchecked Sendable {
     func timeline(type: VaultTimelineType, before: String?, limit: Int) async throws -> VaultTimelinePage {
         locked {
             timelineCalls += 1
+            func time(_ row: Row) -> Int {
+                type == .conversation ? row.delta.updatedAtMs : row.delta.createdAtMs
+            }
             var live = rows.values.filter { !$0.delta.deleted && $0.delta.itemType == type.rawValue }
-                .sorted { Self.newerFirst(($0.delta.createdAtMs, $0.delta.itemId), ($1.delta.createdAtMs, $1.delta.itemId)) }
+                .sorted { Self.newerFirst((time($0), $0.delta.itemId), (time($1), $1.delta.itemId)) }
             if let before, let dot = before.firstIndex(of: "."), let ms = Int(before[..<dot]) {
                 let id = String(before[before.index(after: dot)...])
-                live = live.filter { Self.newerFirst((ms, id), ($0.delta.createdAtMs, $0.delta.itemId)) }
+                live = live.filter { Self.newerFirst((ms, id), (time($0), $0.delta.itemId)) }
             }
             let size = min(max(limit, 1), VaultSyncConstants.timelinePageSize)
             let page = Array(live.prefix(size))
-            let next = live.count > size ? page.last.map { "\($0.delta.createdAtMs).\($0.delta.itemId)" } : nil
+            let next = live.count > size ? page.last.map { "\(time($0)).\($0.delta.itemId)" } : nil
             return VaultTimelinePage(refs: page.map(ref), next: next, headRevision: account.headRevision)
         }
     }

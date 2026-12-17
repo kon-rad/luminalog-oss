@@ -456,12 +456,14 @@ describe('GET /timeline', () => {
     const h = await harness()
     await switched(h, 'u1')
     await h.call('POST', '/revisions', 'u1', commit(1, [
-      item('e1'), item('chat.with.dots', { itemType: 'conversation', entryType: null, createdAtMs: 5 }),
-      item('chat-0', { itemType: 'conversation', entryType: null, createdAtMs: 4 }),
+      item('e1'), item('chat.with.dots', { itemType: 'conversation', entryType: null, createdAtMs: 5, updatedAtMs: 6 }),
+      item('chat-0', { itemType: 'conversation', entryType: null, createdAtMs: 4, updatedAtMs: 9 }),
     ]))
     const chats = (await h.call('GET', '/timeline?type=conversation&limit=1', 'u1')).body
     expect(chats.refs.map((r: any) => r.itemId)).toEqual(['chat.with.dots'])
     expect(chats.next).toBe('5.chat.with.dots')
+    const active = (await h.call('GET', '/timeline?type=conversation&order=activity&limit=1', 'u1')).body
+    expect(active.next).toBe('9.chat-0')
     const rest = (await h.call('GET', `/timeline?type=conversation&before=${chats.next}`, 'u1')).body
     expect(rest.refs.map((r: any) => r.itemId)).toEqual(['chat-0'])
 

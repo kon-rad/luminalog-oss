@@ -190,11 +190,6 @@ struct LuminaLogApp: App {
                                     RootView()
                                         .id(uid)
                                         .modifier(VaultMigrationHost(model: services.vaultMigration, uid: uid))
-                                        // Resume only after this account's encryption key is available.
-                                        .task(id: uid) {
-                                            await services.entryProcessor.resumePendingJobs()
-                                            await services.entryProcessor.sweepStuckEntries()
-                                        }
                                         // One-time server-RAG migration: ship the local corpus
                                         // to the server index after key unlock and AI consent
                                         // have both passed. Resumable and a no-op once latched.
@@ -212,6 +207,7 @@ struct LuminaLogApp: App {
                         .id(uid)
                         // Existing transcript and AI maintenance for the signed-in user.
                         .task(id: uid) {
+                            guard await services.allowsLegacyScan() else { return }
                             // Re-transcribe any voice/video entry whose transcript
                             // failed or came back degenerate (from the durable S3
                             // audio) and refresh its derived AI. Runs after the sweep

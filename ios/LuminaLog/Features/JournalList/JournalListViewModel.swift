@@ -73,8 +73,19 @@ final class JournalListViewModel: ObservableObject {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
-        await loadFirstPage()
+        let generation = fetchGeneration
+        if entries.isEmpty { await loadFirstPage() }
+        guard generation == fetchGeneration, !Task.isCancelled else { return }
+        isLoadingFirstPage = false
         startLiveUpdates()
+    }
+
+    func stop() {
+        liveTask?.cancel()
+        hasStarted = false
+        fetchGeneration += 1
+        isLoadingNextPage = false
+        isLoadingFilter = false
     }
 
     private func loadFirstPage() async {
@@ -123,7 +134,7 @@ final class JournalListViewModel: ObservableObject {
     /// or the backend has no more pages, so later matches stay reachable.
     func loadNextPageIfNeeded(after entry: JournalEntry) async {
         guard entry.id == displayedEntries.last?.id else { return }
-        while hasMorePages {
+        while hasMorePages && !Task.isCancelled {
             let displayedBefore = displayedEntries.count
             guard await loadNextPage() else { return }
             guard hasMorePages, displayedEntries.count == displayedBefore else { return }

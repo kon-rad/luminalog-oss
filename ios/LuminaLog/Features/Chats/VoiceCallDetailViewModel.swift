@@ -40,8 +40,8 @@ final class VoiceCallDetailViewModel: ObservableObject {
             messages = snapshot
             break
         }
-        for await chats in repository.chats() {
-            chat = chats.first { $0.id == chatId }
+        for await page in repository.window(.single(chatId)) {
+            chat = page.chats.first { $0.id == chatId }
             break
         }
         await loadRecording()
@@ -50,9 +50,9 @@ final class VoiceCallDetailViewModel: ObservableObject {
         if recordingState != .ready, watchTask == nil {
             watchTask = Task { [weak self] in
                 guard let self else { return }
-                for await chats in self.repository.chats() {
+                for await page in self.repository.window(.single(self.chatId)) {
                     guard !Task.isCancelled else { return }
-                    if let updated = chats.first(where: { $0.id == self.chatId }),
+                    if let updated = page.chats.first(where: { $0.id == self.chatId }),
                        updated.recordingPath != self.chat?.recordingPath {
                         self.chat = updated
                         await self.loadRecording()

@@ -113,6 +113,10 @@ final class RoutedChatRepository: ChatRepository {
         self.router = router
     }
 
+    func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
+        router.stream(firestore: { [firestore] in firestore.window(scope) }, vault: { $0.chats.window(scope) })
+    }
+
     func chats() -> AsyncStream<[Chat]> {
         router.stream(firestore: { [firestore] in firestore.chats() }, vault: { $0.chats.chats() })
     }

@@ -237,7 +237,7 @@ actor SignedURLVaultObjectStore: VaultObjectStore {
         request.setValue(String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
         request.httpBody = Data(VaultJSON.object(body).encodedString().utf8)
         do {
-            return try await transport.send(request)
+            return try await gate.send(request, via: transport)
         } catch {
             try gate.check()
             throw VaultCatalogError.network(error.localizedDescription)

@@ -52,6 +52,10 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Reads (pure pass-through)
 
+    func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
+        base.window(scope)
+    }
+
     func chats() -> AsyncStream<[Chat]> {
         base.chats()
     }

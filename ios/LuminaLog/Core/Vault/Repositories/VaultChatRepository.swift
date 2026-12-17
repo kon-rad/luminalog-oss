@@ -64,8 +64,40 @@ final class VaultChatRepository: ChatRepository {
         return decoded.sorted(by: ChatMessage.transcriptOrder)
     }
 
+    func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
+        session.live(types: [VaultRecordType.conversation, VaultRecordType.messages], isRelevant: { ids in
+            if case .single(let id) = scope { return ids.contains { $0 == id || $0.hasPrefix(id + "#") } }
+            return true
+        }) { [weak self] in
+            guard let self else { return ChatPage(chats: [], next: nil) }
+            switch scope {
+            case .single(let id):
+                let chat = try await self.loadChat(id)
+                return ChatPage(chats: [chat].compactMap { $0 }, next: nil)
+            case .page(let before):
+                let page = try await self.session.timelinePage(.conversation, before: before, live: true)
+                return ChatPage(chats: try await self.decode(page.records), next: page.next)
+            case .today(let zone):
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = zone
+                let start = calendar.startOfDay(for: VaultRecordMapping.date(self.session.now()))
+                var chats: [Chat] = []
+                var cursor: String?
+                repeat {
+                    try Task.checkCancellation()
+                    let page = try await self.session.timelinePage(.conversation, before: cursor, live: true)
+                    let batch = try await self.decode(page.records)
+                    chats += batch.filter { $0.lastMessageAt >= start }
+                    if batch.contains(where: { $0.lastMessageAt < start }) { break }
+                    cursor = page.next
+                } while cursor != nil
+                return ChatPage(chats: chats, next: nil)
+            }
+        }
+    }
+
     func chats() -> AsyncStream<[Chat]> {
-        session.live(isRelevant: { _ in true }) { [weak self] in
+        session.live(types: [VaultRecordType.conversation, VaultRecordType.messages], isRelevant: { _ in true }) { [weak self] in
             try await self?.loadChats() ?? []
         }
     }

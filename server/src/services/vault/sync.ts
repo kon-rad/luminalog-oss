@@ -163,6 +163,7 @@ export function formatTimelineCursor(cursor: TimelineCursor): string {
 
 export function parseTimelineQuery(query: Query): TimelineQuery {
   return {
+    ...(query.type === 'conversation' && query.order === 'activity' ? { activity: true } : {}),
     type: (query.type === undefined ? 'entry' : query.type) as TimelineQuery['type'],
     limit: query.limit === undefined ? undefined : parseCount(query.limit, 'limit'),
     before: query.before === undefined ? undefined : parseTimelineCursor(query.before),

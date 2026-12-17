@@ -21,6 +21,7 @@ struct ChatRoute: Hashable {
 /// Chats tab (design §6): history of conversations with the AI companion,
 /// a new-chat menu (text or voice), and swipe-to-delete.
 struct ChatListView: View {
+    @Environment(\.isActiveTab) private var isActiveTab
 
     @StateObject private var viewModel: ChatListViewModel
 
@@ -131,7 +132,8 @@ struct ChatListView: View {
                 }
         }
         .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
-        .task {
+        .task(id: isActiveTab) {
+            guard isActiveTab else { viewModel.stop(); return }
             await viewModel.start()
         }
         .onChange(of: path.isEmpty) { _, isEmpty in
@@ -189,7 +191,10 @@ struct ChatListView: View {
         List {
             ForEach(viewModel.chats) { chat in
                 NavigationLink(value: ChatRoute(chat: chat)) {
-                    ChatRow(chat: chat, repository: chats)
+                    ChatRow(chat: chat)
+                }
+                .task(id: isActiveTab) {
+                    if isActiveTab { await viewModel.loadMore(after: chat.id) }
                 }
                 .listRowBackground(Color.appBackground)
                 .listRowInsets(Self.rowInsets)
@@ -212,7 +217,7 @@ struct ChatListView: View {
     private var skeletonList: some View {
         List {
             ForEach(0..<4, id: \.self) { _ in
-                ChatRow(chat: .skeletonPlaceholder, repository: chats)
+                ChatRow(chat: .skeletonPlaceholder)
                     .redacted(reason: .placeholder)
                     .listRowBackground(Color.appBackground)
                     .listRowInsets(Self.rowInsets)
@@ -337,8 +342,6 @@ struct ChatListView: View {
 private struct ChatRow: View {
 
     let chat: Chat
-    let repository: ChatRepository
-    @State private var messageCount: Int?
 
     private var isVoice: Bool { chat.kind == .voice }
 
@@ -389,10 +392,6 @@ private struct ChatRow: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .task(id: chat.lastMessageAt) {
-            guard !isVoice, chat.userId != "skeleton" else { return }
-            messageCount = try? await repository.fetchMessages(chatId: chat.id).count
-        }
     }
 
     private var detailLabel: String {
@@ -402,8 +401,7 @@ private struct ChatRow: View {
             let total = Int(seconds.rounded())
             return "Voice call · \(total / 60):\(String(format: "%02d", total % 60))"
         }
-        guard let messageCount else { return "Text chat" }
-        return "\(messageCount) \(messageCount == 1 ? "message" : "messages")"
+        return "Text chat"
     }
 }
 

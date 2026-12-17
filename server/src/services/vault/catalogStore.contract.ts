@@ -431,6 +431,19 @@ export function catalogStoreContract(label: string, makeStore: () => CatalogStor
         expect(conversations.next).toBeNull()
       })
 
+      it('pages by activity only when requested, including ties', async () => {
+        const { uid } = await switchedAccount(store)
+        await store.commitRevision(uid, commitInput(1, ['a', 'b', 'c'].map((id, i) =>
+          item(id, { itemType: 'conversation', entryType: null, createdAtMs: 10 + i, updatedAtMs: i === 2 ? 20 : 30 }))))
+        const query = { type: 'conversation' as const, activity: true, limit: 1 }
+        const first = await store.listTimeline(uid, query)
+        expect(first.refs[0].itemId).toBe('b')
+        expect(first.next).toEqual({ createdAtMs: 30, itemId: 'b' })
+        const rest = await store.listTimeline(uid, { ...query, limit: 2, before: first.next! })
+        expect(rest.refs.map(r => r.itemId)).toEqual(['a', 'c'])
+        expect((await store.listTimeline(uid, { type: 'conversation' })).refs[0].itemId).toBe('c')
+      })
+
       it('caps the page at 20, honours a smaller limit, and ends an exact multiple cleanly', async () => {
         const { uid } = await switchedAccount(store)
         await store.commitRevision(uid, commitInput(1,

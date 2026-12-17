@@ -23,6 +23,18 @@ final class VaultBackendResolverTests: XCTestCase {
     private let vault = VaultAccount(
         backend: "vault", migrationState: "switched", storageGeneration: 1, vaultId: "v1", root: "users/alice/")
 
+    func testVaultLaunchSkipsLegacyHistoryScans() async {
+        answers = [.success(vault)]
+        let resolver = makeResolver()
+        let allowed = await resolver.allowsLegacyScan(uid: "alice")
+        let repeatCheck = await resolver.allowsLegacyScan(uid: "alice")
+        XCTAssertFalse(allowed)
+        XCTAssertFalse(repeatCheck)
+        XCTAssertEqual(resolver.lookups, 1)
+        let differentAccount = await resolver.allowsLegacyScan(uid: "bob")
+        XCTAssertFalse(differentAccount)
+    }
+
     func testAFirestoreAnswerMeansFirestoreAndIsAskedOnce() async {
         answers = [.success(firestore)]
         let resolver = makeResolver()

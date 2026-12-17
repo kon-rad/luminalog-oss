@@ -131,8 +131,8 @@ final class JournalListViewModelTests: XCTestCase {
 
     @MainActor
     func testPaginationAppendsWithoutDuplicates() async {
-        // 12 seeded entries with a page size of 5 → pages of 5, 5, 2.
-        let viewModel = makeViewModel(pageSize: 5)
+        let seed = MockData.journalEntries
+        let viewModel = makeViewModel(entries: seed, pageSize: 5)
         await viewModel.start()
 
         XCTAssertEqual(viewModel.entries.count, 5)
@@ -143,18 +143,19 @@ final class JournalListViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.hasMorePages)
 
         await viewModel.loadNextPage()
-        XCTAssertEqual(viewModel.entries.count, 12)
+        XCTAssertEqual(viewModel.entries.count, seed.count)
         XCTAssertFalse(viewModel.hasMorePages, "A short page ends pagination")
 
         // No duplicates, newest first.
         let ids = viewModel.entries.map(\.id)
+        XCTAssertEqual(Set(ids), Set(seed.map(\.id)))
         XCTAssertEqual(ids.count, Set(ids).count, "Pages must not introduce duplicate entries")
         let sorted = viewModel.entries.map(\.createdAt)
         XCTAssertEqual(sorted, sorted.sorted(by: >), "Entries stay newest-first across pages")
 
         // Exhausted: further loads are no-ops.
         await viewModel.loadNextPage()
-        XCTAssertEqual(viewModel.entries.count, 12)
+        XCTAssertEqual(viewModel.entries.count, seed.count)
     }
 
     @MainActor

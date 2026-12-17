@@ -112,6 +112,7 @@ export interface TimelineCursor {
 }
 
 export interface TimelineQuery {
+  activity?: boolean
   type: TimelineType
   limit?: number
   before?: TimelineCursor
@@ -855,23 +856,25 @@ export class SqlCatalogStore implements CatalogStore {
     const limit = clampTimelineLimit(query)
     return this.withUid(uid, async (db) => {
       const head = (await this.account(db, uid, false))?.headRevision ?? 0
-      // Keyset pagination on (created_at, item_id): the row comparison keeps the
+      const activity = query.type === 'conversation' && query.activity
+      const column = activity ? 'updated_at' : 'created_at'
+      // The cursor carries the selected sort time. The row comparison keeps the
       // order total when many items share one timestamp.
       const params: unknown[] = [uid, query.type, limit + 1]
       let keyset = ''
       if (query.before) {
         params.push(query.before.createdAtMs, query.before.itemId)
-        keyset = `AND (created_at, item_id) < (${ms(4)}, $5::text)`
+        keyset = `AND (${column}, item_id) < (${ms(4)}, $5::text)`
       }
       const { rows } = await db.query(
         `SELECT ${ITEM_COLUMNS} FROM vault_items
          WHERE uid = $1 AND item_type = $2 AND NOT deleted ${keyset}
-         ORDER BY created_at DESC, item_id DESC LIMIT $3`,
+         ORDER BY ${column} DESC, item_id DESC LIMIT $3`,
         params,
       )
       const refs = rows.slice(0, limit).map(toItem)
       const last = refs[refs.length - 1]
-      const next = rows.length > limit ? { createdAtMs: last.createdAtMs, itemId: last.itemId } : null
+      const next = rows.length > limit ? { createdAtMs: activity ? last.updatedAtMs : last.createdAtMs, itemId: last.itemId } : null
       return { refs, next, headRevision: head }
     })
   }

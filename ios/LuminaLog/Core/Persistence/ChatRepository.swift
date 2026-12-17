@@ -1,5 +1,16 @@
 import Foundation
 
+enum ChatWindow {
+    case page(before: String?)
+    case today(TimeZone)
+    case single(String)
+}
+
+struct ChatPage {
+    let chats: [Chat]
+    let next: String?
+}
+
 /// Read/write access to chats (`chats/{chatId}` + `messages` subcollection).
 @MainActor
 protocol ChatRepository {
@@ -10,6 +21,7 @@ protocol ChatRepository {
     /// silent until the next good snapshot. Streams capture the user at
     /// creation and must be re-created on auth changes.
     func chats() -> AsyncStream<[Chat]>
+    func window(_ scope: ChatWindow) -> AsyncStream<ChatPage>
 
     /// Live-updating message history for one chat, oldest first.
     ///
@@ -65,6 +77,19 @@ enum ConversationHistoryError: LocalizedError {
 }
 
 extension ChatRepository {
+    // Legacy repositories already supply a complete snapshot.
+    func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
+        AsyncStream { continuation in
+            let task = Task { @MainActor in
+                for await chats in self.chats() {
+                    continuation.yield(ChatPage(chats: chats, next: nil))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {}
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {

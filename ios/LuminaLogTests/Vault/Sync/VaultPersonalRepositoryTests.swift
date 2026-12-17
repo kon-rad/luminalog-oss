@@ -336,7 +336,9 @@ final class VaultPersonalRepositoryTests: XCTestCase {
         try await repository.markDelivered(id: id, at: at(base + 1000))
         let pending = await device.engine.pendingOperations().count
         XCTAssertEqual(pending, 0)
-        try await repository.markDelivered(id: id, at: at(base + 2000))
+        let time = at(base + 2000)
+        let attempts = (0..<20).map { _ in Task { @MainActor in try await repository.markDelivered(id: id, at: time) } }
+        for attempt in attempts { try await attempt.value }
         let changed = await device.engine.pendingOperations().count
         XCTAssertEqual(changed, 1)
     }

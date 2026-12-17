@@ -141,7 +141,7 @@ actor VaultSyncEngine {
     private var disposed = false
     private var current = VaultSyncStatus()
     private var statusListeners: [UUID: @Sendable (VaultSyncStatus) -> Void] = [:]
-    private var changeListeners: [UUID: @Sendable ([String]) -> Void] = [:]
+    private var changeListeners: [UUID: @Sendable ([String], Set<String>) -> Void] = [:]
     private var opened: [(key: String, records: [VaultRecord])] = []
     private var commitWaiters: [String: [CheckedContinuation<[VaultConflictNote]?, Never>]] = [:]
 
@@ -180,6 +180,12 @@ actor VaultSyncEngine {
     /// Called with the IDs of items whose pending or committed state changed.
     @discardableResult
     func onChange(_ listener: @escaping @Sendable ([String]) -> Void) -> UUID {
+        let token = UUID()
+        changeListeners[token] = { ids, _ in listener(ids) }
+        return token
+    }
+
+    func onTypedChange(_ listener: @escaping @Sendable ([String], Set<String>) -> Void) -> UUID {
         let token = UUID()
         changeListeners[token] = listener
         return token
@@ -225,7 +231,7 @@ actor VaultSyncEngine {
             createdAtMs: now(), vaultId: vaultId, storageGeneration: storageGeneration, mutations: mutations, objects: objects)
         queue.append(operation)
         setStatus { $0.pending = queue.count }
-        emitChange(mutations.map(\.itemId))
+        emitChange(mutations.map(\.itemId), types: Set(mutations.map(\.affectedType)))
         if autoDrain { Task { await self.drain() } }
         return operation.operationId
     }
@@ -317,7 +323,7 @@ actor VaultSyncEngine {
         if account.headRevision < pointerRevision {
             let snap = try await readHead()
             let replayed = try await replay(from: account.headRevision + 1, to: snap.revision, snap: snap)
-            emitChange(replayed)
+            emitChange(replayed.map(\.itemId), types: Set(replayed.map(\.itemType)))
         }
         reconciled = true
     }
@@ -344,9 +350,9 @@ actor VaultSyncEngine {
         for listener in statusListeners.values { listener(next) }
     }
 
-    private func emitChange(_ itemIds: [String]) {
+    private func emitChange(_ itemIds: [String], types: Set<String>) {
         if itemIds.isEmpty { return }
-        for listener in changeListeners.values { listener(itemIds) }
+        for listener in changeListeners.values { listener(itemIds, types) }
     }
 
     private func addNotes(_ notes: [VaultConflictNote]) {
@@ -462,7 +468,8 @@ actor VaultSyncEngine {
         var ids = op.mutations.map(\.itemId)
         ids += (op.committed?.delta ?? []).map(\.itemId)
         var seen = Set<String>()
-        emitChange(ids.filter { seen.insert($0).inserted })
+        let types = Set(op.mutations.map(\.affectedType)).union((op.committed?.delta ?? []).map(\.itemType))
+        emitChange(ids.filter { seen.insert($0).inserted }, types: types)
         let waiting = commitWaiters.removeValue(forKey: op.operationId) ?? []
         for continuation in waiting { continuation.resume(returning: op.notes) }
     }
@@ -681,8 +688,8 @@ actor VaultSyncEngine {
     /// vault, generation and revision, so two clients replaying it agree, with the
     /// manifest key prefix of the revision and the hash the next manifest recorded
     /// when that is the head (`unknown` otherwise).
-    private func replay(from: Int, to: Int, snap: VaultSnapshot) async throws -> [String] {
-        var touched: [String] = []
+    private func replay(from: Int, to: Int, snap: VaultSnapshot) async throws -> [VaultDeltaRow] {
+        var touched: [VaultDeltaRow] = []
         guard from <= to else { return [] }
         for revision in from...to {
             let delta = try await deltaForRevision(snap, revision)
@@ -710,7 +717,7 @@ actor VaultSyncEngine {
             } catch VaultCatalogError.predecessorMismatch(let headRevision) where headRevision >= revision {
                 // Another client submitted it in the meantime.
             }
-            touched += delta.map(\.itemId)
+            touched += delta
         }
         return touched
     }
