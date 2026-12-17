@@ -449,5 +449,17 @@ it('creates and edits the same encrypted file without reading the vault head', a
   expect(calls.map(c => c.files[0].row.itemId)).toEqual([id,id,id])
   expect(JSON.stringify(calls)).not.toContain('Updated private text')
   expect((await plain(world.dek, await session.reader.get(id))).content).toBe('Updated private text')
+  const { CatalogError } = await import('./catalogClient')
+  const accepted: string[] = []
+  session.catalog.saveFiles = async (body: any) => {
+    const itemId = body.files[0].row.itemId
+    if (itemId === id) throw new CatalogError(409, 'item_conflict')
+    accepted.push(itemId)
+  }
+  await vaultJournals.updateContent(session, id, 'Keep this draft')
+  const independent = await vaultJournals.createTextEntry(session, { title: 'Next', content: 'Another entry' })
+  expect((await session.engine.drain()).pending).toBe(1)
+  expect(accepted).toEqual([independent])
+  expect((await plain(world.dek, await session.reader.get(id))).content).toBe('Keep this draft')
   expect(await manifestCount(world)).toBe(0)
 })

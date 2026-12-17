@@ -13,7 +13,7 @@ import {
 import { createUserDataDeleter } from './deleteUserData'
 import { deletePrivateMedia } from './storageAdapters'
 
-/** In-memory stand-in for the four catalog tables: table -> uid -> row count. */
+/** In-memory stand-in for the catalog tables: table -> uid -> row count. */
 function fakeRows(initial: Record<string, Record<string, number>>, opts: { stuck?: boolean } = {}) {
   const tables = structuredClone(initial)
   const calls: string[] = []
@@ -34,6 +34,7 @@ const seeded = () => ({
   journal_accounts: { alice: 1, bob: 1 },
   vault_revisions: { alice: 3, bob: 2 },
   vault_items: { alice: 40, bob: 7 },
+  vault_file_receipts: { alice: 5, bob: 2 },
   vault_migration_runs: { alice: 1 },
 })
 
@@ -45,6 +46,7 @@ describe('journal catalog account deletion', () => {
     expect(await verifyJournalCatalogDataAbsent(rows, 'alice')).toBe(true)
     expect(await verifyJournalCatalogDataAbsent(rows, 'bob')).toBe(false)
     expect(tables.vault_items).toEqual({ bob: 7 })
+    expect(tables.vault_file_receipts).toEqual({ bob: 2 })
     expect(calls.slice(1, 4)).toEqual(['count', 'delete', 'count'])
   })
 

@@ -250,7 +250,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
 
         let engine = try VaultSyncEngine(
             uid: uid, vaultId: account.vaultId, storageGeneration: account.storageGeneration, store: store,
-            catalog: catalog, pending: pending, deviceId: deviceId, key: key)
+            catalog: catalog, pending: pending, deviceId: deviceId, key: key, fileMode: account.fileMode)
         // When the key arrives after the session opened, what was waiting for it starts uploading.
         let observer = keys.observeGeneration {
             refresh()

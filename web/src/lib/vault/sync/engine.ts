@@ -117,6 +117,7 @@ const STICKY: ReadonlySet<SyncBlock> = new Set([
 ])
 
 export interface SyncEngineOptions {
+  fileMode?: boolean
   uid: string
   vaultId: string
   storageGeneration: number
@@ -211,6 +212,7 @@ export class VaultSyncEngine {
 
   constructor(options: SyncEngineOptions) {
     this.uid = options.uid
+    this.fileMode = options.fileMode ?? false
     this.vaultId = options.vaultId
     this.storageGeneration = options.storageGeneration
     this.store = options.store
@@ -469,10 +471,23 @@ export class VaultSyncEngine {
       // With work to do, the account is asked again every pass: generation, pause and
       // required client version are checked before anything is written.
       if (!this.reconciled || (!this.fileMode && this.queue.length > 0)) await this.reconcile()
+      const conflicts = new Set<string>()
       for (const operation of [...this.queue]) {
         if (this.disposed) return
-        await this.process(operation)
+        const ids = touchedIds(operation.mutations)
+        if (ids.some(id => conflicts.has(id))) {
+          ids.forEach(id => conflicts.add(id))
+          continue
+        }
+        try {
+          await this.process(operation)
+        } catch (err) {
+          if (!this.fileMode || !(err instanceof CatalogError) || err.code !== 'item_conflict') throw err
+          ids.forEach(id => conflicts.add(id))
+        }
       }
+      if (conflicts.size) throw new CatalogError(409, 'item_conflict',
+        'This item changed on another device. Your local edit is still saved here.')
       if (!this.disposed) this.setStatus({ phase: 'idle', block: null, detail: {} })
     } catch (err) {
       // Whatever went wrong, the next pass compares vault and catalog again.

@@ -178,7 +178,7 @@ actor VaultSyncEngine {
     init(uid: String, vaultId: String, storageGeneration: Int, store: VaultObjectStore, catalog: CatalogClient,
          pending: VaultPendingOperationStore, deviceId: String, key: @escaping @Sendable () throws -> VaultKey,
          now: @escaping @Sendable () -> Int = { Int(Date().timeIntervalSince1970 * 1000) },
-         maxRebaseAttempts: Int = 8, autoDrain: Bool = true) throws {
+         maxRebaseAttempts: Int = 8, autoDrain: Bool = true, fileMode: Bool = false) throws {
         guard pending.uid == uid else { throw VaultError.storage("The pending store belongs to another account") }
         self.uid = uid
         self.vaultId = vaultId
@@ -191,6 +191,7 @@ actor VaultSyncEngine {
         self.now = now
         self.maxRebase = maxRebaseAttempts
         self.autoDrain = autoDrain
+        self.fileMode = fileMode
     }
 
     // MARK: - Public
@@ -502,6 +503,7 @@ actor VaultSyncEngine {
                 try await reconcile()
             }
             var remaining = queue[...]
+            var conflicts = Set<String>()
             while let first = remaining.first {
                 if disposed { return }
                 let operation = fileMode || saveClient == nil ? first : try await pending.batch(remaining)
@@ -513,8 +515,18 @@ actor VaultSyncEngine {
                         queue[index] = operation
                     }
                 }
-                try await process(operation)
+                let ids = operation.mutations.map(\.itemId)
+                if !conflicts.isDisjoint(with: ids) {
+                    conflicts.formUnion(ids)
+                    continue
+                }
+                do {
+                    try await process(operation)
+                } catch VaultCatalogError.http(409, "item_conflict") where fileMode {
+                    conflicts.formUnion(ids)
+                }
             }
+            if !conflicts.isEmpty { throw VaultCatalogError.http(status: 409, code: "item_conflict") }
             if !disposed {
                 setStatus {
                     $0.phase = .idle
