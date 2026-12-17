@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
 import express from 'express'
@@ -44,7 +44,7 @@ interface Harness {
   call: (method: string, path: string, uid: string | null, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: any }>
 }
 
-async function harness(opts: { store?: CatalogStore | null; allow?: string[] } = {}): Promise<Harness> {
+async function harness(opts: { s3Client?: import("@aws-sdk/client-s3").S3Client; store?: CatalogStore | null; allow?: string[] } = {}): Promise<Harness> {
   const memory = new MemoryCatalogStore()
   const events: string[] = []
   const fenceValues = new Map<string, string>()
@@ -75,6 +75,7 @@ async function harness(opts: { store?: CatalogStore | null; allow?: string[] } =
   app.use(express.json())
   app.use('/v1/vault', createVaultRouter({
     getStore: () => store,
+    s3Client: opts.s3Client,
     fence,
     migrationAllowList: new Set(opts.allow ?? ['u1', 'u2']),
   }))
@@ -132,11 +133,54 @@ function commit(revision: number, delta: unknown[], over: Record<string, unknown
 
 const SEGMENT = 'vault/segments/ab/0123456789abcdef0123456789abcdef'
 
+it('publishes a sealed batch once, with the pointer last and all keys scoped to the caller', async () => {
+  const send = vi.fn(async (_command: any) => ({ ETag: '"etag"' }))
+  const h = await harness({ s3Client: { send } as any })
+  await switched(h, 'u1')
+  const account = (await h.call('GET', '/account', 'u1')).body
+  expect(account.supportsSave).toBe(true)
+  const operationId = randomUUID()
+  const manifestKey = 'vault/manifests/000000000001-' + operationId
+  const manifestSha256 = createHash('sha256').update('sealed').digest('hex')
+  const pointer = Buffer.from(JSON.stringify({
+    format: 'argo-vault', formatVersion: 1, storageGeneration: 1, revision: 1, seal: { alg: 'A256GCM' },
+    vaultId: account.vaultId, manifestKey, manifestSha256,
+  })).toString('base64')
+  const objects = [SEGMENT, manifestKey].map(key => ({ key, data: Buffer.from('sealed').toString('base64') }))
+  const body = commit(1, ['a', 'b'].map(id => item(id, { segmentKey: SEGMENT })),
+    { pointer, objects, operationId, manifestKey, manifestSha256 })
+  const save = (extra = {}) => h.call('POST', '/save', 'u1', { ...body, ...extra })
+  expect((await save({ objects: [...objects, { key: '../other', data: 'YQ==' }] })).status).toBe(400)
+  expect((await save({ objects: [objects[0], { key: manifestKey, data: 'YQ==' }] })).status).toBe(400)
+  expect(send).not.toHaveBeenCalled()
+  expect((await save()).body).toMatchObject({ committed: true, pointerEtag: '"etag"', revision: 1 })
+  expect((await save()).body.replayed).toBe(true)
+  expect(send.mock.calls.map(([command]) => command.input.Key)).toEqual(
+    [SEGMENT, manifestKey, 'vault/current'].map(key => 'users/u1/' + key))
+  expect(send.mock.calls[2][0].input.IfNoneMatch).toBe('*')
+  expect(await h.store.getItems('u1', ['a', 'b'])).toHaveLength(2)
+
+  const nextId = randomUUID()
+  const nextKey = 'vault/manifests/000000000002-' + nextId
+  const nextSegment = SEGMENT.slice(0, -1) + '0'
+  const nextPointer = Buffer.from(JSON.stringify({
+    ...JSON.parse(Buffer.from(pointer, 'base64').toString()), revision: 2, manifestKey: nextKey,
+  })).toString('base64')
+  const next = commit(2, [item('a', { segmentKey: nextSegment })], {
+    operationId: nextId, manifestKey: nextKey, manifestSha256, pointer: nextPointer,
+    objects: [nextSegment, nextKey].map(key => ({ key, data: objects[0].data })),
+  })
+  expect((await save(next)).status).toBe(400)
+  expect((await save({ ...next, ifMatch: '"etag"' })).body.revision).toBe(2)
+  expect(send.mock.calls[5][0].input.IfMatch).toBe('"etag"')
+  expect(send.mock.calls[5][0].input.IfNoneMatch).toBeUndefined()
+})
+
 describe('authentication', () => {
   it('refuses every route without a token', async () => {
     const h = await harness()
     for (const [method, path] of [
-      ['GET', '/account'], ['POST', '/object-urls'], ['POST', '/revisions'], ['GET', '/changes'],
+      ['GET', '/account'], ['POST', '/object-urls'], ['POST', '/revisions'], ['POST', '/save'], ['GET', '/changes'],
       ['GET', '/timeline'], ['GET', '/items?ids=a'], ['POST', '/migration'],
     ]) {
       const res = await h.call(method, path, null, method === 'POST' ? {} : undefined)
@@ -210,7 +254,7 @@ describe('GET /account', () => {
     expect(body).toEqual({
       backend: 'vault', migrationState: 'switched', storageGeneration: 1, storageKind: 'argo_s3',
       vaultId: expect.stringMatching(/^[0-9a-f-]{36}$/), headRevision: 0, headManifestSha256: null,
-      writesPaused: false, minFormatVersion: 1, root: 'users/u1/', migrationAllowed: false,
+      writesPaused: false, minFormatVersion: 1, root: 'users/u1/', migrationAllowed: false, supportsSave: true,
     })
   })
 })

@@ -239,7 +239,7 @@ struct RootView: View {
             for await profile in services.profiles.profile() {
                 latestProfile = profile
                 await reminders.refresh(profile: profile)
-                await encouragements?.runCycle(profile: profile)
+                if let profile { await encouragements?.runCycle(profile: profile) }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -248,14 +248,14 @@ struct RootView: View {
                 Task { await reminders.refresh(profile: latestProfile) }
                 // Catch-up path: iOS may run the 5 AM background refresh late or
                 // not at all, so every foreground re-runs the (idempotent) cycle.
-                Task { await encouragements?.runCycle(profile: latestProfile) }
+                if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
                 // Legacy accounts only. Vault extraction runs on save or from Memory.
                 Task { await services.catchUpLegacyMemory() }
                 services.drafts.reload()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .encouragementRefreshRequested)) { _ in
-            Task { await encouragements?.runCycle(profile: latestProfile) }
+            if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
             Task { await services.catchUpLegacyMemory() }
         }
     }

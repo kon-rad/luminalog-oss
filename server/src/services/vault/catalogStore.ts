@@ -81,6 +81,7 @@ export interface CommitInput {
 }
 
 export interface CommitResult {
+  pointerEtag?: string
   committed: true
   revision: number
   cursor: number
@@ -160,7 +161,7 @@ export interface CatalogStore {
    * A commit made through a fence (input.migrationRunId) clears the run's counts,
    * so the switch needs counts recorded after the last commit.
    */
-  commitRevision(uid: string, input: CommitInput): Promise<CommitResult>
+  commitRevision(uid: string, input: CommitInput, publish?: (account: AccountState) => Promise<string>): Promise<CommitResult>
   /** Items changed after a cursor, ordered by (revision, itemId). Never splits a revision. */
   listChanges(uid: string, query: ChangesQuery): Promise<ChangesPage>
   /** Live items of one type, newest first by (createdAtMs, itemId). At most 20 per page. */
@@ -762,7 +763,7 @@ export class SqlCatalogStore implements CatalogStore {
     })
   }
 
-  async commitRevision(uid: string, input: CommitInput): Promise<CommitResult> {
+  async commitRevision(uid: string, input: CommitInput, publish?: (account: AccountState) => Promise<string>): Promise<CommitResult> {
     const delta = normalizeCommit(input)
     return this.withUid(uid, async (db) => {
       // The row lock serialises every commit of one account.
@@ -789,7 +790,10 @@ export class SqlCatalogStore implements CatalogStore {
           [uid, runId],
         )
       }
+      // Publish only after replay, generation, fence and predecessor checks
+      // under the account lock. A failed publish rolls the transaction back.
       const result: CommitResult = {
+        ...(publish ? { pointerEtag: await publish(account) } : {}),
         committed: true, revision: input.revision, cursor: input.revision, replayed: false,
       }
       await db.query(

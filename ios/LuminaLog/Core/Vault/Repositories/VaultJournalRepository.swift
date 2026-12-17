@@ -122,8 +122,13 @@ final class VaultJournalRepository: JournalRepository {
     }
 
     func save(_ entry: JournalEntry) async throws {
+        // The local draft and upload journal own progress and retries.
+        guard entry.processingStatus == nil || entry.processingStatus == .ready || entry.processingStatus == .transcribing else { return }
+        var entry = entry
+        entry.processingStatus = nil
+        entry.processingError = nil
         let key = try session.key()
-        guard let existing = try await session.record(id: entry.id), existing["t"]?.stringValue == VaultRecordType.entry else {
+        guard let existing = try await session.recordForSave(id: entry.id), existing["t"]?.stringValue == VaultRecordType.entry else {
             let draft = try VaultRecordMapping.entryRecord(
                 entry, uid: session.uid, key: key, incarnation: UUID().uuidString.lowercased())
             try await session.stage([.upsert(VaultUpsert(
@@ -149,6 +154,9 @@ final class VaultJournalRepository: JournalRepository {
             patch.fields.append((Field.promptText, try entry.promptText.map { try seal($0, Field.promptText) }))
         }
         patch.meta = VaultRecordMapping.entryMeta(entry)
+        for legacy in ["processingStatus", "processingError"] where existing["meta"]?[legacy]?.stringValue != nil {
+            patch.meta[legacy] = .null
+        }
         if let summary = entry.summary, before?.summary != summary {
             patch.fields.append((Field.summary, try seal(summary.text, Field.summary)))
             patch.meta["summary"] = VaultRecordMapping.generationMeta(summary)
@@ -165,12 +173,14 @@ final class VaultJournalRepository: JournalRepository {
             patch.fields.append((Field.cognitiveMap, try VaultRecordMapping.sealCognitiveMap(map, key: key)))
             patch.meta["cognitiveMap"] = VaultRecordMapping.cognitiveMapMeta(map)
         }
-        patch.set["updatedAtMs"] = .int(VaultRecordMapping.ms(entry.updatedAt))
         patch.set["wordCount"] = .int(entry.wordCount)
         patch.set["excludeFromShare"] = .bool(entry.excludeFromShare)
         if before?.media != entry.media {
             patch.set["attachments"] = .array(try entry.media.map { try VaultRecordMapping.attachment($0, uid: session.uid).json })
         }
+        // Neither local progress nor a timestamp alone constitutes an edit.
+        guard !VaultPlanning.sameDraft(patch.applied(to: existing), existing) else { return }
+        patch.set["updatedAtMs"] = .int(VaultRecordMapping.ms(entry.updatedAt))
         try await session.stagePatch(existing, itemType: VaultRecordType.entry, patch: patch, userText: changedText)
     }
 

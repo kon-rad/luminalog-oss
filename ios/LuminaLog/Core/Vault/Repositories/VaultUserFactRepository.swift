@@ -59,12 +59,7 @@ final class VaultUserFactRepository: UserFactRepository {
     }
 
     func save(_ fact: UserFact) async throws {
-        guard let key = try? session.key() else { throw UserFactRepositoryError.keyUnavailable }
-        let draft = try VaultDocumentMapping.record(
-            Self.spec, documentId: fact.id, data: try fact.firestoreData(cipher: key.fieldCipher))
-        try await session.stage([VaultDocumentMapping.replace(draft)])
-        index.insert(fact.id)
-        forget()
+        try await saveBatch([fact], progress: nil)
     }
 
     func delete(id: String) async throws {
@@ -106,18 +101,37 @@ final class VaultUserFactRepository: UserFactRepository {
     }
 
     func saveExtractionProgress(_ state: UserFactExtractionState) async throws {
+        try await saveBatch([], progress: state)
+    }
+
+    func saveBatch(_ facts: [UserFact], progress state: UserFactExtractionState?) async throws {
+        guard let cipher = try? session.key().fieldCipher else { throw UserFactRepositoryError.keyUnavailable }
+        var changes = try facts.map { fact in
+            VaultDocumentMapping.replace(try VaultDocumentMapping.record(
+                Self.spec, documentId: fact.id, data: try fact.firestoreData(cipher: cipher)))
+        }
+        if let state, let update = try await progressMutation(state) { changes.append(update) }
+        guard !changes.isEmpty else { return }
+        try await session.stage(changes)
+        for fact in facts { index.insert(fact.id) }
+        forget()
+    }
+
+    private func progressMutation(_ state: UserFactExtractionState) async throws -> VaultMutation? {
         // Only the fields the reconciler owns, each replaced whole. `learning` is not sent.
         let progress = state.firestoreData().filter { UserFactExtractionState.progressFields.contains($0.key) }
-        guard let existing = try await stateRecord() else {
+        guard let existing = try await session.recordForSave(id: VaultRecordIds.factExtractionState) else {
             let draft = try VaultDocumentMapping.record(
                 Self.stateSpec, documentId: Self.stateDocumentId, data: progress)
-            try await session.stage([VaultDocumentMapping.replace(draft)])
-            return
+            return VaultDocumentMapping.replace(draft)
         }
         var patch = VaultRecordPatch()
         for key in progress.keys.sorted() {
             if let value = progress[key] { patch.meta[key] = try VaultDocumentMapping.plainJSON(value) }
         }
-        try await session.stagePatch(existing, itemType: Self.stateSpec.type, patch: patch, onDivergence: .overwrite)
+        guard patch.meta.keys.contains(where: { existing["meta"]?[$0] != patch.meta[$0] }) else { return nil }
+        return .upsert(VaultUpsert(id: VaultRecordIds.factExtractionState, itemType: Self.stateSpec.type,
+            baseRev: existing["rev"]?.safeInt, result: patch.applied(to: existing), patch: patch,
+            onDivergence: .overwrite, contentFields: []))
     }
 }

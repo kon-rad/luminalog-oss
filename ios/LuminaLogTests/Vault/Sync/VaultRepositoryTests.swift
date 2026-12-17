@@ -391,6 +391,31 @@ final class VaultRepositoryTests: XCTestCase {
         await session.dispose()
     }
 
+    func testJournalOnlyStagesCompletedContent() async throws {
+        let h = try await VaultSyncHarness()
+        let device = try await h.device("capture")
+        let session = await h.session(device)
+        let journal = VaultJournalRepository(session: session)
+        var entry = JournalEntry(id: "capture", userId: h.uid, type: .hand, title: "Page",
+                                 createdAt: at(base), updatedAt: at(base), content: "Body")
+        for status in [ProcessingStatus.processing, .uploading, .failed, .processing, .saving, .ready] {
+            entry.processingStatus = status
+            try await journal.save(entry)
+        }
+        let operations = await device.engine.pendingOperations()
+        XCTAssertEqual(operations.count, 1)
+        let record = try await session.record(id: entry.id)
+        XCTAssertNil(record?["meta"]?["processingStatus"])
+        XCTAssertNil(record?["meta"]?["processingError"])
+        _ = await device.engine.drain()
+        session.resetStats()
+        entry.updatedAt = at(base + 500)
+        try await journal.save(entry)
+        let duplicates = await device.engine.pendingOperations()
+        XCTAssertTrue(duplicates.isEmpty)
+        XCTAssertEqual(session.stats.itemLookups, 0)
+    }
+
     func testDemandPagingAndReportIsolation() async throws {
         let h = try await VaultSyncHarness()
         let writer = try await h.device("writer")

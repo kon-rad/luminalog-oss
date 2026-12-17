@@ -66,6 +66,7 @@ final class IndexingJournalRepository: JournalRepository {
 
     func save(_ entry: JournalEntry) async throws {
         try await base.save(entry)
+        guard entry.processingStatus == nil || entry.processingStatus == .ready else { return }
         index(id: entry.id, text: entry.content, createdAt: entry.createdAt)
     }
 

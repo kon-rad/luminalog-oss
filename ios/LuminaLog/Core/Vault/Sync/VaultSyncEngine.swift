@@ -89,11 +89,14 @@ enum VaultSyncEngineError: Error, Equatable {
     case stillBehind(String)
 }
 
-/// Passes writes through and reports the moment before the pointer write.
+/// Collect a sealed commit for one API call, or pass through for legacy stores and recovery.
 private final class VaultStepStore: VaultObjectStore, @unchecked Sendable {
     private let inner: VaultObjectStore
     private let beforePointer: ([String]) async throws -> Void
     private var segmentKeys: [String] = []
+    private var parts: [(String, Data)] = []
+    var rows: [VaultDeltaRow] = []
+    var publish: (([(String, Data)], Data, [VaultDeltaRow]) async throws -> String)?
 
     init(inner: VaultObjectStore, beforePointer: @escaping ([String]) async throws -> Void) {
         self.inner = inner
@@ -106,7 +109,19 @@ private final class VaultStepStore: VaultObjectStore, @unchecked Sendable {
 
     @discardableResult
     func put(_ key: String, bytes: Data, condition: VaultPutCondition) async throws -> String {
-        if key == VaultFormat.pointerKey { try await beforePointer(segmentKeys) }
+        if key == VaultFormat.pointerKey {
+            try await beforePointer(segmentKeys)
+            if let publish { return try await publish(parts, bytes, rows) }
+        } else if publish != nil {
+            // Keep oversized checkpoints outside the JSON body limit.
+            if parts.count < 32 && parts.reduce(bytes.count, { $0 + $1.1.count }) <= 6_000_000 {
+                parts.append((key, bytes))
+                if key.hasPrefix(VaultFormat.segmentPrefix) { segmentKeys.append(key) }
+                return ""
+            }
+            publish = nil
+            for (name, data) in parts { try await inner.put(name, bytes: data, condition: .ifNoneMatch) }
+        }
         let etag = try await inner.put(key, bytes: bytes, condition: condition)
         if key.hasPrefix(VaultFormat.segmentPrefix) { segmentKeys.append(key) }
         return etag
@@ -129,13 +144,14 @@ actor VaultSyncEngine {
     private let maxRebase: Int
     private let autoDrain: Bool
 
-    private var snapshot: VaultSnapshot?
+    private(set) var snapshot: VaultSnapshot?
     private var header: VaultHeader?
     private var lastSeen: VaultLastSeen?
     private var lastSeenLoaded = false
     private var queue: [VaultPendingOperation] = []
     private var queueLoaded = false
     private var reconciled = false
+    private var saveClient: URLSessionCatalogClient?
     private var running: Task<VaultSyncStatus, Never>?
     private var rerun = false
     private var disposed = false
@@ -325,6 +341,7 @@ actor VaultSyncEngine {
             let replayed = try await replay(from: account.headRevision + 1, to: snap.revision, snap: snap)
             emitChange(replayed.map(\.itemId), types: Set(replayed.map(\.itemType)))
         }
+        saveClient = account.supportsSave ? catalog as? URLSessionCatalogClient : nil
         reconciled = true
     }
 
@@ -419,9 +436,10 @@ actor VaultSyncEngine {
             queue = try await pending.list()
             queueLoaded = true
             setStatus { $0.pending = queue.count }
-            // With work to do, the account is asked again every pass: generation, pause and
-            // required client version are checked before anything is written.
-            if !reconciled || !queue.isEmpty { try await reconcile() }
+            // The save endpoint checks generation, pause and format under the account lock.
+            if !reconciled || queue.contains(where: { saveClient == nil || $0.state != .staged || !$0.objectKeys.isEmpty }) {
+                try await reconcile()
+            }
             for operation in queue {
                 if disposed { return }
                 try await process(operation)
@@ -547,7 +565,7 @@ actor VaultSyncEngine {
         _ = try await pending.update(operationId, state: .objectsUploaded, attempt: attempt)
     }
 
-    /// Steps 1 and 2. Returns the operation in `pointerCommitted`, or nil when it needed no write.
+    /// Returns a completed save, a pointer awaiting catalog replay, or nil for a no-op.
     private func commitToVault(_ operation: VaultPendingOperation) async throws -> VaultPendingOperation? {
         var op = operation
         let dataKey = try key()
@@ -580,15 +598,37 @@ actor VaultSyncEngine {
                     segmentKeys: (earlier + segmentKeys).filter { seen.insert($0).inserted },
                     records: plan.records, notes: plan.notes))
             }
+            if let saveClient, op.state == .staged, op.objectKeys.isEmpty {
+                let generation = storageGeneration
+                stepStore.publish = { parts, pointer, rows in
+                    guard let manifest = parts.last, manifest.0 == manifestKey else { throw VaultError.missingObject(key: manifestKey) }
+                    let commit = VaultCommitRequest(
+                        operationId: operationId, storageGeneration: generation, expectedPredecessor: base.revision,
+                        revision: revision, manifestKey: manifestKey, manifestSha256: VaultHash.sha256Hex(manifest.1), delta: rows)
+                    do {
+                        return try await saveClient.save(commit, objects: parts, pointer: pointer, ifMatch: base.pointerEtag)
+                    } catch VaultCatalogError.predecessorMismatch {
+                        throw VaultError.preconditionFailed(key: VaultFormat.pointerKey, status: 412)
+                    }
+                }
+            }
             let result = try await VaultStorage.commit(
                 store: stepStore, key: dataKey, base: snap,
                 input: VaultCommitInput(
                     records: plan.records, operationId: op.operationId, deviceId: deviceId, committedAtMs: now(),
-                    objects: try await pending.objects(for: op), storageGeneration: storageGeneration))
+                    objects: try await pending.objects(for: op), storageGeneration: storageGeneration),
+                onSegment: { key, records in
+                    if stepStore.publish != nil {
+                        stepStore.rows += records.map { VaultCatalogDelta.row(for: $0, segmentKey: key) }
+                    }
+                })
             if let stored = try await pending.get(op.operationId) { op = stored }
             switch result {
             case .committed(_, let committed):
                 try await accept(committed)
+                if stepStore.publish != nil {
+                    return try await pending.update(operationId, state: .catalogCommitted, notes: plan.notes)
+                }
                 return try await markPointerCommitted(op, snap: committed, revision: revision)
             case .conflict:
                 // Another writer replaced the pointer first. Read the new head and rebase.

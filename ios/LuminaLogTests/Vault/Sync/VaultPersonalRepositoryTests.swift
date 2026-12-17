@@ -320,6 +320,22 @@ final class VaultPersonalRepositoryTests: XCTestCase {
         XCTAssertEqual(facts.first?.createdAt, at(base))
     }
 
+    func testMemoryBatchStagesProgressAndAllFactsTogether() async throws {
+        let h = try await VaultSyncHarness(uid: MockData.userId)
+        let device = try await h.device("batch")
+        let session = await h.session(device)
+        let repo = VaultUserFactRepository(session: session)
+        let state = UserFactExtractionState()
+        try await repo.saveBatch([fact("a", statement: "A"), fact("b", statement: "B")], progress: state)
+        try await repo.saveExtractionProgress(state)
+        let operations = await device.engine.pendingOperations()
+        XCTAssertEqual(operations.count, 1)
+        XCTAssertEqual(operations.first?.mutations.count, 3)
+        let status = await device.engine.drain()
+        XCTAssertEqual(status.pending, 0)
+        XCTAssertEqual(h.catalog.commitCalls, 1)
+    }
+
     func testRepeatedDeliveryDoesNotQueueDuplicateChanges() async throws {
         let h = try await VaultSyncHarness(uid: MockData.userId)
         let device = try await h.device("a")

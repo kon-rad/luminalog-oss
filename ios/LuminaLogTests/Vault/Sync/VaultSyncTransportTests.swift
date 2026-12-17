@@ -236,6 +236,56 @@ final class VaultSyncTransportTests: XCTestCase {
 
     // MARK: Catalog client
 
+    @MainActor
+    func testOneRequestPerSaveAfterOpeningVault() async throws {
+        let h = try await VaultSyncHarness()
+        let id = h.vaultId
+        let transport = RecordingTransport { request, index in
+            if index == 0 {
+                XCTAssertEqual(request.url?.lastPathComponent, "account")
+                let account: VaultJSON = ["backend": "vault", "vaultId": .string(id), "storageGeneration": 1,
+                                          "headRevision": 0, "supportsSave": true]
+                return .init(body: Data(account.encodedString().utf8))
+            }
+            XCTAssertEqual(request.url?.lastPathComponent, "save")
+            XCTAssertEqual(request.httpMethod, "POST")
+            let body = try VaultJSON.parse(try XCTUnwrap(request.httpBody))
+            XCTAssertEqual(body["objects"]?.arrayValue?.count, 2)
+            XCTAssertEqual(body["delta"]?.arrayValue?.count, index == 1 ? 1 : 3)
+            XCTAssertEqual(body["expectedPredecessor"]?.safeInt, index - 1)
+            XCTAssertEqual(body["ifMatch"], index == 1 ? .null : .string("\"etag\""))
+            let reply: VaultJSON = ["committed": true, "revision": .int(index), "pointerEtag": .string("\"etag\"")]
+            return .init(body: Data(reply.encodedString().utf8))
+        }
+        let pending = try VaultPendingOperationStore(uid: h.uid, directory: h.root)
+        let key = h.key
+        let catalog = client(transport)
+        let engine = try VaultSyncEngine(uid: h.uid, vaultId: id, storageGeneration: 1, store: h.storage,
+            catalog: catalog, pending: pending, deviceId: try await pending.deviceId(), key: { key }, autoDrain: false)
+        await engine.start()
+        _ = try await engine.head()
+        let session = VaultSession(uid: h.uid, vaultId: id, store: h.storage, catalog: catalog, engine: engine, key: { key })
+        let journal = VaultJournalRepository(session: session)
+        let date = Date()
+        try await journal.save(JournalEntry(id: "a", userId: h.uid, type: .text, title: "Private",
+                                            createdAt: date, updatedAt: date, content: "Text", processingStatus: .ready))
+        let first = await engine.drain()
+        XCTAssertEqual(first.pending, 0)
+        XCTAssertEqual(transport.requests.count, 2)
+        let facts = ["one", "two"].map {
+            UserFact(id: $0, category: .person, subject: "Person", statement: "Statement", status: .active,
+                     origin: .extracted, userAuthored: false, evidence: ["journal:a"], firstObservedAt: date,
+                     lastConfirmedAt: date, validFrom: nil, validTo: nil, supersededBy: nil, proposal: nil,
+                     createdAt: date, updatedAt: date, model: "demo", promptVersion: 3, memoryKind: .semantic,
+                     importance: 7, beatLinks: [])
+        }
+        try await VaultUserFactRepository(session: session).saveBatch(facts, progress: UserFactExtractionState())
+        let second = await engine.drain()
+        XCTAssertEqual(second.pending, 0)
+        XCTAssertEqual(transport.requests.count, 3)
+        XCTAssertEqual(session.stats.itemLookups, 0)
+    }
+
     private func client(_ transport: RecordingTransport, account: TestBox<String?> = TestBox("alice")) -> URLSessionCatalogClient {
         URLSessionCatalogClient(
             baseURL: api, gate: VaultAccountGate(account: "alice", currentAccount: { account.value }),

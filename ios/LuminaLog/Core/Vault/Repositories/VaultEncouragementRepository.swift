@@ -34,11 +34,17 @@ final class VaultEncouragementRepository: EncouragementRepository {
     }
 
     private func load(_ ids: [String]) async throws -> [EncouragementMessage] {
-        guard !ids.isEmpty, let key = try? session.key() else { return [] }
+        guard !ids.isEmpty else { return [] }
+        let key = try session.key()
         let records = try await session.records(ids: ids.map(Self.spec.recordId))
         let cipher = key.fieldCipher
-        return ids.compactMap { id in
-            records[Self.spec.recordId(id)].flatMap { decode($0, id: id, cipher: cipher) }
+        return try ids.compactMap { id in
+            guard let record = records[Self.spec.recordId(id)] else { return nil }
+            // An unreadable batch is not an invitation to regenerate it.
+            guard let message = decode(record, id: id, cipher: cipher) else {
+                throw VaultError.integrity("Unreadable encouragement")
+            }
+            return message
         }
     }
 

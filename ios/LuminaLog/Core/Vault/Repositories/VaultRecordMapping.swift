@@ -131,8 +131,6 @@ enum VaultRecordMapping {
             ["modelId": .string($0.modelId), "promptId": .string($0.promptId)]
         } ?? .null
         meta["transcriptStatus"] = VaultJSON(optional: entry.transcriptStatus?.rawValue)
-        meta["processingStatus"] = VaultJSON(optional: entry.processingStatus?.rawValue)
-        meta["processingError"] = VaultJSON(optional: entry.processingError)
         return meta
     }
 

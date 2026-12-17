@@ -128,17 +128,13 @@ final class UserFactReconciler {
                 response.ops, to: fresh, batch: batch, model: response.model,
                 now: Self.wholeMillis(now()), makeId: makeId
             )
-            for fact in outcome.upserts {
-                guard !isPaused else { result.skipped = .paused; return result }
-                try await repository.save(fact)
-            }
             guard !isPaused else { result.skipped = .paused; return result }
             for (id, stamp) in batch.stamps {
                 latestState.processed[id] = stamp
                 latestState.failures[id] = nil
             }
             latestState.promptVersion = UserFactPlanner.promptVersion
-            try await repository.saveExtractionProgress(latestState)
+            try await repository.saveBatch(outcome.upserts, progress: latestState)
             result.batches = 1
             result.added = outcome.added
         } catch {
@@ -156,10 +152,8 @@ final class UserFactReconciler {
         do {
             let facts = try await repository.all()
             let updated = FactBeatLinker.linkFacts(facts, to: entry, now: Self.wholeMillis(now()))
-            for fact in updated {
-                guard pauseEpoch == epoch else { return }
-                try await repository.save(fact)
-            }
+            guard pauseEpoch == epoch, !updated.isEmpty else { return }
+            try await repository.saveBatch(updated, progress: nil)
         } catch {
             Self.logger.error("user facts: beat link failed for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
@@ -321,17 +315,13 @@ final class UserFactReconciler {
                     now: Self.wholeMillis(now()), makeId: makeId
                 )
                 Self.logger.info("user facts: batch ops \(response.ops.count) upserts \(outcome.upserts.count) added \(outcome.added) entries \(batch.entryIds.count) model \(response.model, privacy: .public)")
-                for fact in outcome.upserts {
-                    guard !isPaused else { result.skipped = .paused; break batches }
-                    try await repository.save(fact)
-                }
                 guard !isPaused else { result.skipped = .paused; break batches }
                 for (id, stamp) in batch.stamps {
                     state.processed[id] = stamp
                     state.failures[id] = nil
                 }
                 state.promptVersion = UserFactPlanner.promptVersion
-                try await repository.saveExtractionProgress(state)
+                try await repository.saveBatch(outcome.upserts, progress: state)
                 facts = Self.replacing(fresh, with: outcome.upserts)
                 result.batches += 1
                 result.added += outcome.added
@@ -365,12 +355,6 @@ final class UserFactReconciler {
             guard !isPaused() else { return 0 }
             try await repository.delete(id: id)
         }
-        for fact in updated {
-            guard !isPaused() else { return 0 }
-            try await repository.save(fact)
-        }
-        facts = Self.replacing(facts.filter { !deletedIds.contains($0.id) }, with: updated)
-
         func keepKey(_ key: String) -> Bool {
             let ref = EvidenceRef(encoded: key)
             switch ref.kind {
@@ -387,10 +371,12 @@ final class UserFactReconciler {
         next.processed = next.processed.filter { keepKey($0.key) }
         next.failures = next.failures.filter { keepKey($0.key) }
         next.skipped = next.skipped.filter { keepKey($0.key) }
-        if next != state, !isPaused() {
-            try await repository.saveExtractionProgress(next)
+        guard !isPaused() else { return 0 }
+        if next != state || !updated.isEmpty {
+            try await repository.saveBatch(updated, progress: next != state ? next : nil)
             state = next
         }
+        facts = Self.replacing(facts.filter { !deletedIds.contains($0.id) }, with: updated)
         return updated.count + deletedIds.count
     }
 
