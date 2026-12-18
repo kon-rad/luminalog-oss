@@ -65,10 +65,6 @@ struct VoiceCallView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if let warning = viewModel.transcriptSaveWarning {
-                Text(warning).font(.captionText).padding(Spacing.s).foregroundStyle(Color.textPrimary)
-                    .background(Color.cardBackground)
-            }
         }
         .task {
             viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
