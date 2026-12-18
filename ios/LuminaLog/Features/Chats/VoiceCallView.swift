@@ -64,8 +64,7 @@ struct VoiceCallView: View {
                 Color.clear
             }
         }
-        .safeAreaInset(edge: .top) {
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task {
             viewModel.onCallEnded = { [reconciler = services.userFactReconciler] chat, messages in
                 guard
@@ -238,6 +237,7 @@ struct VoiceCallView: View {
                 .padding(.bottom, Spacing.xs)
         }
         .padding(.horizontal, Spacing.m)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Life Story Interview
