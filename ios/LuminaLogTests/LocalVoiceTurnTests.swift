@@ -116,7 +116,7 @@ final class LocalVoiceTurnTests: XCTestCase {
         for value: Float in [0.1, 0.2, 0.3, 0.4, 0.5, 0.6] {
             events += await pipeline.ingest(frame(value))
         }
-        guard case .utterance(let samples, let voicedFrames)? = events.last else {
+        guard case .utterance(let samples, let voicedFrames, _)? = events.last else {
             return XCTFail("expected an utterance, got \(events)")
         }
         XCTAssertEqual(events.first, .speechStarted)

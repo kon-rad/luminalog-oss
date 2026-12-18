@@ -13,9 +13,34 @@ extension VoiceSpeechModelIdentifying {
     var modelIdentifier: String? { nil }
 }
 
+/// Keep the score with its own clip, including speculative recognition.
+struct VoiceTranscript: Sendable {
+    let text: String
+    let confidence: Float?
+
+    /// Conservative starting thresholds. Missing scores and strong speech pass.
+    func isUncertainShortReply(peakSpeech: Float?) -> Bool {
+        guard let peakSpeech, peakSpeech < 0.75,
+              let confidence, confidence < 0.50 else { return false }
+        var words = 0
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byWords, .substringNotRequired]) { _, _, _, stop in
+            words += 1
+            if words > 2 { stop = true }
+        }
+        return (1...2).contains(words)
+    }
+}
+
 /// Transcribes one finished utterance of 16 kHz mono audio, on device.
 protocol VoiceSpeechToText: VoiceSpeechModelIdentifying {
     func transcribe(_ samples: [Float]) async throws -> String
+    func recognize(_ samples: [Float]) async throws -> VoiceTranscript
+}
+
+extension VoiceSpeechToText {
+    func recognize(_ samples: [Float]) async throws -> VoiceTranscript {
+        VoiceTranscript(text: try await transcribe(samples), confidence: nil)
+    }
 }
 
 /// Synthesizes one sentence to 24 kHz mono Float32 samples, on device.
@@ -77,6 +102,10 @@ actor ParakeetSpeechToText: VoiceSpeechToText {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {
+        try await recognize(samples).text
+    }
+
+    func recognize(_ samples: [Float]) async throws -> VoiceTranscript {
         // The model rejects clips under about a second; pad a short "yes" with silence.
         var padded = samples
         let minimum = Int(VoiceAudioIO.captureSampleRate * 1.2)
@@ -86,7 +115,10 @@ actor ParakeetSpeechToText: VoiceSpeechToText {
         // A fresh decoder state per utterance: turns are independent clips.
         var decoderState = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(padded, decoderState: &decoderState)
-        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VoiceTranscript(
+            text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
+            confidence: result.tokenTimings.isEmpty ? nil : result.confidence
+        )
     }
 }
 

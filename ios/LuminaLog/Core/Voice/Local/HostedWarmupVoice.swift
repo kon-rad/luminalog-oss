@@ -163,27 +163,31 @@ final class WarmupSpeechToText: VoiceSpeechToText, @unchecked Sendable {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String {
+        try await recognize(samples).text
+    }
+
+    func recognize(_ samples: [Float]) async throws -> VoiceTranscript {
         if let engine = locked({ $0.ready }) {
-            return try await finish(hosted: false) { try await engine.transcribe(samples) }
+            return try await finish(hosted: false) { try await engine.recognize(samples) }
         }
         if let remote = locked({ $0.remoteFailures < HostedWarmupSpeech.maxFailures ? $0.remote : nil }) {
             do {
                 let text = try await remote(samples)
                 locked { $0.remoteFailures = 0 }
-                return try await finish(hosted: true) { text }
+                return try await finish(hosted: true) { VoiceTranscript(text: text, confidence: nil) }
             } catch {
                 locked { $0.remoteFailures += 1 }
             }
         }
         let engine = try await local.value
-        return try await finish(hosted: false) { try await engine.transcribe(samples) }
+        return try await finish(hosted: false) { try await engine.recognize(samples) }
     }
 
-    private func finish(hosted: Bool, _ work: () async throws -> String) async throws -> String {
-        let text = try await work()
+    private func finish(hosted: Bool, _ work: () async throws -> VoiceTranscript) async throws -> VoiceTranscript {
+        let result = try await work()
         locked { $0.lastWasHosted = hosted }
         onSource(hosted)
-        return text
+        return result
     }
 
     private func locked<T>(_ body: (WarmupSpeechToText) -> T) -> T {

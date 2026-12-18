@@ -16,7 +16,7 @@ enum VoiceCaptureEvent: Equatable {
     /// The user has been talking long enough to count as deliberate speech.
     case sustainedSpeech
     /// A finished utterance, 16 kHz mono, with a short lead-in and little trailing silence.
-    case utterance(samples: [Float], voicedFrames: Int)
+    case utterance(samples: [Float], voicedFrames: Int, peakSpeech: Float)
 }
 
 /// Microphone samples in, turn-taking events out. Owns the audio buffers; the
@@ -34,6 +34,7 @@ actor VoiceCapturePipeline {
     private var preRoll: [Float] = []
     private var utterance: [Float] = []
     private var confirmedTurn = false
+    private var peakSpeech: Float = 0
     private var muted = false
 
     init(classifier: VoiceFrameClassifying, config: VoiceTurnDetector.Config = .default) {
@@ -72,7 +73,12 @@ actor VoiceCapturePipeline {
             let detected = detector.ingest(probability: probability)
 
             if wasInSpeech || detected.contains(.started) {
-                if !wasInSpeech { utterance = preRoll }
+                if !wasInSpeech {
+                    utterance = preRoll
+                    peakSpeech = probability
+                } else {
+                    peakSpeech = max(peakSpeech, probability)
+                }
                 utterance.append(contentsOf: frame)
             }
             preRoll = frame
@@ -103,7 +109,7 @@ actor VoiceCapturePipeline {
                     // Reject isolated VAD hits before transcription. A one-frame
                     // noise clip is especially prone to invented one-word text.
                     if confirmedTurn {
-                        events.append(.utterance(samples: kept, voicedFrames: voicedFrames))
+                        events.append(.utterance(samples: kept, voicedFrames: voicedFrames, peakSpeech: peakSpeech))
                     }
                     confirmedTurn = false
                     utterance.removeAll(keepingCapacity: true)
