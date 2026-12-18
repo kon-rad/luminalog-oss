@@ -88,11 +88,13 @@ struct AppTabBar: View {
             Image(systemName: tab.systemImage)
                 .font(.system(size: 22, weight: isSelected ? .semibold : .regular))
                 .symbolVariant(isSelected ? .fill : .none)
+                .frame(height: 24)
             Text(tab.title)
                 .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
         }
         .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
         .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(height: Self.barHeight, alignment: .bottom)
         .contentShape(Rectangle())
     }
 
