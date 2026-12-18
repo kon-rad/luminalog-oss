@@ -60,7 +60,7 @@ final class LocalVoiceCallService: VoiceCallService {
     /// talking). Prepended to the next utterance so nothing they said is lost.
     private var carriedSamples: [Float] = []
     /// Only the current uninterrupted pause can supply the final transcript.
-    private var tentativeSTT: (samples: [Float], task: Task<String?, Never>)?
+    private var tentativeSTT: (samples: [Float], task: Task<VoiceTranscript?, Never>)?
     /// Counts consecutive Kokoro synthesis failures; after 3 in a row, the rest
     /// of the call uses the system voice (reset to 0 on any successful sentence).
     private var consecutiveNeuralFailures = 0
@@ -354,17 +354,17 @@ final class LocalVoiceCallService: VoiceCallService {
                   local.isLocalReady else { return }
             tentativeSTT = (samples, Task {
                 guard !Task.isCancelled else { return nil }
-                return try? await local.transcribe(samples)
+                return try? await local.recognize(samples)
             })
 
         case .speechResumed:
             discardTentativeSTT()
 
-        case .utterance(let samples, _):
+        case .utterance(let samples, _, let peakSpeech):
             // Still active here means the sound was too short to interrupt
             // ("mm-hm", a cough): let the reply carry on.
             guard !assistantActive else { return }
-            startTurn(samples)
+            startTurn(samples, peakSpeech: peakSpeech)
         }
     }
 
@@ -381,9 +381,11 @@ final class LocalVoiceCallService: VoiceCallService {
         broadcaster.send(.userSpeaking)
     }
 
-    private func startTurn(_ samples: [Float]) {
+    private func startTurn(_ samples: [Float], peakSpeech: Float) {
         generation += 1
         let turnGeneration = generation
+        // A resumed turn includes earlier audio whose score is no longer available.
+        let peak = carriedSamples.isEmpty && sitting == nil ? peakSpeech : nil
         let audioSamples = carriedSamples + samples
         if let tentativeSTT, tentativeSTT.samples != audioSamples { discardTentativeSTT() }
         let early = tentativeSTT?.task
@@ -402,7 +404,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 early?.cancel()
                 return
             }
-            await runTurn(audioSamples, early: early, generation: turnGeneration)
+            await runTurn(audioSamples, early: early, peakSpeech: peak, generation: turnGeneration)
         }
     }
 
@@ -477,27 +479,28 @@ final class LocalVoiceCallService: VoiceCallService {
 
     // MARK: - One turn
 
-    private func runTurn(_ samples: [Float], early: Task<String?, Never>?, generation turnGeneration: Int) async {
+    private func runTurn(_ samples: [Float], early: Task<VoiceTranscript?, Never>?, peakSpeech: Float?, generation turnGeneration: Int) async {
         guard let engines, let conversation else { return }
         let turnStart = Date()
 
-        let text: String
+        let transcript: VoiceTranscript?
         if let early, let result = await withTaskCancellationHandler(operation: {
             await early.value
-        }, onCancel: { early.cancel() }), !result.isEmpty {
-            text = result
+        }, onCancel: { early.cancel() }), !result.text.isEmpty {
+            transcript = result
         } else {
             guard isCurrent(turnGeneration) else { return }
-            text = (try? await engines.speechToText.transcribe(samples)) ?? ""
+            transcript = try? await engines.speechToText.recognize(samples)
         }
         guard isCurrent(turnGeneration) else { return }
         carriedSamples = []
         let sttMs = Self.milliseconds(since: turnStart)
-        guard !text.isEmpty else {
+        guard let transcript, !transcript.text.isEmpty, !transcript.isUncertainShortReply(peakSpeech: peakSpeech) else {
             finishTurn(generation: turnGeneration)
             return
         }
 
+        let text = transcript.text
         let priorHistory = history
         let recognitionUsage = engines.speechToText.modelIdentifier.map {
             ConversationModelUsage(speechToTextModelID: $0)
