@@ -122,3 +122,8 @@ describe('removeEntryChunks over the wire', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+it('sends the committed file revision with the existing embedding request', async () => {
+  await indexEntryChunks('e1', 'two words', new Date(), 'alice', 7)
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ entryId: 'e1', fileRevision: 7 })
+})

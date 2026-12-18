@@ -78,21 +78,29 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
           tag: Buffer.alloc(16).toString('base64'), ct: Buffer.from('sealed-' + base).toString('base64') } }],
     })
     const initial = input(0)
+    initial.files[0].row.flags = { links: ['another', 'another'] }
     await store.saveFiles(uid, initial, put)
     const key = [...files.keys()][0]
     const before = files.get(key)
+    await store.saveFiles(uid, input(0, 'another'), put)
+    expect(await store.findFiles(uid, { linksTo: 'another', entryType: 'text' })).toMatchObject([
+      { itemId: 'same', revision: 1, links: ['another'] },
+    ])
+    expect(await store.findFiles(uid, { linkedFrom: 'same' })).toMatchObject([{ itemId: 'another' }])
+    expect(await store.findFiles(uid, { updatedSinceMs: 16 })).toEqual([])
+    expect(await store.findFiles('another-owner', { linksTo: 'another' })).toEqual([])
     const edit = input(1)
     offline = true
     await expect(store.saveFiles(uid, edit, put)).rejects.toThrow('offline')
     offline = false
     await store.saveFiles(uid, edit, put)
     await store.saveFiles(uid, initial, put)
-    expect(files.size).toBe(1)
+    expect(files.size).toBe(2)
     expect(files.get(key)).not.toEqual(before)
     expect(await store.getItems(uid, ['same'])).toHaveLength(1)
     await expect(store.saveFiles(uid, input(1), put)).rejects.toMatchObject({code: 'item_conflict'})
     await expect(store.saveFiles(uid, input(0), put)).rejects.toMatchObject({code: 'item_conflict'})
-    await store.saveFiles(uid, input(0, 'another'), put)
+    expect(await store.findFiles(uid, { linksTo: 'another' })).toEqual([])
     const writes = await Promise.allSettled([store.saveFiles(uid, input(2), put), store.saveFiles(uid, input(2), put)])
     expect(writes.filter(w => w.status === 'fulfilled')).toHaveLength(1)
     expect(files.size).toBe(2)
@@ -100,6 +108,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
     const deletion = input(3)
     deletion.files[0].row.deleted = true
     await store.saveFiles(uid, deletion, put)
+    expect(await store.findFiles(uid, { itemId: 'same' })).toEqual([])
     await expect(store.saveFiles(uid, input(4), put)).rejects.toMatchObject({code: 'item_conflict'})
     expect((await store.listTimeline(uid, { type: 'entry', limit: 20 })).refs).toHaveLength(1)
     await expect(store.saveFiles('another-owner', initial, put)).rejects.toThrow()
@@ -112,7 +121,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
       expect(await runJournalMigrations(client)).toEqual([])
       const { rows } = await client.query('SELECT name FROM schema_migrations ORDER BY name')
       expect(rows.map((r) => r.name)).toEqual([
-        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql',
+        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql',
       ])
     } finally {
       await client.end()

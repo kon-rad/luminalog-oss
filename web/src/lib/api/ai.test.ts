@@ -111,3 +111,12 @@ describe('lib/api/ai', () => {
     expect(apiPost).not.toHaveBeenCalled()
   })
 })
+
+it('forwards file filters and rejects an older server returning unfiltered hits', async () => {
+  const request = { queryText: 'sun', topK: 5, fileFilter: { linksTo: 'photo' } }
+  const hits = [{ entryId: 'a', chunkIndex: 1, score: 0.8 }]
+  apiPost.mockResolvedValueOnce({ hits }).mockResolvedValueOnce({ hits, fileFiltered: true })
+  expect(await searchChunks(request)).toMatchObject({ hits: [], available: false })
+  expect(apiPost).toHaveBeenCalledWith('/api/rag/search', request, undefined)
+  expect(await searchChunks(request)).toMatchObject({ hits, available: true })
+})

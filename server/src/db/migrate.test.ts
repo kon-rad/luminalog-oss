@@ -27,9 +27,9 @@ function tempMigrations(files: Record<string, string>): string {
 }
 
 describe('journal migration runner', () => {
-  it('ships the four numbered migration files', () => {
+  it('ships the numbered migration files', () => {
     expect(readdirSync(JOURNAL_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()).toEqual([
-      '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql',
+      '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql',
     ])
   })
 

@@ -63,7 +63,7 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
     pollMs: DEFAULT_POLL_MS,
     // Bound to this account: a call that lands after another user signed in is skipped.
     searchIndex: {
-      index: (entryId, content, createdAt) => indexEntryChunks(entryId, content, createdAt, uid),
+      index: (entryId, content, createdAt, revision) => indexEntryChunks(entryId, content, createdAt, uid, revision),
       remove: (entryId) => removeEntryChunks(entryId, uid),
     },
   })

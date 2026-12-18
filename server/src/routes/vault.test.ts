@@ -26,7 +26,7 @@ vi.mock('../middleware/firebaseAuth', () => ({
 
 import { createVaultRouter } from './vault'
 import { MemoryCatalogStore } from '../services/vault/catalogStore.memory'
-import { CatalogUnavailableError, type CatalogStore } from '../services/vault/catalogStore'
+import { SqlCatalogStore, CatalogUnavailableError, type CatalogStore } from '../services/vault/catalogStore'
 import type { JournalStoreFence } from '../services/vault/migrationState'
 import { _setVaultCatalogForTests, accountBackend } from '../services/vault/accountBackend'
 
@@ -965,4 +965,16 @@ describe('POST /migration', () => {
     }
     expect((await h.call('POST', '/migration', 'u1', { action: 'explode', runId })).body.error).toBe('invalid_request')
   })
+})
+
+it('requires authentication and validates file filters before selecting owner rows', async () => {
+  const store = new SqlCatalogStore({} as any)
+  const find = vi.spyOn(store, 'findFiles').mockResolvedValue([])
+  const { call } = await harness({ store })
+  expect((await call('POST', '/index', null, {})).status).toBe(401)
+  expect((await call('POST', '/index', 'u1', { uid: 'u2' })).status).toBe(400)
+  expect((await call('POST', '/index', 'u1', { linksTo: '../a' })).status).toBe(400)
+  expect(find).not.toHaveBeenCalled()
+  expect((await call('POST', '/index', 'u1', { linksTo: 'a' })).body).toEqual({ files: [], next: null })
+  expect(find).toHaveBeenCalledWith('u1', { linksTo: 'a' })
 })

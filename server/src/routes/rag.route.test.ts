@@ -1,3 +1,5 @@
+import { SqlCatalogStore } from '../services/vault/catalogStore'
+import { _setVaultCatalogForTests } from '../services/vault/accountBackend'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
 vi.mock('../services/ragStore', () => ({
@@ -222,4 +224,38 @@ describe('searchHandler', () => {
     }
     expect(searchChunks).not.toHaveBeenCalled()
   })
+})
+
+it('resolves links as the logged-in owner and never broadens an empty or invalid selection', async () => {
+  const store = new SqlCatalogStore({} as any)
+  const find = vi.spyOn(store, 'findFiles')
+  const entry = { itemId: 'e1', itemType: 'entry', revision: 7, entryType: 'text',
+    links: ['a'], localModel: false, updatedAtMs: 42 }
+  find.mockResolvedValue([entry, { ...entry, itemId: 't', itemType: 'conversation' },
+    { ...entry, itemId: 'local', itemType: 'conversation', localModel: true }])
+  _setVaultCatalogForTests(() => store)
+  try {
+    const request = (fileFilter: unknown) => ({ uid: 'u1', body: { queryText: 'q', fileFilter } } as any)
+    const res = mockRes()
+    await searchHandler(request({ linksTo: 'a' }), res)
+    expect(find).toHaveBeenCalledWith('u1', { linksTo: 'a' }, 1001)
+    expect(searchChunks).toHaveBeenCalledWith('u1', 'q', 8, { fileKeys: ['e1:7', 'chat:t:7'] })
+    await searchHandler(request({ uid: 'u2' }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    find.mockResolvedValueOnce([])
+    await searchHandler(request({ linkedFrom: 'missing' }), res)
+    expect(res.json).toHaveBeenCalledWith({ hits: [], available: true, fileFiltered: true })
+    expect(searchChunks).toHaveBeenCalledTimes(1)
+
+    find.mockResolvedValue([entry])
+    const index = (fileRevision: number) => indexHandler({ uid: 'u1',
+      body: { entryId: 'e1', chunks: ['a'], fileRevision } } as any, res)
+    await index(6)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(indexEntryChunks).not.toHaveBeenCalled()
+    await index(7)
+    expect(indexEntryChunks).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', fileRevision: 7 }))
+  } finally {
+    _setVaultCatalogForTests()
+  }
 })

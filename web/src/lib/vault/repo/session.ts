@@ -26,7 +26,7 @@ export type SessionStore = ObjectStore & {
  * Both calls are side effects of a save: they must never throw into it.
  */
 export interface EntrySearchIndex {
-  index(entryId: string, content: string, createdAt: Date): Promise<unknown>
+  index(entryId: string, content: string, createdAt: Date, revision: number): Promise<unknown>
   remove(entryId: string): Promise<unknown>
 }
 

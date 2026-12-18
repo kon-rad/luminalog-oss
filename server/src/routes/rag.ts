@@ -1,3 +1,6 @@
+import { vaultCatalog } from '../services/vault/accountBackend'
+import { SqlCatalogStore } from '../services/vault/catalogStore'
+import { fileFilter, type FileFilter } from '../services/vault/fileIndex'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
@@ -35,11 +38,26 @@ const MAX_TOP_K = 50
 const MAX_CONVERSATION_TOP_K = 5
 const MAX_THREAD_ID_LENGTH = 200
 
+// Restrict semantic search to current, published files. Refuse oversized
+// selections rather than silently dropping candidates before ranking.
+async function indexedFiles(uid: string, filter: FileFilter) {
+  const store = await vaultCatalog()
+  if (!(store instanceof SqlCatalogStore)) throw new Error('Catalog unavailable')
+  const rows = await store.findFiles(uid, filter, 1001)
+  if (rows.length > 1000) return null
+  return rows.flatMap(row => {
+    if (row.localModel || row.itemId.startsWith(CHAT_ENTRY_PREFIX)) return []
+    if (!['file', 'entry', 'conversation'].includes(row.itemType)) return []
+    const entryId = row.itemType === 'conversation' ? CHAT_ENTRY_PREFIX + row.itemId : row.itemId
+    return [{ entryId, revision: row.revision, fileOnly: row.itemType === 'file' }]
+  })
+}
+
 // PUT /v1/rag/index: re-index one entry's client-supplied chunks.
 export async function indexHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
   const body = req.body as {
-    entryId?: unknown; type?: unknown; dayIndex?: unknown; wordCount?: unknown; chunks?: unknown
+    entryId?: unknown; fileRevision?: unknown; type?: unknown; dayIndex?: unknown; wordCount?: unknown; chunks?: unknown
   }
   if (typeof body.entryId !== 'string' || body.entryId.length === 0) {
     res.status(400).json({ error: 'Missing entryId' }); return
@@ -53,7 +71,22 @@ export async function indexHandler(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
+    let fileOnly = false
+    const revision = body.fileRevision
+    if (revision !== undefined) {
+      const itemId = body.entryId.replace(/^chat:/, '')
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 ||
+          !fileFilter.safeParse({ itemId }).success) {
+        res.status(400).json({ error: 'invalid_file_revision' }); return
+      }
+      const [file] = await indexedFiles(uid, { itemId }) ?? []
+      fileOnly = file?.fileOnly ?? false
+      if (file?.entryId !== body.entryId || file.revision !== revision) {
+        res.status(409).json({ error: 'item_conflict' }); return
+      }
+    }
     const n = await indexEntryChunks({
+      ...(typeof revision === 'number' && { fileRevision: revision, fileOnly }),
       userId: uid, // ownership from the token, NEVER the body
       entryId: body.entryId,
       type: typeof body.type === 'string' ? body.type : 'text',
@@ -62,10 +95,10 @@ export async function indexHandler(req: Request, res: Response): Promise<void> {
       chunks: body.chunks as string[],
     })
     // Keep the day's constellation star in sync with the just-indexed chunks.
-    await refreshConstellationForDay(uid, dayIndex)
+    if (!fileOnly) await refreshConstellationForDay(uid, dayIndex)
     res.json({ ok: true, entryId: body.entryId, chunks: n })
   } catch (e) {
-    console.error('[rag/index]', e)
+    console.error('[rag/index]', { error: (e as Error)?.name })
     res.status(500).json({ error: 'Index failed' })
   }
 }
@@ -103,7 +136,7 @@ export async function deleteHandler(req: Request, res: Response): Promise<void> 
 export async function searchHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
   const body = req.body as {
-    queryText?: unknown; topK?: unknown; scope?: unknown; excludeThreadId?: unknown
+    queryText?: unknown; fileFilter?: unknown; topK?: unknown; scope?: unknown; excludeThreadId?: unknown
   }
   if (typeof body.queryText !== 'string' || body.queryText.trim().length === 0) {
     res.status(400).json({ error: 'Missing queryText' }); return
@@ -129,9 +162,17 @@ export async function searchHandler(req: Request, res: Response): Promise<void> 
     : Math.min(DEFAULT_TOP_K, maxTopK)
   const topK = Math.min(maxTopK, Math.max(1, requested))
   try {
+    if (body.fileFilter !== undefined) {
+      const parsed = fileFilter.safeParse(body.fileFilter)
+      if (!parsed.success) { res.status(400).json({ error: 'invalid_filter' }); return }
+      const files = await indexedFiles(uid, parsed.data)
+      if (!files) { res.status(400).json({ error: 'narrow_file_filter' }); return }
+      if (!files.length) { res.json({ hits: [], available: true, fileFiltered: true }); return }
+      options.fileKeys = files.map(f => f.entryId + ':' + f.revision)
+    }
     // Ownership from the token, NEVER the body.
     const hits = await searchChunks(uid, body.queryText, topK, options)
-    res.json({ hits, available: true })
+    res.json({ hits, available: true, ...(options.fileKeys && { fileFiltered: true }) })
   } catch (e) {
     // Log the error class only: provider and store errors can echo the request,
     // and the request is the user's query.
