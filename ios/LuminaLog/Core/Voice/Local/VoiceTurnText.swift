@@ -8,8 +8,10 @@ struct VoiceSentenceChunker {
     /// "Hi." or "1." is not synthesized as its own clip.
     private let minimumLength: Int
     private var buffer = ""
+    private var openingPhrase: Bool
 
-    init(minimumLength: Int = 12) {
+    init(minimumLength: Int = 12, openingPhrase: Bool = false) {
+        self.openingPhrase = openingPhrase
         self.minimumLength = minimumLength
     }
 
@@ -17,7 +19,8 @@ struct VoiceSentenceChunker {
     mutating func feed(_ delta: String) -> [String] {
         buffer += delta
         var out: [String] = []
-        while let end = Self.sentenceEnd(in: buffer, minimumLength: minimumLength) {
+        while let end = Self.sentenceEnd(in: buffer, minimumLength: minimumLength, opening: openingPhrase) {
+            openingPhrase = false
             let sentence = buffer[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
             buffer = String(buffer[end...])
             if !sentence.isEmpty { out.append(sentence) }
@@ -35,7 +38,7 @@ struct VoiceSentenceChunker {
     /// Index just past the first sentence terminator that is followed by
     /// whitespace. Requiring the following whitespace keeps "3.5" and "e.g."
     /// mid-token from splitting, and means the final sentence waits for `flush`.
-    private static func sentenceEnd(in text: String, minimumLength: Int) -> String.Index? {
+    private static func sentenceEnd(in text: String, minimumLength: Int, opening: Bool) -> String.Index? {
         var index = text.startIndex
         var count = 0
         while index < text.endIndex {
@@ -45,7 +48,13 @@ struct VoiceSentenceChunker {
             if character == "\n" && count > minimumLength {
                 return next
             }
-            if ".!?".contains(character), next < text.endIndex, count >= minimumLength {
+            // Release a greeting or complete opening clause while the model
+            // generates the question. Never split inside a number or a word.
+            if opening, count >= 12, ",;:".contains(character),
+               next < text.endIndex, text[next].isWhitespace {
+                return next
+            }
+            if ".!?".contains(character), next < text.endIndex, count >= (opening ? 7 : minimumLength) {
                 // Swallow closing quotes or brackets that belong to the sentence.
                 var end = next
                 while end < text.endIndex, "\"')]”’".contains(text[end]) {

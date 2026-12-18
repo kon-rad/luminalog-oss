@@ -436,7 +436,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await play(sentences: sentences, generation: turnGeneration, timings: timings)
         }
 
-        var chunker = VoiceSentenceChunker()
+        var chunker = VoiceSentenceChunker(openingPhrase: true)
         var receivedAny = false
         var terminalReason: String?
         do {
@@ -651,22 +651,28 @@ final class LocalVoiceCallService: VoiceCallService {
             var replyVoice: CallVoiceChoice?
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
-                // While the on-device voice is still loading, speak through the hosted
-                // copy of the same voice instead of holding the reply back.
-                if replyVoice == nil, CallVoicePreference.shared.warming == selected,
-                   self.hostedVoiceAvailable(for: selected),
-                   let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
-                    clipFeed.yield((sentence, clip.samples, clip.voiceID))
-                    continue
+                guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
+                // Don't wait for two model downloads if the warm-up request
+                // fails. Speak the same words with the device voice instead.
+                if replyVoice == nil, CallVoicePreference.shared.warming == selected {
+                    if self.hostedVoiceAvailable(for: selected),
+                       let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
+                        clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                        continue
+                    }
+                    if CallVoicePreference.shared.warming == selected { replyVoice = .device }
                 }
                 guard !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if replyVoice == nil {
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
                 }
                 guard let replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
-                if let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) {
-                    clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                guard let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) else {
+                    // Never continue with the tail of a reply after losing its start.
+                    timings.synthesisFailed = true
+                    break
                 }
+                clipFeed.yield((sentence, clip.samples, clip.voiceID))
             }
             clipFeed.finish()
         }
@@ -674,13 +680,27 @@ final class LocalVoiceCallService: VoiceCallService {
         for await clip in clips {
             guard isCurrent(turnGeneration) else { break }
             if timings.firstAudioMs < 0 { timings.firstAudioMs = Self.milliseconds(since: timings.turnStart) }
-            isPlaybackActive = true
-            spokenText = spokenText.isEmpty ? clip.text : spokenText + " " + clip.text
-            if let voiceID = clip.voiceID, !spokenVoiceIDs.contains(voiceID) { spokenVoiceIDs.append(voiceID) }
-            broadcaster.send(.assistantSpeaking(partial: spokenText))
-            await audio.play(clip.samples)
+            let played = await audio.play(clip.samples) {
+                guard isCurrent(turnGeneration) else { return }
+                if !isPlaybackActive {
+                    let elapsed = Self.milliseconds(since: timings.turnStart)
+                    Self.logger.log("first mixer output ms=\(elapsed, privacy: .public)")
+                }
+                isPlaybackActive = true
+                spokenText = spokenText.isEmpty ? clip.text : spokenText + " " + clip.text
+                if let voiceID = clip.voiceID, !spokenVoiceIDs.contains(voiceID) { spokenVoiceIDs.append(voiceID) }
+                broadcaster.send(.assistantSpeaking(partial: spokenText))
+            }
+            guard played else {
+                synthesis.cancel()
+                if isCurrent(turnGeneration) { endGenerationFailure(reason: "Audio playback stopped. Please reconnect the call.") }
+                return
+            }
         }
         synthesis.cancel()
+        if timings.synthesisFailed, isCurrent(turnGeneration) {
+            endGenerationFailure(reason: "The voice could not speak this reply. Please reconnect the call.")
+        }
     }
 
     /// The hosted copy can stand in for a neural voice unless the user chose the
@@ -698,10 +718,14 @@ final class LocalVoiceCallService: VoiceCallService {
         let api = self.api
         let started = Date()
         do {
-            let samples = try await HostedWarmupVoice.synthesize(speakable, voice: choice) { request in
+            let samples = try await HostedWarmupVoice.synthesize(
+                speakable, voice: choice,
+                timeoutSeconds: CallVoicePreference.shared.warming == choice ? 2 : HostedWarmupVoice.timeoutSeconds
+            ) { request in
                 try await api.postForData(path: HostedWarmupVoice.path, body: request)
             }
             guard isCurrent(turnGeneration) else { return nil }
+            guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
             hostedVoiceFailures = 0
             hostedVoiceSentences += 1
             CallVoicePreference.shared.reportEffective(choice, hosted: true)
@@ -732,6 +756,7 @@ final class LocalVoiceCallService: VoiceCallService {
             do {
                 let samples = try await neural.synthesize(speakable, voice: choice)
                 guard isCurrent(turnGeneration) else { return nil }
+                guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
                 consecutiveNeuralFailures = 0
                 CallVoicePreference.shared.reportEffective(choice)
                 return (samples, neural.modelIdentifier.map { $0 + ":" + choice.rawValue })
@@ -765,6 +790,7 @@ final class LocalVoiceCallService: VoiceCallService {
             guard isCurrent(turnGeneration) else { return nil }
             do {
                 let samples = try await engines.systemVoice.synthesize(speakable)
+                guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
                 return (samples, engines.systemVoice.modelIdentifier)
             } catch {
                 Self.logger.error("system TTS attempt \(attempt, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
@@ -953,6 +979,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private final class TurnTimings {
         let turnStart: Date
         var firstAudioMs = -1
+        var synthesisFailed = false
         init(turnStart: Date) { self.turnStart = turnStart }
     }
 }
