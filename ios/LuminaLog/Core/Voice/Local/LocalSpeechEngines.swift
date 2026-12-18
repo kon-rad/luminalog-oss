@@ -117,7 +117,7 @@ actor ParakeetSpeechToText: VoiceSpeechToText {
         let result = try await manager.transcribe(padded, decoderState: &decoderState)
         return VoiceTranscript(
             text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
-            confidence: result.tokenTimings.isEmpty ? nil : result.confidence
+            confidence: result.tokenTimings?.isEmpty == false ? result.confidence : nil
         )
     }
 }
