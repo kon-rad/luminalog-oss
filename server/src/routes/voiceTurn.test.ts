@@ -173,7 +173,7 @@ describe('voiceTurn route', () => {
     expect(res.written.join('')).toContain('Hey Konrad, ')
   })
 
-  it.each([true, false])('sends identical provider messages for regular voice and text (opening=%s)', async opening => {
+  it.each([true, false])('adds spoken delivery only to the voice system prompt (opening=%s)', async opening => {
     const voice = body({ isOpening: opening, ...(opening ? { history: [], message: '' } : {}) })
     chatCompletion.mockImplementation(() => streamReply(['answer']))
     await voiceTurnHandler({ uid: 'u', body: voice } as any, mockRes())
@@ -181,7 +181,14 @@ describe('voiceTurn route', () => {
     await chatHandler({ uid: 'u', body: {
       ...voice, opening, message: opening ? undefined : voice.message, journalContext: voice.ragContext,
     } } as any, mockRes())
-    expect(chatCompletion.mock.calls[1][0]).toEqual(voiceMessages)
+    const textMessages = chatCompletion.mock.calls[1][0]
+    expect(textMessages[0]).toEqual({ role: 'system', content: CONVERSATION_INSTRUCTION })
+    expect(voiceMessages[0].content).toContain(CONVERSATION_INSTRUCTION)
+    expect(voiceMessages[0].content).toContain('live spoken conversation')
+    expect(textMessages[0].content).not.toContain('live spoken conversation')
+    expect(textMessages.slice(1)).toEqual(voiceMessages.slice(1))
+    expect(textMessages[1].content).toContain('"preferredName":"Konrad"')
+    expect(textMessages[1].content.includes('opening question')).toBe(opening)
   })
 
   it('returns 502 when the voice model is unavailable, before any stream starts', async () => {

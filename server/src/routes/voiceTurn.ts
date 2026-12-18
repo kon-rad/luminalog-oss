@@ -138,7 +138,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       messages = [
         { role: 'system', content: systemPrompt },
         ...body.history,
-        { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.openConversation : body.message },
+        { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.interviewOpening : body.message },
       ]
       markerParser = new InterviewMarkerParser()
     } else if (body.personaId !== undefined) {
@@ -169,6 +169,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         body.todayContext || undefined,
         body.memoryContext || undefined,
         body.recentThreads || undefined,
+        'voice',
       )
     }
     // Current clients use the same managed model as text. Released clients
