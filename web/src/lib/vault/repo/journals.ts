@@ -67,8 +67,10 @@ function indexAfterCommit(session: VaultSession, operationId: string, id: string
     const copies = notes.filter((n) => n.itemType === 'entry' && n.newItemId).map((n) => n.newItemId!)
     for (const entryId of new Set([id, ...copies])) {
       if (session.disposed) return
-      const entry = await getEntry(session, entryId)
-      if (entry && !session.disposed) await index.index(entryId, entry.content, entry.createdAt)
+      const record = asEntry(await session.reader.get(entryId))
+      if (!record || !Number.isSafeInteger(record.rev)) continue
+      const entry = await decode(session, record)
+      if (entry && !session.disposed) await index.index(entryId, entry.content, entry.createdAt, record.rev)
     }
   })().catch(() => {})
 }

@@ -35,7 +35,7 @@ describe('computeDayCentroid', () => {
     get.mockResolvedValue({ embeddings: [[1, 1]], metadatas: [{ entryId: 'A', wordCount: 10 }] })
     await computeDayCentroid('u1', 42)
     expect(get).toHaveBeenCalledWith({
-      where: { $and: [{ userId: { $eq: 'u1' } }, { dayIndex: { $eq: 42 } }] },
+      where: { $and: [{ userId: { $eq: 'u1' } }, { dayIndex: { $eq: 42 } }, { kind: { $ne: 'file' } }] },
       include: ['embeddings', 'metadatas'],
     })
   })

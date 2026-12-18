@@ -1,3 +1,4 @@
+import { fileLinks, type FileFilter } from './fileIndex'
 import { fileRequest, fileVersion, hash, type FileWriter } from './itemFiles'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -345,6 +346,8 @@ export function normalizeCommit(input: CommitInput, revision = input.revision): 
     }
     const flags = d.flags ?? {}
     if (!isPlainObject(flags)) throw new CatalogValidationError('delta.flags must be an object')
+    const links = fileLinks.optional().safeParse(flags.links)
+    if (!links.success) throw new CatalogValidationError('Invalid file links')
     return {
       itemId: d.itemId,
       itemType: d.itemType,
@@ -356,7 +359,7 @@ export function normalizeCommit(input: CommitInput, revision = input.revision): 
       deleted: d.deleted,
       segmentKey: d.segmentKey,
       refs: [...refs],
-      flags: { ...flags },
+      flags: { ...flags, ...(links.data && { links: links.data }) },
     }
   })
 }
@@ -977,6 +980,38 @@ export class SqlCatalogStore implements CatalogStore {
       const last = refs[refs.length - 1]
       const next = rows.length > limit ? { createdAtMs: activity ? last.updatedAtMs : last.createdAtMs, itemId: last.itemId } : null
       return { refs, next, headRevision: head }
+    })
+  }
+
+  // Keep account and live-file constraints inside SQL, including the other
+  // end of every link. The same selection feeds browsing and semantic search.
+  async findFiles(uid: string, filter: FileFilter, limit = 101) {
+    return this.withUid(uid, async db => {
+      const { rows } = await db.query(`
+        SELECT i.item_id, i.item_type, i.entry_type, i.segment_key, i.revision,
+          (extract(epoch FROM i.updated_at) * 1000)::bigint AS updated_ms,
+          i.flags -> 'links' AS links, (i.flags ? 'localModel' AND i.flags -> 'localModel' <> 'false'::jsonb) AS local_model
+        FROM vault_items i
+        JOIN journal_accounts a ON a.uid=i.uid AND a.backend='vault'
+        WHERE i.uid=$1 AND NOT i.deleted
+          AND ($2::text IS NULL OR i.item_id=$2)
+          AND ($3::text IS NULL OR i.item_type=$3)
+          AND ($4::text IS NULL OR i.entry_type=$4)
+          AND ($5::bigint IS NULL OR i.updated_at >= to_timestamp($5::double precision / 1000))
+          AND ($6::text IS NULL OR (
+            i.flags ? 'links' AND (i.flags -> 'links') ? $6
+            AND EXISTS (SELECT 1 FROM vault_items t WHERE t.uid=i.uid AND t.item_id=$6 AND NOT t.deleted)))
+          AND ($7::text IS NULL OR EXISTS (
+            SELECT 1 FROM vault_items s WHERE s.uid=i.uid AND s.item_id=$7
+              AND NOT s.deleted AND (s.flags -> 'links') ? i.item_id))
+          AND ($8::text IS NULL OR i.item_id > $8)
+        ORDER BY i.item_id LIMIT $9`, [uid, filter.itemId, filter.itemType, filter.entryType,
+        filter.updatedSinceMs, filter.linksTo, filter.linkedFrom, filter.after, limit])
+      return rows.map(r => ({
+        itemId: String(r.item_id), itemType: String(r.item_type), entryType: r.entry_type as string | null,
+        updatedAtMs: Number(r.updated_ms), revision: fileVersion(r.segment_key, Number(r.revision)),
+        links: fileLinks.safeParse(r.links).data ?? [], localModel: Boolean(r.local_model),
+      }))
     })
   }
 

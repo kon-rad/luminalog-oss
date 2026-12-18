@@ -36,7 +36,7 @@ export async function computeDayCentroid(
 ): Promise<{ centroid: number[]; wordTotal: number } | null> {
   const col = await getJournalsCollection()
   const res = await getWithFindingIdRetry(() => col.get({
-    where: { $and: [{ userId: { $eq: userId } }, { dayIndex: { $eq: dayIndex } }] },
+    where: { $and: [{ userId: { $eq: userId } }, { dayIndex: { $eq: dayIndex } }, { kind: { $ne: 'file' } }] },
     include: ['embeddings', 'metadatas'] as any,
   }))
   const embs = (res.embeddings ?? []) as number[][]

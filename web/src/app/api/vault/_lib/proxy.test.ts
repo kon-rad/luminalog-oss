@@ -1,3 +1,4 @@
+import { POST as index } from '../index/route'
 import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('next/server', () => ({
   NextResponse: class extends Response {
@@ -26,7 +27,7 @@ it('rejects every route without an auth token, before calling the API', async ()
     [changes, 'changes', 'GET'],
     [timeline, 'timeline', 'GET'],
     [items, 'items', 'GET'],
-    [files, 'files', 'POST'],
+    [files, 'files', 'POST'], [index, 'index', 'POST'],
     [revisions, 'revisions', 'POST'],
   ] as const) {
     const response = await handler(new Request(`${ORIGIN}/${path}`, { method }) as any)

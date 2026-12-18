@@ -56,6 +56,14 @@ export type ChunkHit = {
 }
 
 export type ChunkSearchRequest = {
+  fileFilter?: {
+    itemId?: string
+    itemType?: string
+    entryType?: string
+    linksTo?: string
+    linkedFrom?: string
+    updatedSinceMs?: number
+  }
   queryText: string
   topK: number
   scope?: 'journal' | 'conversation'
@@ -90,12 +98,13 @@ export function searchChunks(request: ChunkSearchRequest, signal?: AbortSignal):
   const queryText = request.queryText.trim()
   if (!queryText) throw new Error('empty query')
   const body: ChunkSearchRequest = { queryText, topK: request.topK }
+  if (request.fileFilter) body.fileFilter = request.fileFilter
   if (request.scope) body.scope = request.scope
   if (request.excludeThreadId) body.excludeThreadId = request.excludeThreadId
-  return apiPost<{ hits?: unknown; available?: unknown; indexComplete?: unknown } | null>('/api/rag/search', body, signal)
+  return apiPost<{ hits?: unknown; available?: unknown; indexComplete?: unknown; fileFiltered?: unknown } | null>('/api/rag/search', body, signal)
     .then((res) => {
-      if (!res || !Array.isArray(res.hits)) {
-        // A reply without a hits array is not a completed search.
+      if (!res || !Array.isArray(res.hits) || (request.fileFilter && res.fileFiltered !== true)) {
+        // Older servers may ignore fileFilter. Never display that broader response.
         return { hits: [], available: false, indexComplete: true }
       }
       return {

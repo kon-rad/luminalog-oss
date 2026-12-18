@@ -1,3 +1,4 @@
+import { fileLinks } from './fileIndex'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HeadObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
@@ -9,11 +10,11 @@ const number = z.number().int().nonnegative().safe()
 const file = z.object({
   base: number.max(999999999998),
   row: z.object({
-    itemId: id, itemType: z.enum(['entry','conversation','messages','chunkmap','report','memory','profile','preferences','state','collection']),
+    itemId: id, itemType: z.enum(['file','entry','conversation','messages','chunkmap','report','memory','profile','preferences','state','collection']),
     parentId: id.nullish(), entryType: z.string().max(40).nullish(),
     createdAtMs: number, updatedAtMs: number, deleted: z.boolean(),
     refs: z.array(z.string().max(1024)).default([]),
-    flags: z.object({ localModel: z.boolean().optional(), thumbnailRef: z.string().max(1024).optional() }).strict().default({}),
+    flags: z.object({ links: fileLinks.optional(), localModel: z.boolean().optional(), thumbnailRef: z.string().max(1024).optional() }).strict().default({}),
   }),
   envelope: z.object({ v: z.literal(1), alg: z.literal('A256GCM'),
     iv: base64.refine(x => Buffer.from(x,'base64').length === 12),

@@ -42,7 +42,7 @@ describe('computeJournalGraph', () => {
     get.mockResolvedValue({ embeddings: [], metadatas: [] })
     await computeJournalGraph('u9')
     expect(get).toHaveBeenCalledWith({
-      where: { userId: { $eq: 'u9' } },
+      where: { $and: [{ userId: { $eq: 'u9' } }, { kind: { $ne: 'file' } }] },
       include: ['embeddings', 'metadatas'],
     })
   })

@@ -114,7 +114,7 @@ describe('searchChunks', () => {
     expect(embed).toHaveBeenCalledWith(['how am i'])
     const queryArg = (col.query as any).mock.calls[0][0]
     expect(queryArg.nResults).toBe(8)
-    expect(queryArg.where).toEqual({ userId: { $eq: 'u1' } })
+    expect(queryArg.where).toEqual({ $and: [{ userId: { $eq: 'u1' } }, { kind: { $ne: 'file' } }] })
     expect(hits).toEqual([
       { entryId: 'e1', chunkIndex: 0, score: 0.9 },
       { entryId: 'e2', chunkIndex: 3, score: 0.6 },
@@ -129,6 +129,7 @@ type Row = Record<string, string | number>
 function matches(row: Row, where: any): boolean {
   if (where.$and) return where.$and.every((w: any) => matches(row, w))
   const [key, cond] = Object.entries(where)[0] as [string, any]
+  if ('$in' in cond) return cond.$in.includes(row[key])
   if ('$eq' in cond) return row[key] === cond.$eq
   if ('$ne' in cond) return row[key] !== cond.$ne
   throw new Error('unsupported where clause in test store')
@@ -163,17 +164,17 @@ describe('searchChunks filters', () => {
     }
   })
 
-  it('puts the owner in every where clause, from the argument only', () => {
-    expect(searchWhere('u1')).toEqual({ userId: { $eq: 'u1' } })
-    expect(searchWhere('u1', { scope: 'conversation' })).toEqual({ userId: { $eq: 'u1' } })
+  it('puts the owner and document exclusion in unfiltered requests', () => {
+    const base = [{ userId: { $eq: 'u1' } }, { kind: { $ne: 'file' } }]
+    expect(searchWhere('u1')).toEqual({ $and: base })
+    expect(searchWhere('u1', { scope: 'conversation' })).toEqual({ $and: base })
     expect(searchWhere('u1', { scope: 'journal' })).toEqual({
-      $and: [{ userId: { $eq: 'u1' } }, { kind: { $ne: 'conversation' } }],
+      $and: [...base, { kind: { $ne: 'conversation' } }],
     })
     expect(searchWhere('u1', { scope: 'conversation', excludeThreadId: 't1' })).toEqual({
-      $and: [{ userId: { $eq: 'u1' } }, { entryId: { $ne: 'chat:t1' } }],
+      $and: [...base, { entryId: { $ne: 'chat:t1' } }],
     })
-    // excludeThreadId means nothing outside conversation scope.
-    expect(searchWhere('u1', { excludeThreadId: 't1' })).toEqual({ userId: { $eq: 'u1' } })
+    expect(searchWhere('u1', { excludeThreadId: 't1' })).toEqual({ $and: base })
   })
 
   it('no scope keeps the released behaviour: journal entries and conversations together', async () => {
@@ -225,4 +226,28 @@ describe('searchChunks filters', () => {
     ;(col.query as any).mockRejectedValueOnce(new Error('store down'))
     await expect(searchChunks('u1', 'q', 5, { scope: 'journal' })).rejects.toThrow('store down')
   })
+})
+
+it('binds embeddings to the current file revision and filters before ranking', async () => {
+  await indexEntryChunks({ userId: 'u1', entryId: 'e1', type: 'text', dayIndex: 0,
+    wordCount: 1, chunks: ['secret'], fileRevision: 7 })
+  const row = (col.add as any).mock.calls[0][0].metadatas[0]
+  expect(row).toMatchObject({ revision: 7, fileKey: 'e1:7' })
+  const options = { fileKeys: ['e1:7'], scope: 'journal' as const }
+  storeWith([{ ...row, fileKey: 'e1:6', revision: 6 }, { ...row, userId: 'u2' }, row])
+  expect(await searchChunks('u1', 'q', 1, options)).toEqual([
+    { entryId: 'e1', revision: 7, score: 0.98, chunkIndex: 0 },
+  ])
+  expect((col.query as any).mock.calls[0][0].where).toEqual({
+    $and: [{ userId: { $eq: 'u1' } }, { kind: { $ne: 'file' } }, { kind: { $ne: 'conversation' } }, { fileKey: { $in: ['e1:7'] } }],
+  })
+  expect(await searchChunks('u1', 'q', 3, { fileKeys: [] })).toEqual([])
+  expect(col.query).toHaveBeenCalledTimes(1)
+})
+
+it('keeps generic documents out of ordinary journal and chat retrieval', async () => {
+  storeWith([{ userId: 'u1', entryId: 'pdf', kind: 'file', fileKey: 'pdf:1', chunkIndex: 0 }])
+  expect(await searchChunks('u1', 'q', 1)).toEqual([])
+  expect(await searchChunks('u1', 'q', 1, { scope: 'conversation' })).toEqual([])
+  expect(ids(await searchChunks('u1', 'q', 1, { fileKeys: ['pdf:1'] }))).toEqual(['pdf'])
 })

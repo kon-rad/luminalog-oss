@@ -61,6 +61,7 @@ export async function indexEntryChunks(
   content: string,
   createdAt: Date | Promise<Date | undefined>,
   account?: string,
+  fileRevision?: number,
 ): Promise<IndexOutcome> {
   const uid = auth.currentUser?.uid
   // A caller bound to one account (a vault session) never indexes for another.
@@ -72,7 +73,8 @@ export async function indexEntryChunks(
     const created = (await createdAt) ?? new Date()
     // The lookup is asynchronous: never index for an account that has changed.
     if (auth.currentUser?.uid !== uid) return 'skipped'
-    await apiPut('/api/rag/index', chunkIndexBody(entryId, content, created))
+    const body = chunkIndexBody(entryId, content, created)
+    await apiPut('/api/rag/index', fileRevision === undefined ? body : { ...body, fileRevision })
     return 'indexed'
   } catch (err) {
     return outcomeOf(err)

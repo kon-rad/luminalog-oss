@@ -32,6 +32,8 @@ async function withJournalsCollection<T>(op: (col: Collection) => Promise<T>): P
 export const CHUNKER_VERSION = 1
 
 export interface IndexChunksParams {
+  fileRevision?: number
+  fileOnly?: boolean
   userId: string
   entryId: string
   type: string
@@ -55,6 +57,8 @@ export type ChunkKind = 'journal' | 'conversation'
 export type SearchScope = 'journal' | 'conversation'
 
 export interface SearchOptions {
+  /** Resolved from Postgres, never passed directly from the request. */
+  fileKeys?: string[]
   /** Omitted: every chunk the caller owns (the behaviour released clients rely on). */
   scope?: SearchScope
   /** Conversation scope only: drop this thread's own transcript chunks. */
@@ -122,7 +126,10 @@ export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
     entryId: p.entryId,
     chunkIndex: i,
     chunkerVersion: CHUNKER_VERSION,
-    kind: kindForEntry(p.entryId),
+    ...(p.fileRevision !== undefined && {
+      revision: p.fileRevision, fileKey: p.entryId + ':' + p.fileRevision,
+    }),
+    kind: p.fileOnly ? 'file' : kindForEntry(p.entryId),
     type: p.type,
     dayIndex: p.dayIndex,
     wordCount: p.wordCount,
@@ -145,15 +152,16 @@ export async function indexEntryChunks(p: IndexChunksParams): Promise<number> {
  */
 export function searchWhere(userId: string, options: SearchOptions = {}): Record<string, unknown> {
   const owner = { userId: { $eq: userId } }
-  if (options.scope === 'journal') {
-    // `$ne` also matches rows without the key, so journal rows indexed before `kind`
-    // existed stay searchable.
-    return { $and: [owner, { kind: { $ne: 'conversation' } }] }
-  }
+  const clauses: Record<string, unknown>[] = [owner]
+  // Generic documents are opt-in. Legacy journal and chat requests must
+  // never pull them into a prompt. $ne includes rows predating kind.
+  if (!options.fileKeys || options.scope === 'journal') clauses.push({ kind: { $ne: 'file' } })
+  if (options.scope === 'journal') clauses.push({ kind: { $ne: 'conversation' } })
   if (options.scope === 'conversation' && options.excludeThreadId) {
-    return { $and: [owner, { entryId: { $ne: CHAT_ENTRY_PREFIX + options.excludeThreadId } }] }
+    clauses.push({ entryId: { $ne: CHAT_ENTRY_PREFIX + options.excludeThreadId } })
   }
-  return owner
+  if (options.fileKeys) clauses.push({ fileKey: { $in: options.fileKeys } })
+  return clauses.length === 1 ? owner : { $and: clauses }
 }
 
 /**
@@ -168,6 +176,7 @@ export async function searchChunks(
   topK: number,
   options: SearchOptions = {},
 ): Promise<ChunkHit[]> {
+  if (options.fileKeys?.length === 0) return []
   const journalOnly = options.scope === 'journal'
   const [queryEmbedding] = await embed([queryText])
   const res = await withJournalsCollection(col =>

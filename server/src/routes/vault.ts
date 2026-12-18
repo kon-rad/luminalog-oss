@@ -1,3 +1,4 @@
+import { filePage } from '../services/vault/fileIndex'
 import { objectWriter } from '../services/vault/itemFiles'
 import { classifyVaultKey } from '../services/vault/objectUrls'
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express'
@@ -156,6 +157,17 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
       fail(res, 'account', err)
     }
   })
+
+  router.post('/index', withStore('index', async (req, res, store, uid) => {
+    const filter = filePage.safeParse(req.body)
+    if (!filter.success) { res.status(400).json({ error: 'invalid_filter' }); return }
+    if (!(store instanceof SqlCatalogStore)) {
+      res.status(503).json({ error: 'vault_unavailable' })
+      return
+    }
+    const rows = await store.findFiles(uid, filter.data)
+    res.json({ files: rows.slice(0, 100), next: rows.length > 100 ? rows[99].itemId : null })
+  }))
 
   router.post('/files', withStore('files', async (req, res, store, uid) => {
     readDeviceId(req.headers)

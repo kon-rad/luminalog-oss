@@ -33,7 +33,7 @@ it('there is exactly one proxy per API route', () => {
     .map((file) => relative('.', dirname(file)).split('\\').join('/'))
     .sort()
   // `migration/run` is the temporary server-side migration: remove it here when its route is deleted.
-  expect(routes).toEqual(['account', 'changes', 'files', 'items', 'migration', 'migration/run', 'object-urls', 'revisions', 'timeline'])
+  expect(routes).toEqual(['account', 'changes', 'files', 'index', 'items', 'migration', 'migration/run', 'object-urls', 'revisions', 'timeline'])
 })
 
 it('refuses a migration action without a token and calls nothing', async () => {
