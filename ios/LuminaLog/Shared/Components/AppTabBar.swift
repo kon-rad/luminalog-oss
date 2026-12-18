@@ -93,6 +93,7 @@ struct AppTabBar: View {
         }
         .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
         .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(height: Self.barHeight, alignment: .bottom)
         .contentShape(Rectangle())
     }
 
