@@ -477,7 +477,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     // MARK: - One turn
 
-    private func runTurn(_ samples: [Float], generation turnGeneration: Int) async {
+    private func runTurn(_ samples: [Float], early: Task<String?, Never>?, generation turnGeneration: Int) async {
         guard let engines, let conversation else { return }
         let turnStart = Date()
 
