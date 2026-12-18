@@ -9,7 +9,7 @@
 
 import { isConversation, type ConversationRecord, type VaultRecord } from '@argo/vault'
 import { topKByKeyword, tokenize } from '@/lib/ai/entryRetriever'
-import { formatContext, type ContextEntry } from '@/lib/ai/model1'
+import { formatConversationRecords, type ContextEntry } from '@/lib/ai/model1'
 import { PROFILE_DETAIL_KEYS } from '@/lib/crypto/aad'
 import { openFieldSafe } from '@/lib/crypto/envelope'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
@@ -153,10 +153,10 @@ async function retrievePassages(
       const passage = passages(entry.content)[hit.chunkIndex]
       if (passage) matches.push({ ...entry, content: passage })
     }
-    if (matches.length) return formatContext(matches, 600)
+    if (matches.length) return formatConversationRecords(matches, 'excerpt')
   }
   const ranked = topKByKeyword(5, queryText, entries)
-  return formatContext(
+  return formatConversationRecords(
     ranked.map(({ entry }) => {
       const original = byID.get(entry.id)!
       const parts = passages(original.content)
@@ -172,7 +172,7 @@ async function retrievePassages(
       )[0]
       return { ...original, content: best?.entry.content ?? '' }
     }),
-    600,
+    'excerpt',
   )
 }
 
@@ -207,18 +207,18 @@ export async function conversationContext(
   const now = new Date()
   const cutoff = now.getTime() - 7 * 86400_000
   const threads: string[] = []
-  const today: ContextEntry[] = []
-  const past: ContextEntry[] = []
+  const entries: ContextEntry[] = []
   for (const record of journals) {
     if (record.t !== 'entry') continue
     const entry = await session.decode(record, () => decodeEntryRecord(session.uid, record as never, key))
     if (!entry || entry.userId !== chat.userId) continue
-    if (entry.createdAt.toDateString() === now.toDateString()) today.push(entry)
-    else past.push(entry)
+    entries.push(entry)
     if (entry.createdAt.getTime() >= cutoff && threads.length < 4) {
       threads.push('Journal: ' + entry.content.slice(0, 240))
     }
   }
+  // Select journal entries before adding prior chats to the retrieval corpus.
+  const latestEntries = entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 3)
   const recent = chats
     .filter((r): r is ConversationRecord => isConversation(r as VaultRecord))
     .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -233,7 +233,7 @@ export async function conversationContext(
     if (latest.createdAt.getTime() >= cutoff && threads.length < 8) {
       threads.push(prior.kind + ': ' + latest.text.slice(0, 240))
     }
-    past.push({
+    entries.push({
       id: 'chat:' + prior.id,
       type: prior.kind,
       title: prior.title,
@@ -243,7 +243,7 @@ export async function conversationContext(
   }
   const queryText =
     message === undefined
-      ? (focal ?? [...today, ...past].slice(0, 3).map((item) => item.content).join('\n')).slice(-2000)
+      ? (focal ?? latestEntries.map((item) => item.content).join('\n')).slice(-2000)
       : [...history.filter((turn) => turn.role === 'assistant').slice(-2).map((turn) => turn.text), message]
           .join(' ')
           .slice(-2000)
@@ -266,14 +266,14 @@ export async function conversationContext(
   if (!route || route.userId !== chat.userId || route.localModelID !== undefined) {
     throw new Error('Conversation unavailable')
   }
-  const journalContext = await retrievePassages(session, deps, chat, key, queryText, [...today, ...past])
+  const journalContext = await retrievePassages(session, deps, chat, key, queryText, entries)
   checkOwner(chat, key)
   return {
     now: now.toString(),
     name,
     bio,
     profile,
-    todayContext: formatContext(today, 1000),
+    todayContext: formatConversationRecords(latestEntries, 'full'),
     journalContext,
     recentThreads: threads.join('\n'),
     memoryContext: memories

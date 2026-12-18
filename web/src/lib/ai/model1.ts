@@ -44,6 +44,20 @@ export function formatContext(ranked: FormattableEntry[], snippetChars: number):
     .join('\n\n')
 }
 
+/** Conversation records use the author's local clock. Only retrieved passages are clipped. */
+export function formatConversationRecords(entries: ContextEntry[], mode: 'full' | 'excerpt'): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return entries.map((entry, i) => {
+    const d = entry.createdAt
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    const source = mode === 'full' ? 'full journal entry'
+      : entry.id.startsWith('chat:') ? 'conversation excerpt' : 'journal entry excerpt'
+    const type = ['image', 'hand'].includes(entry.type) ? 'handwritten image' : entry.type
+    const text = mode === 'full' ? entry.content : entry.content.slice(0, 600)
+    return `[#${i + 1} — ${type} · ${entry.title || 'Untitled'} · ${stamp} · ${source}]\n${text}`
+  }).join('\n\n')
+}
+
 export async function journalContext(
   query: string,
   entries: ContextEntry[],

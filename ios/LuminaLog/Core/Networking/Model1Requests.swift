@@ -268,7 +268,7 @@ enum Model1Requests {
 
     /// Chunk-only RAG context (Architecture A): for each chunk ref, re-run the
     /// deterministic `JournalChunker` on the resolved entry and format
-    /// `chunk[chunkIndex]` with the same header shape as `format(_:snippetChars:)`.
+    /// `chunk[chunkIndex]` with a timestamp, entry type and excerpt label.
     /// Refs that don't resolve (unknown entry id / out-of-range chunk) are skipped.
     /// Pure + testable; only the server-RAG path uses it.
     static func chunkContext(
@@ -283,10 +283,24 @@ enum Model1Requests {
             guard ref.chunkIndex >= 0, ref.chunkIndex < chunks.count else { return nil }
             return (entry, String(chunks[ref.chunkIndex].prefix(snippetChars)))
         }
+        return conversationRecords(blocks, full: false)
+    }
+
+    static func fullJournalContext(from entries: [JournalEntry]) -> String {
+        conversationRecords(entries.map { (entry: $0, text: $0.content) }, full: true)
+    }
+
+    private static func conversationRecords(
+        _ blocks: [(entry: JournalEntry, text: String)], full: Bool
+    ) -> String {
+        let formatter = dateTimeFormatter(.current)
         return blocks.enumerated().map { index, block in
-            let title = block.entry.title.isEmpty ? "Untitled" : block.entry.title
-            let date = dayFormatter.string(from: block.entry.createdAt)
-            return "[#\(index + 1) — \(block.entry.type.rawValue) · \(title) · \(date)]\n\(block.text)"
+            let entry = block.entry
+            let title = entry.title.isEmpty ? "Untitled" : entry.title
+            let stamp = formatter.string(from: entry.createdAt)
+            let isChat = IndexingChatRepository.chatId(from: entry.id) != nil
+            let source = full ? "full journal entry" : (isChat ? "conversation excerpt" : "journal entry excerpt")
+            return "[#\(index + 1) — \(typeLabel(entry.type)) · \(title) · \(stamp) · \(source)]\n\(block.text)"
         }.joined(separator: "\n\n")
     }
 
