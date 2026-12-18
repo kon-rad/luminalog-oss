@@ -11,6 +11,8 @@ protocol VoiceFrameClassifying: Sendable {
 
 enum VoiceCaptureEvent: Equatable {
     case speechStarted
+    case tentativeEnd([Float])
+    case speechResumed
     /// The user has been talking long enough to count as deliberate speech.
     case sustainedSpeech
     /// A finished utterance, 16 kHz mono, with a short lead-in and little trailing silence.
@@ -66,6 +68,7 @@ actor VoiceCapturePipeline {
             // A classifier error must not stall the call: treat the frame as silence.
             let probability = (try? await classifier.probability(for: frame)) ?? 0
             let wasInSpeech = detector.isInSpeech
+            let wasPaused = detector.silenceRun > 0
             let detected = detector.ingest(probability: probability)
 
             if wasInSpeech || detected.contains(.started) {
@@ -73,6 +76,16 @@ actor VoiceCapturePipeline {
                 utterance.append(contentsOf: frame)
             }
             preRoll = frame
+
+            // Final trimming retains exactly the first quiet frame. A resumed
+            // syllable invalidates that prefix, including low-energy speech.
+            if confirmedTurn && detector.isInSpeech {
+                if detector.silenceRun == 1 {
+                    events.append(.tentativeEnd(utterance))
+                } else if wasPaused && detector.silenceRun == 0 {
+                    events.append(.speechResumed)
+                }
+            }
 
             for event in detected {
                 switch event {

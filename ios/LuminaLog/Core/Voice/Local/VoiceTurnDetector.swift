@@ -46,7 +46,7 @@ struct VoiceTurnDetector {
     private var consecutiveVoicedFrames = 0
     private var didConfirm = false
     private var didSustain = false
-    private var silenceRun = 0
+    private(set) var silenceRun = 0
     private var totalFrames = 0
     let config: Config
 

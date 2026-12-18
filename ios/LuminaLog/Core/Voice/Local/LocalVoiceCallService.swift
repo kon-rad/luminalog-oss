@@ -59,6 +59,8 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Audio of a turn that was cut off before it was transcribed (the user kept
     /// talking). Prepended to the next utterance so nothing they said is lost.
     private var carriedSamples: [Float] = []
+    /// Only the current uninterrupted pause can supply the final transcript.
+    private var tentativeSTT: (samples: [Float], task: Task<String?, Never>)?
     /// Counts consecutive Kokoro synthesis failures; after 3 in a row, the rest
     /// of the call uses the system voice (reset to 0 on any successful sentence).
     private var consecutiveNeuralFailures = 0
@@ -161,6 +163,15 @@ final class LocalVoiceCallService: VoiceCallService {
         initialContext = Task { [ai] in
             try await conversation.hostedContext {
                 try await ai.hostedConversationContext(for: conversation.chat, message: nil, history: [], interview: interview != nil)
+            }
+        }
+        // Starting the stream does not require an audio session. On exit,
+        // release any waiter. Failed setup also invalidates the generation.
+        let (audioReady, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        if interview == nil {
+            turnTask = Task { [weak self] in
+                await self?.runOpeningTurn(generation: callGeneration, audioReady: audioReady)
             }
         }
         let engines: LocalVoiceEngineSet
@@ -279,12 +290,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 await self?.speak(lines: [openingLine], generation: callGeneration, addToHistory: true)
             }
         } else {
-            // Standard voice call: generate an engaging, context-aware opening question
-            // from the selected model and stream it straight into local TTS.
             broadcaster.send(.assistantSpeaking(partial: nil))
-            turnTask = Task { [weak self] in
-                await self?.runOpeningTurn(generation: callGeneration)
-            }
         }
     }
 
@@ -308,12 +314,18 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     func setMuted(_ muted: Bool) {
+        if muted { discardTentativeSTT() }
         audio?.setMuted(muted)
         guard let pipeline else { return }
         Task { await pipeline.setMuted(muted) }
     }
 
     // MARK: - Capture events
+
+    private func discardTentativeSTT() {
+        tentativeSTT?.task.cancel()
+        tentativeSTT = nil
+    }
 
     private func handle(_ event: VoiceCaptureEvent) {
         switch event {
@@ -332,6 +344,21 @@ final class LocalVoiceCallService: VoiceCallService {
             // Deliberate speech over the assistant: stop talking and listen.
             // Thinking-phase speech was already accepted when confirmed above.
             if assistantActive && isPlaybackActive { interrupt() }
+
+        case .tentativeEnd(let samples):
+            discardTentativeSTT()
+            // Never speculate through the hosted warm-up path. Once ready,
+            // this wrapper always routes to the same local recognizer.
+            guard sitting == nil, !assistantActive, carriedSamples.isEmpty,
+                  let local = engines?.speechToText as? WarmupSpeechToText,
+                  local.isLocalReady else { return }
+            tentativeSTT = (samples, Task {
+                guard !Task.isCancelled else { return nil }
+                return try? await local.transcribe(samples)
+            })
+
+        case .speechResumed:
+            discardTentativeSTT()
 
         case .utterance(let samples, _):
             // Still active here means the sound was too short to interrupt
@@ -358,6 +385,9 @@ final class LocalVoiceCallService: VoiceCallService {
         generation += 1
         let turnGeneration = generation
         let audioSamples = carriedSamples + samples
+        if let tentativeSTT, tentativeSTT.samples != audioSamples { discardTentativeSTT() }
+        let early = tentativeSTT?.task
+        tentativeSTT = nil
         carriedSamples = audioSamples
         assistantActive = true
         isPlaybackActive = false
@@ -368,24 +398,28 @@ final class LocalVoiceCallService: VoiceCallService {
         let previousTurn = turnTask
         turnTask = Task { [weak self] in
             await previousTurn?.value
-            guard let self, isCurrent(turnGeneration) else { return }
-            await runTurn(audioSamples, generation: turnGeneration)
+            guard let self, isCurrent(turnGeneration) else {
+                early?.cancel()
+                return
+            }
+            await runTurn(audioSamples, early: early, generation: turnGeneration)
         }
     }
 
-    /// Streams the first question when a regular voice call connects.
-    private func runOpeningTurn(generation turnGeneration: Int) async {
+    /// Buffer opening sentences during setup. Only a connected call may play or report errors.
+    private func runOpeningTurn(generation turnGeneration: Int, audioReady: AsyncStream<Void>) async {
         guard let conversation else { return }
         let turnStart = Date()
         let context: VoiceCallContext?
         do {
             context = try await initialContext?.value
         } catch {
+            for await _ in audioReady {}
             if isCurrent(turnGeneration) { endGenerationFailure(reason: error.localizedDescription) }
             return
         }
         guard isCurrent(turnGeneration) else { return }
-        var request = VoiceTurnRequest(
+        let request = VoiceTurnRequest(
             chatId: chatId,
             message: "",
             history: [],
@@ -397,7 +431,9 @@ final class LocalVoiceCallService: VoiceCallService {
         let (sentences, sentenceFeed) = AsyncStream<String>.makeStream()
         let timings = TurnTimings(turnStart: turnStart)
         let playback = Task { [weak self] in
-            await self?.play(sentences: sentences, generation: turnGeneration, timings: timings)
+            for await _ in audioReady {}
+            guard let self, isCurrent(turnGeneration) else { return }
+            await play(sentences: sentences, generation: turnGeneration, timings: timings)
         }
 
         var chunker = VoiceSentenceChunker()
@@ -441,11 +477,19 @@ final class LocalVoiceCallService: VoiceCallService {
 
     // MARK: - One turn
 
-    private func runTurn(_ samples: [Float], generation turnGeneration: Int) async {
+    private func runTurn(_ samples: [Float], early: Task<String?, Never>?, generation turnGeneration: Int) async {
         guard let engines, let conversation else { return }
         let turnStart = Date()
 
-        let text = (try? await engines.speechToText.transcribe(samples)) ?? ""
+        let text: String
+        if let early, let result = await withTaskCancellationHandler(operation: {
+            await early.value
+        }, onCancel: { early.cancel() }), !result.isEmpty {
+            text = result
+        } else {
+            guard isCurrent(turnGeneration) else { return }
+            text = (try? await engines.speechToText.transcribe(samples)) ?? ""
+        }
         guard isCurrent(turnGeneration) else { return }
         carriedSamples = []
         let sttMs = Self.milliseconds(since: turnStart)
@@ -790,6 +834,7 @@ final class LocalVoiceCallService: VoiceCallService {
         generation += 1
         turnTask?.cancel()
         turnTask = nil
+        discardTentativeSTT()
         captureTask?.cancel()
         captureTask = nil
         audio?.onUserAudio = nil
