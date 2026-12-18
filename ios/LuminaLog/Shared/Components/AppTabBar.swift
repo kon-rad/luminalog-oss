@@ -38,6 +38,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct AppTabBar: View {
 
     @Binding var selectedTab: AppTab
+    @State private var labelDrop: CGFloat = 0
     var onCreateTapped: () -> Void
     /// Called on every tab tap, including a tap on the tab already showing.
     var onTabTapped: (AppTab) -> Void = { _ in }
@@ -80,6 +81,10 @@ struct AppTabBar: View {
                     .fill(Color.line)
                     .frame(height: 1)
             }
+            // Use only the extra background below the bar, leaving room for the home indicator.
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                min(8, max(0, geometry.size.height - Self.barHeight - 16))
+            } action: { labelDrop = $0 }
             .ignoresSafeArea(edges: .bottom)
     }
 
@@ -94,6 +99,7 @@ struct AppTabBar: View {
         }
         .foregroundStyle(isSelected ? Color.accentText : Color.textSecondary)
         .frame(maxWidth: .infinity, minHeight: 44)
+        .offset(y: labelDrop)
         .frame(height: Self.barHeight, alignment: .bottom)
         .contentShape(Rectangle())
     }
