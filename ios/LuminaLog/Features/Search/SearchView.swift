@@ -167,9 +167,6 @@ struct SearchView: View {
     private func resultsList(mayBeIncomplete: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if viewModel.availableTypes.count > 1 {
-                    typeChips
-                }
                 if mayBeIncomplete {
                     incompleteNote
                 }
@@ -183,28 +180,6 @@ struct SearchView: View {
                 }
             }
             .padding(.bottom, AppTabBar.scrollBottomPadding)
-        }
-    }
-
-    private var typeChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s) {
-                FilterChip(
-                    title: "All",
-                    isSelected: viewModel.typeFilter == nil,
-                    action: { viewModel.typeFilter = nil }
-                )
-                ForEach(viewModel.availableTypes, id: \.self) { type in
-                    FilterChip(
-                        title: type.displayName,
-                        tint: type.tint,
-                        isSelected: viewModel.typeFilter == type,
-                        action: { viewModel.typeFilter = type }
-                    )
-                }
-            }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.vertical, Spacing.s)
         }
     }
 
