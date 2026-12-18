@@ -40,13 +40,19 @@ function validateUID(uid: string) {
  * tables enforce row level security on that setting, and every statement also
  * filters on uid itself.
  */
-async function withUid<T>(pool: Pool, uid: string, fn: (db: PoolClient) => Promise<T>): Promise<T> {
+async function withUid<T>(pool: Pool, uid: string, fn: (db: PoolClient, tables: readonly string[]) => Promise<T>): Promise<T> {
   const client = await pool.connect()
   let broken = false
   try {
     await client.query('BEGIN')
-    await client.query("SELECT set_config('app.uid', $1, true)", [uid])
-    const result = await fn(client)
+    // The file receipt table arrives in migration 0004. Existing vaults
+    // must remain deletable before that optional format is installed.
+    const { rows } = await client.query(
+      "SELECT set_config('app.uid', $1, true), to_regclass('vault_file_receipts') IS NOT NULL AS receipts",
+      [uid],
+    )
+    const tables = JOURNAL_CATALOG_TABLES.filter(t => t !== 'vault_file_receipts' || rows[0].receipts !== false)
+    const result = await fn(client, tables)
     await client.query('COMMIT')
     return result
   } catch (err) {
@@ -60,15 +66,15 @@ async function withUid<T>(pool: Pool, uid: string, fn: (db: PoolClient) => Promi
 /** The catalog rows of one user in Postgres. */
 export function sqlJournalCatalogRows(pool: Pool): JournalCatalogRows {
   return {
-    count: uid => withUid(pool, uid, async db => {
-      const sum = JOURNAL_CATALOG_TABLES
+    count: uid => withUid(pool, uid, async (db, tables) => {
+      const sum = tables
         .map(table => `(SELECT count(*) FROM ${table} WHERE uid = $1)`)
         .join(' + ')
       const { rows } = await db.query(`SELECT (${sum})::bigint AS remaining`, [uid])
       return Number(rows[0].remaining)
     }),
-    delete: uid => withUid(pool, uid, async db => {
-      for (const table of JOURNAL_CATALOG_TABLES) await db.query(`DELETE FROM ${table} WHERE uid = $1`, [uid])
+    delete: uid => withUid(pool, uid, async (db, tables) => {
+      for (const table of tables) await db.query(`DELETE FROM ${table} WHERE uid = $1`, [uid])
     }),
   }
 }
