@@ -7,10 +7,10 @@ export function promptDetails(
     systemPrompt: messages[0].content,
     messages: messages.slice(1),
     context: [
-      { title: 'Retrieved journal entries and conversations', content: context?.retrieved },
+      { title: 'Retrieved journal and conversation excerpts', content: context?.retrieved },
       { title: 'Remembered facts', content: context?.memory },
       { title: 'Linked journal entry', content: context?.focal },
-      { title: 'Today’s entries', content: context?.today },
+      { title: 'Recent journal entries', content: context?.today },
       { title: 'Recent threads', content: context?.threads },
     ].filter(section => section.content),
   }

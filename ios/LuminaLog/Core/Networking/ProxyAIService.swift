@@ -813,7 +813,7 @@ final class ProxyAIService: AIService {
     }
 
     private static let voiceRagBudgetSeconds: Double = 1.5
-    /// Entries read for today's context and recent threads. One bounded page.
+    /// Entries read for recent journal context and recent threads. One bounded page.
     private static let recentContextEntryLimit = 30
 
     /// Resolve only what the hits reference: journal entries in one batch read,
@@ -910,12 +910,11 @@ final class ProxyAIService: AIService {
         }
         try validate()
         let sessions = await priorSessions
-        let todays = entries.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: timestamp) }
-            .sorted { $0.createdAt > $1.createdAt }
+        let recent = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3)
         let recentThreads = Model1Requests.recentThreads(
             from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
         )
-        let recentText = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3).map(\.content).joined(separator: "\n")
+        let recentText = recent.map(\.content).joined(separator: "\n")
         let query = followUpQuery ?? Model1Requests.conversationQuery(message: nil, history: [], openingContext: focalEntry ?? recentText)
         try validate()
         // Retrieved passages come only from the server chunk search, resolved by
@@ -952,7 +951,8 @@ final class ProxyAIService: AIService {
         return VoiceCallContext(
             name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
-            todayContext: Model1Requests.format(todays, snippetChars: 1000, dateStyle: .dateTimeLocal),
+            // Keep the wire key compatible with existing chat and voice routes.
+            todayContext: Model1Requests.fullJournalContext(from: Array(recent)),
             ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil
         )
     }

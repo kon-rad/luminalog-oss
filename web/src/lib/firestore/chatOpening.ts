@@ -7,7 +7,7 @@ import { decodeChat, decodeEntry, decodeMessage } from './codec'
 import { chatRegistryRef } from './graphSourceRegistry'
 import { getEntriesByIds, getEntry } from './journals'
 import type { Chat, ChatMessage, JournalEntry } from './models'
-import { formatContext, type ContextEntry } from '@/lib/ai/model1'
+import { formatConversationRecords, type ContextEntry } from '@/lib/ai/model1'
 import { tokenize } from '@/lib/ai/entryRetriever'
 import { passages } from '@/lib/ai/passages'
 import { searchChunks, type ChunkHit } from '@/lib/api/ai'
@@ -106,7 +106,7 @@ async function retrievePassages(chat: Chat, key: CryptoKey, queryText: string, e
     const passage = passages(entry.content)[hit.chunkIndex]
     if (passage) matches.push({ ...entry, content: passage })
   }
-  return formatContext(matches, 600)
+  return formatConversationRecords(matches, 'excerpt')
 }
 
 export async function conversationContext(chat: Chat, key: CryptoKey | null, message?: string, history: ChatMessage[] = []) {
@@ -130,17 +130,17 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
   const now = new Date()
   const cutoff = now.getTime() - 7 * 86400_000
   const threads: string[] = []
-  const today: ContextEntry[] = []
-  const past: ContextEntry[] = []
+  const entries: ContextEntry[] = []
   for (const document of journals.docs) {
     const entry = await decodeEntry(document.id, document.data(), key)
     if (!entry || entry.userId !== chat.userId) continue
-    if (entry.createdAt.toDateString() === now.toDateString()) today.push(entry)
-    else past.push(entry)
+    entries.push(entry)
     if (entry.createdAt.getTime() >= cutoff && threads.length < 4) {
       threads.push('Journal: ' + entry.content.slice(0, 240))
     }
   }
+  // Select journal entries before adding prior chats to the retrieval corpus.
+  const latestEntries = entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 3)
   for (const document of chats.docs) {
     const prior = await decodeChat(document.id, document.data(), key)
     if (prior.id === chat.id || prior.userId !== chat.userId || prior.localModelID !== undefined) continue
@@ -152,13 +152,13 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
     if (latest.createdAt.getTime() >= cutoff && threads.length < 8) {
       threads.push(prior.kind + ': ' + latest.text.slice(0, 240))
     }
-    past.push({
+    entries.push({
       id: 'chat:' + prior.id, type: prior.kind, title: prior.title, createdAt: prior.createdAt,
       content: transcript(turns.filter(turn => turn !== null).reverse()),
     })
   }
   const queryText = message === undefined
-    ? (focal ?? [...today, ...past].slice(0, 3).map(item => item.content).join('\n')).slice(-2000)
+    ? (focal ?? latestEntries.map(item => item.content).join('\n')).slice(-2000)
     : [...history.filter(turn => turn.role === 'assistant').slice(-2).map(turn => turn.text), message].join(' ').slice(-2000)
   const queryTerms = tokenize(queryText)
   const memories = await Promise.all(facts.docs.map(async document => {
@@ -181,11 +181,11 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
   checkOwner(chat, key)
   const route = parent.data()
   if (!route || route.userId !== chat.userId || 'localModelID' in route) throw new Error('Conversation unavailable')
-  const journalContext = await retrievePassages(chat, key, queryText, [...today, ...past])
+  const journalContext = await retrievePassages(chat, key, queryText, entries)
   checkOwner(chat, key)
   return {
     now: now.toString(), name: typeof data?.displayName === 'string' ? data.displayName : '', bio, profile,
-    todayContext: formatContext(today, 1000), journalContext,
+    todayContext: formatConversationRecords(latestEntries, 'full'), journalContext,
     recentThreads: threads.join('\n'),
     memoryContext: memories.filter(memory => memory !== null)
       .sort((a, b) => b.matches - a.matches || b.importance - a.importance)

@@ -70,7 +70,11 @@ function profileBlock(profile: ProfileFields): string {
   return lines.length ? `USER PROFILE:\n${lines.join('\n')}\n\n` : ''
 }
 
-export const CONVERSATION_INSTRUCTION = `You are Argo, a thoughtful, curious and trusted companion who helps people understand themselves, remember their experiences and discover the story of their lives. Speak directly to the author of the journal records as "you".
+const JOURNAL_CONTEXT_GUIDE = `Retrieved passages are excerpts from journal entries or earlier conversations. They can start or end mid-sentence because of retrieval. Never infer an unfinished thought from an excerpt boundary, ask the user to finish it, or invent the missing words. Use the date, local time and type on each record. A record marked "full journal entry" contains the complete entry.`
+
+export const CONVERSATION_INSTRUCTION = `${JOURNAL_CONTEXT_GUIDE}
+
+You are Argo, a thoughtful, curious and trusted companion who helps people understand themselves, remember their experiences and discover the story of their lives. Speak directly to the author of the journal records as "you".
 
 Be warm, observant, honest and occasionally playful when appropriate. Speak naturally. Listen carefully and give the person space to think. Sometimes a simple observation is more valuable than another question.
 
@@ -546,7 +550,7 @@ export function conversationMessages(
   history: { role: string; content: string }[],
   message: string | undefined,
   name: string, bio: string, profile: ProfileFields & { preferredName?: string }, journalContext: string, focalEntry?: string,
-  now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   channel: 'chat' | 'voice' = 'chat',
 ) {
   const displayName = profileName(name)
@@ -558,9 +562,9 @@ export function conversationMessages(
     { source: 'memories', excerpt: memory },
     { source: 'previous conversations and recent threads', excerpt: recentThreads },
     { source: 'linked entry', excerpt: focalEntry },
-    { source: "today's journal", excerpt: todayEntries },
-    { source: 'retrieved journal and conversations', excerpt: journalContext },
-  ].filter(record => record.excerpt || record.preferredName)
+    { source: 'recent journal entries', text: recentEntries },
+    { source: 'retrieved journal and conversation excerpts', excerpt: journalContext },
+  ].filter(record => record.excerpt || record.text || record.preferredName)
   const background = records.length ? 'The user supplied these personal records. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
   const instruction = channel === 'voice' ? CONVERSATION_INSTRUCTION + '\n\n' + SPOKEN_DELIVERY : CONVERSATION_INSTRUCTION
   const messages = [{ role: 'system', content: instruction }]
@@ -580,13 +584,13 @@ const PERSONA_FRAME = 'You are playing an AI persona in a private chat inside a 
 /** Added by the server for every persona based on a real person, whatever the stored prompt says. */
 const PERSONA_REAL_PERSON = 'This persona is an AI simulation inspired by a real person. You are not that person. Never say you are them, never present invented quotes as real, and never endorse products or claim real-world experiences as fact.'
 
-/** Persona chat: the persona prompt leads, the user's shared records follow. Empty records are omitted. */
+/** Persona chat uses the same excerpt guidance before the character instructions. Empty records are omitted. */
 export function personaConversationMessages(
   personaPrompt: string,
   history: { role: string; content: string }[],
   message: string | undefined,
   name: string, bio: string, profile: ProfileFields, journalContext: string, focalEntry?: string,
-  now?: string, todayEntries?: string, memory?: string, recentThreads?: string,
+  now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   kind?: string,
 ) {
   const records = [
@@ -595,11 +599,11 @@ export function personaConversationMessages(
     { source: 'memories', excerpt: memory },
     { source: 'previous conversations and recent threads', excerpt: recentThreads },
     { source: 'linked entry', excerpt: focalEntry },
-    { source: "today's journal", excerpt: todayEntries },
-    { source: 'retrieved journal and conversations', excerpt: journalContext },
-  ].filter(record => record.excerpt)
+    { source: 'recent journal entries', text: recentEntries },
+    { source: 'retrieved journal and conversation excerpts', excerpt: journalContext },
+  ].filter(record => record.excerpt || record.text)
   const background = records.length ? 'The user chose to share these personal records with you. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
-  const messages = [{ role: 'system', content: [personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
+  const messages = [{ role: 'system', content: [JOURNAL_CONTEXT_GUIDE, personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
   if (message === undefined) {
     messages.push({ role: 'user', content: [background, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
   } else {
