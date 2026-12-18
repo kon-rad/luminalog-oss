@@ -3,6 +3,16 @@ import XCTest
 
 final class WalletSignInFlowTests: XCTestCase {
 
+    func testDisconnectedRelayCompletesLateWriteOnce() {
+        let relay = URLSessionWebSocketConnecting(url: URL(string: "wss://example.invalid")!)
+        relay.disconnect()
+        relay.disconnect()
+        var calls = 0
+        relay.write(string: "late") { calls += 1 }
+        XCTAssertEqual(calls, 1)
+        XCTAssertFalse(relay.isConnected)
+    }
+
     private final class RecordingSIWEAuthClient: SIWEAuthClient {
         var nonce = "server-nonce"
         var verifyResult: Result<String, Error> = .success("custom-token-123")
