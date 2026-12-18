@@ -909,21 +909,19 @@ final class ProxyAIService: AIService {
             focalEntry = nil
         }
         try validate()
-        let sessions = await priorSessions
         let recent = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3)
-        let recentThreads = Model1Requests.recentThreads(
-            from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
-        )
         let recentText = recent.map(\.content).joined(separator: "\n")
         let query = followUpQuery ?? Model1Requests.conversationQuery(message: nil, history: [], openingContext: focalEntry ?? recentText)
         try validate()
         // Retrieved passages come only from the server chunk search, resolved by
         // reference. A slow, failed or refused search leaves them out: there is no
         // local text matching and no whole-library read to stand in for it.
-        let retrieved: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
+        // Search needs the query, not the prior chat bodies. Start the network
+        // round trip now and keep the original deadline for resolving hits.
+        let search = Task<[ChunkRef], Never> {
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let searcher = await self.coordinator,
-                  (try? await validate()) != nil else { return nil }
+                  let searcher = self.coordinator,
+                  (try? validate()) != nil else { return [] }
             let request = RagSearchRequest(
                 query: query, topK: Self.conversationRetrievalTopK,
                 scope: .conversation, excludeThreadId: stored.id
@@ -933,9 +931,18 @@ final class ProxyAIService: AIService {
                     try await searcher.searchChunks(request)
                 }
             }
-            guard let response, response.available != false else { return nil }
+            guard let response, response.available != false else { return [] }
             let currentThread = IndexingChatRepository.vectorId(for: stored.id)
-            let refs = response.hits.filter { $0.entryId != currentThread }
+            return response.hits.filter { $0.entryId != currentThread }
+        }
+        defer { search.cancel() }
+        let sessions = await priorSessions
+        let recentThreads = Model1Requests.recentThreads(
+            from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
+        )
+        try validate()
+        let retrieved: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
+            let refs = await search.value
             guard !refs.isEmpty, (try? await validate()) != nil else { return nil }
             let corpus = await self.resolveConversationHits(
                 refs, chat: stored, known: entries, sessions: sessions, journals: journals, chats: chats

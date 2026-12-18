@@ -19,7 +19,7 @@ protocol VoiceCallAudio: AnyObject, Sendable {
     func start() throws
     func stop()
     func setMuted(_ muted: Bool)
-    func play(_ samples: [Float]) async
+    @MainActor func play(_ samples: [Float], onStart: () -> Void) async -> Bool
     func stopPlayback()
 }
 
@@ -48,6 +48,8 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
     private var attached = false
     private var muted = false
     private var playbackConfigGeneration = 0
+    private var pendingOutput: AsyncStream<Void>.Continuation?
+    private var playbackStop = 0
     private var latestMicLevel: Float = 0
     private var latestPlaybackLevel: Float = 0
     private var latestMicWaveform: [Float] = []
@@ -165,41 +167,59 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
         return playbackConfigGeneration
     }
 
-    /// Plays 24 kHz mono samples and returns when they have been heard, or as
-    /// soon as `stopPlayback()` cuts them off. If an early audio-route
-    /// configuration change restarts the engine while scheduling, replays once.
-    func play(_ samples: [Float]) async {
-        guard running, !samples.isEmpty else { return }
-        for attempt in 0..<2 {
-            guard running,
-                  let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(samples.count)),
-                  let channel = buffer.floatChannelData?[0] else { return }
-            samples.withUnsafeBufferPointer { source in
-                channel.update(from: source.baseAddress!, count: samples.count)
-            }
-            buffer.frameLength = AVAudioFrameCount(samples.count)
+    private func monitorOutput(_ signal: AsyncStream<Void>.Continuation?) {
+        lock.lock()
+        pendingOutput = signal
+        lock.unlock()
+    }
 
-            let genBefore = currentPlaybackConfigGeneration()
-
+    /// Queue the first buffer before starting the player. A player completion
+    /// can also mean the engine stopped. Confirm output at the mixer instead.
+    @MainActor func play(_ samples: [Float], onStart: () -> Void) async -> Bool {
+        guard running, !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else { return false }
+        samples.withUnsafeBufferPointer { source in
+            channel.update(from: source.baseAddress!, count: samples.count)
+        }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        let stop = playbackStop
+        var announced = false
+        for _ in 0..<2 {
+            guard running, !Task.isCancelled, playbackStop == stop else { return false }
+            let config = currentPlaybackConfigGeneration()
             if !engine.isRunning {
-                try? engine.start()
+                do { try engine.start() } catch { return false }
+            }
+            let (output, signal) = AsyncStream<Void>.makeStream()
+            monitorOutput(signal)
+            player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
+                signal.finish()
             }
             if !player.isPlaying { player.play() }
-            _ = await player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack)
-
-            let genAfter = currentPlaybackConfigGeneration()
-
-            if genAfter == genBefore || attempt == 1 || !running {
-                return
+            var rendered = false
+            for await _ in output {
+                guard running, !Task.isCancelled, playbackStop == stop else { break }
+                rendered = true
+                if !announced {
+                    announced = true
+                    onStart()
+                }
             }
+            monitorOutput(nil)
+            guard running, !Task.isCancelled, playbackStop == stop else { return false }
+            if rendered && config == currentPlaybackConfigGeneration() { return true }
+            Self.logger.notice("Playback interrupted or silent, resetting player")
+            player.stop()
         }
+        return false
     }
 
     /// Cuts the assistant off mid-sentence. Pending `play` calls return at once.
     func stopPlayback() {
         guard running else { return }
+        playbackStop += 1
         player.stop()
-        player.play()
         lock.lock()
         latestPlaybackLevel = 0
         latestPlaybackWaveform = []
@@ -250,7 +270,6 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
 
         engine.prepare()
         try engine.start()
-        player.play()
     }
 
     private func deliver(_ buffer: AVAudioPCMBuffer) {
@@ -312,6 +331,13 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
         let samples = Array(pointer)
         let playbackLevel = VoiceAudioMeter.normalizedLevel(for: pointer)
         let playbackWaveform = VoiceAudioMeter.downsampleWaveform(for: pointer)
+        if playbackLevel > 0 {
+            lock.lock()
+            let signal = pendingOutput
+            pendingOutput = nil
+            lock.unlock()
+            signal?.yield(())
+        }
         onAssistantAudio?(samples)
         updateMeter(mic: nil, micWaveform: nil, playback: playbackLevel, playbackWaveform: playbackWaveform)
     }
