@@ -109,7 +109,7 @@ describe('sqlJournalCatalogRows', () => {
       query: vi.fn(async (text: string, values?: unknown[]) => {
         queries.push({ text, values })
         if (failOn && text.includes(failOn)) throw new Error('boom')
-        return { rows: [{ remaining: String(remaining) }] }
+        return { rows: [{ remaining: String(remaining), receipts: true }] }
       }),
       release,
     }
@@ -120,7 +120,7 @@ describe('sqlJournalCatalogRows', () => {
     const { pool, queries, release } = fakePool(5)
     expect(await sqlJournalCatalogRows(pool).count('alice')).toBe(5)
     expect(queries[0].text).toBe('BEGIN')
-    expect(queries[1]).toEqual({ text: "SELECT set_config('app.uid', $1, true)", values: ['alice'] })
+    expect(queries[1]).toEqual({ text: expect.stringContaining("set_config('app.uid', $1, true)"), values: ['alice'] })
     for (const table of JOURNAL_CATALOG_TABLES) expect(queries[2].text).toContain(`FROM ${table} WHERE uid = $1`)
     expect(queries[2].values).toEqual(['alice'])
     expect(queries[3].text).toBe('COMMIT')

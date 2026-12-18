@@ -39,8 +39,6 @@ final class SearchViewModel: ObservableObject {
         }
     }
     @Published private(set) var state: State = .idle
-    /// Entry type shown. Nil means every type.
-    @Published var typeFilter: JournalType?
 
     // MARK: - Private
 
@@ -55,22 +53,14 @@ final class SearchViewModel: ObservableObject {
         self.ai = ai
     }
 
-    /// Types present in the current results, in the app's usual order.
-    var availableTypes: [JournalType] {
-        guard case .results(let results, _) = state else { return [] }
-        let present = Set(results.map(\.type))
-        return JournalType.allCases.filter { present.contains($0) }
-    }
-
     var canSearch: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The results after the type filter. The ranking is unchanged.
+    /// Preserve the ranking across all entry types.
     var visibleResults: [SearchResult] {
         guard case .results(let results, _) = state else { return [] }
-        guard let typeFilter else { return results }
-        return results.filter { $0.type == typeFilter }
+        return results
     }
 
     // MARK: - Search
@@ -84,7 +74,6 @@ final class SearchViewModel: ObservableObject {
         let owner = ai.signedInAccountID
         submittedQuery = q
         resultsOwner = owner
-        typeFilter = nil
         state = .loading
 
         let next: State
@@ -133,7 +122,6 @@ final class SearchViewModel: ObservableObject {
         generation += 1
         submittedQuery = nil
         resultsOwner = nil
-        typeFilter = nil
         if state != .idle { state = .idle }
     }
 }

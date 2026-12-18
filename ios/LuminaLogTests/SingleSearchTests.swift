@@ -493,17 +493,13 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.state, .idle)
     }
 
-    func testTypeFilterNarrowsResultsWithoutReordering() async {
+    func testMixedTypesRemainInSearchRankOrder() async {
         let ai = ScriptedSearchAI()
         let model = SearchViewModel(ai: ai)
         let all = [result("a"), result("b", type: .voice), result("c")]
         ai.handler = { _ in JournalSearchOutcome(results: all) }
         model.query = "river"
         await model.search()
-        XCTAssertEqual(model.availableTypes, [.text, .voice])
-        model.typeFilter = .text
-        XCTAssertEqual(model.visibleResults.map(\.journalId), ["a", "c"])
-        model.typeFilter = nil
         XCTAssertEqual(model.visibleResults, all)
     }
 }

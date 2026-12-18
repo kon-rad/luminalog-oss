@@ -113,10 +113,13 @@ private struct URLSessionWebSocketFactory: WebSocketFactory {
 
 /// Adapter that makes `URLSessionWebSocketTask` conform to
 /// `WebSocketConnecting` so it can be used with reown-swift's relay.
-private final class URLSessionWebSocketConnecting: NSObject, WebSocketConnecting, URLSessionWebSocketDelegate {
+final class URLSessionWebSocketConnecting: NSObject, WebSocketConnecting, URLSessionWebSocketDelegate {
     let url: URL
     private var session: URLSession!
-    private var task: URLSessionWebSocketTask!
+    // The relay may write from a different queue after disconnect.
+    private let taskLock = NSLock()
+    private var task: URLSessionWebSocketTask?
+    private var currentTask: URLSessionWebSocketTask? { taskLock.withLock { task } }
 
     var isConnected: Bool = false
     var onConnect: (() -> Void)?
@@ -139,26 +142,36 @@ private final class URLSessionWebSocketConnecting: NSObject, WebSocketConnecting
         // expecting those headers to go out with the handshake. Opening from
         // the bare `url` drops them, so the relay rejects the WebSocket
         // upgrade (NSURLErrorDomain -1011, "bad response from the server").
-        task = session.webSocketTask(with: request)
-        task.resume()
+        let next = session.webSocketTask(with: request)
+        taskLock.withLock { task = next }
+        next.resume()
         // The delegate callback for didOpen is the signal.
     }
 
     func disconnect() {
-        task.cancel(with: .normalClosure, reason: nil)
-        task = nil
+        let previous = taskLock.withLock {
+            defer { task = nil }
+            return task
+        }
+        isConnected = false
+        previous?.cancel(with: .normalClosure, reason: nil)
     }
 
     func write(string: String, completion: (() -> Void)?) {
+        guard let task = currentTask else {
+            completion?()
+            return
+        }
         task.send(.string(string)) { _ in completion?() }
     }
 
     // MARK: - URLSessionWebSocketDelegate
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        guard currentTask === webSocketTask else { return }
         isConnected = true
         onConnect?()
-        receiveNext()
+        receiveNext(webSocketTask)
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
@@ -173,15 +186,15 @@ private final class URLSessionWebSocketConnecting: NSObject, WebSocketConnecting
         }
     }
 
-    private func receiveNext() {
-        task.receive { [weak self] result in
-            guard let self else { return }
+    private func receiveNext(_ socket: URLSessionWebSocketTask) {
+        socket.receive { [weak self, weak socket] result in
+            guard let self, let socket, self.currentTask === socket else { return }
             switch result {
             case .success(.string(let text)):
                 self.onText?(text)
-                self.receiveNext()
+                self.receiveNext(socket)
             case .success(.data):
-                self.receiveNext()
+                self.receiveNext(socket)
             case .failure:
                 self.isConnected = false
             }
