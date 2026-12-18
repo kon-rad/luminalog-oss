@@ -73,7 +73,8 @@ export async function indexEntryChunks(
     const created = (await createdAt) ?? new Date()
     // The lookup is asynchronous: never index for an account that has changed.
     if (auth.currentUser?.uid !== uid) return 'skipped'
-    await apiPut('/api/rag/index', { ...chunkIndexBody(entryId, content, created), fileRevision })
+    const body = chunkIndexBody(entryId, content, created)
+    await apiPut('/api/rag/index', fileRevision === undefined ? body : { ...body, fileRevision })
     return 'indexed'
   } catch (err) {
     return outcomeOf(err)
