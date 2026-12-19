@@ -127,6 +127,12 @@ final class RoutedChatRepository: ChatRepository {
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
+        if kind == .voice {
+            guard let vault = try await router.vault() else { throw VaultCatalogError.unavailable(status: 503) }
+            guard vault.chats.supportsCallSave else { throw VaultCatalogError.clientUpdateRequired(minFormatVersion: nil) }
+            return try await vault.chats.createChat(
+                kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+        }
         if let vault = try await router.vault() {
             return try await vault.chats.createChat(
                 kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
@@ -151,10 +157,9 @@ final class RoutedChatRepository: ChatRepository {
     }
 
     func createInterviewChat(title: String, interviewId: String, section: String, item: String) async throws -> Chat {
-        if let vault = try await router.vault() {
-            return try await vault.chats.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
-        }
-        return try await firestore.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
+        guard let vault = try await router.vault() else { throw VaultCatalogError.unavailable(status: 503) }
+        guard vault.chats.supportsCallSave else { throw VaultCatalogError.clientUpdateRequired(minFormatVersion: nil) }
+        return try await vault.chats.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
@@ -190,8 +195,8 @@ final class RoutedChatRepository: ChatRepository {
     /// Synchronous in the protocol. On the vault the turn is written to a file
     /// on this device before this returns, then staged; see `VaultChatRepository`.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
-        if let vault = try router.vaultNow() { return try vault.chats.stageVoiceTurn(message, chatId: chatId) }
-        try firestore.stageVoiceTurn(message, chatId: chatId)
+        guard let vault = try router.vaultNow() else { throw VaultCatalogError.unavailable(status: 503) }
+        try vault.chats.stageVoiceTurn(message, chatId: chatId)
     }
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {

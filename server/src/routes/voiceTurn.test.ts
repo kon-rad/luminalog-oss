@@ -182,12 +182,13 @@ describe('voiceTurn route', () => {
       ...voice, opening, message: opening ? undefined : voice.message, journalContext: voice.ragContext,
     } } as any, mockRes())
     const textMessages = chatCompletion.mock.calls[1][0]
-    expect(textMessages[0]).toEqual({ role: 'system', content: CONVERSATION_INSTRUCTION })
+    expect(textMessages[0].content).toContain(CONVERSATION_INSTRUCTION)
     expect(voiceMessages[0].content).toContain(CONVERSATION_INSTRUCTION)
     expect(voiceMessages[0].content).toContain('live spoken conversation')
     expect(textMessages[0].content).not.toContain('live spoken conversation')
     expect(textMessages.slice(1)).toEqual(voiceMessages.slice(1))
-    expect(textMessages[1].content).toContain('"preferredName":"Konrad"')
+    expect(textMessages[0].content).toContain('Preferred name: Konrad')
+    expect(textMessages[1].content).not.toContain('preferredName')
     expect(textMessages[1].content.includes('opening question')).toBe(opening)
   })
 

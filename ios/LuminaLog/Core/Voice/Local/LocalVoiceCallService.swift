@@ -901,14 +901,13 @@ final class LocalVoiceCallService: VoiceCallService {
     /// encrypts and uploads it via `MediaUploader`, seeds the local cache, and
     /// stores `recordingPath` + `recordingDurationSeconds` on the chat.
     private func persistRecording(recorder: VoiceCallRecorder?, conversation: VoiceCallConversation) {
-        guard let recorder else { return }
         let chatId = conversation.chat.id
         let media = self.media
         let chats = self.chats
         Self.recordingSaves[chatId] = Task {
             defer { Self.recordingSaves[chatId] = nil }
-            guard (try? conversation.checkAccount()) != nil else { recorder.discard(); return }
-            let result = await recorder.finalize()
+            guard (try? conversation.checkAccount()) != nil else { recorder?.discard(); return }
+            let result = await recorder?.finalize()
             if chatId.hasPrefix("live-"), let routed = chats {
                 do {
                     try conversation.checkAccount()

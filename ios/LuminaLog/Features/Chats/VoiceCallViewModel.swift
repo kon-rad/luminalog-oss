@@ -274,15 +274,8 @@ final class VoiceCallViewModel: ObservableObject {
             if message.role == .assistant {
                 assistantPartial = nil
             }
-            // Speech runs on device and the server persists nothing, so persist each
-            // finalized transcript message to the chat ourselves (client-encrypted).
-            Task { [chats] in
-                do { try await conversation.append(message, using: chats) }
-                catch {
-                    guard (try? conversation.checkAccount()) != nil else { return }
-                    Self.logger.error("voice transcript persistence failed: \(error.localizedDescription, privacy: .private)")
-                }
-            }
+            // LocalVoiceCallService seals each turn on-device for crash recovery.
+            // The vault repository publishes the whole call once when recording finalizes.
 
         case .interviewProgress(let item, let sectionComplete):
             if let item { interviewItemKey = item }

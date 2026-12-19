@@ -294,14 +294,16 @@ enum Model1Requests {
         _ blocks: [(entry: JournalEntry, text: String)], full: Bool
     ) -> String {
         let formatter = dateTimeFormatter(.current)
-        return blocks.enumerated().map { index, block in
+        let heading = full ? "FULL JOURNAL ENTRIES:" : "JOURNAL ENTRY EXCERPTS:"
+        let records = blocks.enumerated().map { index, block in
             let entry = block.entry
             let title = entry.title.isEmpty ? "Untitled" : entry.title
             let stamp = formatter.string(from: entry.createdAt)
             let isChat = IndexingChatRepository.chatId(from: entry.id) != nil
-            let source = full ? "full journal entry" : (isChat ? "conversation excerpt" : "journal entry excerpt")
+            let source = full ? "full journal entry" : (isChat ? "conversation excerpt" : "excerpt")
             return "[#\(index + 1) — \(typeLabel(entry.type)) · \(title) · \(stamp) · \(source)]\n\(block.text)"
         }.joined(separator: "\n\n")
+        return records.isEmpty ? "" : "\(heading)\n\(records)"
     }
 
     /// The semantic-first ranked entries (with the keyword+recency hybrid fallback)
