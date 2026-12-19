@@ -66,7 +66,6 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var waveformSamples: [CGFloat] = Array(repeating: 0, count: VoiceAudioMeter.defaultWaveformPoints)
     /// Which audio stream is currently driving `waveformSamples`.
     @Published private(set) var activeWaveformSource: WaveformSource = .none
-    @Published private(set) var transcriptSaveWarning: String?
     @Published private(set) var transcript: [ChatMessage] = []
     /// In-progress assistant caption while it speaks.
     @Published private(set) var assistantPartial: String?
@@ -277,24 +276,24 @@ final class VoiceCallViewModel: ObservableObject {
             }
             // Speech runs on device and the server persists nothing, so persist each
             // finalized transcript message to the chat ourselves (client-encrypted).
-            Task { [weak self, chats] in
+            Task { [chats] in
                 do { try await conversation.append(message, using: chats) }
                 catch {
                     guard (try? conversation.checkAccount()) != nil else { return }
-                    self?.transcriptSaveWarning = "Transcript saved on this iPhone. Sync will retry when the conversation is restored."
+                    Self.logger.error("voice transcript persistence failed: \(error.localizedDescription, privacy: .private)")
                 }
             }
 
         case .interviewProgress(let item, let sectionComplete):
             if let item { interviewItemKey = item }
             if sectionComplete { interviewSectionComplete = true }
-            Task { [weak self, chats] in
+            Task { [chats] in
                 do {
                     try conversation.checkAccount()
                     try await chats.updateInterviewProgress(chatId: conversation.chat.id, item: item, sectionDone: sectionComplete)
                 } catch {
                     guard (try? conversation.checkAccount()) != nil else { return }
-                    self?.transcriptSaveWarning = "Interview progress could not sync. Your transcript is saved on this iPhone."
+                    Self.logger.error("voice interview progress persistence failed: \(error.localizedDescription, privacy: .private)")
                 }
             }
 
