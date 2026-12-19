@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Labeled transcript/OCR section with serif body text.
-/// Long texts collapse to ~8 lines with a Show more/less toggle (design §4).
+/// Transcript text is fully visible so the complete recording can be read in context.
 struct TranscriptBlock: View {
 
     /// Section label, e.g. "Transcribed text" or "Transcript".
@@ -18,15 +18,6 @@ struct TranscriptBlock: View {
 
     private var resolvedCopyText: String {
         copyText ?? text
-    }
-
-    @State private var isExpanded = false
-
-    private static let collapsedLineLimit = 8
-
-    /// Heuristic for "longer than ~8 lines".
-    private var isLong: Bool {
-        text.count > 500 || text.filter(\.isNewline).count >= Self.collapsedLineLimit
     }
 
     var body: some View {
@@ -61,27 +52,7 @@ struct TranscriptBlock: View {
                 Text(text)
                     .font(.journalBody)
                     .foregroundStyle(Color.textPrimary)
-                    .lineLimit(isExpanded || !isLong ? nil : Self.collapsedLineLimit)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if isLong && !rendersMarkdown {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: Spacing.xs) {
-                        Text(isExpanded ? "Show less" : "Show more")
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .font(.captionText.weight(.semibold))
-                    .foregroundStyle(Color.accentWarm)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

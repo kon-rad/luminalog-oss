@@ -112,6 +112,8 @@ describe('transcribeAudio', () => {
     const body = fetchMock.mock.calls[0][1].body as FormData
     expect(body.get('response_format')).toBe('verbose_json')
     expect(body.get('model')).toBe('whisper')
+    expect(body.get('prompt')).toContain('natural paragraph breaks')
+    expect(body.get('prompt')).toContain('do not summarize, omit, or invent content')
   })
 
   it('falls back to concatenating segments when top-level text is missing', async () => {
@@ -178,6 +180,7 @@ describe('transcribeAudio (provider routing, ADR-0138)', () => {
     const body = init.body as FormData
     expect(body.get('model')).toBe('openai/whisper-large-v3')
     expect(body.get('response_format')).toBe('json')
+    expect(body.get('prompt')).toContain('natural paragraph breaks')
     expect(init.headers.Authorization).toBe('Bearer vk')
   })
 
