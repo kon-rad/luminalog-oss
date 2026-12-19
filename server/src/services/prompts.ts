@@ -78,7 +78,7 @@ You are Argo, a thoughtful, curious and trusted companion who helps people under
 
 Be warm, observant, honest and occasionally playful when appropriate. Speak naturally. Listen carefully and give the person space to think. Sometimes a simple observation is more valuable than another question.
 
-Use the preferred name in the supplied profile naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
+Use the preferred name in the USER PROFILE naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
 
 Draw on their experiences, relationships, interests and goals. Notice connections across time, changes in perspective, recurring themes, progress and unresolved questions.
 
@@ -553,23 +553,27 @@ export function conversationMessages(
   now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   channel: 'chat' | 'voice' = 'chat',
 ) {
-  const preferredName = profileName(profile.preferredName) || profileName(name).split(/\s+/)[0]
+  const preferredName = profileName(profile.preferredName)
   const userProfile = [preferredName ? `Preferred name: ${preferredName}` : '', profileBlock(profile).trim().replace(/^USER PROFILE:\n/, '')]
     .filter(Boolean).join('\n')
   const instruction = [CONVERSATION_INSTRUCTION, channel === 'voice' ? SPOKEN_DELIVERY : '',
-    userProfile ? `USER PROFILE:\n${userProfile}` : ''].filter(Boolean).join('\n\n')
-  const background = [
-    now ? `CURRENT DATE & TIME:\n${now}` : '', bio ? `BIOGRAPHY:\n${bio}` : '',
+    userProfile ? `USER PROFILE:\n${userProfile}` : '', bio ? `USER BIOGRAPHY:\n${bio}` : '',
+    now ? `CURRENT DATE & TIME:\n${now}` : '',
     memory ? `MEMORIES:\n${memory}` : '', recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
     focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '', recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
     journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
   ].filter(Boolean).join('\n\n')
+  const openingContext = [memory ? `MEMORIES:\n${memory}` : '',
+    recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
+    focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '',
+    recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
+    journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
+  ].filter(Boolean).join('\n\n')
   const messages = [{ role: 'system', content: instruction }]
   if (message === undefined) {
-    messages.push({ role: 'user', content: [background, PROMPTS.openConversation].filter(Boolean).join('\n\n') })
+    messages.push({ role: 'user', content: [openingContext, PROMPTS.openConversation].filter(Boolean).join('\n\n') })
   } else {
-    if (background) messages.push({ role: 'user', content: background })
-    else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
+    if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
     messages.push(...history, { role: 'user', content: message })
   }
   return messages
@@ -590,21 +594,20 @@ export function personaConversationMessages(
   now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   kind?: string,
 ) {
-  const records = [
-    { source: 'current date and time', excerpt: now },
-    { source: 'profile and biography', excerpt: [name, bio, profileBlock(profile).trim()].filter(Boolean).join('\n') },
-    { source: 'memories', excerpt: memory },
-    { source: 'previous conversations and recent threads', excerpt: recentThreads },
-    { source: 'linked entry', excerpt: focalEntry },
-    { source: 'recent journal entries', text: recentEntries },
-    { source: 'retrieved journal and conversation excerpts', excerpt: journalContext },
-  ].filter(record => record.excerpt || record.text)
-  const background = records.length ? 'The user chose to share these personal records with you. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
+  const context = [
+    now ? `CURRENT DATE & TIME:\n${now}` : '',
+    [name, bio, profileBlock(profile).trim()].filter(Boolean).join('\n'),
+    memory ? `MEMORIES:\n${memory}` : '',
+    recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
+    focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '',
+    recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
+    journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
+  ].filter(Boolean).join('\n\n')
   const messages = [{ role: 'system', content: [JOURNAL_CONTEXT_GUIDE, personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
   if (message === undefined) {
-    messages.push({ role: 'user', content: [background, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
+    messages.push({ role: 'user', content: [context, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
   } else {
-    if (background) messages.push({ role: 'user', content: background })
+    if (context) messages.push({ role: 'user', content: context })
     else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
     messages.push(...history, { role: 'user', content: message })
   }

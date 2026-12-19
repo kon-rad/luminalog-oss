@@ -349,18 +349,20 @@ enum Model1Requests {
         timeZone: TimeZone = .current
     ) -> String {
         let localFormatter = dateStyle == .dateTimeLocal ? dateTimeFormatter(timeZone) : nil
-        return entries.enumerated().map { index, entry in
+        let heading = "JOURNAL ENTRY EXCERPTS:"
+        let records = entries.enumerated().map { index, entry in
             let title = entry.title.isEmpty ? "Untitled" : entry.title
             let snippet = String(entry.content.prefix(snippetChars))
             switch dateStyle {
             case .dayUTC:
                 let date = dayFormatter.string(from: entry.createdAt)
-                return "[#\(index + 1) — \(entry.type.rawValue) · \(title) · \(date)]\n\(snippet)"
+                return "[#\(index + 1) — \(entry.type.rawValue) · \(title) · \(date) · excerpt]\n\(snippet)"
             case .dateTimeLocal:
                 let stamp = localFormatter!.string(from: entry.createdAt)
-                return "[#\(index + 1) — \(typeLabel(entry.type)) · \(title) · \(stamp)]\n\(snippet)"
+                return "[#\(index + 1) — \(typeLabel(entry.type)) · \(title) · \(stamp) · excerpt]\n\(snippet)"
             }
         }.joined(separator: "\n\n")
+        return records.isEmpty ? "" : "\(heading)\n\(records)"
     }
 
     /// Human, voice-friendly label for an entry type. `image` entries are the user's

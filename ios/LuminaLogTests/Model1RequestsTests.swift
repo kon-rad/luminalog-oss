@@ -141,9 +141,9 @@ final class Model1RequestsTests: XCTestCase {
         let context = Model1Requests.journalContext(
             from: [a, b], query: "hiking", now: now, topK: 5
         )
-        // Best match first, server format: `[#1 — type · title · date]\n<snippet>`.
+        // Best match first under one section heading, followed by `[#1 — type · title · date · excerpt]`.
         let date = Model1Requests.dayFormatter.string(from: a.createdAt)
-        XCTAssertTrue(context.hasPrefix("[#1 — text · Hiking · \(date)]\nwent hiking today"),
+        XCTAssertTrue(context.hasPrefix("JOURNAL ENTRY EXCERPTS:\n[#1 — text · Hiking · \(date) · excerpt]\nwent hiking today"),
                       "Unexpected context:\n\(context)")
     }
 
