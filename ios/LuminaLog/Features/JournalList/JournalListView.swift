@@ -146,31 +146,18 @@ struct JournalListView: View {
             case .all: return true
             case .withPrompt: return draft.promptText != nil
             case .type(let type):
-                let kind: JournalType
-                if draft.attachments.contains(where: { $0.kind == .audio }) { kind = .voice }
-                else if draft.attachments.contains(where: { $0.kind == .video }) { kind = .video }
-                else if draft.handwritten { kind = .hand }
-                else if !draft.attachments.isEmpty { kind = .image }
-                else { kind = .text }
-                return kind == type
+                return draft.savedEntry?.type == type
             }
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if !pendingDrafts.isEmpty {
-            SectionHeader(title: "Pending upload")
-                .padding(.top, Spacing.s)
-            ForEach(pendingDrafts, id: \.draftId) { draft in
-                DraftRow(draft: draft)
-            }
-        }
-        if viewModel.isLoadingFilter {
+        if viewModel.isLoadingFilter && pendingDrafts.isEmpty {
             ProgressView("Loading entries…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.m)
-        } else if viewModel.isLoadingFirstPage {
+        } else if viewModel.isLoadingFirstPage && pendingDrafts.isEmpty {
             skeletonRows
         } else if viewModel.loadFailed && viewModel.displayedEntries.isEmpty && pendingDrafts.isEmpty {
             EmptyStateView(
@@ -209,18 +196,22 @@ struct JournalListView: View {
     }
 
     private var entrySections: some View {
-        ForEach(viewModel.sections) { section in
+        ForEach(viewModel.sections(including: pendingDrafts.compactMap(\.savedEntry))) { section in
             SectionHeader(title: section.title)
                 .padding(.top, Spacing.s)
 
             ForEach(section.entries) { entry in
-                NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
-                    EntryRow(entry: entry, showsTime: true, media: media)
-                }
-                .buttonStyle(.plain)
-                .onAppear {
-                    guard isActiveTab else { return }
-                    Task { await viewModel.loadNextPageIfNeeded(after: entry) }
+                if let draft = pendingDrafts.first(where: { $0.draftId == entry.id }) {
+                    LocalSavedEntryRow(draft: draft, store: localDrafts, showsTime: true)
+                } else {
+                    NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
+                        EntryRow(entry: entry, showsTime: true, media: media)
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        guard isActiveTab else { return }
+                        Task { await viewModel.loadNextPageIfNeeded(after: entry) }
+                    }
                 }
             }
         }

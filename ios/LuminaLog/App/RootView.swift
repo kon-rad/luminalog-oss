@@ -184,7 +184,7 @@ struct RootView: View {
             CreateEntryView(
                 request: request,
                 services: services,
-                onSaveStarted: { toastMessage = "Saving journal entry" }
+                onSaveStarted: { toastMessage = "Journal entry saved" }
             )
             .tracksInterruptionSurface(services.activity)
         }

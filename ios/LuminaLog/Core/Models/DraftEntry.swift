@@ -53,6 +53,22 @@ struct DraftEntry: Codable, Equatable {
     var createdAt: Date { Date(timeIntervalSince1970: createdAtEpoch) }
     var updatedAt: Date { Date(timeIntervalSince1970: updatedAtEpoch) }
 
+    /// Local representation of a saved entry while its durable upload is outstanding.
+    @MainActor
+    var savedEntry: JournalEntry? {
+        guard handedOff, let ownerUserId else { return nil }
+        let type: JournalType
+        if attachments.contains(where: { $0.kind == .video }) { type = .video }
+        else if attachments.contains(where: { $0.kind == .photo }) { type = handwritten ? .hand : .image }
+        else if attachments.contains(where: { $0.kind == .audio }) { type = .voice }
+        else { type = .text }
+        return JournalEntry(id: draftId, userId: ownerUserId, type: type,
+                            title: promptText.map { BackgroundEntryProcessor.promptTitle($0) }
+                                ?? createdAt.formatted(date: .long, time: .omitted),
+                            createdAt: createdAt, updatedAt: updatedAt, content: text,
+                            wordCount: WordCount.of(text), promptText: promptText)
+    }
+
     /// True when the draft has nothing worth keeping (used to prune empties).
     var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty

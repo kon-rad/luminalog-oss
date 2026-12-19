@@ -4,6 +4,7 @@ import FirebaseFirestore
 import Network
 import OSLog
 import UIKit
+import BackgroundTasks
 
 /// Device-local progress only; never written into journal storage.
 @MainActor
@@ -101,6 +102,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "processor")
 
     private let deps: Dependencies
+    private let connectivity: ConnectivityMonitor?
+    private var retryTask: Task<Void, Never>?
 
     /// In-flight/failed jobs, keyed by draft id. Removed on success.
     private var jobs: [String: EntryProcessingJob] = [:]
@@ -128,6 +131,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
     init(dependencies: Dependencies, connectivity: ConnectivityMonitor? = nil) {
         self.deps = dependencies
+        self.connectivity = connectivity
         if let connectivity {
             connectivity.onReconnect = { [weak self] in
                 Task { await self?.resumeAfterReconnect() }
@@ -139,6 +143,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// Restarts everything parked offline: in-session jobs, handed-off drafts
     /// whose job was lost (app relaunched while offline), and durable records.
     func resumeAfterReconnect() async {
+        guard connectivity?.isOnline != false else { return }
         // A network outage must not leave a durable upload capped or delayed
         // until another launch. Give pending work a fresh opportunity on reconnect.
         for pending in deps.journal.allPending() {
@@ -155,18 +160,15 @@ final class BackgroundEntryProcessor: EntryProcessor {
         for draftId in parked {
             if let job = jobs[draftId] { start(job) }
         }
-        for draft in deps.drafts.all() where draft.handedOff && !draft.attachments.isEmpty {
-            guard jobs[draft.draftId] == nil,
-                  deps.journal.entry(draftId: draft.draftId) == nil else { continue }
-            retry(draftId: draft.draftId)
-        }
         await resumePendingJobs()
+        scheduleRetry()
     }
 
     // MARK: API
 
     func enqueue(_ job: EntryProcessingJob) {
         jobs[job.draftId] = job
+        if connectivity != nil { JournalUploadRefresh.schedule() }
         start(job)
     }
 
@@ -179,6 +181,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             start(job)
             return
         }
+        guard connectivity?.isOnline != false else { return }
         // Cross-launch: the in-memory job is gone, but a durable voice/video upload
         // record may survive. Its not-yet-uploaded attachments were CAPPED at
         // `maxAttempts` when they failed, so a bare `startAll` would re-attempt each
@@ -317,6 +320,11 @@ final class BackgroundEntryProcessor: EntryProcessor {
     // MARK: Pipeline
 
     private func start(_ job: EntryProcessingJob) {
+        guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { return }
+        guard connectivity?.isOnline != false else {
+            park(job)
+            return
+        }
         guard activeDrafts.insert(job.draftId).inserted else { return }
         waitingForNetwork.remove(job.draftId)
         tasks[job.draftId] = Task { [weak self] in
@@ -328,8 +336,42 @@ final class BackgroundEntryProcessor: EntryProcessor {
         }
     }
 
+    private func park(_ job: EntryProcessingJob) {
+        waitingForNetwork.insert(job.draftId)
+        if connectivity != nil { JournalUploadRefresh.schedule() }
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        // A path becoming satisfied can precede DNS, auth and backend recovery.
+        // Keep retrying transient failures while the app can execute.
+        guard connectivity != nil, retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard let self, !Task.isCancelled else { return }
+                let pending = self.deps.journal.allPending().contains {
+                    (self.deps.auth == nil || self.deps.auth?.currentUserId == $0.userId)
+                        && !$0.uploads.contains(where: { $0.state == .failed })
+                }
+                let parked = self.waitingForNetwork.contains {
+                    guard let job = self.jobs[$0] else { return false }
+                    return self.deps.auth == nil || self.deps.auth?.currentUserId == job.userId
+                }
+                guard parked || pending else {
+                    self.retryTask = nil
+                    return
+                }
+                if self.connectivity?.isOnline == true {
+                    await self.resumePendingJobs()
+                }
+            }
+        }
+    }
+
     private func process(_ job: EntryProcessingJob) async {
         guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { return }
+        guard connectivity?.isOnline != false else { park(job); return }
         defer { EntryProcessingProgress.shared.clear(job.draftId) }
         EntryProcessingProgress.shared.set("Preparing entry…", for: job.draftId)
         let type = job.type
@@ -428,10 +470,10 @@ final class BackgroundEntryProcessor: EntryProcessor {
             finish(job, cleanup: true)
         } catch {
             Self.logger.error("Background processing failed for \(job.draftId): \(error)")
-            if ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
+            if connectivity?.isOnline == false || ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
                 // The durable local draft already represents this pending entry.
                 // Do not await another network write while handling an outage.
-                waitingForNetwork.insert(job.draftId)
+                park(job)
                 return
             }
             entry.processingStatus = .failed
@@ -585,14 +627,15 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
             // 7) Clean up staged temp files (ciphertext is owned by UploadManager).
             finish(job, cleanup: true)
+            scheduleRetry()
         } catch {
             Self.logger.error("AV processing failed for \(job.draftId): \(error)")
-            if ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
+            if connectivity?.isOnline == false || ConnectivityMonitor.isOffline(error) || error is CryptoUnavailableError {
                 // Offline: the recording is safe on this device. Keep the entry
                 // looking saved (uploading) and restart when the network returns.
                 // The durable local draft already represents this pending entry.
                 // Do not await another network write while handling an outage.
-                waitingForNetwork.insert(job.draftId)
+                park(job)
                 return
             }
             entry.processingStatus = .failed
@@ -604,6 +647,12 @@ final class BackgroundEntryProcessor: EntryProcessor {
     func resumePendingJobs() async {
         // Re-entrancy guard: return early if a resume is already in flight so the
         // same durable records can't be finalized twice by overlapping calls.
+        if connectivity?.isOnline == false {
+            if deps.drafts.all().contains(where: { $0.handedOff && $0.ownerUserId == deps.auth?.currentUserId }) {
+                JournalUploadRefresh.schedule()
+            }
+            return
+        }
         guard !isResuming else { return }
         isResuming = true
         defer { isResuming = false }
@@ -615,6 +664,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // Start unprepared drafts first; one slow upload must not block other
         // locally saved entries from being rebuilt after launch.
         for draft in deps.drafts.all() where draft.handedOff {
+            guard draft.ownerUserId == nil || deps.auth == nil || draft.ownerUserId == deps.auth?.currentUserId else { continue }
             guard jobs[draft.draftId] == nil,
                   deps.journal.entry(draftId: draft.draftId) == nil else { continue }
             retry(draftId: draft.draftId)
@@ -623,6 +673,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         let pendingEntries = deps.journal.allPending().filter { pending in
             (deps.auth == nil || deps.auth?.currentUserId == pending.userId)
                 && !hasPendingJob(draftId: pending.draftId)
+                && !pending.uploads.contains(where: { $0.state == .failed })
         }
         await withTaskGroup(of: Void.self) { group in
             for pending in pendingEntries {
@@ -653,6 +704,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 }
             }
         }
+        scheduleRetry()
     }
 
     /// Safety net for entries stranded in a non-terminal state with no work
@@ -987,6 +1039,7 @@ final class ConnectivityMonitor: ObservableObject {
 
     private let monitor = NWPathMonitor()
     private var started = false
+    private var hasObservedPath = false
 
     func start() {
         guard !started else { return }
@@ -995,9 +1048,10 @@ final class ConnectivityMonitor: ObservableObject {
             let online = path.status == .satisfied
             Task { @MainActor in
                 guard let self else { return }
-                let wasOnline = self.isOnline
+                let shouldResume = online && (!self.hasObservedPath || !self.isOnline)
+                self.hasObservedPath = true
                 self.isOnline = online
-                if online && !wasOnline { self.onReconnect?() }
+                if shouldResume { self.onReconnect?() }
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.konradgnat.luminalog.connectivity"))
@@ -1006,6 +1060,8 @@ final class ConnectivityMonitor: ObservableObject {
     /// True for errors that mean "no usable network right now" rather than a
     /// server or data problem. These park the entry as pending instead of failed.
     nonisolated static func isOffline(_ error: Error) -> Bool {
+        if let unavailable = error as? JournalUnavailableError, unavailable.reason != .accountMissing { return true }
+        if let apiError = error as? ProxyAPIError, case .httpError(let status, _) = apiError, [408, 429, 502, 503, 504].contains(status) { return true }
         var current: Error? = error
         while let e = current {
             let nsError = e as NSError
@@ -1025,5 +1081,75 @@ final class ConnectivityMonitor: ObservableObject {
             current = (e as NSError).userInfo[NSUnderlyingErrorKey] as? Error
         }
         return false
+    }
+}
+
+
+/// Requests an OS-granted processing window with network access for entries
+/// saved while the app is suspended. Foreground and path changes also resume
+/// the same durable queue, since iOS chooses when to grant this window.
+@MainActor
+enum JournalUploadRefresh {
+    static let identifier = "com.konradgnat.luminalog.journal.upload"
+    private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "journal-upload")
+
+    static func register(services: AppServices) {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            Task { @MainActor in
+                var completed = false
+                func finish(_ success: Bool) {
+                    guard !completed else { return }
+                    completed = true
+                    task.expirationHandler = nil
+                    task.setTaskCompleted(success: success)
+                }
+                let operation = Task { @MainActor in
+                    // Keep the next request durable if the process is suspended
+                    // before auth/key bootstrap or before an upload finishes.
+                    guard let uid = services.auth.currentUserId else {
+                        finish(false)
+                        return
+                    }
+                    let ids = services.drafts.all().filter {
+                        $0.handedOff && $0.ownerUserId == uid
+                    }.map(\.draftId)
+                    guard !ids.isEmpty else { finish(true); return }
+                    schedule()
+                    // The app's session bootstrap may still be loading the key
+                    // when iOS launches it in the background.
+                    for _ in 0..<10 {
+                        if services.keys.ownerID == uid, services.keys.currentDataKey != nil { break }
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled else { return }
+                    }
+                    guard services.auth.currentUserId == uid,
+                          services.keys.ownerID == uid, services.keys.currentDataKey != nil else {
+                        finish(false)
+                        return
+                    }
+                    await services.entryProcessor.resumePendingJobs()
+                    for id in ids {
+                        guard !Task.isCancelled else { return }
+                        await services.entryProcessor.waitForCompletion(draftId: id)
+                    }
+                    let remaining = services.drafts.all().contains {
+                        $0.handedOff && $0.ownerUserId == uid
+                    }
+                    if !remaining { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
+                    finish(!remaining)
+                }
+                task.expirationHandler = {
+                    operation.cancel()
+                    Task { @MainActor in finish(false) }
+                }
+            }
+        }
+    }
+
+    static func schedule() {
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.requiresNetworkConnectivity = true
+        do { try BGTaskScheduler.shared.submit(request) }
+        catch { logger.debug("Journal upload scheduling unavailable: \(error.localizedDescription, privacy: .public)") }
     }
 }

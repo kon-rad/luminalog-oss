@@ -220,7 +220,7 @@ struct JournalDetailView: View {
                 }
                 Text(connectivity.isOnline
                      ? (processingProgress.labels[entry.id] ?? entry.statusBadgeText ?? "Working…")
-                     : "Saved. Pending upload until you're back online.")
+                     : "Saved on this device. Sync resumes when you’re back online.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
                 Spacer()

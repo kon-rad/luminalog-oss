@@ -76,16 +76,12 @@ struct EntryStatusBadge: View {
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
     var body: some View {
-        if let baseText = entry.statusBadgeText {
+        if let baseText = entry.statusBadgeText, connectivity.isOnline || entry.activityState == .failed || entry.activityState == .transcribing {
             let isFailed = entry.activityState == .failed
-            let isPending = !isFailed && !connectivity.isOnline && entry.activityState != .transcribing
-            let text = isPending ? "Pending upload" : (isFailed ? baseText : processingProgress.labels[entry.id] ?? baseText)
+            let text = isFailed ? baseText : processingProgress.labels[entry.id] ?? baseText
             let tint = isFailed ? Color.danger : Color.accentWarm
             HStack(spacing: Spacing.xs) {
-                if isPending {
-                    Image(systemName: "icloud.and.arrow.up")
-                        .font(.system(size: 9, weight: .semibold))
-                } else if isFailed {
+                if isFailed {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 9, weight: .semibold))
                 } else {

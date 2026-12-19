@@ -147,7 +147,7 @@ final class UploadManager {
         while true {
             guard let entry = journal.entry(draftId: draftId),
                   let upload = entry.uploads.first(where: { $0.attachmentId == attachmentId }) else { return }
-            if upload.state == .uploaded { return }
+            if upload.state == .uploaded || !ConnectivityMonitor.shared.isOnline { return }
             do {
                 let url = try await presign(upload)
                 let status = await transport.put(file: upload.encryptedURL, to: url)
@@ -160,11 +160,29 @@ final class UploadManager {
                     continue                     // expired presign → re-presign SAME key (no attempt bump)
                 }
                 // Persistent 403 (or any other failure): back off + eventually cap.
+                if !ConnectivityMonitor.shared.isOnline { return }
+                if status == 0 || [408, 429, 502, 503, 504].contains(status) {
+                    deferTransient(draftId: draftId, attachmentId: attachmentId)
+                    return
+                }
                 if await bumpOrFail(draftId: draftId, attachmentId: attachmentId) { return }
             } catch {
+                if !ConnectivityMonitor.shared.isOnline { return }
+                if ConnectivityMonitor.isOffline(error) {
+                    deferTransient(draftId: draftId, attachmentId: attachmentId)
+                    return
+                }
                 Self.logger.error("upload error \(draftId): \(error.localizedDescription)")
                 if await bumpOrFail(draftId: draftId, attachmentId: attachmentId) { return }
             }
+        }
+    }
+
+    private func deferTransient(draftId: String, attachmentId: UUID) {
+        try? journal.mutate(draftId: draftId) { entry in
+            guard let i = entry.uploads.firstIndex(where: { $0.attachmentId == attachmentId }) else { return }
+            entry.uploads[i].state = .pending
+            entry.uploads[i].nextEarliestAttemptEpoch = Date().timeIntervalSince1970 + 30
         }
     }
 

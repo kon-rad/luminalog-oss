@@ -164,8 +164,22 @@ final class RecordingSession: ObservableObject {
         do {
             try await merger.merge(urls, to: out)
             let duration = await merger.duration(of: out)
-            clearManifestAndSegments()   // only on success
-            return AudioAttachment(url: out, durationSec: duration)
+            // Commit the merged clip before removing the only copies of the segments.
+            // A suspension between Stop and editor attachment must still leave a
+            // recoverable recording in the draft store.
+            guard !Task.isCancelled else { return nil }
+            let audio = AudioAttachment(url: out, durationSec: duration)
+            if let drafts, var draft = drafts.load(draftId) {
+                let name = "\(audio.id.uuidString).m4a"
+                _ = try drafts.importMedia(draftId: draftId, fileName: name, from: out)
+                draft.attachments.append(DraftAttachment(id: audio.id, kind: .audio,
+                    fileName: name, durationSec: duration, pixelWidth: nil,
+                    pixelHeight: nil, order: draft.attachments.count))
+                draft.recording = nil
+                try drafts.upsertDurably(draft)
+            }
+            clearManifestAndSegments()
+            return audio
         } catch {
             // A cancelled merge (explicit discard) must not resurrect `.paused`.
             guard !Task.isCancelled else { return nil }
