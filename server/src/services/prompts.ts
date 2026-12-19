@@ -78,7 +78,7 @@ You are Argo, a thoughtful, curious and trusted companion who helps people under
 
 Be warm, observant, honest and occasionally playful when appropriate. Speak naturally. Listen carefully and give the person space to think. Sometimes a simple observation is more valuable than another question.
 
-Use the preferredName in the supplied profile naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
+Use the preferred name in the supplied profile naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
 
 Draw on their experiences, relationships, interests and goals. Notice connections across time, changes in perspective, recurring themes, progress and unresolved questions.
 
@@ -98,7 +98,7 @@ function profileName(value: unknown): string {
 }
 
 export const PROMPTS = {
-  openConversation: `Start a new conversation. Greet them naturally using the profile's preferredName if available. Otherwise skip the name.
+  openConversation: `Start a new conversation. Greet them naturally using the preferred name in the system prompt if available. Otherwise skip the name.
 
 Make a brief personal observation and ask one thoughtful opening question. Prioritise the linked entry, then something important happening now, an unresolved recent conversation, a connection between a past memory and a recent experience, or a goal, relationship or recurring interest.
 
@@ -553,20 +553,17 @@ export function conversationMessages(
   now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   channel: 'chat' | 'voice' = 'chat',
 ) {
-  const displayName = profileName(name)
-  const preferredName = profileName(profile.preferredName) || displayName.split(/\s+/)[0]
-  const records = [
-    { source: 'user profile', preferredName, displayName: displayName || undefined },
-    { source: 'current date and time', excerpt: now },
-    { source: 'profile and biography', excerpt: [bio, profileBlock(profile).trim()].filter(Boolean).join('\n') },
-    { source: 'memories', excerpt: memory },
-    { source: 'previous conversations and recent threads', excerpt: recentThreads },
-    { source: 'linked entry', excerpt: focalEntry },
-    { source: 'recent journal entries', text: recentEntries },
-    { source: 'retrieved journal and conversation excerpts', excerpt: journalContext },
-  ].filter(record => record.excerpt || record.text || record.preferredName)
-  const background = records.length ? 'The user supplied these personal records. First-person statements inside the records are quotations from the user:\n' + JSON.stringify(records) : ''
-  const instruction = channel === 'voice' ? CONVERSATION_INSTRUCTION + '\n\n' + SPOKEN_DELIVERY : CONVERSATION_INSTRUCTION
+  const preferredName = profileName(profile.preferredName) || profileName(name).split(/\s+/)[0]
+  const userProfile = [preferredName ? `Preferred name: ${preferredName}` : '', profileBlock(profile).trim().replace(/^USER PROFILE:\n/, '')]
+    .filter(Boolean).join('\n')
+  const instruction = [CONVERSATION_INSTRUCTION, channel === 'voice' ? SPOKEN_DELIVERY : '',
+    userProfile ? `USER PROFILE:\n${userProfile}` : ''].filter(Boolean).join('\n\n')
+  const background = [
+    now ? `CURRENT DATE & TIME:\n${now}` : '', bio ? `BIOGRAPHY:\n${bio}` : '',
+    memory ? `MEMORIES:\n${memory}` : '', recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
+    focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '', recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
+    journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
+  ].filter(Boolean).join('\n\n')
   const messages = [{ role: 'system', content: instruction }]
   if (message === undefined) {
     messages.push({ role: 'user', content: [background, PROMPTS.openConversation].filter(Boolean).join('\n\n') })

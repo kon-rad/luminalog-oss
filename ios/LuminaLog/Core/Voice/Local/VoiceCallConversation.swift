@@ -31,11 +31,6 @@ struct VoiceCallConversation {
         try checkAccount()
     }
 
-    func append(_ message: ChatMessage, using chats: ChatRepository) async throws {
-        try checkAccount()
-        try await chats.appendMessage(message, to: chat.id)
-        try checkAccount()
-    }
 }
 
 struct VoiceReplyChunk: Decodable {
