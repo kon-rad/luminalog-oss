@@ -133,7 +133,7 @@ describe('voiceTurn route', () => {
     expect(messages[0].role).toBe('system')
     expect(messages[0].content).toContain('Preferred name: Konrad')
     for (const marker of ['TODAY-ENTRY', 'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', '2026-11-15 10:00 JST']) {
-      expect(messages[1].content).toContain(marker)
+      expect(messages[0].content).toContain(marker)
     }
     expect(messages.slice(2)).toEqual([
       { role: 'assistant', content: 'Hi, Konrad.' },
@@ -168,7 +168,7 @@ describe('voiceTurn route', () => {
     expect(res.statusCode).toBe(200)
     const [messages] = chatCompletion.mock.calls[0]
     expect(messages[0].content).toContain(CONVERSATION_INSTRUCTION)
-    expect(messages[1].content).toContain('- 2026-12-01: launch prep')
+    expect(messages[0].content).toContain('- 2026-12-01: launch prep')
     expect(messages[1].role).toBe('user')
     expect(messages[1].content).toContain('opening question')
     expect(res.written.join('')).toContain('Hey Konrad, ')
@@ -189,7 +189,7 @@ describe('voiceTurn route', () => {
     expect(textMessages[0].content).not.toContain('live spoken conversation')
     expect(textMessages.slice(1)).toEqual(voiceMessages.slice(1))
     expect(textMessages[0].content).toContain('Preferred name: Konrad')
-    expect(textMessages[1].content).not.toContain('preferredName')
+    expect(textMessages[0].content).not.toContain('"preferredName"')
     expect(textMessages[1].content.includes('opening question')).toBe(opening)
   })
 
