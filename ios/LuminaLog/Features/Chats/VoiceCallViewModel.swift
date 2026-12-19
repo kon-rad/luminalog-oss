@@ -274,8 +274,21 @@ final class VoiceCallViewModel: ObservableObject {
             if message.role == .assistant {
                 assistantPartial = nil
             }
-            // LocalVoiceCallService seals each turn on-device for crash recovery.
-            // The vault repository publishes the whole call once when recording finalizes.
+            // A live vault call already stages each turn locally and publishes the
+            // combined call at hang-up. Legacy chats still need their individual
+            // encrypted message writes, including Firestore accounts.
+            if !conversation.chat.id.hasPrefix("live-") {
+                Task { [chats] in
+                    do {
+                        try conversation.checkAccount()
+                        try await chats.appendMessage(message, to: conversation.chat.id)
+                        try conversation.checkAccount()
+                    } catch {
+                        guard (try? conversation.checkAccount()) != nil else { return }
+                        Self.logger.error("voice transcript persistence failed: \(error.localizedDescription, privacy: .private)")
+                    }
+                }
+            }
 
         case .interviewProgress(let item, let sectionComplete):
             if let item { interviewItemKey = item }

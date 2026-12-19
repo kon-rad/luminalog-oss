@@ -13,7 +13,6 @@ final class VaultChatRepository: ChatRepository {
     private var voiceTail: Task<Void, Never>?
 
     private let combineCalls: Bool
-    var supportsCallSave: Bool { combineCalls }
     private var live: [String: Chat] = [:]
 
     init(session: VaultSession, voiceTurnDirectory: URL? = nil, combineCalls: Bool = false) {

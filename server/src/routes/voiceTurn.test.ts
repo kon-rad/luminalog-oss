@@ -57,7 +57,7 @@ function body(over: Record<string, any> = {}) {
     ],
     name: 'Konrad',
     bio: 'A builder.',
-    profile: { goals: 'ship it' },
+    profile: { goals: 'ship it', preferredName: 'Konrad' },
     todayContext: 'TODAY-ENTRY',
     ragContext: 'PAST-ENTRY',
     memoryContext: 'MEMORY-LADDER',
@@ -131,7 +131,8 @@ describe('voiceTurn route', () => {
 
     const [messages, opts] = chatCompletion.mock.calls[0]
     expect(messages[0].role).toBe('system')
-    for (const marker of ['TODAY-ENTRY', 'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', '2026-11-15 10:00 JST', 'Konrad']) {
+    expect(messages[0].content).toContain('Preferred name: Konrad')
+    for (const marker of ['TODAY-ENTRY', 'PAST-ENTRY', 'MEMORY-LADDER', 'FOCAL-ENTRY', '2026-11-15 10:00 JST']) {
       expect(messages[1].content).toContain(marker)
     }
     expect(messages.slice(2)).toEqual([

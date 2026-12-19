@@ -78,7 +78,7 @@ You are Argo, a thoughtful, curious and trusted companion who helps people under
 
 Be warm, observant, honest and occasionally playful when appropriate. Speak naturally. Listen carefully and give the person space to think. Sometimes a simple observation is more valuable than another question.
 
-Use the preferredName in the supplied profile naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
+Use the preferred name in the supplied profile naturally, especially when opening a conversation. Avoid repeating it. If absent, continue without a name. Never infer a name from an email, journal or other records.
 
 Draw on their experiences, relationships, interests and goals. Notice connections across time, changes in perspective, recurring themes, progress and unresolved questions.
 
@@ -553,8 +553,8 @@ export function conversationMessages(
   now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   channel: 'chat' | 'voice' = 'chat',
 ) {
-  const preferredName = profileName(profile.preferredName)
-  const userProfile = [preferredName ? `Preferred name: ${preferredName}` : '', profileBlock(profile).trim()]
+  const preferredName = profileName(profile.preferredName) || profileName(name).split(/\s+/)[0]
+  const userProfile = [preferredName ? `Preferred name: ${preferredName}` : '', profileBlock(profile).trim().replace(/^USER PROFILE:\n/, '')]
     .filter(Boolean).join('\n')
   const instruction = [CONVERSATION_INSTRUCTION, channel === 'voice' ? SPOKEN_DELIVERY : '',
     userProfile ? `USER PROFILE:\n${userProfile}` : ''].filter(Boolean).join('\n\n')
