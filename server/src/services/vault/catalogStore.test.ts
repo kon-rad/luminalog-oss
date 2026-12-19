@@ -48,7 +48,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
 
   catalogStoreContract('postgres', () => new SqlCatalogStore(pool))
 
-  it('updates the same file, rejects stale edits and recovers a failed upload without duplicating the entry', async () => {
+  it('stores each file revision at its catalog key, rejects stale edits and recovers a failed upload', async () => {
     const uid = 'files-' + randomUUID()
     const vaultId = randomUUID()
     const c = await pool.connect()
@@ -80,8 +80,11 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
     const initial = input(0)
     initial.files[0].row.flags = { links: ['another', 'another'] }
     await store.saveFiles(uid, initial, put)
-    const key = [...files.keys()][0]
+    const [initialRef] = await store.getItems(uid, ['same'])
+    const key = initialRef.segmentKey
+    expect(key).toMatch(/^vault\/items\/[0-9a-f]{64}\/1\/[0-9a-f]{64}$/)
     const before = files.get(key)
+    expect(before).toBeDefined()
     await store.saveFiles(uid, input(0, 'another'), put)
     expect(await store.findFiles(uid, { linksTo: 'another', entryType: 'text' })).toMatchObject([
       { itemId: 'same', revision: 1, links: ['another'] },
@@ -93,17 +96,22 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
     offline = true
     await expect(store.saveFiles(uid, edit, put)).rejects.toThrow('offline')
     offline = false
+    const [editRef] = await store.getItems(uid, ['same'])
+    expect(editRef.segmentKey).toMatch(/^vault\/items\/[0-9a-f]{64}\/2\/[0-9a-f]{64}$/)
+    expect(files.has(editRef.segmentKey)).toBe(false)
+    await store.flushFiles(uid, [editRef.segmentKey], put, true)
     await store.saveFiles(uid, edit, put)
     await store.saveFiles(uid, initial, put)
-    expect(files.size).toBe(2)
-    expect(files.get(key)).not.toEqual(before)
+    expect(files.size).toBe(3)
+    expect(files.get(key)).toEqual(before)
+    expect(files.get(editRef.segmentKey)).toEqual(Buffer.from(JSON.stringify(edit.files[0].envelope)))
     expect(await store.getItems(uid, ['same'])).toHaveLength(1)
     await expect(store.saveFiles(uid, input(1), put)).rejects.toMatchObject({code: 'item_conflict'})
     await expect(store.saveFiles(uid, input(0), put)).rejects.toMatchObject({code: 'item_conflict'})
     expect(await store.findFiles(uid, { linksTo: 'another' })).toEqual([])
     const writes = await Promise.allSettled([store.saveFiles(uid, input(2), put), store.saveFiles(uid, input(2), put)])
     expect(writes.filter(w => w.status === 'fulfilled')).toHaveLength(1)
-    expect(files.size).toBe(2)
+    expect(files.size).toBe(4)
     expect((await store.listTimeline(uid, { type: 'entry', limit: 20 })).refs).toHaveLength(2)
     const deletion = input(3)
     deletion.files[0].row.deleted = true

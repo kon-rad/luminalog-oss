@@ -854,9 +854,9 @@ export class SqlCatalogStore implements CatalogStore {
        AND pending_file IS NOT NULL`, [uid,ids])).rows)
     for (let n = 0; n < pending.length; n += 6) {
       await Promise.all(pending.slice(n,n+6).map(({item_id}) => this.withUid(uid, async db => {
-        const row = (await db.query('SELECT pending_file FROM vault_items WHERE uid=$1 AND item_id=$2 FOR UPDATE',[uid,item_id])).rows[0]
+        const row = (await db.query('SELECT segment_key,pending_file FROM vault_items WHERE uid=$1 AND item_id=$2 FOR UPDATE',[uid,item_id])).rows[0]
         if (!row?.pending_file) return
-        await put('vault/items/' + hash(item_id), row.pending_file)
+        await put(row.segment_key, row.pending_file)
         await db.query('UPDATE vault_items SET pending_file=NULL WHERE uid=$1 AND item_id=$2',[uid,item_id])
       })))
     }
