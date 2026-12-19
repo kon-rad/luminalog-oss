@@ -36,7 +36,7 @@ describe('stored local conversation provenance', () => {
     await chatHandler({ uid: 'owner', body } as any, res)
     const [messages] = completion.mock.lastCall!
     expect(messages).toHaveLength(2)
-    expect(messages[1].content).toContain('Learning violin')
+    expect(messages[0].content).toContain('Learning violin')
     expect(messages[1].content).toContain('First rehearsal')
     expect(messages[1].content).toContain('opening question')
     completion.mockClear()

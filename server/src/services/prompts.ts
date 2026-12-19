@@ -563,9 +563,15 @@ export function conversationMessages(
     focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '', recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
     journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
   ].filter(Boolean).join('\n\n')
+  const openingContext = [memory ? `MEMORIES:\n${memory}` : '',
+    recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
+    focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '',
+    recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
+    journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
+  ].filter(Boolean).join('\n\n')
   const messages = [{ role: 'system', content: instruction }]
   if (message === undefined) {
-    messages.push({ role: 'user', content: PROMPTS.openConversation })
+    messages.push({ role: 'user', content: [openingContext, PROMPTS.openConversation].filter(Boolean).join('\n\n') })
   } else {
     if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
     messages.push(...history, { role: 'user', content: message })
