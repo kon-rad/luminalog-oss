@@ -344,7 +344,7 @@ struct HomeView: View {
             SectionHeader(title: "Recent entries")
 
             switch viewModel.recentEntries {
-            case nil:
+            case nil where viewModel.listItems?.isEmpty != false:
                 skeletonRows
             case .some(let entries) where entries.isEmpty && viewModel.listItems?.isEmpty != false:
                 EmptyStateView(
@@ -354,7 +354,7 @@ struct HomeView: View {
                     actionTitle: "Write your first entry",
                     action: { onStartJournaling(viewModel.currentPromptText) }
                 )
-            case .some:
+            case .some, nil:
                 ForEach(viewModel.listItems ?? []) { item in
                     switch item {
                     case .entry(let entry):
@@ -373,7 +373,7 @@ struct HomeView: View {
                         }
                     case .draft(let draft):
                         if draft.handedOff {
-                            DraftRow(draft: draft)
+                            LocalSavedEntryRow(draft: draft, store: drafts)
                         } else {
                             Button { onResumeDraft(draft.draftId) } label: {
                                 DraftRow(draft: draft)

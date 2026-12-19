@@ -284,7 +284,13 @@ final class CreateEntryViewModel: ObservableObject {
     /// Appends a recording (or uploaded audio file) after the existing ones.
     /// Earlier recordings are never replaced.
     func attachAudio(_ audio: AudioAttachment) {
+        guard !didSave else { return }
         pendingRecordingDuration = nil
+        // The recording session has already committed this merged clip to disk.
+        if deps.drafts.load(draftId)?.attachments.contains(where: { $0.id == audio.id }) == true,
+           deps.drafts.mediaURL(draftId: draftId, fileName: "\(audio.id.uuidString).m4a") != nil {
+            persistedAttachmentIDs.insert(audio.id)
+        }
         let notice = attachments.addAudio(audio)
         attachmentNotice = notice
         if notice != nil {
@@ -494,17 +500,23 @@ final class CreateEntryViewModel: ObservableObject {
             attachmentNotice = "Finish the recording before saving."
             return
         }
-        guard let userId = deps.auth.currentUserId else { return }
+        guard let userId = deps.auth.currentUserId else {
+            attachmentNotice = "Your account is unavailable. Your draft is still on this device."
+            return
+        }
 
         stopDictation()
         autosaveCancellable = nil
+        // Use the same timestamp for the locally displayed and synced entry.
+        let createdAt = resumedCreatedAt ?? Date()
+        resumedCreatedAt = createdAt
         let job = EntryProcessingJob(
             draftId: draftId,
             userId: userId,
             promptText: promptText,
             attachments: attachments,
             text: text,
-            createdAt: resumedCreatedAt ?? Date()
+            createdAt: createdAt
         )
         // Do not enqueue or dismiss until all media and the account-bound handoff
         // manifest are durable. A failed write leaves the editor open for retry.

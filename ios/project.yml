@@ -137,8 +137,10 @@ targets:
         UIBackgroundModes:
           - audio
           - fetch
+          - processing
         BGTaskSchedulerPermittedIdentifiers:
           - com.konradgnat.luminalog.encouragement.refresh
+          - com.konradgnat.luminalog.journal.upload
         NSMicrophoneUsageDescription: "Argo uses the microphone so you can record voice journal entries and dictate your thoughts."
         NSSpeechRecognitionUsageDescription: "Argo transcribes your voice recordings, on-device when your device supports it, so your spoken reflections become searchable journal text."
         NSCameraUsageDescription: "Argo uses the camera so you can capture photos and videos as part of your journal entries."

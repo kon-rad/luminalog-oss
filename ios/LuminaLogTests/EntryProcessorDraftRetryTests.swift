@@ -358,7 +358,37 @@ final class EntryProcessorDraftRetryTests: XCTestCase {
         XCTAssertNotNil(drafts.load(draft.draftId))
     }
 
+    func testSavedLocalDraftProjectsAllFiveEntryTypes() throws {
+        let cases: [(DraftAttachment.Kind?, Bool, JournalType)] = [
+            (nil, false, .text), (.audio, false, .voice), (.video, false, .video),
+            (.photo, false, .image), (.photo, true, .hand)
+        ]
+        for (kind, handwritten, type) in cases {
+            let attachments = kind.map {
+                [DraftAttachment(id: UUID(), kind: $0, fileName: "fixture",
+                                 durationSec: nil, pixelWidth: nil, pixelHeight: nil, order: 0)]
+            } ?? []
+            var draft = DraftEntry(draftId: UUID().uuidString, text: "Offline note",
+                promptText: nil, createdAtEpoch: 100, updatedAtEpoch: 200,
+                attachments: attachments, handwritten: handwritten)
+            XCTAssertNil(draft.savedEntry)
+            draft.handedOff = true
+            XCTAssertNil(draft.savedEntry)
+            draft.ownerUserId = MockData.userId
+            let entry = try XCTUnwrap(draft.savedEntry)
+            XCTAssertEqual(entry.id, draft.draftId)
+            XCTAssertEqual(entry.userId, MockData.userId)
+            XCTAssertEqual(entry.type, type)
+            XCTAssertEqual(entry.createdAt, draft.createdAt)
+            XCTAssertEqual(entry.content, draft.text)
+            XCTAssertNil(entry.statusBadgeText)
+        }
+    }
+
     func testOfflineErrorsAreClassified() {
+        XCTAssertTrue(ConnectivityMonitor.isOffline(JournalUnavailableError(reason: .unreachable)))
+        XCTAssertFalse(ConnectivityMonitor.isOffline(JournalUnavailableError(reason: .accountMissing)))
+        XCTAssertTrue(ConnectivityMonitor.isOffline(ProxyAPIError.httpError(statusCode: 503, body: "")))
         XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.notConnectedToInternet)))
         XCTAssertTrue(ConnectivityMonitor.isOffline(URLError(.networkConnectionLost)))
         XCTAssertFalse(ConnectivityMonitor.isOffline(URLError(.badServerResponse)))

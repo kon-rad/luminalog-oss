@@ -90,6 +90,28 @@ final class UploadManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testUnavailableUploadRetainsRecordForAutomaticResume() async throws {
+        let journal = UploadJournal(directory: dir())
+        let transport = FakeTransport([503, 200])
+        var finalized: [String] = []
+        let mgr = UploadManager(journal: journal, transport: transport,
+            presign: { _ in URL(string: "https://signed/put")! },
+            onFinalize: { finalized.append($0.draftId); return true },
+            maxAttempts: 1)
+        let e = entry("temporarily-unavailable")
+        try journal.upsert(e)
+        await mgr.startAll(for: e)
+        let retained = try XCTUnwrap(journal.entry(draftId: e.draftId))
+        XCTAssertEqual(retained.uploads.first?.state, .pending)
+        XCTAssertEqual(retained.uploads.first?.attemptCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: e.uploads[0].encryptedPath))
+        XCTAssertTrue(finalized.isEmpty)
+        await mgr.startAll(for: retained)
+        XCTAssertEqual(finalized, [e.draftId])
+        XCTAssertNil(journal.entry(draftId: e.draftId))
+    }
+
+    @MainActor
     func testCapMarksFailed() async throws {
         let journal = UploadJournal(directory: dir())
         var failedDrafts: [String] = []

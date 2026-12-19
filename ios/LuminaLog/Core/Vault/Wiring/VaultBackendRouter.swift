@@ -130,18 +130,27 @@ final class VaultBackendRouter {
                     early.cancel()
                     backend = answer
                 }
-                let settled: JournalBackend
-                if let backend { settled = backend } else { settled = await self.resolver.resolve() }
-                guard !Task.isCancelled else { return }
-                switch settled {
-                case .firestore:
-                    await forward(firestore())
-                case .vault:
-                    guard let stack = try? await self.stack(uid, settled) else { return }
-                    await forward(vault(stack))
-                case .unavailable:
-                    // Nothing is read from either store.
-                    if let unavailable { await forward(unavailable()) }
+                while !Task.isCancelled && self.currentUid() == uid {
+                    let settled: JournalBackend
+                    if let backend { settled = backend } else { settled = await self.resolver.resolve() }
+                    guard !Task.isCancelled else { return }
+                    switch settled {
+                    case .firestore:
+                        await forward(firestore())
+                        return
+                    case .vault:
+                        if let stack = try? await self.stack(uid, settled) {
+                            await forward(vault(stack))
+                            return
+                        }
+                    case .unavailable:
+                        // Keep journal subscriptions alive through a temporary outage.
+                        if let unavailable { await forward(unavailable()); return }
+                        break
+                    }
+                    try? await Task.sleep(for: .seconds(30))
+                    guard !Task.isCancelled else { return }
+                    backend = nil
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

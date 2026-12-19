@@ -79,6 +79,7 @@ struct LuminaLogApp: App {
         // service instances so auth state, profile, and subscription identity
         // stay consistent across the app.
         let services = screenshotMode ? AppServices.mocks(signedIn: true) : AppServices.live()
+        if !screenshotMode { JournalUploadRefresh.register(services: services) }
         let onboarding = onboardingStore
         _services = StateObject(wrappedValue: services)
         _session = StateObject(wrappedValue: SessionStore(
@@ -291,6 +292,9 @@ struct LuminaLogApp: App {
                 switch newPhase {
                 case .active:
                     foregroundStart = Date()
+                    if case .signedIn = session.state {
+                        Task { await services.entryProcessor.resumePendingJobs() }
+                    }
                     // Every foreground, not only cold launch: the question this
                     // answers is "did the installer come back", and a
                     // cold-launch-only count answers it badly.

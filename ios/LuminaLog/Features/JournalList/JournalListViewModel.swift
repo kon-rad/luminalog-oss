@@ -254,12 +254,14 @@ final class JournalListViewModel: ObservableObject {
 
     /// Displayed entries grouped into "Today", "This Week", then "Month Year"
     /// sections (entries are newest-first, so section keys are monotonic).
-    var sections: [EntrySection] {
+    var sections: [EntrySection] { sections(including: []) }
+
+    func sections(including local: [JournalEntry]) -> [EntrySection] {
         let calendar = Calendar.current
         let now = Date()
         var ordered: [(title: String, entries: [JournalEntry])] = []
 
-        for entry in displayedEntries {
+        for entry in (displayedEntries + local).sorted(by: { $0.createdAt > $1.createdAt }) {
             let title = sectionTitle(for: entry.createdAt, now: now, calendar: calendar)
             if let last = ordered.indices.last, ordered[last].title == title {
                 ordered[last].entries.append(entry)
