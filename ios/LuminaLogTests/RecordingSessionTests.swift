@@ -120,6 +120,14 @@ final class RecordingSessionTests: XCTestCase {
         XCTAssertTrue(audio!.url.path.contains(FileManager.default.temporaryDirectory.lastPathComponent)
                       || audio!.url.path.hasPrefix(NSTemporaryDirectory()))
         XCTAssertNil(drafts.load("d1")?.recording, "manifest cleared after merge")
+        if let audio {
+            let persisted = drafts.load("d1")?.attachments.first { $0.id == audio.id }
+            XCTAssertEqual(persisted?.durationSec, audio.durationSec)
+            XCTAssertNotNil(persisted.flatMap { drafts.mediaURL(draftId: "d1", fileName: $0.fileName) },
+                            "Merged recording is durable before the editor receives it")
+        } else {
+            XCTFail("Expected a merged recording")
+        }
         XCTAssertEqual(session.state, .idle)
     }
 
