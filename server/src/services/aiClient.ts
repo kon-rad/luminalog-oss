@@ -271,6 +271,7 @@ async function transcribeAudioTogether(
     // (Reproduced against whisper-large-v3: a 103s clip with pauses returned 81
     // words as `json` vs the full 180 words as `verbose_json`.)
     form.append('response_format', 'verbose_json')
+    form.append('prompt', 'Transcribe the speech faithfully. Preserve the speaker’s words and meaning; do not summarize, omit, or invent content. Format the transcript for readability: use natural paragraph breaks when the topic changes or after a complete thought, separate distinct ideas with blank lines, and use Markdown headings, lists, or emphasis only when clearly appropriate to the spoken structure. Do not add a title, commentary, or code fence.')
     form.append('file', new Blob([buffer]), filename)
     return {
       method: 'POST',
@@ -325,6 +326,7 @@ async function transcribeAudioVenice(
     const form = new FormData()
     form.append('model', config.VENICE_STT_MODEL ?? DEFAULT_VENICE_STT_MODEL)
     form.append('response_format', 'json')
+    form.append('prompt', 'Transcribe the speech faithfully. Preserve the speaker’s words and meaning; do not summarize, omit, or invent content. Format the transcript for readability: use natural paragraph breaks when the topic changes or after a complete thought, separate distinct ideas with blank lines, and use Markdown headings, lists, or emphasis only when clearly appropriate to the spoken structure. Do not add a title, commentary, or code fence.')
     form.append('file', new Blob([buffer]), filename)
     return {
       method: 'POST',
