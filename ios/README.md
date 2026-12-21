@@ -46,12 +46,9 @@ A mixed-version rollout needs special care. An older client can include an excer
 
 ## Demo mode
 
-Without a `GoogleService-Info.plist`, every service is a local mock: seeded
-journal entries, profile, chats, scripted AI replies/streaming, fake voice
-call, simulated subscription purchases, and local media handling. The full UI
-is usable offline with nothing leaving the device (see
-[Firebase config & demo mode](#firebase-config--demo-mode) and the
-`-demo-signed-in` / `-demo-tab-<name>` launch arguments).
+Debug screenshot mode uses local mock services with seeded journal entries,
+profile and chats. Launch the simulator with `-argo-shots -shot-route home`
+to preview the Home screen without Firebase or network access.
 
 ## What needs real configuration
 
@@ -105,29 +102,16 @@ can take several minutes.
 
 The real `GoogleService-Info.plist` is **never committed** (it is gitignored).
 
-- **With Firebase:** drop your `GoogleService-Info.plist` into
-  `LuminaLog/Resources/` and re-run `xcodegen generate`. The app detects it at
-  launch and calls `FirebaseApp.configure()`.
-- **Without Firebase (demo mode):** the app builds and runs normally, shows a
-  "Demo Mode" badge, and all services use local mocks. No network or Firebase
-  setup is required to develop UI.
+Place the plist in `LuminaLog/Resources/` before running `xcodegen generate`.
+Normal app startup calls `FirebaseApp.configure()`. Every physical-device build
+validates the bundled plist and its bundle identifier before succeeding. This
+also catches a project generated before the local configuration was restored.
 
-The switch lives in `LuminaLog/App/AppConfig.swift`
-(`AppConfig.isFirebaseConfigured`).
-
-### Screenshots/dev: skip sign-in with `-demo-signed-in`
-
-In demo mode the app normally starts on the sign-in screen. For screenshot
-automation (or just faster dev loops), launch with the `-demo-signed-in`
-argument and the mock auth starts already signed in, landing directly on Home:
+Debug simulator screenshot mode supports running without Firebase:
 
 ```sh
-xcrun simctl launch booted com.konradgnat.luminalog -demo-signed-in
+xcrun simctl launch booted com.konradgnat.luminalog -argo-shots -shot-route home
 ```
-
-In Xcode, add `-demo-signed-in` under *Scheme → Run → Arguments Passed On
-Launch*. The hook lives in `AppServices.mocks()` and only affects mock wiring —
-it does nothing when Firebase is configured.
 
 ### Firestore composite index
 
