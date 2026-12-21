@@ -20349,7 +20349,172 @@ function WhenAiAgentsMakeResearchDecisionsContent() {
   )
 }
 
+/* ── Post: OpenAI Voyager brings GPT-Ada into chip design, robotics and software engineering ── */
+function OpenaiVoyagerContent() {
+  return (
+    <>
+      <P>
+        Imagine giving an engineer a specification for a new processor, a simulation environment and a set of tests. The engineer can explore different designs, measure their performance and revise the design until it meets the target. Much of that work takes place before a physical chip exists. It is a particularly interesting environment for AI agents because their proposed changes can be tested against precise requirements.
+      </P>
+      <P>
+        OpenAI has announced <A href="https://openai.com/index/voyager/">Voyager</A>, a program that gives selected companies and research organizations access to emerging AI capabilities. Its first available model is GPT-Ada, named after mathematician Ada Lovelace. Partners will work with OpenAI on specific problems, with some using models directly and others working with researchers who run experiments on their behalf.
+      </P>
+      <P>
+        The company shared early results across seven areas. Taken together, they illustrate how an AI system can combine software development, simulation, experiments and feedback to search for solutions that are difficult to reach manually.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-1.jpg"
+        alt="OpenAI video poster showing a simulated RISC-V chip"
+        width={1600}
+        height={800}
+        priority
+        caption="OpenAI demonstration poster of a simulated CPU design."
+      />
+      <H2>Designing a processor from a specification</H2>
+      <P>
+        OpenAI tasked GPT-Ada with building a high-performance 64-bit RISC-V processor core. RISC-V defines the instructions a processor must understand, leaving designers freedom over the circuitry that executes those instructions. An out-of-order core can execute instructions in a different order internally while preserving the required results.
+      </P>
+      <P>
+        The researchers specified the instruction set, a limit on chip area and a performance target against a reference core. GPT-Ada chose the internal architecture and generated RTL, the hardware description code used to specify digital circuits. Electronic design automation tools estimated performance, while simulations compared the processor&apos;s behavior with Spike, a reference simulator.
+      </P>
+      <P>
+        At maximum reasoning effort, OpenAI reports that 90% of GPT-Ada&apos;s designs satisfied the three evaluation criteria. The passing designs had an average estimated throughput five times the reference core. Passing designs from GPT-6.3 Astra and GPT-6.2 Astra averaged 2.1 and 1.6 times the reference, respectively.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-2.jpg"
+        alt="Three model throughput estimates compared with reference core"
+        width={1600}
+        height={900}
+        caption="Argo graphic using OpenAI's reported estimates."
+      />
+      <P>
+        Throughput combines the amount of work performed per clock cycle with the estimated clock frequency. The result therefore describes performance under the simulation and design tools used in the evaluation, before a manufactured processor can be characterized.
+      </P>
+      <H2>Getting more out of existing GPUs</H2>
+      <P>
+        A GPU kernel is a piece of code that performs a calculation on a graphics processing unit. The same mathematical operation can be implemented in several ways, with very different memory access patterns and execution speeds. For a large language model, these differences accumulate across layers and requests.
+      </P>
+      <P>
+        OpenAI gave agents using GPT-Ada access to GPUs and instructed them to accelerate an existing implementation of Moonshot AI&apos;s Kimi K3.1-Pro while preserving model quality. The agents ran experiments concurrently, adjusting kernels and how work was distributed across the accelerators. OpenAI compared their code with efficient public implementations on NVIDIA GB300 and AMD MI355X hardware.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-3.jpg"
+        alt="Illustrative inference spending with optimized GPU kernels"
+        width={1600}
+        height={900}
+        caption="Argo graphic based on OpenAI's benchmark scenario validated by SemiAnalysis."
+      />
+      <P>
+        According to OpenAI&apos;s benchmarks, validated by SemiAnalysis, the improved software could reduce an illustrative USD 100 million hardware requirement to USD 28 million at the most favorable generation speed studied, for the same traffic. The economics depend on how quickly each user needs tokens delivered. In a separate internal example, agents increased throughput for GPT-6.3 Astra in Codex by more than 30% at comparable latency.
+      </P>
+      <P>
+        The mechanism is relevant to small engineering teams as well. A faster algorithm or better scheduling can increase the work done by an existing machine, which changes the economics of a service without requiring it to replace every server.
+      </P>
+      <H2>Building editable worlds</H2>
+      <P>
+        A candidate Voyager model created a rally car scene in Blender using a written description. It built a physics simulation to calculate the forces on the car&apos;s suspension, along with camera motion and audio. Because the output is a scene with editable components, an animator can change an individual element, such as the weather, while retaining the rest of the composition.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-4.jpg"
+        alt="A rendered forest scene from CRITTERZ Island"
+        width={1600}
+        height={998}
+        caption="OpenAI demonstration poster of the CRITTERZ Island game."
+      />
+      <P>
+        OpenAI also worked with the makers of the animated film CRITTERZ to develop a playable Unreal Engine demonstration. GPT-Ada generated the characters, environments, animation and game mechanics. The music was an exception. An editable game prototype lets developers test different rules or levels using the underlying assets instead of rebuilding the entire world whenever an idea changes.
+      </P>
+      <H2>Robots that can respond to feedback</H2>
+      <P>
+        Robotics adds a physical feedback loop. A model may propose a motion, watch the robot execute it, then adjust the motion using new observations. Simulation allows the system to rehearse movements before attempting them in the real world.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-5.jpg"
+        alt="Simulated robot beside a real robot"
+        width={1600}
+        height={576}
+        caption="OpenAI side-by-side simulation and physical robot demonstration poster."
+      />
+      <P>
+        OpenAI evaluated GPT-Ada on 50 internal robot tasks including manipulating a lock and sorting moving objects. It reports that the model exceeded its earlier models in both simulated and physical tasks. In a separate demonstration, the robot removed a vase from a 3D printer and used a camera on its other wrist to inspect the tilted object before adjusting its grip. The demonstration took about 73 minutes across several sessions, including connectivity interruptions.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-6.jpg"
+        alt="Robot at a three-dimensional printer with a vase"
+        width={1600}
+        height={900}
+        caption="OpenAI demonstration poster of the robot removing a printed vase."
+      />
+      <P>
+        A piano experiment illustrates another form of feedback. After practicing hand movements in simulation and receiving guidance from a researcher, the robot improved one passage from 47 of 59 notes correct to all 59 in under 20 minutes.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-7.jpg"
+        alt="Robot hands at a piano keyboard"
+        width={1600}
+        height={900}
+        caption="OpenAI demonstration poster of robot piano practice."
+      />
+      <H2>From simulated engineering to forecasts</H2>
+      <P>
+        Physical engineering involves competing constraints. A car&apos;s geometry influences drag, stability and structural requirements. A printed circuit board must fit components into a limited space while respecting electrical and manufacturing constraints. Simulation helps engineers compare alternatives before committing to fabrication.
+      </P>
+      <P>
+        In work with Mazda, a candidate Voyager model identified a design that reduced simulated drag for the CX-5 by 9.3%. GPT-Ada also demonstrated a laptop design containing the case, electronics, battery and cooling system. These examples connect the ability to write code with the ability to construct and evaluate physical designs.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-8.jpg"
+        alt="Rendered laptop from the engineering design demo"
+        width={1600}
+        height={900}
+        caption="OpenAI demonstration poster of a model-designed laptop."
+      />
+      <P>
+        A candidate model also produced probability estimates for 824 past ForecastBench questions. OpenAI limited retrieval to pages archived before each forecasting deadline and measured the Brier score, a measure of how closely forecast probabilities correspond to the outcomes. The model reduced the reported forecast error by 14.5% relative to the aggregate forecasts from prediction markets and forecasting communities.
+      </P>
+      <H2>Seventy agents building a JavaScript engine</H2>
+      <P>
+        One OpenAI engineer wanted a JavaScript engine with two unusual properties: it had to support saving execution state at arbitrary pause points and it had to be implemented in safe Rust without the standard library or external dependencies. These requirements relate to operating many model-generated programs securely and resuming them after infrastructure changes.
+      </P>
+      <P>
+        The engineer established the design and tests. GPT-Ada agents organized the implementation, testing and integration. OpenAI reports that approximately 70 agents worked concurrently across two days and accumulated about 3,000 agent-hours. The resulting engine, called jillclimb, passed more than 98% of the selected conformance tests. The final result includes work with multiple models.
+      </P>
+      <Figure
+        src="/blog/openai-voyager-9.jpg"
+        alt="Human guided agent fleet and JavaScript test results"
+        width={1600}
+        height={900}
+        caption="Argo graphic using OpenAI's reported internal experiment."
+      />
+      <P>
+        This example illustrates how a specification can become the coordinating artifact for a complicated project. The agent fleet can work on distinct components while shared tests provide a way of checking whether the pieces still work together.
+      </P>
+      <H2>How Voyager access works</H2>
+      <P>
+        Voyager initially serves a small group of organizations. OpenAI says access will depend on each partner&apos;s use case and may be provided through Codex, the API or partner platforms. OpenAI also intends to incorporate many of these capabilities into its broadly available models over time.
+      </P>
+      <P>
+        The company classifies GPT-Ada as meeting its Critical threshold for cybersecurity and High thresholds for biological and chemical capabilities and AI self-improvement. These assessments help explain the program&apos;s use-case-specific deployment structure and the attention to safety in physical systems.
+      </P>
+      <P>
+        Organizations interested in participating can register through the <A href="https://openai.com/index/voyager/">Voyager announcement</A>. For engineering teams working with agents today, the experiments offer a practical pattern: identify a problem with measurable constraints, build an environment where proposed changes can be evaluated, and make the outcomes accessible to the people responsible for the system.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "openai-voyager",
+    title: "OpenAI Voyager brings GPT-Ada into chip design, robotics and software engineering",
+    description: "OpenAI's new partner program gives selected organizations access to GPT-Ada and emerging frontier capabilities for complex engineering and research.",
+    category: "ai-news",
+    date: "December 21, 2026",
+    isoDate: "2026-12-21T23:26",
+    readingTime: "7 min read",
+    image: "/blog/openai-voyager-1.jpg",
+    Content: OpenaiVoyagerContent,
+  },
   {
     slug: "when-ai-agents-make-research-decisions",
     title: "When AI agents make research decisions, oversight has to follow",
