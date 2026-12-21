@@ -302,8 +302,20 @@ final class ProxyMediaUploader: MediaUploader {
     }
 
     func localFileURL(for s3Key: String) async throws -> URL {
-        let remote = try await viewURL(for: s3Key)
-        return try await contentCache.fileURL(for: s3Key, from: remote, key: keys.currentDataKey)
+        let owner = auth?.currentUserId
+        try requireOwner(owner)
+        if let owner, !s3Key.hasPrefix("users/\(owner)/") { throw MediaUploaderError.noViewURL }
+        let key = keys.currentDataKey
+        let local: URL
+        if let cached = try await contentCache.cachedFileURL(for: s3Key, key: key) {
+            local = cached
+        } else {
+            let remote = try await viewURL(for: s3Key)
+            try requireOwner(owner)
+            local = try await contentCache.fileURL(for: s3Key, from: remote, key: key)
+        }
+        try requireOwner(owner)
+        return local
     }
 
     func removeRecording(s3Key: String) async throws {
