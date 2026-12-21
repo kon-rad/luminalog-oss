@@ -1,7 +1,9 @@
+import { contextFacts } from '@/lib/ai/aboutMe'
+import { decodeProfileFact } from './profileFact'
 import { collection, getDoc, getDocFromServer, getDocs, where, orderBy, limit, query, doc, Timestamp, getDocsFromServer, runTransaction, increment } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
-import { encryptField, openField, openFieldSafe } from '@/lib/crypto/envelope'
+import { encryptField, openFieldSafe } from '@/lib/crypto/envelope'
 import { AAD, PROFILE_DETAIL_KEYS } from '@/lib/crypto/aad'
 import { decodeChat, decodeEntry, decodeMessage } from './codec'
 import { chatRegistryRef } from './graphSourceRegistry'
@@ -161,21 +163,10 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
     ? (focal ?? latestEntries.map(item => item.content).join('\n')).slice(-2000)
     : [...history.filter(turn => turn.role === 'assistant').slice(-2).map(turn => turn.text), message].join(' ').slice(-2000)
   const queryTerms = tokenize(queryText)
-  const memories = await Promise.all(facts.docs.map(async document => {
-    const data = document.data()
-    try {
-      const importance = data.meta
-        ? JSON.parse(await openField(key, data.meta, 'userFacts.meta')).importance
-        : (data.userAuthored === true ? 8 : 5)
-      if (typeof importance !== 'number' || (message === undefined && importance < 7)) return null
-      const statement = await openField(key, data.statement, 'userFacts.statement')
-      const subject = await openFieldSafe(key, data.subject, 'userFacts.subject')
-      const matches = message === undefined ? 0 : [...tokenize(subject + ' ' + statement)].filter(term => queryTerms.has(term)).length
-      return { importance, statement, matches }
-    } catch {
-      return null
-    }
-  }))
+  const decoded = await Promise.all(facts.docs.map(document =>
+    decodeProfileFact(key, document.id, document.data()).catch(() => null)))
+  const memories = contextFacts(decoded.filter(f => f !== null), message === undefined ? undefined : fact =>
+    [...tokenize(fact.subject + ' ' + fact.statement)].filter(term => queryTerms.has(term)).length)
   checkOwner(chat, key)
   const parent = await getDocFromServer(doc(db, 'chats', chat.id))
   checkOwner(chat, key)
@@ -187,9 +178,7 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
     now: now.toString(), name: typeof data?.displayName === 'string' ? data.displayName : '', bio, profile,
     todayContext: formatConversationRecords(latestEntries, 'full'), journalContext,
     recentThreads: threads.join('\n'),
-    memoryContext: memories.filter(memory => memory !== null)
-      .sort((a, b) => b.matches - a.matches || b.importance - a.importance)
-      .slice(0, 3).map(memory => memory.statement.slice(0, 240)).join('\n'),
+    memoryContext: memories.map(memory => memory.statement.slice(0, 240)).join('\n'),
     focalEntry: focal,
   }
 }

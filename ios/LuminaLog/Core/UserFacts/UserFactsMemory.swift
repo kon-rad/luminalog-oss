@@ -9,9 +9,58 @@ enum UserFactsMemory {
 
     static let defaultLimit = 30
 
+    static func current(_ fact: UserFact, at now: Date) -> Bool {
+        fact.status == .active && fact.supersededBy == nil &&
+            (fact.validFrom ?? .distantPast) <= now && (fact.validTo ?? .distantFuture) > now &&
+            !fact.statement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func portrait(_ facts: [UserFact], now: Date) -> [UserFact] {
+        let sorted = facts.filter { current($0, at: now) }.sorted { a, b in
+            if a.userAuthored != b.userAuthored { return a.userAuthored }
+            if a.importance != b.importance { return a.importance > b.importance }
+            if a.lastConfirmedAt != b.lastConfirmedAt { return a.lastConfirmedAt > b.lastConfirmedAt }
+            return a.id < b.id
+        }
+        var seen = Set<String>()
+        var counts: [UserFactCategory: Int] = [:]
+        var remaining = 750
+        return sorted.filter { fact in
+            let words = fact.statement.split(whereSeparator: { $0.isWhitespace })
+            guard words.count <= remaining, counts[fact.category, default: 0] < 5,
+                  seen.insert(words.joined(separator: " ").lowercased()).inserted else { return false }
+            remaining -= words.count
+            counts[fact.category, default: 0] += 1
+            return true
+        }
+    }
+
+    /// Only remove whole lines from the previous selection. Never add a prompt or truncate a claim.
+    static func compact(_ candidates: [UserFact], facts: [UserFact], now: Date) -> [UserFact] {
+        let ids = Set(portrait(facts, now: now).map(\.id))
+        var remaining = 150
+        return candidates.filter { fact in
+            let cost = fact.statement.utf8.count + (remaining == 150 ? 0 : 1)
+            guard ids.contains(fact.id), cost <= remaining else { return false }
+            remaining -= cost
+            return true
+        }
+    }
+
+    static func openingFacts(_ facts: [UserFact], limit: Int, now: Date) -> [UserFact] {
+        let ranked = facts.filter { $0.status == .active && $0.importance >= 7 }.sorted {
+            let a = $0.effectiveImportance(now: now), b = $1.effectiveImportance(now: now)
+            if a != b { return a > b }
+            if $0.lastConfirmedAt != $1.lastConfirmedAt { return $0.lastConfirmedAt > $1.lastConfirmedAt }
+            return $0.id < $1.id
+        }
+        return compact(Array(ranked.prefix(limit)), facts: facts, now: now)
+    }
+
     /// The Memory screen marks scores of seven and above as high importance.
     static func openingBlock(facts: [UserFact], limit: Int) -> String? {
-        block(facts: facts.filter { $0.importance >= 7 }, limit: limit)
+        let lines = openingFacts(facts, limit: limit, now: Date()).map(\.statement)
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     /// Put active memories about the current topic ahead of generally important
@@ -26,8 +75,11 @@ enum UserFactsMemory {
             if a != b { return a > b }
             return left.0.lastConfirmedAt > right.0.lastConfirmedAt
         }
-        guard !matches.isEmpty else { return nil }
-        return matches.prefix(3).map { $0.0.statement }.joined(separator: "\n")
+        let top = matches.prefix(3)
+        let related = top.filter { $0.1 > 0 && current($0.0, at: now) }.map { $0.0 }
+        let fallback = top.filter { $0.1 == 0 }.map { $0.0 }
+        let selected = related + compact(fallback, facts: facts, now: now)
+        return selected.isEmpty ? nil : selected.map(\.statement).joined(separator: "\n")
     }
 
     static func block(facts: [UserFact], limit: Int = defaultLimit, now: Date = Date()) -> String? {

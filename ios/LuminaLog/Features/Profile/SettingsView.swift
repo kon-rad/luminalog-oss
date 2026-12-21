@@ -11,6 +11,7 @@ enum SettingsRoute: Hashable {
     case profile
     case leaderboard
     case inbox
+    case aboutMe
     case userFacts
     case lifeStory
     case recordings
@@ -191,7 +192,8 @@ struct SettingsView: View {
                     AnyView(profileCard)
                     AnyView(leaderboardRow)
                     if DevFlags.userFacts {
-                        AnyView(userFactsRow)
+                        AnyView(memoryRow(about: true))
+                        AnyView(memoryRow(about: false))
                     }
                     if DevFlags.lifeInterview {
                         AnyView(lifeStoryRow)
@@ -343,6 +345,9 @@ struct SettingsView: View {
                     drafter: services.infoAnswerDrafter
                 )
             )
+        case .aboutMe:
+            AboutMeView(viewModel: UserFactsViewModel(services: services),
+                        profile: viewModel.profile, onPrompt: onPrompt)
         case .userFacts:
             UserFactsView(viewModel: UserFactsViewModel(services: services), onPrompt: onPrompt)
         case .lifeStory:
@@ -495,10 +500,12 @@ struct SettingsView: View {
 
     // MARK: - Memory row
 
-    private var userFactsRow: some View {
-        Button { navigationPath.append(SettingsRoute.userFacts) } label: {
+    private func memoryRow(about: Bool) -> some View {
+        let title = about ? "About me" : "Memory"
+        let subtitle = about ? "Your current profile and its sources" : "People, places and goals from your journal"
+        return Button { navigationPath.append(about ? SettingsRoute.aboutMe : SettingsRoute.userFacts) } label: {
             HStack(spacing: Spacing.m) {
-                Image(systemName: "person.text.rectangle")
+                Image(systemName: about ? "person.crop.circle" : "person.text.rectangle")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.accentWarm)
                     .frame(width: 30, height: 30)
@@ -507,10 +514,10 @@ struct SettingsView: View {
                             .fill(Color.accentWarm.opacity(0.12))
                     )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Memory")
+                    Text(title)
                         .font(.uiBody)
                         .foregroundStyle(Color.textPrimary)
-                    Text("People, places and goals from your journal")
+                    Text(subtitle)
                         .font(.captionText)
                         .foregroundStyle(Color.textSecondary)
                 }
@@ -528,8 +535,8 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Memory")
-        .accessibilityHint("Opens the people, places and goals Argo remembers from your journal")
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
     }
 
     private var inboxRow: some View {

@@ -1,3 +1,4 @@
+import { contextFacts } from '@/lib/ai/aboutMe'
 // What a chat turn needs from the journal on a vault account: the context
 // handed to the model and the stored history. The counterpart of
 // `conversationContext` and `readHistory` in `lib/firestore/chatOpening.ts`,
@@ -248,16 +249,8 @@ export async function conversationContext(
           .join(' ')
           .slice(-2000)
   const queryTerms = tokenize(queryText)
-  const memories = facts.map((fact) => {
-    const importance = fact.importance
-    if (typeof importance !== 'number' || (message === undefined && importance < 7)) return null
-    if (!fact.statement) return null
-    const matches =
-      message === undefined
-        ? 0
-        : [...tokenize(fact.subject + ' ' + fact.statement)].filter((term) => queryTerms.has(term)).length
-    return { importance, statement: fact.statement, matches }
-  })
+  const memories = contextFacts(facts, message === undefined ? undefined : fact =>
+    [...tokenize(fact.subject + ' ' + fact.statement)].filter(term => queryTerms.has(term)).length)
   checkOwner(chat, key)
   // The conversation must still exist and still be a hosted one before anything is sent.
   await session.reader.sync().catch(() => [])
@@ -276,12 +269,7 @@ export async function conversationContext(
     todayContext: formatConversationRecords(latestEntries, 'full'),
     journalContext,
     recentThreads: threads.join('\n'),
-    memoryContext: memories
-      .filter((memory): memory is NonNullable<typeof memory> => memory !== null)
-      .sort((a, b) => b.matches - a.matches || b.importance - a.importance)
-      .slice(0, 3)
-      .map((memory) => memory.statement.slice(0, 240))
-      .join('\n'),
+    memoryContext: memories.map(memory => memory.statement.slice(0, 240)).join('\n'),
     focalEntry: focal,
   }
 }
