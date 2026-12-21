@@ -1,4 +1,5 @@
 import { Request, Response } from 'express'
+import { EMOTION_DETECTION_ENABLED } from '../featureFlags'
 import { db } from '../middleware/firebaseAuth'
 import { searchPhoto } from '../services/unsplashService'
 import { scoreText } from '../services/humeService'
@@ -72,7 +73,7 @@ export async function dailyReportHandler(req: Request, res: Response): Promise<v
     // Words the user entered today across ALL entry types — typed text plus
     // transcribed voice/video all land in `content`. Shown under "WORDS TODAY".
     const wordsToday = todayText.trim() ? todayText.trim().split(/\s+/).length : 0
-    const hume = await scoreText(todayText).catch(() => null)
+    const hume = EMOTION_DETECTION_ENABLED ? await scoreText(todayText).catch(() => null) : null
     const topEmotions: Array<{ name: string; score: number }> = hume ? hume.top.slice(0, 3) : []
 
     const systemPrompt = PROMPTS.dailyReport({
@@ -97,7 +98,7 @@ export async function dailyReportHandler(req: Request, res: Response): Promise<v
       date: dateKey,
       // The LLM emits `gem`; the stored field name `question` is kept for compat (ADR-0038).
       findings: parsed.findings, question: parsed.gem,
-      emotionSummary: parsed.emotionSummary,
+      emotionSummary: EMOTION_DETECTION_ENABLED ? parsed.emotionSummary : '',
       totalWords: stats.totalWords ?? 0,
       wordsToday,
       streakCount: stats.streakCount ?? 0,

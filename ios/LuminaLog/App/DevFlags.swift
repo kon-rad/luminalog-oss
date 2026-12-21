@@ -8,6 +8,9 @@ import Foundation
 /// opt in to bypassing them locally; Release builds always ignore that flag.
 enum DevFlags {
 
+    /// Global release gate for emotion detection and stored emotion visualizations.
+    static let emotionDetection = false
+
     static let devModeKey = "ll-dev-mode"
     static let forceOnboardingKey = "ll-force-onboarding"
     static let aiModel1Key = "ll-ai-model1"

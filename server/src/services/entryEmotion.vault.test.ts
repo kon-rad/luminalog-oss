@@ -2,6 +2,8 @@
 // unchanged, by entryEmotion.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../featureFlags', () => ({ EMOTION_DETECTION_ENABLED: true }))
+
 const scoreText = vi.fn()
 vi.mock('./humeService', () => ({
   scoreText: (...a: any[]) => scoreText(...a),

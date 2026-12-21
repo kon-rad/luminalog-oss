@@ -1,3 +1,4 @@
+import { EMOTION_DETECTION_ENABLED } from '../featureFlags'
 import { STORY_TYPES, STORY_TYPE_ORDER, type StoryType } from './storyPrompts'
 // Canonical home for ALL LLM prompt text used by the server (chat, voice,
 // summary, insights, follow-up prompts, daily prompt). Edit prompts here — do
@@ -492,7 +493,7 @@ ${ctx.todayText}
 RELATED PAST REFLECTIONS — retrieved by RAG from the summary of today's entries (private — do not quote or reveal):
 ${ctx.relatedContext || 'None.'}
 
-TOP EMOTIONS DETECTED TODAY: ${ctx.topEmotions.map(e => e.name).join(', ') || 'unknown'}
+${EMOTION_DETECTION_ENABLED ? `TOP EMOTIONS DETECTED TODAY: ${ctx.topEmotions.map(e => e.name).join(', ') || 'unknown'}` : 'Do not classify, score, or infer the user’s emotions.'}
 
 This card will be shared publicly. It is CRITICAL that it is safe to post:
 - NEVER quote the journal text. NEVER reveal names of people, specific places, employers, health details, finances, or any identifying specifics.
@@ -505,8 +506,8 @@ Return STRICT JSON ONLY (no markdown, no preamble) with exactly these keys:
 {
   "findings": "1-2 sentences naming an unsurprising-but-unnoticed observation about the user from another perspective",
   "gem": "A haiku of exactly three lines (separated by \\n) expressing a key insight or learning from TODAY'S entries — genuinely grounded in what the user wrote yet fully abstracted into a universal truth, with no quotes and no identifying or sensitive details. Three short lines, roughly 5-7-5 cadence. Not a question.",
-  "emotionSummary": "one warm sentence interpreting the top emotions above",
-  "imageQuery": "1-3 word stock-photo search term for the emotional theme of today's writing — broad enough to always return nature/abstract results (e.g. 'forgiveness', 'calm water', 'morning light', 'renewal', 'solitude'). No people, no proper nouns, no identifiers."
+  "emotionSummary": "${EMOTION_DETECTION_ENABLED ? 'one warm sentence interpreting the top emotions above' : ''}",
+  "imageQuery": "1-3 word stock-photo search term for the theme of today's writing — broad enough to always return nature/abstract results (e.g. 'forgiveness', 'calm water', 'morning light', 'renewal', 'solitude'). No people, no proper nouns, no identifiers."
 }`,
 
   /**

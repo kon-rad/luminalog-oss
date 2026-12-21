@@ -19,8 +19,8 @@ final class InsightsViewModel: ObservableObject {
 
         /// Show the word cloud once there are any words.
         var showWords: Bool { !words.isEmpty }
-        /// Show the emotion trend once any entry carries a dominant emotion.
-        var showEmotionTrend: Bool { !emotionTrend.isEmpty }
+        /// Show the emotion trend only when enabled and data is available.
+        var showEmotionTrend: Bool { DevFlags.emotionDetection && !emotionTrend.isEmpty }
         /// Show the heatmap once there's at least one active day in the window
         /// (the array is always dense, so `.isEmpty` is never the right gate).
         var showActivity: Bool { activity.contains { $0.entryCount > 0 } }
@@ -105,7 +105,8 @@ final class InsightsViewModel: ObservableObject {
             let words = WordFrequencyAnalyzer.topWords(from: entries, limit: 50)
             log.info("word frequency (NLP): \(wordsStart.duration(to: .now).milliseconds, format: .fixed(precision: 1)) ms")
 
-            let emotionTrend = InsightsAggregates.emotionTrend(from: entries, calendar: calendar)
+            let emotionTrend = DevFlags.emotionDetection
+                ? InsightsAggregates.emotionTrend(from: entries, calendar: calendar) : []
             let activity = InsightsAggregates.activity(from: entries, window: window, calendar: calendar)
             let types = InsightsAggregates.typeBreakdown(from: entries)
             return Insights(words: words, emotionTrend: emotionTrend, activity: activity, types: types)

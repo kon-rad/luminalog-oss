@@ -372,7 +372,7 @@ struct InsightsCardView: View {
     }
 
     @ViewBuilder private var emotionBars: some View {
-        if !report.emotions.isEmpty {
+        if DevFlags.emotionDetection && !report.emotions.isEmpty {
             VStack(alignment: .center, spacing: 6) {
                 ForEach(report.emotions, id: \.name) { e in
                     HStack(spacing: 8) {

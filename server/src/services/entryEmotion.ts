@@ -3,6 +3,7 @@
 // No route or job calls this at present (Hume scoring is disabled); it stays store-aware
 // so that enabling it again cannot write to Firestore for an account on the vault.
 import crypto from 'node:crypto'
+import { EMOTION_DETECTION_ENABLED } from '../featureFlags'
 import { db } from '../middleware/firebaseAuth'
 import { scoreText, scoreAudio, topN } from './humeService'
 import admin from 'firebase-admin'
@@ -27,6 +28,7 @@ function mergeScores(a: Record<string, number>, b: Record<string, number>): Reco
 }
 
 export async function scoreEntryEmotion(args: ScoreEntryArgs): Promise<void> {
+  if (!EMOTION_DETECTION_ENABLED) return
   try {
     if (args.data?.emotion && !args.force) return
     // Defense-in-depth: routes already verify ownership, but never write across
