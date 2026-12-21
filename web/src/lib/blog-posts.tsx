@@ -20503,7 +20503,135 @@ function OpenaiVoyagerContent() {
   )
 }
 
+/* ── Post: How Google's new Gemini agent handles work across apps ── */
+function GoogleGeminiAgentContinuousConversationContent() {
+  return (
+    <>
+      <P>
+        An email can change a calendar. A calendar change can make a reservation inconvenient. A reservation may lead to a call, a document and another message. Most AI chats handle these as separate questions, leaving a person to remember what happened between them. On December 14, 2026, <A href="https://blog.google/innovation-and-ai/products/gemini-app/new-gemini-agent/">Google announced a new Gemini agent</A> built around one continuing conversation that can carry tasks across Google apps and the web.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-1.jpg"
+        alt="Google introduces its proactive Gemini agent"
+        width={1920}
+        height={1327}
+        priority
+        caption="blog.google"
+      />
+      <P>
+        The Agent tab is rolling out at no cost to eligible users in the United States, Canada, Australia and South Korea. Google lists Android, iOS, web, macOS and Windows as supported platforms for this initial release, with other countries planned for 2027. It also announced an upgraded Gemini Live experience on Android and iOS across at least 70 languages where Live is available. These two rollouts have different geographic boundaries, a distinction that matters when someone hears that the new agent is available globally.
+      </P>
+      <P>
+        The public change is broader than a chatbot with a larger memory. Google says the agent can keep a conversation going as a day unfolds, surface information from connected services and carry out background errands. The company describes safeguards that let users inspect activity and confirm important actions. Its launch examples show the intended workflow; they do not establish how reliably every task will finish for every user.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-2.jpg"
+        alt="Google search open on a laptop"
+        width={1880}
+        height={1250}
+        caption="Photo: Caio / Pexels"
+      />
+      <H2>What is the Agent tab for?</H2>
+      <P>
+        Google describes the new tab as a place where quick questions, ongoing plans and delegated errands can share one thread. A user might ask when a museum opens, ask the agent to seek tickets, then return later to discuss the plan. The agent is meant to retain the context of that work instead of forcing a new chat for every step. This is different from opening a fresh question each time and manually copying previous answers across.
+      </P>
+      <P>
+        The agent can connect information from Gmail, Calendar, Drive, Photos and other Google services that a user chooses. It can help draft a reply, compare options on the web, or coordinate a schedule. A connected app is a source of context and a place where the agent may prepare an action. For example, a date in an email could inform a Calendar draft. The person still has to decide whether the calendar change is correct and whether the agent may complete it.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-3.jpg"
+        alt="Close view of a monthly calendar"
+        width={1880}
+        height={1253}
+        caption="Photo: Steppe Walker / Pexels"
+      />
+      <P>
+        Google says it can also offer a morning rundown of priorities, conflicts and inbox updates. Its examples include an unpaid invoice before a late fee, a double booking and an urgent message. These are descriptions of what the feature is designed to surface. The value of a proactive assistant depends on judgment: a system that flags everything becomes another noisy inbox, while one that stays quiet at the wrong time misses the useful moment.
+      </P>
+      <P>
+        The user can ask Gemini to focus on different kinds of updates in plain language. Google says the agent changes what it surfaces accordingly. That setting makes the assistant less like a fixed notification feed and more like a configurable helper. It still depends on the apps the user connects and the information those apps contain.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-4.jpg"
+        alt="Paper airplane resting on a map"
+        width={1880}
+        height={1253}
+        caption="Photo: Tima Miroshnichenko / Pexels"
+      />
+      <H2>How does work continue in the background?</H2>
+      <P>
+        The agent does some web work in a separate computing environment. Google says these tasks run in dedicated, hardware-isolated virtual machines through its Agent Compute Engine. A virtual machine is a separate computer environment created in software. Here it gives the agent a place to navigate and perform web tasks without making the user&apos;s own browser window the entire execution surface.
+      </P>
+      <P>
+        Google says users can see live progress in an Activity view and take over the screen. Important actions, including sending messages or finishing purchases, require a quick voice or one-tap confirmation. A good confirmation step tells a person what will happen before it happens. The release describes that approval control; actual users should still inspect the proposed recipient, amount or date before agreeing.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-5.jpg"
+        alt="Passengers beside a train at the station"
+        width={1880}
+        height={1253}
+        caption="Photo: Martijn Stoof / Pexels"
+      />
+      <P>
+        This combination of background work and intervention is central to the product. A task can keep moving while the user does something else, but it does not need to become an invisible process. A person can check the agent&apos;s progress, correct its direction and approve a consequential action. The ability to intervene matters because a wrong assumption early in a multi-step task can propagate through later steps.
+      </P>
+      <P>
+        Google also says connected apps and history have separate privacy controls. Choosing which services the agent can use affects both the convenience and the scope of information it sees. Someone trying the feature can start with a limited set of apps and expand only when a specific task calls for it. The announcement&apos;s integration story relies on a user granting the connections that make those actions possible.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-6.jpg"
+        alt="Person speaking into a mobile phone"
+        width={1880}
+        height={1253}
+        caption="Photo: kaboompics / Pexels"
+      />
+      <H2>What changed in Gemini Live?</H2>
+      <P>
+        The second part of the announcement concerns spoken and visual interaction on mobile. Google says the upgraded Gemini Live runs on a new Gemini 4 Live model and lets a user talk, show the phone&apos;s camera or screen, and hand off a task that continues after the conversation ends. A person might describe several errands, show a visual detail, then receive a notification when a document or draft is ready to inspect.
+      </P>
+      <P>
+        That is a different rhythm from a voice assistant that answers and stops when the call ends. Google describes work continuing across Gmail, Calendar, Drive, Docs, Sheets and the web even after the phone is locked. The product can notify the user when the result is ready. The user still needs to review the output before it is treated as a finished email, booking or document.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-7.jpg"
+        alt="Phone camera framing a meal at the table"
+        width={1880}
+        height={1255}
+        caption="Photo: Askar Abayev / Pexels"
+      />
+      <P>
+        The upgraded Live capability is rolling out on Android and iOS across at least 70 languages and dialects in places where Gemini Live is available. The Agent tab&apos;s four-country start does not apply in the same way to this mobile Live rollout. Some connected capabilities have narrower rules: Google&apos;s footnotes say Google Pay actions are U.S.-only and calling is available only in the United States, Canada, Australia and New Zealand.
+      </P>
+      <H2>How should someone try it?</H2>
+      <P>
+        Eligible users can look for the Agent tab in the Gemini app. A contained first task is easier to evaluate than an open-ended instruction to manage an entire day. Ask it to organize a short plan from a connected calendar, inspect the source events, then review any proposed changes before approval. For Live, the practical test is whether a handoff continues and returns a useful, editable result after the conversation ends.
+      </P>
+      <Figure
+        src="/blog/google-gemini-agent-continuous-conversation-8.jpg"
+        alt="Hands typing on a laptop by a window"
+        width={1880}
+        height={1255}
+        caption="Photo: Christina Morillo / Pexels"
+      />
+      <P>
+        Google has released the initial interfaces and specified where they start. The evidence that matters next is how often an ordinary user completes a multi-app task without losing context or needing to repair an action.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "google-gemini-agent-continuous-conversation",
+    title: "How Google's new Gemini agent handles work across apps",
+    description: "Gemini's new Agent tab combines an ongoing conversation, connected apps, web actions and proactive updates in a four-country rollout.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "6 min read",
+    image: "/blog/google-gemini-agent-continuous-conversation-1.jpg",
+    Content: GoogleGeminiAgentContinuousConversationContent,
+  },
   {
     slug: "openai-voyager",
     title: "OpenAI Voyager brings GPT-Ada into chip design, robotics and software engineering",
