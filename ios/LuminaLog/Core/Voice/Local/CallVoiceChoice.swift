@@ -34,7 +34,7 @@ enum CallVoicePreparationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedDevice:
-            return "This iPhone uses the device voice because it has limited memory."
+            return "This iPhone has limited memory. Choose Device voice to use calls."
         }
     }
 }
@@ -68,8 +68,33 @@ final class CallVoicePreference: ObservableObject {
         waitingReply = nil
     }
 
+    @Published private(set) var unavailableVoice: CallVoiceChoice?
+    private var recovery: AsyncStream<CallVoiceChoice>.Continuation?
+
+    func waitForRecovery(of choice: CallVoiceChoice) async -> CallVoiceChoice? {
+        let (stream, signal) = AsyncStream<CallVoiceChoice>.makeStream()
+        cancelRecovery()
+        recovery = signal
+        unavailableVoice = choice
+        for await voice in stream { return voice }
+        return nil
+    }
+
+    func cancelRecovery() {
+        recovery?.finish()
+        recovery = nil
+        unavailableVoice = nil
+    }
+
+    func retryVoice() {
+        recovery?.yield(selected)
+        cancelRecovery()
+    }
+
     func useDeviceForCall() {
-        guard warming != nil else { return }
+        guard warming != nil || unavailableVoice != nil else { return }
+        recovery?.yield(.device)
+        cancelRecovery()
         deviceForCall = true
         finishWarmup()
     }
@@ -114,6 +139,7 @@ final class CallVoicePreference: ObservableObject {
         if choice != warming { finishWarmup() }
         defaults.set(choice.rawValue, forKey: CallVoiceChoice.storageKey)
         selected = choice
+        if unavailableVoice != nil { retryVoice() }
     }
 
     func reportEffective(_ choice: CallVoiceChoice, reason: String? = nil, hosted: Bool = false) {
@@ -135,6 +161,7 @@ final class CallVoicePreference: ObservableObject {
     }
 
     func clearCall() {
+        cancelRecovery()
         finishWarmup()
         deviceForCall = false
         effective = nil
@@ -180,14 +207,14 @@ final class CallPreparation: ObservableObject {
                 }
             }
             guard run == id else { return }
-            let playback: CallVoiceChoice = capture.neuralVoice == nil ? .device : choice
-            if playback.isNeural {
+            if choice.isNeural {
+                guard capture.neuralVoice != nil else { throw CallVoicePreparationError.unsupportedDevice }
                 preparingPlayback = true
-                state = .loading("Preparing \(playback.title)…")
-                try await engines.prepareVoice(playback)
+                state = .loading("Preparing \(choice.title)…")
+                try await engines.prepareVoice(choice)
             }
             guard run == id else { return }
-            state = .ready(playback)
+            state = .ready(choice)
         } catch {
             guard run == id else { return }
             state = .failed
