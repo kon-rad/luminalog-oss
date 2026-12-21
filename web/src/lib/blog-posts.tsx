@@ -20740,7 +20740,125 @@ function AppleSiriAi273RecapBetaContent() {
   )
 }
 
+/* ── Post: How OpenAI's Skydive controls a Mac through live video ── */
+function OpenaiSkydiveLiveComputerControlContent() {
+  return (
+    <>
+      <P>
+        Moving an idea through a computer often means moving through several applications first. A person opens a document, finds a reference in a browser, edits an image, then returns to the document. Each switch requires them to translate what they want into the controls of a particular program. On December 14, 2026, <A href="https://openai.com/index/meet-skydive/">OpenAI introduced Skydive</A>, a new Mac interface that tries to carry out those steps from spoken or typed instructions.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-1.jpg"
+        alt="OpenAI launch graphic for Skydive on Mac"
+        width={1920}
+        height={1080}
+        priority
+        caption="OpenAI"
+      />
+      <P>
+        Skydive lives in the ChatGPT desktop app for macOS. It sees the screen, clicks, types and navigates through applications while the user watches. OpenAI says it begins rolling out to eligible Pro users outside the European Economic Area, the United Kingdom and Switzerland, and to Business Premium users globally. Windows access is planned. The product is a computer-use agent: software that can act in an interface rather than only answer a question about it.
+      </P>
+      <P>
+        The notable change is how quickly the agent can see what happens after an action. Older computer-use systems commonly took a screenshot, interpreted it, made a move, then requested another screenshot. Skydive streams desktop video to its model continuously, which gives it visual feedback while work is happening. OpenAI says this design makes Skydive more than ten times faster than its existing computer-use capability. That is the company&apos;s comparison; the practical speed of a task also depends on the applications and websites being used.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-2.jpg"
+        alt="Hands typing at a desktop keyboard"
+        width={1880}
+        height={1253}
+        caption="Photo: Yan Krukau / Pexels"
+      />
+      <H2>What does it see and do?</H2>
+      <P>
+        A user starts Skydive from an icon in ChatGPT&apos;s Mac app, a dock icon or a keyboard shortcut. They can describe a task by voice or text and switch between those inputs during the same session. The agent can read the desktop view and use ordinary interface actions such as clicking a button, typing into a field or moving between windows. OpenAI&apos;s examples include editing creative work and getting help with a tool already open on screen.
+      </P>
+      <P>
+        The desktop view is important because many applications have no direct connection to an AI assistant. An agent that understands the visible interface can work through the same controls a person uses. Imagine asking it to place a heading and crop a photo in an editing application. It must find the relevant controls, inspect the result, and adjust if the layout changes. A text-only answer could describe those steps, but it could not carry them out on the screen.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-3.jpg"
+        alt="Video editing timeline on a curved monitor"
+        width={1920}
+        height={1080}
+        caption="Photo: Onur Binay / Unsplash"
+      />
+      <P>
+        Skydive also puts information back on top of the desktop. OpenAI describes an overlay that can show text, drawings and annotations. If a person asks where a layer mask is in a photo editor, the agent can circle the relevant part of the interface. That turns the screen into both the workspace and a place for instruction. The same surface can support a task completed by the agent or a task a person wants to learn to do themselves.
+      </P>
+      <P>
+        The user can interrupt a session with an on-screen stop control, by pressing Escape twice, or by using the launch shortcut. Those controls matter because an agent can move faster than a person can follow every click. A visible action stream and an immediate stop path make it possible to correct the task while it is underway.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-4.jpg"
+        alt="Person working at a desktop display"
+        width={1920}
+        height={1280}
+        caption="Photo: Usman Yousaf / Unsplash"
+      />
+      <H2>Why does continuous video change the loop?</H2>
+      <P>
+        In a screenshot-based loop, the model waits for a still image, decides on an action, and later receives another still image. It can miss a menu that opened and closed between the two images, or wait while a page finishes loading without seeing progress. OpenAI says Skydive instead receives a live video feed of the desktop, including while actions are running. Spoken instructions arrive as a stream of audio tokens, so the system can begin working before a long request has ended.
+      </P>
+      <P>
+        The difference resembles watching someone work at a desk rather than receiving a photograph of the desk after each move. Continuous observation gives more timing information, but it does not make every task instant. A website may take time to load. An image editor may need to render a preview. Some services limit how fast their controls can be used. OpenAI names these as practical limits on Skydive&apos;s speed.
+      </P>
+      <P>
+        The company says it rebuilt the software connecting its model to the computer and optimized the inference stack that processes audio and images. Inference is the model&apos;s work of turning incoming information into its next response. The design aims to reduce the time spent waiting between seeing, deciding and acting. OpenAI has demonstrated this in its launch materials and described a more than tenfold speed increase over its previous computer-use offering. Independent, matched task tests will be needed to compare how much time real users save.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-5.jpg"
+        alt="Woman looking at a computer monitor"
+        width={1920}
+        height={1278}
+        caption="Photo: Centre for Ageing Better / Unsplash"
+      />
+      <H2>What safeguards and limits accompany access?</H2>
+      <P>
+        Skydive acts in the context of a person&apos;s computer, so control over the session matters as much as raw speed. OpenAI says the images, video and audio from the Skydive app are never stored or retained. It also says a text transcript, a text summary of the screen and an action record may be retained if a safety check flags a concern. Its <A href="https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac">Mac usage guide</A> explains the user controls. The live desktop feed is still information the model must process, so users should decide what is on screen before starting a session.
+      </P>
+      <P>
+        Access is also tied to existing ChatGPT and Codex usage limits. OpenAI gives examples of how long someone could use Skydive if they devoted their entire allowance to it: five hours a week on Pro 100, ten on Pro 200, and 25 at Default speed on Pro 500. Business Premium has a five-hour example. A Fastest mode is reserved for Pro 500 and consumes its allowance more rapidly; OpenAI&apos;s example is 2.7 hours a week if used exclusively. These are plan illustrations, not extra hours added on top of other ChatGPT and Codex activity.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-6.jpg"
+        alt="Hands on a keyboard in low light"
+        width={1920}
+        height={1280}
+        caption="Photo: Stefan Heinemann / Unsplash"
+      />
+      <P>
+        The release starts on the Mac and within specific paid plans. A person on Windows cannot use the newly announced desktop app route yet. Pro subscribers in the EEA, UK and Switzerland are excluded from this first rollout, while Business Premium has global access according to OpenAI. Even among eligible accounts, a rollout can take time to arrive. Checking the updated ChatGPT Mac app is the direct way to see whether an account has access.
+      </P>
+      <H2>What should a reader watch next?</H2>
+      <P>
+        The most useful test is a real task that crosses applications and includes corrections. Time saved on a prepared demo does not tell a person whether the agent can recover from a changed website, a slow document or an unexpected dialog. Ask it to do a contained job, watch its actions, and measure the complete time, including any corrections. That will show whether continuous video improves the specific work the reader cares about.
+      </P>
+      <Figure
+        src="/blog/openai-skydive-live-computer-control-7.jpg"
+        alt="Two computer displays in an exhibition"
+        width={1024}
+        height={767}
+        caption="QTzrk and Olympic Games, photographed by Rosa Menkman, CC BY 2.0. https://creativecommons.org/licenses/by/2.0/"
+      />
+      <P>
+        Skydive moves computer use closer to a live collaboration with the screen rather than a sequence of isolated commands. OpenAI has shipped the first Mac rollout and explained its design. The next evidence will be how reliably it completes ordinary desktop work under real conditions.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "openai-skydive-live-computer-control",
+    title: "How OpenAI's Skydive controls a Mac through live video",
+    description: "OpenAI's new Mac agent sees the desktop continuously, takes voice or text instructions, and rolls out to eligible ChatGPT users.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "6 min read",
+    image: "/blog/openai-skydive-live-computer-control-1.jpg",
+    Content: OpenaiSkydiveLiveComputerControlContent,
+  },
   {
     slug: "apple-siri-ai-27-3-recap-beta",
     title: "What Apple's Siri AI 27.3 update adds, and what stays in beta",
