@@ -269,6 +269,12 @@ final class AppServices: ObservableObject {
             proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
             proxy.accountProvider = { [auth] in auth.currentUserId }
             let facts = resolvedUserFacts
+            proxy.memorySearch = { [facts] query, now in
+                guard DevFlags.userFacts else { return nil }
+                return UserFactsMemory.conversationBlock(
+                    facts: try await facts.all(), query: query, now: now, requireMatch: true
+                )
+            }
             proxy.memoryContextProvider = { [facts] query, now in
                 guard DevFlags.userFacts else { return nil }
                 let current = (try? await facts.all()) ?? []

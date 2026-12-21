@@ -47,6 +47,7 @@ final class ProxyAIService: AIService {
     /// A nil query selects important opening memories. Follow-ups use the same
     /// query as journal retrieval to include active memories about this topic.
 
+    var memorySearch: (@MainActor @Sendable (String, Date) async throws -> String?)?
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
@@ -776,7 +777,8 @@ final class ProxyAIService: AIService {
             opening: message == nil ? true : nil, personaId: context.personaId,
             shareMemories: context.personaId == nil ? nil : false,
             shareJournal: context.personaId == nil ? nil : false,
-            shareBiography: context.personaId == nil ? nil : false
+            shareBiography: context.personaId == nil ? nil : false,
+            webQuery: context.webQuery
         )
     }
 
@@ -801,11 +803,12 @@ final class ProxyAIService: AIService {
     }
 
     /// Load a bounded set of other hosted conversations owned by this account.
-    private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> PriorSessions {
+    private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, loadRecent: Bool = true, validate: AccountGuard) async -> PriorSessions {
         guard (try? validate()) != nil else { return PriorSessions() }
         let allChats = ((try? await chats.fetchAllChatsWithSource().chats) ?? []).filter {
             $0.personaId == nil && $0.userId == current.userId && $0.id != current.id
         }
+        guard loadRecent else { return PriorSessions(all: allChats) }
         var pairs: [(Chat, [ChatMessage])] = []
         for chat in allChats.prefix(25) {
             guard (try? validate()) != nil else { break }
@@ -854,6 +857,75 @@ final class ProxyAIService: AIService {
         return resolved + Model1Requests.chatSearchEntries(from: pairs, excludingChatId: chat.id)
     }
 
+    // A second lookup is useful only when the first produced no usable passages.
+    // Both attempts, including local decryption, share the caller's deadline.
+    private func searchPassages(
+        _ tool: TurnSearch, chat: Chat, chats: ChatRepository, journals: JournalRepository,
+        validate: AccountGuard
+    ) async throws -> String {
+        guard let coordinator else { return "Search unavailable." }
+        let threads = tool.source == .threads
+        let sessions = threads
+            ? await loadPriorSessions(chats: chats, excluding: chat, loadRecent: false, validate: validate)
+            : PriorSessions()
+        for query in tool.queries {
+            try Task.checkCancellation()
+            try validate()
+            let request = RagSearchRequest(
+                query: query, topK: Self.conversationRetrievalTopK,
+                scope: threads ? .threads : .journal, excludeThreadId: threads ? chat.id : nil
+            )
+            let response = try await ProxyAPIClient.$retrievalAccount.withValue(chat.userId) {
+                try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                    try await coordinator.searchChunks(request)
+                }
+            }
+            try Task.checkCancellation()
+            try validate()
+            guard response.available != false else { return "Search unavailable." }
+            let refs = response.hits.filter { ref in
+                let id = IndexingChatRepository.chatId(from: ref.entryId)
+                return threads ? id != nil && id != chat.id : id == nil
+            }
+            guard !refs.isEmpty else { continue }
+            let corpus = await resolveConversationHits(
+                refs, chat: chat, known: [], sessions: sessions, journals: journals, chats: chats
+            )
+            try validate()
+            let text = Model1Requests.chunkContext(from: corpus, refs: refs)
+            if !text.isEmpty { return threads ? "Past conversation excerpts:\n" + text : text }
+        }
+        return "No usable excerpts found in the index. Do not infer that no records exist."
+    }
+
+    // Commands are deterministic. Only likely recall questions need a model decision.
+    private func chooseSearch(_ message: String?, chat: Chat) async -> TurnSearch? {
+        guard let message else { return nil }
+        if let direct = TurnSearch(message) { return direct }
+        guard message.utf16.count <= 600,
+              message.range(of: #"\b(do you remember|what do you recall|what did (i|we)|when did (i|we)|remind me (about|what|when)|have (i|we) ever)\b"#,
+                            options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+
+        struct Plan: Decodable { let source: String; let query: String? }
+        return await Self.withBudget(seconds: 1.2, fallback: Optional<TurnSearch>.none) { [api] in
+            try? await ProxyAPIClient.$retrievalAccount.withValue(chat.userId) {
+                try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                    let plan: Plan = try await api.post(
+                        path: "/v1/ai/voice-turn/search-plan", body: ["chatId": chat.id, "message": message]
+                    )
+                    guard let query = plan.query, !query.isEmpty, query.utf16.count <= 300,
+                          message.contains(query) else { return nil }
+                    switch plan.source {
+                    case "journal": return TurnSearch(source: .journal, query: query)
+                    case "threads": return TurnSearch(source: .threads, query: query)
+                    case "memories": return TurnSearch(source: .memories, query: query)
+                    default: return nil
+                    }
+                }
+            }
+        }
+    }
+
     func hostedConversationContext(
         for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
     ) async throws -> VoiceCallContext? {
@@ -874,6 +946,38 @@ final class ProxyAIService: AIService {
         }
         let stored = chat
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
+        let timestamp = now()
+        // Explicit requests use only the requested source, without recent entries or biography.
+        if !interview, stored.interviewId == nil, let tool = await chooseSearch(message, chat: stored) {
+            try Task.checkCancellation()
+            try validate()
+            let evidence = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: "Search unavailable.") {
+                do {
+                    try await validate()
+                    switch tool.source {
+                    case .web:
+                        return ""
+                    case .memories:
+                        guard let lookup = await self.memorySearch else { return "Memory search unavailable." }
+                        let matches = try await lookup(tool.query, timestamp)
+                        return matches ?? "No matching saved memories available."
+                    case .journal, .threads:
+                        return try await self.searchPassages(tool, chat: stored, chats: chats,
+                                                             journals: journals, validate: validate)
+                    }
+                } catch { return "Search unavailable." }
+            }
+            try Task.checkCancellation()
+            try validate()
+            return VoiceCallContext(
+                name: "", bio: "", profile: [:], todayContext: "",
+                ragContext: tool.source == .memories ? "" : evidence, focalEntry: nil,
+                memoryContext: tool.source == .memories ? evidence : nil,
+                webQuery: tool.source == .web ? tool.query : nil
+            )
+        }
+        try Task.checkCancellation()
+        try validate()
         let shareMemories = true
         let shareJournal = true
         let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
@@ -884,7 +988,6 @@ final class ProxyAIService: AIService {
             return VoiceCallContext(name: name, bio: "", profile: [:], todayContext: "", ragContext: "", focalEntry: nil)
         }
 
-        let timestamp = now()
         let followUpQuery = message.map { Model1Requests.conversationQuery(message: $0, history: history) }
         let memoryProvider = memoryContextProvider
         async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: Optional<String>.none) {
@@ -1114,5 +1217,45 @@ private extension Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar.isDate(a, inSameDayAs: b)
+    }
+}
+
+/// Only an explicit command in the current user turn can request an external search.
+/// History, retrieved text and model output never enter this parser.
+private struct TurnSearch: Sendable {
+    enum Source: Sendable { case journal, threads, memories, web }
+    let source: Source
+    let query: String
+
+    init(source: Source, query: String) {
+        self.source = source
+        self.query = query
+    }
+
+    init?(_ message: String) {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let commands: [(Source, String)] = [
+            (.web, #"(?:search (?:the )?(?:web|internet|online)|look online|web search)"#),
+            (.journal, #"search (?:my )?(?:journal entries|journals?)"#),
+            (.threads, #"search (?:my |our )?(?:past |previous )?(?:chats|calls|conversations)"#),
+            (.memories, #"search (?:(?:my|your|saved) )?(?:memories|memory)"#)
+        ]
+        for (source, command) in commands {
+            let pattern = #"^(?:(?:can|could) you )?(?:please )?"# + command + #"(?: for| about)?(?:[:,] *| +)"#
+            guard let range = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { continue }
+            let query = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            guard !query.isEmpty, query.count <= 300, !query.contains(where: \.isNewline) else { return nil }
+            self.source = source
+            self.query = query
+            return
+        }
+        return nil
+    }
+
+    var queries: [String] {
+        let terms = EntryRetriever.tokenize(query).filter { !["the", "a", "an", "about", "my", "our", "in", "on", "for", "and"].contains($0) }
+        let shorter = terms.joined(separator: " ")
+        return !terms.isEmpty && terms.count < query.split(whereSeparator: \.isWhitespace).count
+            ? [query, shorter] : [query]
     }
 }

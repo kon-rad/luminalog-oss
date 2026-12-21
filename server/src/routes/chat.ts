@@ -1,3 +1,4 @@
+import { addWebEvidence } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
@@ -30,6 +31,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     const body = req.body as {
       bio?: string; name?: string; profile?: ProfileFields
       includePromptDetails?: boolean
+      webQuery?: unknown
       history?: Array<{ role?: string; content?: string }>
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
@@ -94,6 +96,10 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
+    if (!opening && body.personaId === undefined && body.webQuery !== undefined) {
+      await addWebEvidence(messages, message, body.webQuery, 'chat')
+      if (res.destroyed) return
+    }
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
       const detail = await aiRes.text().catch(() => '')
