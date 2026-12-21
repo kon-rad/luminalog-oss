@@ -9,6 +9,7 @@ import { ProRequiredError, textAIHeaders } from '@/lib/api/client'
 // server streams deltas while the client persists encrypted messages.
 
 export interface StreamChatOptions {
+  companion?: { id: string; voice: boolean }
   onDelta: (delta: string) => void
   signal?: AbortSignal
   history?: { role: string; content: string }[]
@@ -31,7 +32,8 @@ function doPost(
   journalId: string | undefined,
   opts: StreamChatOptions,
 ): Promise<Response> {
-  return fetch('/api/ai/chat', {
+  const voice = opts.companion?.voice
+  return fetch(voice ? '/api/ai/voice-turn' : '/api/ai/chat', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,
@@ -41,11 +43,14 @@ function doPost(
     },
     body: JSON.stringify({
       chatId,
-      ...(message === undefined ? { opening: true } : { message }),
+      ...(message === undefined ? (voice ? { isOpening: true } : { opening: true }) : { message }),
       history: opts.history ?? [],
-      ...opts.context,
+      ...(opts.companion ? {
+        personaId: opts.companion.id, shareBiography: false, shareJournal: false, shareMemories: false,
+        ...(voice ? { useConversationModel: true, savedCompanionCall: true } : {}),
+      } : opts.context),
       ...(opts.messageId ? { messageId: opts.messageId } : {}),
-      ...(journalId ? { journalId } : {}),
+      ...(journalId && !opts.companion ? { journalId } : {}),
     }),
     signal: opts.signal,
   })

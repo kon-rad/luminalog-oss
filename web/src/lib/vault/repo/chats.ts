@@ -27,6 +27,7 @@ import {
 import type { VaultSession } from './session'
 
 export interface CreateChatInput {
+  personaId?: string
   kind?: ChatKind
   title?: string
   journalId?: string
@@ -69,9 +70,9 @@ async function decodeChats(session: VaultSession, records: ViewRecord[]): Promis
 /** Create a conversation. `kind` defaults to `'text'`, `title` to `'New chat'`. Returns its ID. */
 export async function createChat(session: VaultSession, input: CreateChatInput = {}): Promise<string> {
   const kind: ChatKind = input.kind ?? 'text'
-  const id = crypto.randomUUID()
+  const id = (input.personaId ? 'companion-' : '') + crypto.randomUUID()
   const record = await buildConversationRecord(
-    { id, kind, title: input.title ?? 'New chat', journalId: input.journalId, nowMs: session.now() },
+    { id, kind, personaId: input.personaId, title: input.title ?? 'New chat', journalId: input.journalId, nowMs: session.now() },
     session.dek(),
   )
   await session.engine.enqueue([
@@ -87,7 +88,8 @@ export async function createChat(session: VaultSession, input: CreateChatInput =
       baseFields: {},
     },
   ])
-  if (kind === 'text') freshTextChat = { id, uid: session.uid }
+  if (input.personaId) await session.engine.drain()
+  if (kind === 'text' || input.personaId) freshTextChat = { id, uid: session.uid }
   return id
 }
 

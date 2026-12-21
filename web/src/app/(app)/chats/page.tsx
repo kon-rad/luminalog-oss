@@ -95,6 +95,7 @@ export default function ChatsPage() {
         <h1 className="serif text-[26px] font-semibold" style={{ color: 'var(--text)' }}>
           Chats
         </h1>
+        <Link className="ml-auto mr-3 py-3 font-medium text-[var(--accentDeep)]" href="/chats/companions">Companions</Link>
         <div className="relative">
           <button
             type="button"

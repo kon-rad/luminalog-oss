@@ -61,6 +61,7 @@ export interface ConversationSession {
 }
 
 export interface ConversationRecord {
+  personaId?: string
   t: 'conversation'
   id: string
   rev: number

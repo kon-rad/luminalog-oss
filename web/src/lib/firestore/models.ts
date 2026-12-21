@@ -201,6 +201,7 @@ export interface ChatMessage {
 
 /** A `chats/{id}` conversation, decoded. Voice-only fields deferred to M6. */
 export interface Chat {
+  personaId?: string
   mirrorId?: string
   localModelID?: string
   id: string
