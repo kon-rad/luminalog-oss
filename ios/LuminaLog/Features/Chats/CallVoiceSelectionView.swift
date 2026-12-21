@@ -22,7 +22,7 @@ struct CallVoiceSelectionView: View {
             ThemedScroll {
                 ThemedSection(footer: neuralAvailable
                               ? "Voices speak on this iPhone. Another voice may need a one-time download."
-                              : "This iPhone uses its device voice because it has limited memory.") {
+                              : "This iPhone has limited memory. Select Device voice to hear replies.") {
                     ForEach(Array(CallVoiceChoice.allCases.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }
                         ThemedRow { row(choice) }

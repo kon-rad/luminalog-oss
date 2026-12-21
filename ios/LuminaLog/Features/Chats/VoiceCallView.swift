@@ -178,7 +178,18 @@ struct VoiceCallView: View {
                     .accessibilityLabel(summary)
             }
 
-            if let warming = voicePreference.warming {
+            if let unavailable = voicePreference.unavailableVoice {
+                VStack(spacing: Spacing.xs) {
+                    Text("\(unavailable.title) is unavailable. Reply paused.")
+                        .font(.captionText)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    HStack {
+                        Button("Retry") { voicePreference.retryVoice() }
+                        Button("Use Device voice for this call") { voicePreference.useDeviceForCall() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } else if let warming = voicePreference.warming {
                 VStack(spacing: Spacing.xs) {
                     HStack {
                         ProgressView().tint(Color.callActionText)

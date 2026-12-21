@@ -61,8 +61,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private var carriedSamples: [Float] = []
     /// Only the current uninterrupted pause can supply the final transcript.
     private var tentativeSTT: (samples: [Float], task: Task<VoiceTranscript?, Never>)?
-    /// Counts consecutive Kokoro synthesis failures; after 3 in a row, the rest
-    /// of the call uses the system voice (reset to 0 on any successful sentence).
+    /// Pause repeated local failures until an explicit retry.
     private var consecutiveNeuralFailures = 0
     /// Hosted warm-up voice bookkeeping for the current call.
     private var hostedVoiceFailures = 0
@@ -248,8 +247,6 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         if CallVoicePreference.shared.selected == .device {
             CallVoicePreference.shared.reportEffective(.device)
-        } else if engines.neuralVoice == nil {
-            CallVoicePreference.shared.reportEffective(.device, reason: "This iPhone is using the device voice.")
         } else if let neural = engines.neuralVoice as? KokoroTextToSpeech {
             let choice = CallVoicePreference.shared.selected
             let thermal = ProcessInfo.processInfo.thermalState
@@ -370,6 +367,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     /// The user spoke over the reply (or over the thinking pause).
     private func interrupt() {
+        CallVoicePreference.shared.cancelRecovery()
         Self.logger.log("barge-in, spokenChars=\(self.spokenText.count, privacy: .public)")
         generation += 1
         turnTask?.cancel()
@@ -651,33 +649,41 @@ final class LocalVoiceCallService: VoiceCallService {
         let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
 
         let synthesis = Task { [weak self] in
+            defer { clipFeed.finish() }
             var replyVoice: CallVoiceChoice?
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
-                // Don't wait for two model downloads if the warm-up request
-                // fails. Speak the same words with the device voice instead.
+                // If hosted speech fails, wait for the selected voice or an explicit override.
                 if replyVoice == nil, CallVoicePreference.shared.warming == selected {
                     if self.hostedVoiceAvailable(for: selected),
                        let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
                         clipFeed.yield((sentence, clip.samples, clip.voiceID))
                         continue
                     }
-                    if CallVoicePreference.shared.warming == selected { replyVoice = .device }
                 }
                 guard !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if replyVoice == nil {
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
                 }
-                guard let replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
-                guard let clip = await self.synthesize(sentence, voice: replyVoice, generation: turnGeneration) else {
-                    // Never continue with the tail of a reply after losing its start.
-                    timings.synthesisFailed = true
-                    break
+                while let voice = replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) {
+                    if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration) {
+                        clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                        break
+                    }
+                    guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
+                    guard voice.isNeural else {
+                        timings.synthesisFailed = true
+                        return
+                    }
+                    // Preserve the failed sentence and the order of all queued audio.
+                    guard let retry = await CallVoicePreference.shared.waitForRecovery(of: voice),
+                          !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
+                    replyVoice = retry
+                    self.consecutiveNeuralFailures = 0
+                    self.hostedVoiceFailures = 0
                 }
-                clipFeed.yield((sentence, clip.samples, clip.voiceID))
             }
-            clipFeed.finish()
         }
 
         for await clip in clips {
@@ -746,7 +752,7 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     /// Kokoro when it is loaded and the phone is not hot. If it cannot speak the
-    /// sentence, the hosted copy of the same voice; the system voice is last.
+    /// sentence, try its hosted copy. Device speech requires an explicit choice.
     private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
         guard let engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
@@ -767,28 +773,21 @@ final class LocalVoiceCallService: VoiceCallService {
                 guard isCurrent(turnGeneration) else { return nil }
                 consecutiveNeuralFailures += 1
                 Self.logger.error(
-                    "Kokoro failed (\(self.consecutiveNeuralFailures, privacy: .public)/\(Self.maxConsecutiveNeuralFailures, privacy: .public)), falling back to system voice for sentence: \(error.localizedDescription, privacy: .public)"
+                    "Kokoro failed (\(self.consecutiveNeuralFailures, privacy: .public)/\(Self.maxConsecutiveNeuralFailures, privacy: .public)), local synthesis unavailable: \(error.localizedDescription, privacy: .public)"
                 )
             }
         }
         guard isCurrent(turnGeneration) else { return nil }
         // The selected voice could not speak this sentence on the phone (it failed
         // to load, stopped working, or the phone is hot). Keep the same voice
-        // through its hosted copy before giving up and using the system voice.
+        // through its hosted copy when available.
         if engines.neuralVoice != nil, hostedVoiceAvailable(for: choice),
            let clip = await synthesizeHosted(text, voice: choice, generation: turnGeneration) {
             return clip
         }
         guard isCurrent(turnGeneration) else { return nil }
-        let reason: String?
-        if !choice.isNeural { reason = nil }
-        else if !cool { reason = "The phone is warm, so this call is using the device voice." }
-        else if consecutiveNeuralFailures >= Self.maxConsecutiveNeuralFailures {
-            reason = "The selected voice stopped working, so this call is using the device voice."
-        } else {
-            reason = "This iPhone is using the device voice."
-        }
-        CallVoicePreference.shared.reportEffective(.device, reason: reason)
+        guard choice == .device else { return nil }
+        CallVoicePreference.shared.reportEffective(.device)
         for attempt in 1...2 {
             guard isCurrent(turnGeneration) else { return nil }
             do {
