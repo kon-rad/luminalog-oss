@@ -192,6 +192,13 @@ targets:
         shell: /bin/bash
         showEnvVars: false
 
+    postBuildScripts:
+      - name: "Validate device Firebase configuration"
+        path: scripts/validate-device-firebase.sh
+        shell: /bin/bash
+        showEnvVars: false
+        basedOnDependencyAnalysis: false
+
   LuminaLogTests:
     type: bundle.unit-test
     platform: iOS
