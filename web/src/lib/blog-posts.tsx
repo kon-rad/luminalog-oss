@@ -20847,7 +20847,128 @@ function OpenaiSkydiveLiveComputerControlContent() {
   )
 }
 
+/* ── Post: What the UK's WhatsApp AI access order requires Meta to do ── */
+function UkWhatsappRivalAiAgentsOrderContent() {
+  return (
+    <>
+      <P>
+        For many people, a messaging app is the easiest way to use a service. A person may keep one conversation for family, another for work and a third for an AI assistant that helps find information or complete a task. If the platform changes which assistants may communicate there, the choice of assistant changes with it. On December 14, 2026, the United Kingdom&apos;s Competition and Markets Authority, or CMA, <A href="https://www.gov.uk/government/news/cma-orders-meta-to-allow-rival-ai-agents-access-to-whatsapp">ordered Meta to preserve access for rival general-purpose AI agents on WhatsApp</A> while it investigates the company&apos;s conduct.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-1.jpg"
+        alt="Messaging apps on a smartphone screen"
+        width={1880}
+        height={1253}
+        priority
+        caption="Photo: Alok Sharma / Pexels"
+      />
+      <P>
+        The action is an interim measure. It applies to messages delivered to users with UK telephone numbers beginning +44, and it sets specific terms for Meta&apos;s WhatsApp Business Platform. The <A href="https://assets.publishing.service.gov.uk/media/6b202bde78006c37f8f0c960/directions_made_under_section_35_of_the_CA98.pdf">published legal directions</A> also set deadlines for changes to Meta&apos;s terms and for reporting compliance. They do not decide whether Meta has broken competition law. That determination belongs to the investigation still underway.
+      </P>
+      <P>
+        The order matters beyond one messaging app because AI assistants increasingly depend on a platform controlled by someone else to reach users. A service can be technically capable yet practically unavailable if a major channel closes. The CMA&apos;s immediate concern is that Meta&apos;s own Muse agent may remain easy to use on WhatsApp while competing assistants are restricted.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-2.jpg"
+        alt="UK competition authority announces the WhatsApp order"
+        width={1920}
+        height={1327}
+        caption="gov.uk"
+      />
+      <H2>What access does the order protect?</H2>
+      <P>
+        The directions require Meta to permit third-party general-purpose AI assistants and AI agents to deliver messages to UK-numbered users on terms no less favorable than those applied to other businesses using the WhatsApp Business Platform on December 8, 2026. The text explicitly includes fees and charges in that comparison. It is a concrete baseline: the regulator is preserving a set of conditions from before its investigation began on December 9.
+      </P>
+      <P>
+        The WhatsApp Business Platform is the route many organizations use to send and receive messages through WhatsApp. If an AI provider uses it to answer a customer&apos;s question, a change in the platform&apos;s rules can determine whether that conversation continues. The CMA&apos;s direction covers the category of general-purpose assistants and agents. It does not give every kind of automated service an unlimited right to use WhatsApp everywhere.
+      </P>
+      <P>
+        The UK-number condition is also precise. A user with a +44 number falls within the written scope even if an article about the order is read elsewhere. The document does not impose the same rule for every country&apos;s users. International effects could follow if Meta changes its broader platform policy, but the legal direction itself is tied to the UK.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-3.jpg"
+        alt="Elizabeth Tower and the Palace of Westminster"
+        width={1880}
+        height={1253}
+        caption="Photo: Matheus Bertelli / Pexels"
+      />
+      <P>
+        Meta can ask the CMA to permit changes to terms, including prices, if the regulator concludes they would not undermine the order. This means the December 8 baseline is a protective starting point rather than a claim that every term is frozen forever. The CMA retains the power to vary, replace or withdraw the directions under the conditions in the document.
+      </P>
+      <H2>What must Meta do next?</H2>
+      <P>
+        Within five working days from the directions taking effect, Meta must vary the relevant WhatsApp Business Platform terms to allow covered third-party agents to message UK-numbered users. The legal text even describes one possible route: adding the UK to the countries excluded from a platform term that restricts AI providers. Until that change is made, Meta must not apply or enforce the relevant restriction against the covered UK traffic.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-4.jpg"
+        alt="Person holding a phone with messages open"
+        width={1880}
+        height={1253}
+        caption="Photo: cottonbro studio / Pexels"
+      />
+      <P>
+        The directions also address people who were already told that an assistant would stop working in WhatsApp. Meta must let affected third-party providers send another WhatsApp message telling UK users that service has been restored. That is a small but practical requirement. Reopening a technical route may not bring a user back if they still believe the service has ended.
+      </P>
+      <P>
+        Another clause bars measures designed to get around the order. It tells Meta to avoid punitive or retaliatory steps against the third-party assistants and agents covered by the directions. Meta must tell the CMA what it has done to comply within 15 working days, and the regulator can require further information for monitoring. The deadlines make implementation a checkable sequence, not merely a broad public statement.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-5.jpg"
+        alt="Developer working with code on a laptop"
+        width={1880}
+        height={1255}
+        caption="Photo: Christina Morillo / Pexels"
+      />
+      <P>
+        None of these obligations means every rival service will instantly appear in every user&apos;s WhatsApp account. A provider may need to restore its own operation, tell users it is available, and comply with other applicable platform requirements. The order protects a channel under specified terms while those practical steps take place.
+      </P>
+      <H2>Why is the CMA investigating?</H2>
+      <P>
+        The CMA says it is examining whether Meta has abused a dominant position by preventing third-party AI agents from communicating with users through WhatsApp while its own Muse agent is prominently available. A dominant position is a competition-law term for significant market power, not a simple synonym for popularity. The regulator opened the investigation on December 9 and acted urgently because it believed rivals faced removal from WhatsApp.
+      </P>
+      <P>
+        Those are the regulator&apos;s stated concerns, not a final finding. The CMA&apos;s announcement says the interim measures do not prejudge the outcome. Its investigation will gather and assess evidence about Meta&apos;s conduct. Meta may contest the regulator&apos;s account, and a final decision could differ from the concerns that justified temporary protection.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-6.jpg"
+        alt="London skyline seen across the Thames"
+        width={1880}
+        height={1253}
+        caption="Photo: Batuhan Küçükdemir / Pexels"
+      />
+      <P>
+        The distinction between an interim order and a final judgment is important for readers and competing businesses. The order answers the immediate question of access during the inquiry. It does not answer whether competition law was broken, what permanent remedy would be appropriate, or which agent gives users the best service. It keeps a route open so those questions can be considered without the market changing irreversibly in the meantime.
+      </P>
+      <H2>What should users and developers watch?</H2>
+      <P>
+        For UK users who already converse with a third-party assistant in WhatsApp, the practical signal will be whether that conversation continues or a restoration message arrives. For developers, the key documents are the platform terms after the five-working-day deadline and any CMA updates on compliance. Fees and access rules matter as much as a visible button in the app, because they determine whether a provider can keep operating.
+      </P>
+      <Figure
+        src="/blog/uk-whatsapp-rival-ai-agents-order-7.jpg"
+        alt="Person making a phone call outdoors"
+        width={1880}
+        height={1254}
+        caption="Photo: Engin Akyurt / Pexels"
+      />
+      <P>
+        This is one of the first clear examples of an AI distribution question becoming an enforceable competition measure. The <A href="https://assets.publishing.service.gov.uk/media/6b202bde78006c37f8f0c960/directions_made_under_section_35_of_the_CA98.pdf">CMA&apos;s directions</A> state what Meta must do now; the investigation will determine what, if anything, follows permanently.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "uk-whatsapp-rival-ai-agents-order",
+    title: "What the UK's WhatsApp AI access order requires Meta to do",
+    description: "The UK competition regulator has ordered interim access for rival AI assistants on WhatsApp while it investigates Meta's conduct.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "5 min read",
+    image: "/blog/uk-whatsapp-rival-ai-agents-order-1.jpg",
+    Content: UkWhatsappRivalAiAgentsOrderContent,
+  },
   {
     slug: "openai-skydive-live-computer-control",
     title: "How OpenAI's Skydive controls a Mac through live video",
