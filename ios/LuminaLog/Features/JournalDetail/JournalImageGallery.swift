@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Which page the gallery opens on. Identifiable so the cover is presented
 /// with `fullScreenCover(item:)`, which always builds its content from the
@@ -33,6 +32,7 @@ struct JournalImageGallery: View {
 
             VStack(spacing: 0) {
                 topBar
+                #if os(iOS)
                 TabView(selection: $selection) {
                     ForEach(items.indices, id: \.self) { index in
                         JournalImageGalleryPage(
@@ -45,6 +45,49 @@ struct JournalImageGallery: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                #else
+                ZStack {
+                    if items.indices.contains(selection) {
+                        JournalImageGalleryPage(
+                            item: items[selection],
+                            media: media,
+                            pageNumber: selection + 1,
+                            onDismiss: { dismiss() }
+                        )
+                        .id(selection)
+                    }
+                    if items.count > 1 {
+                        HStack {
+                            Button {
+                                if selection > 0 { withAnimation { selection -= 1 } }
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Circle().fill(.white.opacity(0.18)))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(selection == 0)
+                            .opacity(selection == 0 ? 0.3 : 1)
+                            Spacer()
+                            Button {
+                                if selection < items.count - 1 { withAnimation { selection += 1 } }
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Circle().fill(.white.opacity(0.18)))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(selection >= items.count - 1)
+                            .opacity(selection >= items.count - 1 ? 0.3 : 1)
+                        }
+                        .padding(.horizontal, Spacing.m)
+                    }
+                }
+                #endif
                 if items.count > 1 { thumbnailStrip }
             }
         }
@@ -122,7 +165,7 @@ private struct JournalImageGalleryPage: View {
     let pageNumber: Int
     let onDismiss: () -> Void
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -138,7 +181,7 @@ private struct JournalImageGalleryPage: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .scaleEffect(displayScale)
@@ -181,8 +224,8 @@ private struct JournalImageGalleryPage: View {
         }
     }
 
-    private static func decode(_ url: URL) async -> UIImage? {
-        await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path) }.value
+    private static func decode(_ url: URL) async -> PlatformImage? {
+        await Task.detached(priority: .userInitiated) { PlatformImage.from(contentsOfFile: url.path) }.value
     }
 
     private var magnification: some Gesture {
@@ -217,13 +260,13 @@ private struct JournalImageGalleryThumbnail: View {
     let item: MediaItem
     let media: MediaUploader
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
             Color.white.opacity(0.08) // fixed: photo viewer
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             }
@@ -231,7 +274,7 @@ private struct JournalImageGalleryThumbnail: View {
         .task(id: item.s3Key) {
             let key = item.thumbnailS3Key ?? item.s3Key
             guard let url = try? await media.localFileURL(for: key) else { return }
-            image = await Task.detached(priority: .utility) { UIImage(contentsOfFile: url.path) }.value
+            image = await Task.detached(priority: .utility) { PlatformImage.from(contentsOfFile: url.path) }.value
         }
     }
 }

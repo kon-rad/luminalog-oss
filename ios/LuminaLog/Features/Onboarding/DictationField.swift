@@ -13,7 +13,13 @@ struct DictationField: View {
     @State private var task: Task<Void, Never>?
 
     // ~42% of screen height gives a spacious writing area across all devices.
-    private let textAreaHeight: CGFloat = UIScreen.main.bounds.height * 0.42
+    private let textAreaHeight: CGFloat = {
+        #if canImport(UIKit)
+        UIScreen.main.bounds.height * 0.42
+        #else
+        260
+        #endif
+    }()
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
@@ -92,7 +98,7 @@ struct DictationField: View {
 
     private var pasteButton: some View {
         Button {
-            guard let paste = UIPasteboard.general.string, !paste.isEmpty else { return }
+            guard let paste = PlatformPasteboard.readString(), !paste.isEmpty else { return }
             text = text.isEmpty ? paste : text + " " + paste
         } label: {
             Image(systemName: "doc.on.clipboard")

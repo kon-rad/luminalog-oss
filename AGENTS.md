@@ -3,6 +3,7 @@
 This repository, `kon-rad/luminalog-oss`, contains the Argo Private AI Journal iOS app, the https://myargoquest.com website and their API.
 
 - `ios/`: native SwiftUI iOS app.
+- `macos/`: native SwiftUI macOS app (Universal Purchase with `ios/`, sharing core sources; keep both targets green when editing shared `ios/LuminaLog/` code).
 - `web/`: Next.js website and authenticated web journal at myargoquest.com.
 - `server/`: Express API used by the clients.
 

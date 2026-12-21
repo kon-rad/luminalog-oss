@@ -77,9 +77,15 @@ final class RevenueCatSubscriptionService: SubscriptionService {
     }
 
     func presentCodeRedemptionSheet() {
+        #if os(iOS)
         // Apple Offer Codes: opens the App Store redemption sheet. On success
         // RevenueCat refreshes CustomerInfo and the entitlement stream flips.
         Purchases.shared.presentCodeRedemptionSheet()
+        #else
+        if let url = URL(string: "macappstores://apps.apple.com/redeem") {
+            PlatformApplication.openURL(url)
+        }
+        #endif
     }
 
     func showManageSubscriptions() async throws {

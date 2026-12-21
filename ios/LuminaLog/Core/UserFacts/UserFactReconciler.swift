@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 import OSLog
 
 /// Keeps "Memory" caught up with journals, voice calls, text chats, and Life Story
@@ -167,13 +166,9 @@ final class UserFactReconciler {
         let task = Task { await self.perform(budget: budget, force: force) }
         inFlight = task
         // A long backlog run must survive the user leaving the app mid-way.
-        var assertion = UIBackgroundTaskIdentifier.invalid
-        assertion = UIApplication.shared.beginBackgroundTask(withName: "user-facts") {
-            UIApplication.shared.endBackgroundTask(assertion)
-            assertion = .invalid
+        let result = await PlatformBackgroundActivity().run("user-facts") {
+            await task.value
         }
-        let result = await task.value
-        if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
         inFlight = nil
         return result
     }

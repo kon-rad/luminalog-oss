@@ -1,0 +1,189 @@
+name: ArgoMac
+
+options:
+  bundleIdPrefix: com.konradgnat
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.4"
+    CURRENT_PROJECT_VERSION: "18"
+    DEVELOPMENT_TEAM: "GA978N825M"
+    CODE_SIGN_STYLE: Automatic
+    ARCHS: "arm64"
+    ONLY_ACTIVE_ARCH: "YES"
+
+packages:
+  GRDB:
+    url: https://github.com/sqlcipher/GRDB.swift.git
+    exactVersion: 7.12.1
+  SQLCipher:
+    url: https://github.com/sqlcipher/SQLCipher.swift.git
+    exactVersion: 4.11.0
+  ArgoSpeech:
+    path: ../ArgoSpeech
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 11.0.0
+  RevenueCat:
+    url: https://github.com/RevenueCat/purchases-ios
+    from: 5.0.0
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 8.0.0
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio
+    exactVersion: 0.18.3
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios
+    from: 3.0.0
+
+targets:
+  ArgoMac:
+    type: application
+    platform: macOS
+    # Copy ArgoMac/Local.xcconfig.example -> ArgoMac/Local.xcconfig before generating.
+    # The real file is gitignored so per-project ids stay out of this open-source repo.
+    configFiles:
+      Debug: ArgoMac/Local.xcconfig
+      Release: ArgoMac/Local.xcconfig
+    sources:
+      - path: ArgoMac
+        excludes:
+          - Local.xcconfig
+          - Local.xcconfig.example
+      - path: ../ios/LuminaLog
+        excludes:
+          - App/LuminaLogApp.swift
+          - App/AppDelegate.swift
+          - App/RootView.swift
+          - Core/Wallet/WalletConnectService.swift
+          - Features/CreateEntry/CameraPicker.swift
+          - Features/CreateEntry/MultiPhotoCameraView.swift
+          - Resources/Info.plist
+          - Resources/LuminaLog.entitlements
+          - Resources/GoogleService-Info.plist
+          - Local.xcconfig
+          - Local.xcconfig.example
+    dependencies:
+      - package: GRDB
+        product: GRDB
+      - package: SQLCipher
+        product: SQLCipher
+      - package: ArgoSpeech
+        product: ArgoSpeech
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: RevenueCat
+        product: RevenueCat
+      - package: RevenueCat
+        product: RevenueCatUI
+      - package: GoogleSignIn
+        product: GoogleSignIn
+      - package: FluidAudio
+        product: FluidAudio
+      - package: PostHog
+        product: PostHog
+    settings:
+      base:
+        PRODUCT_NAME: Argo
+        PRODUCT_MODULE_NAME: LuminaLog
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+      configs:
+        Release:
+          ONLY_ACTIVE_ARCH: "NO"
+    entitlements:
+      path: ArgoMac/Resources/ArgoMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.device.camera: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.developer.applesignin:
+          - Default
+        # Required under macOS App Sandbox for Data Protection Keychain,
+        # Firebase Auth token persistence, and automatic iCloud Keychain KEK sync
+        # with the iOS Universal Purchase app (same Bundle ID + Team ID).
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.konradgnat.luminalog
+    info:
+      path: ArgoMac/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Argo
+        CFBundleName: Argo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.lifestyle
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: "Copyright © 2026 Konrad Gnat. MIT License."
+        NSMicrophoneUsageDescription: "Argo uses the microphone so you can record voice journal entries, dictate your thoughts, and have live voice calls."
+        NSSpeechRecognitionUsageDescription: "Argo transcribes your voice recordings on-device so your spoken reflections become searchable journal text."
+        NSCameraUsageDescription: "Argo uses the camera so you can capture photos, handwritten pages, and videos as part of your journal entries."
+        ITSAppUsesNonExemptEncryption: false
+        LUMINALOG_API_URL: "https://api.luminalog.com"
+        ARGO_WEB_URL: "https://myargoquest.com"
+        GitCommitHash: "unknown"
+        REVENUECAT_API_KEY: $(REVENUECAT_API_KEY)
+        POSTHOG_API_KEY: $(POSTHOG_API_KEY)
+        REOWN_PROJECT_ID: $(REOWN_PROJECT_ID)
+        CFBundleURLTypes:
+          - CFBundleURLName: GoogleSignIn
+            CFBundleURLSchemes:
+              - $(GOOGLE_REVERSED_CLIENT_ID)
+          - CFBundleURLName: ArgoDeepLink
+            CFBundleURLSchemes:
+              - com.konradgnat.luminalog
+    preBuildScripts:
+      - name: "Embed Git Commit Hash"
+        script: |
+          SHA=$(git -C "${SRCROOT}" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+          /usr/libexec/PlistBuddy -c "Set :GitCommitHash $SHA" "${PRODUCT_SETTINGS_PATH}" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :GitCommitHash string $SHA" "${PRODUCT_SETTINGS_PATH}"
+        shell: /bin/bash
+        showEnvVars: false
+
+  ArgoMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: ArgoMacTests
+      - path: ../packages/argo-vault/fixtures/v1
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: ArgoMac
+      - package: GRDB
+        product: GRDB
+      - package: ArgoSpeech
+        product: ArgoSpeech
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.mac.tests
+        GENERATE_INFOPLIST_FILE: true
+        ARCHS: "arm64"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Argo.app/Contents/MacOS/Argo"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  ArgoMac:
+    build:
+      targets:
+        ArgoMac: all
+    run:
+      config: Debug
+    test:
+      targets:
+        - ArgoMacTests
+    archive:
+      config: Release

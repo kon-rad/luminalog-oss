@@ -79,7 +79,9 @@ struct UserFactDetailView: View {
             .tint(Color.accentWarm)
             .navigationTitle(fact.category.singular)
             .navigationBarTitleDisplayMode(.inline)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .sheet(item: $editing) { fact in
                 UserFactEditorView(title: "Edit", draft: UserFactDraft(fact: fact)) { draft in
                     Task {

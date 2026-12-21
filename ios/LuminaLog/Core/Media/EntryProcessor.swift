@@ -3,8 +3,9 @@ import Combine
 import FirebaseFirestore
 import Network
 import OSLog
-import UIKit
+#if canImport(BackgroundTasks) && os(iOS)
 import BackgroundTasks
+#endif
 
 /// Device-local progress only; never written into journal storage.
 @MainActor
@@ -213,7 +214,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             tasks[draftId] = Task { [weak self] in
                 guard let self else { return }
                 defer { self.rebuildingDrafts.remove(draftId) }
-                await UIKitBackgroundActivity().run("Journal entry retry") {
+                await PlatformBackgroundActivity().run("Journal entry retry") {
                     await self.rebuildFromDraft(draftId: draftId, draft: draft)
                 }
             }
@@ -330,7 +331,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         tasks[job.draftId] = Task { [weak self] in
             guard let self else { return }
             defer { self.activeDrafts.remove(job.draftId) }
-            await UIKitBackgroundActivity().run("Journal entry processing") {
+            await PlatformBackgroundActivity().run("Journal entry processing") {
                 await self.process(job)
             }
         }
@@ -785,8 +786,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     pages.append(cached)
                     continue
                 }
-                guard let image = UIImage(data: photo.imageData),
-                      let jpeg = image.jpegData(compressionQuality: 0.85) else {
+                guard let image = PlatformImage(data: photo.imageData),
+                      let jpeg = image.platformJPEGData(compressionQuality: 0.85) else {
                     throw HandwritingError(message: "Page \(index + 1): the image could not be read.")
                 }
                 let result: HandwritingResponse
@@ -1094,6 +1095,7 @@ enum JournalUploadRefresh {
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "journal-upload")
 
     static func register(services: AppServices) {
+        #if canImport(BackgroundTasks) && os(iOS)
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             Task { @MainActor in
                 var completed = false
@@ -1144,12 +1146,15 @@ enum JournalUploadRefresh {
                 }
             }
         }
+        #endif
     }
 
     static func schedule() {
+        #if canImport(BackgroundTasks) && os(iOS)
         let request = BGProcessingTaskRequest(identifier: identifier)
         request.requiresNetworkConnectivity = true
         do { try BGTaskScheduler.shared.submit(request) }
         catch { logger.debug("Journal upload scheduling unavailable: \(error.localizedDescription, privacy: .public)") }
+        #endif
     }
 }

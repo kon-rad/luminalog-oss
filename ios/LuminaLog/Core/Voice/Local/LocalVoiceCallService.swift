@@ -1,7 +1,9 @@
 import AVFoundation
 import Foundation
 import OSLog
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// A voice call whose speech runs on the iPhone.
 ///
@@ -103,6 +105,7 @@ final class LocalVoiceCallService: VoiceCallService {
         self.requestMicPermission = requestMicPermission
         // Models stay loaded between calls so the second call connects at once.
         // Give the memory back if the system asks while no call is live.
+        #if canImport(UIKit)
         memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -112,6 +115,9 @@ final class LocalVoiceCallService: VoiceCallService {
                 await self.engineProvider.unload()
             }
         }
+        #else
+        memoryObserver = nil
+        #endif
     }
 
     deinit {

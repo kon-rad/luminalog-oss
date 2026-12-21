@@ -1,0 +1,44 @@
+name: macOS App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - 'ios/LuminaLog/**'
+      - 'ArgoSpeech/**'
+      - 'packages/argo-vault/fixtures/**'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'ios/LuminaLog/**'
+      - 'ArgoSpeech/**'
+      - 'packages/argo-vault/fixtures/**'
+      - '.github/workflows/macos.yml'
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare local config & generate project
+        working-directory: macos
+        run: |
+          cp ArgoMac/Local.xcconfig.example ArgoMac/Local.xcconfig
+          xcodegen generate
+
+      - name: Build and test ArgoMac (Apple Silicon)
+        working-directory: macos
+        run: |
+          xcodebuild test \
+            -project ArgoMac.xcodeproj \
+            -scheme ArgoMac \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            -only-testing:ArgoMacTests \
+            CODE_SIGNING_ALLOWED=NO

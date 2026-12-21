@@ -7,7 +7,7 @@ Write, speak, or capture your days; Argo transcribes voice and video on-device, 
 every entry under a key unique to you, and uses retrieval-augmented AI to summarize entries,
 surface insights, suggest prompts, and let you chat with your own history.
 
-This monorepo holds the full stack: a SwiftUI iOS app, a Node/TypeScript proxy API, and the
+This monorepo holds the full stack: native SwiftUI iOS and macOS apps, a Node/TypeScript proxy API, and the
 marketing landing page.
 
 > **Devcon 8 Mumbai 2026 slides:** [Set up your company of agents, the workshop deck](https://myargoquest.com/devcon-2026-slides)
@@ -31,6 +31,7 @@ marketing landing page.
 | Path        | What it is |
 |-------------|------------|
 | `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth/Firestore, RevenueCat, on-device voice via FluidAudio). |
+| `macos/`    | Native SwiftUI macOS app (XcodeGen project, Apple Silicon, macOS 15+, Universal Purchase with iOS; shares core crypto, vault, and views with `ios/`). |
 | `server/`   | Node + TypeScript proxy API (AI, RAG/Chroma, S3 media, transcription, per-user key service). |
 | `web/`      | Next.js web app. Imports `packages/` by path (see "Building the web app"). |
 | `packages/` | Shared TypeScript packages: the vault format codec and reader (`argo-vault`), the vault migrator (`argo-vault-migrate`). |
@@ -110,6 +111,19 @@ xcodebuild test -project LuminaLog.xcodeproj -scheme LuminaLog \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
   -only-testing LuminaLogTests
 ```
+
+### macOS (`macos/`)
+
+```bash
+cd macos
+cp ArgoMac/Local.xcconfig.example ArgoMac/Local.xcconfig
+xcodegen generate
+open ArgoMac.xcodeproj
+```
+
+Like iOS, the macOS app runs in **demo mode** out of the box when `GoogleService-Info.plist` is
+absent. See [`macos/README.md`](macos/README.md) and [`macos/ARCHITECTURE.md`](macos/ARCHITECTURE.md)
+for backend configuration, browser-handoff SIWE setup, and Mac App Store build steps.
 
 ### Server (`server/`)
 

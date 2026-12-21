@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import AuthenticationServices
 import CryptoKit
 import FirebaseAuth
@@ -94,9 +98,15 @@ final class FirebaseAuthService: AuthService {
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
 
+        #if canImport(UIKit)
         guard let presenter = Self.keyWindow()?.rootViewController else {
             throw AuthServiceError.missingPresenter
         }
+        #elseif canImport(AppKit)
+        guard let presenter = Self.keyWindow() else {
+            throw AuthServiceError.missingPresenter
+        }
+        #endif
 
         let result: GIDSignInResult
         do {
@@ -212,7 +222,11 @@ final class FirebaseAuthService: AuthService {
                   let data = apple.identityToken, let token = String(data: data, encoding: .utf8) else { throw AuthServiceError.invalidCredential }
             credential = OAuthProvider.appleCredential(withIDToken: token, rawNonce: rawNonce, fullName: apple.fullName)
         } else if providers.contains("google.com") {
+            #if canImport(UIKit)
             guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.keyWindow()?.rootViewController else { throw AuthServiceError.missingPresenter }
+            #elseif canImport(AppKit)
+            guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.keyWindow() else { throw AuthServiceError.missingPresenter }
+            #endif
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
             let result: GIDSignInResult
             do { result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter) }
@@ -240,12 +254,18 @@ final class FirebaseAuthService: AuthService {
 
     // MARK: - Helpers
 
+    #if canImport(UIKit)
     static func keyWindow() -> UIWindow? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first(where: \.isKeyWindow)
     }
+    #elseif canImport(AppKit)
+    static func keyWindow() -> NSWindow? {
+        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) ?? NSApp.windows.first
+    }
+    #endif
 
     /// Cryptographically secure random nonce. The 64-character set divides
     /// 256 evenly, so masking the random byte introduces no modulo bias.

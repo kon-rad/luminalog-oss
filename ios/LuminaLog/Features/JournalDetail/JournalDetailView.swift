@@ -54,7 +54,7 @@ struct JournalDetailView: View {
                 ai: ai,
                 media: media,
                 profiles: profiles,
-                backgroundActivity: UIKitBackgroundActivity()
+                backgroundActivity: PlatformBackgroundActivity()
             )
         )
         self.journals = journals
@@ -728,7 +728,7 @@ private extension ToolbarContent {
     /// light envelope). No-op on earlier OS versions.
     @ToolbarContentBuilder
     func hidesToolbarGlassBackground() -> some ToolbarContent {
-        if #available(iOS 26, *) {
+        if #available(iOS 26, macOS 26, *) {
             self.sharedBackgroundVisibility(.hidden)
         } else {
             self

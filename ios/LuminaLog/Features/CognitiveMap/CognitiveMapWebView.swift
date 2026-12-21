@@ -14,17 +14,14 @@ private let mapLog = Logger(subsystem: "com.konradgnat.luminalog", category: "co
 /// loading the previously committed bundle.
 ///
 /// Mirrors the shipped `GraphWebView` / `SoulGalaxyWebView` pattern.
-struct CognitiveMapWebView: UIViewRepresentable {
-
+struct CognitiveMapWebView {
     let map: CognitiveMap
     let colorScheme: ColorScheme
     let onSelectBeat: (String) -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSelectBeat: onSelectBeat)
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(onSelectBeat: onSelectBeat) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    private func makeWebView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "selectBeat")
@@ -48,10 +45,14 @@ struct CognitiveMapWebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        #if canImport(UIKit)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         // The renderer owns pan and zoom, so the scroll view must not compete.
         webView.scrollView.isScrollEnabled = false
+        #else
+        webView.setValue(false, forKey: "drawsBackground")
+        #endif
 
         guard let htmlURL = Bundle.main.url(forResource: "map", withExtension: "html") else {
             mapLog.error("map.html missing from the bundle. Run npm run sync:ios in packages/cognitive-map.")
@@ -62,7 +63,7 @@ struct CognitiveMapWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    private func updateWebView(_ webView: WKWebView, context: Context) {
         context.coordinator.pending = (map, colorScheme)
         context.coordinator.renderIfReady(in: webView)
     }
@@ -124,3 +125,15 @@ struct CognitiveMapWebView: UIViewRepresentable {
         }
     }
 }
+
+#if canImport(UIKit)
+extension CognitiveMapWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateUIView(_ webView: WKWebView, context: Context) { updateWebView(webView, context: context) }
+}
+#else
+extension CognitiveMapWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateNSView(_ webView: WKWebView, context: Context) { updateWebView(webView, context: context) }
+}
+#endif

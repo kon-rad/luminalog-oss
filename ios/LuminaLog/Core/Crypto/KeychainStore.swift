@@ -39,10 +39,16 @@ final class KeychainStore: SecretStore {
     }
 
     private func baseQuery(account: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+        #if os(macOS)
+        // Use the Data Protection Keychain on macOS so sandboxed builds do not
+        // trigger legacy login-keychain prompts.
+        query[kSecUseDataProtectionKeychain as String] = kCFBooleanTrue as Any
+        #endif
+        return query
     }
 }

@@ -41,4 +41,18 @@ struct UIKitBackgroundActivity: BackgroundActivityGranting {
         return try await body()
     }
 }
+typealias PlatformBackgroundActivity = UIKitBackgroundActivity
+#else
+@MainActor
+struct ProcessInfoBackgroundActivity: BackgroundActivityGranting {
+    func run<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T {
+        let token = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .suddenTerminationDisabled],
+            reason: name
+        )
+        defer { ProcessInfo.processInfo.endActivity(token) }
+        return try await body()
+    }
+}
+typealias PlatformBackgroundActivity = ProcessInfoBackgroundActivity
 #endif

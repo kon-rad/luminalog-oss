@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UIKit
 
 /// Gap density. Scales `Spacing` and card padding; never the text.
 enum AppearanceDensity: String, CaseIterable, Identifiable {
@@ -176,6 +175,6 @@ final class AppearanceStore {
     }
 
     private static func currentSystemIsDark() -> Bool {
-        UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        PlatformApplication.isSystemDarkMode
     }
 }

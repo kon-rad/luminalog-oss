@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct VoiceCallDetailView: View {
     @StateObject private var viewModel: VoiceCallDetailViewModel
@@ -64,7 +63,7 @@ struct VoiceCallDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        UIPasteboard.general.string = transcriptText
+                        PlatformPasteboard.copy(transcriptText)
                     } label: {
                         Label("Copy transcript", systemImage: "doc.on.doc")
                     }

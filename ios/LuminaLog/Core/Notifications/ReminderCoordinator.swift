@@ -65,7 +65,11 @@ final class ReminderCoordinator: ObservableObject {
             let granted = await scheduler.requestAuthorization()
             status = granted ? .authorized : .denied
         }
+        #if os(iOS)
         let authorized = status == .authorized || status == .provisional || status == .ephemeral
+        #else
+        let authorized = status == .authorized || status == .provisional
+        #endif
 
         let reference = now()
         let timezone = TimeZone(identifier: profile?.timezone ?? "") ?? .current

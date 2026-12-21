@@ -25,14 +25,24 @@ struct DailyPromptCarousel: View {
 
     var body: some View {
         VStack(spacing: Spacing.m) {
-            TabView(selection: $selection) {
-                ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
-                    card(prompt)
-                        .padding(.horizontal, 2) // breathing room so shadows aren't clipped
-                        .tag(index)
+            Group {
+                #if os(iOS)
+                TabView(selection: $selection) {
+                    ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
+                        card(prompt)
+                            .padding(.horizontal, 2) // breathing room so shadows aren't clipped
+                            .tag(index)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                #else
+                if !prompts.isEmpty {
+                    card(prompts[clampedSelection])
+                        .padding(.horizontal, 2)
+                        .id(clampedSelection)
+                }
+                #endif
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: cardHeight)
             .animation(.easeInOut(duration: 0.25), value: selection)
             // Invisible sizer: renders all cards at natural height to find the tallest.
