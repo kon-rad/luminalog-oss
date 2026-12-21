@@ -76,6 +76,7 @@ enum Model1Requests {
         var shareMemories: Bool?
         var shareJournal: Bool?
         var shareBiography: Bool?
+        var webQuery: String? = nil
 
         struct Turn: Encodable {
             let role: String

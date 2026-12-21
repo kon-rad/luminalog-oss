@@ -125,7 +125,7 @@ export async function deleteHandler(req: Request, res: Response): Promise<void> 
 
 // POST /v1/rag/search: return chunk references (entryId + chunkIndex + score).
 //
-// Request: { queryText, topK?, scope?: 'journal' | 'conversation', excludeThreadId? }
+// Request: { queryText, topK?, scope?: 'journal' | 'conversation' | 'threads', excludeThreadId? }
 //   no scope       every chunk the caller owns, topK default 8, max 50 (released clients)
 //   'journal'      journal entries only, topK default 8, max 50
 //   'conversation' journal entries and prior conversations, topK default 5, max 5,
@@ -141,7 +141,7 @@ export async function searchHandler(req: Request, res: Response): Promise<void> 
   if (typeof body.queryText !== 'string' || body.queryText.trim().length === 0) {
     res.status(400).json({ error: 'Missing queryText' }); return
   }
-  if (body.scope !== undefined && body.scope !== 'journal' && body.scope !== 'conversation') {
+  if (body.scope !== undefined && body.scope !== 'journal' && body.scope !== 'conversation' && body.scope !== 'threads') {
     res.status(400).json({ error: 'Invalid scope' }); return
   }
   const options: SearchOptions = {}
@@ -152,10 +152,9 @@ export async function searchHandler(req: Request, res: Response): Promise<void> 
     if (!threadId || threadId.length > MAX_THREAD_ID_LENGTH || threadId.includes('/')) {
       res.status(400).json({ error: 'Invalid excludeThreadId' }); return
     }
-    // Only conversation scope can return a thread, so only it needs the exclusion.
-    if (options.scope === 'conversation') options.excludeThreadId = threadId
+    if (options.scope === 'conversation' || options.scope === 'threads') options.excludeThreadId = threadId
   }
-  const conversation = options.scope === 'conversation'
+  const conversation = options.scope === 'conversation' || options.scope === 'threads'
   const maxTopK = conversation ? MAX_CONVERSATION_TOP_K : MAX_TOP_K
   const requested = typeof body.topK === 'number' && Number.isFinite(body.topK)
     ? Math.floor(body.topK)

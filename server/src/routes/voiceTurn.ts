@@ -1,3 +1,4 @@
+import { addWebEvidence } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
 import { permitsHostedConversation } from '../services/hostedConversation'
@@ -60,6 +61,7 @@ async function permitsLiveCall(uid: string, id: string): Promise<boolean> {
 const BODY_SCHEMA = z.object({
   chatId: z.string().min(1),
   message: z.string().optional().default(''),
+  webQuery: z.string().optional(),
   includePromptDetails: z.boolean().optional(),
   useConversationModel: z.boolean().optional(),
   isOpening: z.boolean().optional().default(false),
@@ -175,6 +177,10 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
+    if (!body.isOpening && !body.interview && body.personaId === undefined && body.webQuery !== undefined) {
+      await addWebEvidence(messages, body.message, body.webQuery, 'voice', provider)
+      if (res.destroyed) return
+    }
     const started = Date.now()
     const aiRes = await chatCompletion(messages, {
       stream: true,

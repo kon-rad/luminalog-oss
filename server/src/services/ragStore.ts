@@ -54,7 +54,7 @@ export interface ChunkHit {
 export const CHAT_ENTRY_PREFIX = 'chat:'
 
 export type ChunkKind = 'journal' | 'conversation'
-export type SearchScope = 'journal' | 'conversation'
+export type SearchScope = 'journal' | 'conversation' | 'threads'
 
 export interface SearchOptions {
   /** Resolved from Postgres, never passed directly from the request. */
@@ -157,7 +157,8 @@ export function searchWhere(userId: string, options: SearchOptions = {}): Record
   // never pull them into a prompt. $ne includes rows predating kind.
   if (!options.fileKeys || options.scope === 'journal') clauses.push({ kind: { $ne: 'file' } })
   if (options.scope === 'journal') clauses.push({ kind: { $ne: 'conversation' } })
-  if (options.scope === 'conversation' && options.excludeThreadId) {
+  if (options.scope === 'threads') clauses.push({ kind: { $eq: 'conversation' } })
+  if ((options.scope === 'conversation' || options.scope === 'threads') && options.excludeThreadId) {
     clauses.push({ entryId: { $ne: CHAT_ENTRY_PREFIX + options.excludeThreadId } })
   }
   if (options.fileKeys) clauses.push({ fileKey: { $in: options.fileKeys } })
@@ -207,5 +208,6 @@ export async function searchChunks(
     })
     .filter(h => h.entryId)
     .filter(h => !journalOnly || kindForEntry(h.entryId) === 'journal')
+    .filter(h => options.scope !== 'threads' || kindForEntry(h.entryId) === 'conversation')
     .slice(0, topK)
 }

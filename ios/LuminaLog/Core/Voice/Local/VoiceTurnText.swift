@@ -121,6 +121,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
     var bio: String?
     var profile: [String: String]?
     var todayContext: String?
+    var webQuery: String?
     var ragContext: String?
     var memoryContext: String?
     var recentThreads: String?
@@ -173,6 +174,7 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.memoryContext = context?.memoryContext
         self.recentThreads = context?.recentThreads
         self.focalEntry = context?.focalEntry
+        self.webQuery = context?.webQuery
         self.ragContext = context?.ragContext
     }
 }

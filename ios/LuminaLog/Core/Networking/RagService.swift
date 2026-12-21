@@ -15,6 +15,7 @@ enum RagSearchScope: String, Encodable, Sendable {
     case journal
     /// Eligible entries and prior conversations (chat and call turns).
     case conversation
+    case threads
 }
 
 struct RagSearchRequest: Equatable, Sendable {
