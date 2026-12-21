@@ -20620,7 +20620,138 @@ function GoogleGeminiAgentContinuousConversationContent() {
   )
 }
 
+/* ── Post: What Apple's Siri AI 27.3 update adds, and what stays in beta ── */
+function AppleSiriAi273RecapBetaContent() {
+  return (
+    <>
+      <P>
+        An assistant becomes useful when it can carry out a task across the apps where a person&apos;s information already lives. Moving school messages into a folder or proposing a meeting time requires more than answering a question. On December 14, 2026, <A href="https://www.apple.com/newsroom/2026/12/apple-expands-siri-ai-to-be-even-more-helpful-with-27-3-software-updates/">Apple released its 27.3 software updates</A> with broader Siri AI actions across Apple apps, additional languages and new ways to use visual information on an iPad.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-1.jpg"
+        alt="Silver iPhone resting on a dark MacBook"
+        width={1920}
+        height={1280}
+        priority
+        caption="Photo: ubeyonroad / Unsplash"
+      />
+      <P>
+        Two anticipated features remain outside the general release. Apple&apos;s announcement says Siri Recap and Live Rewind will continue in developer and public betas. Those features are intended to help people recall spoken conversations, but the 27.3 update does not bring them to everyone with a compatible device. <A href="https://www.theverge.com/news/1055729/apple-is-delaying-siri-recap-and-live-rewind">The Verge</A> and <A href="https://techcrunch.com/2026/12/14/apple-says-siri-recap-and-live-rewind-wont-ship-with-its-latest-software-update">TechCrunch</A> both reported the delay. Apple&apos;s own release footnote gives the decisive status: beta availability continues, and no new general release date is given.
+      </P>
+      <P>
+        The update has two stories in one. People with eligible devices get more Siri AI functions now, while users waiting for the conversation-memory features still have to wait. Separating those facts helps a reader understand the update they can install rather than treating the entire announcement as a single yes-or-no launch.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-2.jpg"
+        alt="Apple announces the 27.3 software updates"
+        width={1920}
+        height={1327}
+        caption="apple.com"
+      />
+      <H2>What can Siri do across apps?</H2>
+      <P>
+        Apple says Siri AI now helps with more complex tasks and questions across Calendar, Messages, Mail, Safari, Photos, Notes, Maps, Weather, Health and other apps. Its examples include organizing pictures from a trip into an album and moving school emails into a folder. These are specific examples of the intended cross-app behavior. A request starts in ordinary language, while Siri must identify the right information, act in the right app and show a result the user can recognize.
+      </P>
+      <P>
+        That sequence matters because a question and an action have different costs. Asking which photos were taken in a place can return an answer for inspection. Creating an album changes a library. Moving mail changes where someone will find messages later. A useful assistant has to preserve the user&apos;s intent across those steps. Apple&apos;s launch page describes what the product is meant to do; it does not give a measured success rate for every type of request.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-3.jpg"
+        alt="A hand holding an iPhone displaying apps"
+        width={1880}
+        height={1253}
+        caption="Photo: Castorly Stock / Pexels"
+      />
+      <P>
+        Siri also gains more ways to use Health information. Apple says a person can ask about an average sleep score or step count, and it describes on-device processing and Private Cloud Compute for recognized Health app queries. Private Cloud Compute is Apple&apos;s system for handling some AI work on servers while limiting exposure of personal data. Apple says data used for these recognized queries is not stored or made accessible to anyone, including Apple. That is the company&apos;s stated data-handling design, tied to the particular type of query it names.
+      </P>
+      <P>
+        The simplest way to understand the update is through a small task on a supported device: ask Siri to find a calendar opening, draft a change or organize a few photos, then inspect the proposed result. The quality of a cross-app assistant is visible in how well it handles the actual records in a user&apos;s account, including cases where names or dates are ambiguous.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-4.jpg"
+        alt="An iPad and phone on a table"
+        width={1880}
+        height={1253}
+        caption="Photo: Alexander Pöllinger / Pexels"
+      />
+      <H2>What changed on iPad and HomePod?</H2>
+      <P>
+        On iPad, Apple says Siri mode comes to the Camera app. A user can point the camera at an object or a printed flyer and ask for more information or an action, such as turning the flyer into a calendar event. Visual Intelligence, Apple&apos;s name for AI features that interpret what is on screen or in view, can also be accessed with Apple Pencil. The example is straightforward: circle an item on the display, ask about it and decide whether to take a suggested action.
+      </P>
+      <P>
+        These visual routes make the assistant more useful when a request begins with something a person sees rather than a fact they can type precisely. A flyer may contain a date, place and title. The assistant can extract those pieces, but the person should inspect them before saving an event. A mistaken date in a calendar is a more consequential error than a mistaken description of the flyer.
+      </P>
+      <P>
+        Apple also says Siri AI comes to HomePod mini 2 through a connected Apple Intelligence-enabled iPhone. It describes music discovery and access to additional apps from the speaker. That requirement is easy to miss in a broad headline about Siri coming to HomePod: the speaker relies on a compatible iPhone for the personal context described in Apple&apos;s footnotes.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-5.jpg"
+        alt="White HomePod against a pale background"
+        width={1920}
+        height={1280}
+        caption="Photo: Nicolas Lafargue / Unsplash"
+      />
+      <P>
+        The release spans several device families, but support is uneven. A reader should check their own hardware and region rather than assume that every 27.3 device gains every AI action. Apple describes Siri AI as beta software and says some features differ by region and language.
+      </P>
+      <H2>Which languages and regions are included?</H2>
+      <P>
+        The 27.3 update adds Chinese (Traditional), Norwegian, Turkish and Vietnamese to Siri AI on eligible iPhone, iPad, Mac, Apple Watch and Vision Pro devices. Apple lists English, French, Japanese, Korean, Portuguese and Spanish among the languages already supported. Apple TV 4K gains several additional Siri AI languages as well, with its own device requirements. A language name on the list does not remove the need for eligible hardware and the correct device settings.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-6.jpg"
+        alt="Apple Watch displaying its app grid"
+        width={1920}
+        height={1278}
+        caption="Photo: Simon Daoudi / Unsplash"
+      />
+      <P>
+        Apple&apos;s footnotes say Siri AI is available in the European Union on macOS and visionOS, but not currently on iOS, iPadOS, watchOS, tvOS or HomePod mini 2 there. That boundary can explain why two people using the same language and software version see different results. Apple says it is working on a path for the excluded platforms, without a date in this announcement.
+      </P>
+      <P>
+        Users under 13 also have limited availability according to Apple. Some Health and Fitness features have additional language and device conditions. The useful habit is to read the eligibility note for the particular function someone wants, then test it on the device rather than infer access from the broad release title.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-7.jpg"
+        alt="HomePod mini with its top panel illuminated"
+        width={1920}
+        height={1280}
+        caption="Photo: Victor Carvalho / Unsplash"
+      />
+      <H2>What happened to Siri Recap and Live Rewind?</H2>
+      <P>
+        Apple introduced Siri Recap and Live Rewind in September as features that would help users remember conversations, with beta availability planned for later in 2026. The <A href="https://www.apple.com/newsroom/2026/09/siri-ai-a-profoundly-more-capable-and-personal-assistant-is-here/">September announcement</A> described the broad idea; the December release narrows the present status. Its footnote says both functions remain in developer and public betas. They are still being tested, and Apple has not specified a new general-release date here.
+      </P>
+      <P>
+        That status does not mean the features have been cancelled. It means they are not being offered as part of the general 27.3 rollout described on December 14. The distinction matters because Recap and Live Rewind are more sensitive than many assistant actions: they concern spoken conversations and what a device may remember about them. Apple has published privacy documentation about how those functions are intended to work, but general availability remains a future decision.
+      </P>
+      <Figure
+        src="/blog/apple-siri-ai-27-3-recap-beta-8.jpg"
+        alt="An iPhone beside wireless earbuds"
+        width={1920}
+        height={1280}
+        caption="Photo: Dennis Brendel / Unsplash"
+      />
+      <P>
+        For someone installing 27.3, the immediate check is the current cross-app and language expansion on their own compatible hardware. For someone specifically waiting for Recap or Live Rewind, the relevant next announcement is a general release date and its eligibility rules. Apple&apos;s <A href="https://www.apple.com/newsroom/2026/12/apple-expands-siri-ai-to-be-even-more-helpful-with-27-3-software-updates/">December release</A> tells readers exactly where that line stands today.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "apple-siri-ai-27-3-recap-beta",
+    title: "What Apple's Siri AI 27.3 update adds, and what stays in beta",
+    description: "Apple's December update expands Siri across apps and languages, while Siri Recap and Live Rewind remain in testing.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "6 min read",
+    image: "/blog/apple-siri-ai-27-3-recap-beta-1.jpg",
+    Content: AppleSiriAi273RecapBetaContent,
+  },
   {
     slug: "google-gemini-agent-continuous-conversation",
     title: "How Google's new Gemini agent handles work across apps",
