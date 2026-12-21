@@ -42,7 +42,7 @@ struct ReflectionThumbnailCard: View {
 
                 Spacer(minLength: Spacing.s)
 
-                if let top = report.emotions.first {
+                if DevFlags.emotionDetection, let top = report.emotions.first {
                     Text(top.name)
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.onGold)

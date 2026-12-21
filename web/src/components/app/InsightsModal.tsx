@@ -14,6 +14,7 @@ import { Loader2, X } from 'lucide-react'
 import Card from '@/components/app/Card'
 import EmptyState from '@/components/app/EmptyState'
 import { Skeleton } from '@/components/app/Skeleton'
+import { EMOTION_DETECTION_ENABLED } from '@/lib/featureFlags'
 import { useSession } from '@/lib/session/session-context'
 import {
   activityByDay,
@@ -118,7 +119,7 @@ function InsightsBody({ entries, timezone }: { entries: JournalEntry[]; timezone
   const words = useMemo(() => wordFrequencies(entries.map((e) => e.content)), [entries])
   const activity = useMemo(() => activityByDay(entries, timezone), [entries, timezone])
   const types = useMemo(() => typeCounts(entries), [entries])
-  const showEmotion = useMemo(() => hasEmotionData(entries), [entries])
+  const showEmotion = useMemo(() => EMOTION_DETECTION_ENABLED && hasEmotionData(entries), [entries])
   const emotion = useMemo(
     () => (showEmotion ? emotionSeries(entries, timezone) : { emotions: [], days: [] }),
     [entries, timezone, showEmotion],

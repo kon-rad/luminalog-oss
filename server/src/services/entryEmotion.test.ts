@@ -1,6 +1,9 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import admin from 'firebase-admin'
 
+const flags = vi.hoisted(() => ({ EMOTION_DETECTION_ENABLED: true }))
+vi.mock('../featureFlags', () => flags)
+
 const scoreText = vi.fn()
 const scoreAudio = vi.fn()
 vi.mock('./humeService', () => ({
@@ -64,6 +67,7 @@ const baseArgs = () => ({
 })
 
 beforeEach(() => {
+  flags.EMOTION_DETECTION_ENABLED = true
   scoreText.mockReset()
   scoreAudio.mockReset()
   update.mockReset()
@@ -74,6 +78,17 @@ beforeEach(() => {
 })
 
 describe('scoreEntryEmotion', () => {
+  it('skips scoring, audio download and writes with the flag off', async () => {
+    flags.EMOTION_DETECTION_ENABLED = false
+    const args = baseArgs()
+    args.data = { media: [{ kind: 'audio' }] }
+    await scoreEntryEmotion(args)
+    expect(args.downloadAudio).not.toHaveBeenCalled()
+    expect(scoreText).not.toHaveBeenCalled()
+    expect(scoreAudio).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('writes a text-source emotion when there is no media', async () => {
     scoreText.mockResolvedValue({ scores: { Joy: 0.8, Calmness: 0.6 }, top: [] })
     await scoreEntryEmotion(baseArgs())

@@ -63,10 +63,13 @@ describe('PROMPTS.dailyReport', () => {
     relatedContext: 'Past: worked too hard.',
     topEmotions: [{ name: 'Calmness', score: 0.8 }],
   })
-  it('demands strict JSON with the five keys', () => {
+  it('demands strict JSON with the compatible fields', () => {
     expect(p).toMatch(/insights/); expect(p).toMatch(/findings/)
     expect(p).toMatch(/gem/); expect(p).toMatch(/emotionSummary/)
     expect(p).toMatch(/imageQuery/); expect(p).toMatch(/JSON/i)
+    expect(p).not.toContain('TOP EMOTIONS DETECTED TODAY')
+    expect(p).not.toContain('Calmness')
+    expect(p).toContain('"emotionSummary": ""')
   })
   it('encodes the public/share-safe privacy constraints', () => {
     expect(p).toMatch(/public|shareable|share/i)

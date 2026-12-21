@@ -121,9 +121,9 @@ final class MockAIService: AIService {
             date: date ?? "2026-06-22",
             findings: "You frame slowing down as falling behind, yet your steadiest progress follows quiet days.",
             gem: "Rest, treated as part of the work, is where the steady progress hides.",
-            emotionSummary: "Your day read as calm and quietly hopeful.",
+            emotionSummary: DevFlags.emotionDetection ? "Your day read as calm and quietly hopeful." : "",
             totalWords: 12_480, wordsToday: 812, streakCount: 7,
-            emotions: [.init(name: "Calmness", score: 0.82), .init(name: "Contentment", score: 0.64), .init(name: "Hopefulness", score: 0.41)],
+            emotions: DevFlags.emotionDetection ? [.init(name: "Calmness", score: 0.82), .init(name: "Contentment", score: 0.64), .init(name: "Hopefulness", score: 0.41)] : [],
             imageUrl: nil, sourceEntryIds: ["e1"]
         )
     }

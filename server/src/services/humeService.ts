@@ -3,6 +3,7 @@
 // We use the batch API over raw fetch (no extra dep, trivially mockable) and a
 // defensive parser, since Hume nests emotions differently per model/input.
 import { config } from '../config'
+import { EMOTION_DETECTION_ENABLED } from '../featureFlags'
 
 const BASE = 'https://api.hume.ai/v0/batch'
 const POLL_INTERVAL_MS = 1500
@@ -78,13 +79,11 @@ async function runJob(body: string | FormData, headers: Record<string, string>):
 /**
  * Emotion detection is DISABLED (2026-07-10 privacy decision): NO journal text or
  * audio is sent to api.hume.ai. `scoreText`/`scoreAudio` return null at the top, so
- * every caller (entry scoring, daily report) gracefully records no emotion. Flip this
- * to `true` to re-enable the Hume integration.
+ * every caller (entry scoring, daily report) gracefully records no emotion.
  */
-const HUME_ENABLED = false
 
 export async function scoreText(text: string): Promise<RawEmotions | null> {
-  if (!HUME_ENABLED) return null
+  if (!EMOTION_DETECTION_ENABLED) return null
   if (!text.trim()) return null
   try {
     return await runJob(
@@ -96,7 +95,7 @@ export async function scoreText(text: string): Promise<RawEmotions | null> {
 
 /** Score an audio buffer with the Hume `prosody` model (multipart upload). */
 export async function scoreAudio(buffer: Buffer, filename = 'audio.m4a'): Promise<RawEmotions | null> {
-  if (!HUME_ENABLED) return null
+  if (!EMOTION_DETECTION_ENABLED) return null
   try {
     const form = new FormData()
     form.append('json', JSON.stringify({ models: { prosody: {} } }))

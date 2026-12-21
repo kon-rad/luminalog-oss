@@ -23,7 +23,8 @@ final class InsightsViewModelTests: XCTestCase {
         XCTAssertFalse(insights.words.isEmpty)
         XCTAssertEqual(insights.types.map(\.type).sorted { $0.rawValue < $1.rawValue },
                        [.text, .voice].sorted { $0.rawValue < $1.rawValue })
-        XCTAssertEqual(insights.emotionTrend.first?.emotion, "joy")
+        XCTAssertTrue(insights.emotionTrend.isEmpty)
+        XCTAssertFalse(insights.showEmotionTrend)
         XCTAssertFalse(insights.activity.isEmpty)
     }
 
