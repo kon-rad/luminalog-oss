@@ -9,6 +9,7 @@ enum ChatKind: String, Codable, CaseIterable, Sendable {
 /// A conversation — `chats/{chatId}` in Firestore.
 struct Chat: Codable, Equatable, Identifiable, Sendable {
     var id: String
+    var personaId: String?
     var userId: String
     var kind: ChatKind
     var title: String

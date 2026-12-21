@@ -29,10 +29,11 @@ struct VoiceCallView: View {
         journalTitle: String? = nil,
         mirrorId: String? = nil,
         interview: LifeInterviewSitting? = nil,
+        companion: JournalCompanion? = nil,
         onViewTranscript: @escaping (Chat) -> Void,
         onInsufficientCredits: (() -> Void)? = nil
     ) {
-        _viewModel = StateObject(wrappedValue: VoiceCallViewModel(voice: voice, chats: chats, credits: credits, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId, interview: interview))
+        _viewModel = StateObject(wrappedValue: VoiceCallViewModel(voice: voice, chats: chats, credits: credits, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId, interview: interview, companion: companion))
         self.onViewTranscript = onViewTranscript
         self.onInsufficientCredits = onInsufficientCredits
     }
@@ -151,7 +152,7 @@ struct VoiceCallView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Spacing.s) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.journalTitle ?? "Argo Journal")
+                    Text(viewModel.companion?.name ?? viewModel.journalTitle ?? "Argo Journal")
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.textPrimary)
                         .lineLimit(1)

@@ -164,6 +164,18 @@ final class VaultChatRepository: ChatRepository {
         try await session.stagePatch(record, itemType: VaultRecordType.conversation, patch: patch, onDivergence: .overwrite)
     }
 
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat {
+        let now = VaultRecordMapping.date(session.now())
+        let prefix = kind == .voice && combineCalls ? "" : "companion-"
+        var chat = Chat(id: prefix + UUID().uuidString.lowercased(), userId: session.uid,
+                        kind: kind, title: name, createdAt: now, lastMessageAt: now)
+        chat.personaId = personaId
+        let created = try await create(chat)
+        // The opening turn checks the catalog before inference. Live calls are saved on hang-up.
+        if !created.id.hasPrefix("live-") { await session.engine.drain() }
+        return created
+    }
+
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         let now = VaultRecordMapping.date(session.now())
         return try await create(Chat(

@@ -44,6 +44,10 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: 'Missing client context (history)' })
       return
     }
+    if (chatId.startsWith('companion-') && body.personaId === undefined) {
+      res.status(400).json({ error: 'Missing companion' })
+      return
+    }
     if (!(await permitsHostedConversation(uid, chatId, body.personaId === undefined ? 'chats' : personaChatsCollection()))) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
@@ -106,7 +110,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
-    const reportModel = body.includePromptDetails === true
+    const reportModel = body.personaId === undefined && body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
       }), activeChatModel())

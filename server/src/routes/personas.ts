@@ -1,3 +1,4 @@
+import { companions, companionCard } from '../personas/companions'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import {
@@ -125,6 +126,17 @@ export async function recordPersonaConversationHandler(req: Request, res: Respon
 }
 
 personasRouter.get('/', firebaseAuth, listPersonasHandler)
+// A separate selection keeps existing favorites and archived conversations intact.
+personasRouter.get('/companions', firebaseAuth, async (_req, res) => {
+  try {
+    const snapshot = await db.collection(personasCollection()).where('kind', '==', 'historical').get()
+    const historical = snapshot.docs.map(d => d.data() as Persona).filter(available)
+    const cards = [...companions.values(), ...historical].filter(available).map(companionCard)
+    res.json(cards)
+  } catch {
+    res.status(500).json({ error: 'Could not load companions' })
+  }
+})
 personasRouter.get('/:id', firebaseAuth, getPersonaHandler)
 personasRouter.put('/:id/favorite', firebaseAuth, putFavoriteHandler)
 personasRouter.delete('/:id/favorite', firebaseAuth, deleteFavoriteHandler)

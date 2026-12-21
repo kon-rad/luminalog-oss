@@ -420,7 +420,7 @@ final class ProxyAIService: AIService {
                     try validateSession?()
                     try self.checkAccount(for: chat)
                     let body: any Encodable
-                    if DevFlags.aiModel1, journals != nil, profiles != nil {
+                    if chat.personaId != nil || (DevFlags.aiModel1 && journals != nil && profiles != nil) {
                         body = try await self.buildModel1ChatBody(
                             chat: chat, message: message, messageId: messageId, chats: chats
                         )
@@ -773,7 +773,10 @@ final class ProxyAIService: AIService {
             journalContext: context.ragContext, focalEntry: context.focalEntry,
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
-            opening: message == nil ? true : nil
+            opening: message == nil ? true : nil, personaId: context.personaId,
+            shareMemories: context.personaId == nil ? nil : false,
+            shareJournal: context.personaId == nil ? nil : false,
+            shareBiography: context.personaId == nil ? nil : false
         )
     }
 
@@ -801,7 +804,7 @@ final class ProxyAIService: AIService {
     private func loadPriorSessions(chats: ChatRepository, excluding current: Chat, validate: AccountGuard) async -> PriorSessions {
         guard (try? validate()) != nil else { return PriorSessions() }
         let allChats = ((try? await chats.fetchAllChatsWithSource().chats) ?? []).filter {
-            $0.userId == current.userId && $0.id != current.id
+            $0.personaId == nil && $0.userId == current.userId && $0.id != current.id
         }
         var pairs: [(Chat, [ChatMessage])] = []
         for chat in allChats.prefix(25) {
@@ -862,6 +865,13 @@ final class ProxyAIService: AIService {
         }
         try validate()
         guard let chats else { throw AIServiceError.unavailable }
+        guard !chat.id.hasPrefix("companion-") || chat.personaId != nil else {
+            throw AIServiceError.unavailable
+        }
+        if let id = chat.personaId {
+            return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
+                                    focalEntry: nil, personaId: id)
+        }
         let stored = chat
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
         let shareMemories = true

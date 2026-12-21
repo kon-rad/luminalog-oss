@@ -39,6 +39,7 @@ struct VoiceCallContext: Sendable {
     var memoryContext: String? = nil
     /// Compact summary of recent open threads (spine/intent/feeling beats from the last 7 days).
     var recentThreads: String? = nil
+    var personaId: String? = nil
 }
 
 /// Today's three Mirror Echoes as returned by the server, one per time-of-day

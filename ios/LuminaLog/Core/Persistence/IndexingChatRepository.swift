@@ -86,6 +86,10 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Writes
 
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat {
+        try await base.createCompanionChat(kind: kind, name: name, personaId: personaId)
+    }
+
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         try await base.createChat(kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
     }
@@ -123,6 +127,7 @@ final class IndexingChatRepository: ChatRepository {
     // MARK: - Indexing hooks
 
     private func scheduleIndex(chatId: String) {
+        guard !chatId.hasPrefix("companion-") else { return }
         guard DevFlags.aiModel1 else { return }
         let coordinator = self.coordinator
         let vectorId = Self.vectorId(for: chatId)

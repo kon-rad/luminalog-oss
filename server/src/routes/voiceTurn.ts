@@ -108,7 +108,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     const body = parsed.data
 
     const uid = (req as any).uid
-    const allowed = body.chatId.startsWith('live-') && body.personaId === undefined
+    const allowed = body.chatId.startsWith('live-')
       ? await permitsLiveCall(uid, body.chatId)
       : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection())
     if (!allowed) {
@@ -203,7 +203,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Connection', 'keep-alive')
     res.flushHeaders()
-    const reportModel = body.includePromptDetails === true
+    const reportModel = body.personaId === undefined && body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
