@@ -20957,7 +20957,132 @@ function UkWhatsappRivalAiAgentsOrderContent() {
   )
 }
 
+/* ── Post: How South Korea is bringing free AI agents to the public ── */
+function SouthKoreaFreePublicAiAgentsContent() {
+  return (
+    <>
+      <P>
+        An AI service is easiest to reach when it works through a device a person already uses. For someone who does not install new apps, that might be a telephone call or text message. For someone else, it might be a familiar messenger or television interface. On December 14, 2026, South Korea&apos;s Ministry of Science and ICT <A href="https://www.korea.kr/briefing/pressReleaseView.do?newsId=156793650">unveiled three services under its AI for All programme</A>, with public access scheduled to begin at 10:00 a.m. Korea time on December 15.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-1.jpg"
+        alt="City lights reflected in the river at night"
+        width={1880}
+        height={1253}
+        priority
+        caption="Photo: Aleksandar Pasaric / Pexels"
+      />
+      <P>
+        The three services come from groups led by SK Telecom, KT and Kakao, with government support. They use domestic AI models and are intended to handle questions and practical tasks through channels people already know. The ministry lists phone, text, KakaoTalk, television, apps and the web among the ways to reach them. Its description includes information about government benefits, train reservations, public certificates and other everyday services. These are launch capabilities described by the providers and government; the first public day will show how well they work at scale.
+      </P>
+      <P>
+        The programme is a national attempt to make general-purpose AI widely accessible without a subscription fee. The ministry says core chatbot and government-connected services will remain free, while some specialized partner functions may later be paid. That distinction sets a useful boundary around the word free: access to a general assistant is the launch promise, not a guarantee that every possible transaction will cost nothing.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-2.jpg"
+        alt="Korean government briefing on public AI services"
+        width={1920}
+        height={1327}
+        caption="korea.kr"
+      />
+      <H2>What is launching on December 15?</H2>
+      <P>
+        The government presented three separate services under one AI for All banner, often rendered in Korean as Modu-ui AI. Each operator has chosen a different familiar route into an assistant. This is not one state chatbot replacing every other product. It is a coordinated launch with private companies building their own services and government systems supplying some of the tasks and information they can use.
+      </P>
+      <P>
+        SK Telecom&apos;s service, A.ll, can be reached by phone or text without first installing an app, according to the <A href="https://www.korea.kr/news/policyNewsView.do?newsId=148977912">government&apos;s service briefing</A>. The company describes an agent that can help with actions such as issuing public certificates, arranging train reservations and placing a call on a user&apos;s behalf. The briefing says user approval and identity verification are part of its approach to carrying out actions. That matters when a request moves from giving an answer to changing something in the real world.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-3.jpg"
+        alt="Three smartphones laid out side by side"
+        width={1880}
+        height={1253}
+        caption="Photo: Phong Thanh / Pexels"
+      />
+      <P>
+        KT&apos;s eeumcube uses phone, television and mobile routes. The government describes it as a connection between a general assistant and specialized services across areas such as education, finance, real estate and public administration. A person might start by asking a question in an ordinary channel, then move to a more specific service. Whether that handoff feels simple will depend on the details of the live product, but the design aims to avoid requiring every user to learn a new app first.
+      </P>
+      <P>
+        Kakao&apos;s Dr.TalkTalk operates inside KakaoTalk, the messenger many South Koreans already use. It draws on domestic models including Kakao&apos;s Kanana and LG AI Research&apos;s EXAONE. The government lists searches, document help, train information, public certificates and facilities among its intended functions. The messenger route means a user can ask for help in an interface already used for daily conversations.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-4.jpg"
+        alt="Woman speaking on a telephone at home"
+        width={1880}
+        height={1253}
+        caption="Photo: Andrea Piacquadio / Pexels"
+      />
+      <H2>Why do the channels matter?</H2>
+      <P>
+        Most large AI assistants first reach people through a website or a smartphone app. That works well for people who already know how to find, install and use those products. It can leave out people who rely on simpler devices or who are cautious about another account and interface. South Korea&apos;s plan puts phone, text and television alongside the usual app and web routes.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-5.jpg"
+        alt="Television in a sunlit living room"
+        width={1880}
+        height={1253}
+        caption="Photo: Lisa Fotios / Pexels"
+      />
+      <P>
+        The choice of channel also changes what an agent can reasonably do. A phone conversation can help someone ask a question without looking at a screen, but it must explain a proposed action clearly enough for a person to approve it by voice. A text conversation creates a record someone can reread, but can be awkward for a long form. Television makes a service visible in a home, but typing there can be slow. The three operators are exploring different combinations rather than assuming one interface fits all users.
+      </P>
+      <P>
+        The programme also reflects a policy choice about domestic technology. The government has backed local model development and is using the launch to place those models in public-facing services. A domestic model alone does not guarantee privacy, accuracy or low cost. Those properties depend on the product, its controls and the institutions operating it. The near-term public test is whether the services answer useful questions and complete permitted tasks reliably.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-6.jpg"
+        alt="Passengers walking beside a stationary train"
+        width={1880}
+        height={1253}
+        caption="Photo: Theodore Nguyen / Pexels"
+      />
+      <H2>What does free access include?</H2>
+      <P>
+        The ministry says the general-purpose chatbots and functions connected to government systems will be free to use. <A href="https://en.yna.co.kr/view/AEN20261214006751320">Yonhap&apos;s English-language reporting</A> confirms the same distinction and notes that some specialized services may become paid over time. A train reservation, for example, can involve the normal price of a ticket even if the assistant helping arrange it is free. The programme&apos;s promise concerns access to the AI service, not the abolition of the underlying service&apos;s charges.
+      </P>
+      <P>
+        The government has described tasks such as finding benefits, searching public information, editing documents and making bookings. Each requires a different connection to external data or a provider. A useful assistant must know when it is giving information, when it is preparing an action, and when the user needs to confirm a change. The launch materials give examples of approval and identity checks; people using the services should watch how those checks appear in their chosen channel.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-7.jpg"
+        alt="Shops lining a narrow market street"
+        width={1880}
+        height={1253}
+        caption="Photo: Alexander London / Pexels"
+      />
+      <P>
+        The ministry also announced a December 15 to 30 public feedback period. It wants reports about accuracy, bias, safety and usefulness, and plans instruction through local learning facilities for older people and people with disabilities. That makes accessibility part of the rollout rather than a future add-on. The value of the exercise will be clearer when the government reports what users found and what changed in response.
+      </P>
+      <H2>What will show whether it works?</H2>
+      <P>
+        December 14 was an unveiling, with the public opening announced for the following morning. Early evidence will include whether the three services actually open on schedule, which channels work, and how often users can complete the tasks the ministry showed. Later evidence should include error rates, privacy practices, accessibility results and the cost of operating a free general service over time.
+      </P>
+      <Figure
+        src="/blog/south-korea-free-public-ai-agents-8.jpg"
+        alt="Close view of a laptop keyboard"
+        width={1880}
+        height={1253}
+        caption="Photo: Geordie McLeod / Pexels"
+      />
+      <P>
+        The programme gives a concrete answer to a broad access question: people can try AI through familiar channels without first paying for a general assistant. Its real test starts with public use. The <A href="https://www.korea.kr/briefing/pressReleaseView.do?newsId=156793650">official ministry announcement</A> and <A href="https://www.korea.kr/news/policyNewsView.do?newsId=148977912">government service breakdown</A> are the baseline for checking what was promised.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "south-korea-free-public-ai-agents",
+    title: "How South Korea is bringing free AI agents to the public",
+    description: "Three government-backed services are set to open through phones, messages, television and apps after a December 14 unveiling.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "5 min read",
+    image: "/blog/south-korea-free-public-ai-agents-1.jpg",
+    Content: SouthKoreaFreePublicAiAgentsContent,
+  },
   {
     slug: "uk-whatsapp-rival-ai-agents-order",
     title: "What the UK's WhatsApp AI access order requires Meta to do",
