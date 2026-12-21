@@ -21181,7 +21181,125 @@ function OpenaiProposesNewAiRegulatorsContent() {
   )
 }
 
+/* ── Post: What the Pope's call to ban autonomous weapons asks governments to do ── */
+function PopeAiWeaponsBanCallContent() {
+  return (
+    <>
+      <P>
+        A military system may analyze a camera feed and suggest a target in seconds. The speed can help people understand a situation, but it can also leave too little time to question an error before a weapon is used. In a peace message presented by the Vatican on December 15, 2026, Pope Leo XIV called for a ban on lethal autonomous weapons and for international rules that keep human responsibility at the center of decisions about force.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-1.jpg"
+        alt="Aerial view of Saint Peter’s Square"
+        width={1920}
+        height={1272}
+        priority
+        caption="Photo: Caleb Miller / Unsplash"
+      />
+      <P>
+        The <A href="https://www.vatican.va/content/leo-xiv/en/messages/peace/documents/20261208-messaggio-pace.html">message</A> is dated December 8 and was presented publicly on December 15. The <A href="https://apnews.com/article/vatican-pope-technology-artificial-intelligence-warfare-222e4e1c8ff55eacee24bf29a18009cc">Associated Press</A> reported the presentation that day. The Vatican&apos;s position is an appeal to governments, not a new treaty or a law. Its value as news is the clear policy demand at a time when AI is entering military analysis and targeting systems.
+      </P>
+      <P>
+        The message asks a question that reaches beyond weapons: when a machine compresses the time to act, who remains accountable for the decision? The answer depends on how a system selects information, what a human can review, and whether the chain of decisions can be reconstructed afterward. Those practical issues make the distinction between AI assistance and autonomous lethal action more than a debate about labels.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-2.jpg"
+        alt="Vatican publishes the World Day of Peace message"
+        width={1920}
+        height={1327}
+        caption="vatican.va"
+      />
+      <H2>What is a lethal autonomous weapon?</H2>
+      <P>
+        In broad terms, the phrase refers to a weapon system that can select and attack targets without a person making each particular lethal decision. The precise legal definition remains contested, which matters for any future agreement. A drone with a camera and a human operator is different from a system that independently chooses whom to strike. An AI tool that recommends possible targets is different again, though its recommendation may shape a person&apos;s decision.
+      </P>
+      <P>
+        Pope Leo&apos;s message focuses on the danger of systems that select and attack targets without a clear path for tracing how the decision was made. It describes AI tools that analyze large amounts of data and identify targets, shortening the interval between seeing a threat and responding. When that interval shrinks, there is less opportunity to check incomplete data, question a classification or consider whether force is lawful and necessary.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-3.jpg"
+        alt="Military aircraft parked on the ground"
+        width={1880}
+        height={1254}
+        caption="Photo: Sami TÜRK / Pexels"
+      />
+      <P>
+        Human control cannot be reduced to placing a person somewhere in a process diagram. A reviewer needs enough time and information to understand the recommendation and the authority to refuse it. If a system presents a target with little explanation and expects an immediate confirmation, a human click may provide only a formal appearance of control. The Vatican message argues that responsibility for lethal action belongs to a person who can make a conscious, accountable judgment.
+      </P>
+      <H2>Why does decision speed matter?</H2>
+      <P>
+        AI systems are useful partly because they process more inputs than a person can examine quickly. In a military setting, that capacity can help sort imagery, detect patterns or prioritize warnings. The same speed can become dangerous when the output is treated as a final judgment. An incorrect identification could lead to an irreversible attack before anyone has checked the underlying evidence.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-4.jpg"
+        alt="Small quadcopter flying above a mountain valley"
+        width={1920}
+        height={1282}
+        caption="Photo: Alessio Soggetti / Unsplash"
+      />
+      <P>
+        The Pope&apos;s message discusses imperfect data and the possibility that a system misreads human actions. It also warns that rapid responses can create new paths to escalation. One side may interpret an automated response as deliberate aggression and answer it before the original mistake can be corrected. This is a concern about a chain of decisions, not a claim that every AI-supported military system has already caused such an event.
+      </P>
+      <P>
+        Traceability is part of the remedy. If a decision can be reconstructed, investigators can ask which inputs were used, how the system classified them, what warning the operator saw and who authorized the action. Without that record, it becomes harder to learn from an error or assign responsibility. A rule that requires human judgment would therefore need standards for logging, explanation, training and operational review, not just a sentence declaring a person to be in charge.
+      </P>
+      <H2>What does the Vatican want governments to agree on?</H2>
+      <P>
+        The full message says the Holy See supports efforts to ban lethal autonomous weapons. It also calls for international legal instruments suited to protecting human dignity and peace. A <A href="https://press.vatican.va/content/salastampa/en/bollettino/pubblico/2026/12/15/261215c.html">December 15 Vatican press conference</A> discussed the message and wider proposals. The Pope&apos;s text itself establishes the Vatican position; individual speakers at the press conference expressed some of their own policy suggestions, which should be read separately.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-5.jpg"
+        alt="United Nations headquarters beside the river"
+        width={1920}
+        height={1280}
+        caption="Photo: Nils Huenerfuerst / Unsplash"
+      />
+      <P>
+        A ban would require states to decide what behavior is prohibited. They would need to distinguish an autonomous strike from navigation, detection or decision support, and decide what level of human review is meaningful. Verification would require a way to examine systems and operating procedures without exposing every security detail. Enforcement would need agreement on what happens when a state violates the rule. None of these design choices is resolved by the message alone.
+      </P>
+      <P>
+        The Vatican also argues that no single state can effectively govern companies operating across borders. That point matters because AI models, hardware and software can move through international supply chains. Even if one country restricts a particular use, components or services may come from elsewhere. Shared rules could reduce those gaps, but governments would still have to negotiate language and apply it consistently.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-6.jpg"
+        alt="Dome above the facade of Saint Peter’s Basilica"
+        width={1920}
+        height={1282}
+        caption="Photo: Fabio Fistarol / Unsplash"
+      />
+      <H2>What has changed, and what remains open?</H2>
+      <P>
+        The immediate event is a prominent public call made through the Vatican&apos;s annual peace message. The Associated Press reported that Pope Leo urged an outright ban and binding, verifiable international rules. The primary text supports efforts to ban lethal autonomous weapons and lays out the reasoning: faster decisions, reduced human review and a risk of separating the act of using force from an accountable person.
+      </P>
+      <P>
+        This is moral and political advocacy. The statement did not create an international prohibition. It did not review a particular weapon or make a finding about a current conflict. Those distinctions help readers evaluate the news without turning a call for rules into a claim that the rules already exist. The next measurable development would be states agreeing on a definition, treaty language or a formal negotiation process with a clear path to verification.
+      </P>
+      <Figure
+        src="/blog/pope-ai-weapons-ban-call-7.jpg"
+        alt="Ornate ceiling in a long gallery"
+        width={1880}
+        height={1255}
+        caption="Photo: Osviel Rodriguez Valdés / Pexels"
+      />
+      <P>
+        The message&apos;s practical test is simple to state even if it is hard to implement: a person must be able to understand, question and own a decision that can take a life. For readers following military AI, the useful questions are who selects a target, what information the operator receives, how long they have to decide, and what record remains afterward. Those answers will show whether human control is real in a particular system.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "pope-ai-weapons-ban-call",
+    title: "What the Pope's call to ban autonomous weapons asks governments to do",
+    description: "Pope Leo XIV has urged a ban on lethal autonomous weapons and stronger international rules for military AI. Here is the policy question.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "5 min read",
+    image: "/blog/pope-ai-weapons-ban-call-1.jpg",
+    Content: PopeAiWeaponsBanCallContent,
+  },
   {
     slug: "openai-proposes-new-ai-regulators",
     title: "What OpenAI wants a new AI regulator to do",
