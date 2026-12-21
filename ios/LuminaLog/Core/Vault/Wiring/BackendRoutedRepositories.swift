@@ -126,6 +126,11 @@ final class RoutedChatRepository: ChatRepository {
                       vault: { $0.chats.messages(chatId: chatId) })
     }
 
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat {
+        guard let vault = try await router.vault() else { throw AIServiceError.unavailable }
+        return try await vault.chats.createCompanionChat(kind: kind, name: name, personaId: personaId)
+    }
+
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         if let vault = try await router.vault() {
             return try await vault.chats.createChat(

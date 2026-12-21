@@ -43,6 +43,7 @@ struct ChatListView: View {
     private let media: MediaUploader
 
     @State private var path = NavigationPath()
+    @State private var companion: JournalCompanion?
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
     @State private var pendingVoiceJournalId: String? = nil
@@ -91,6 +92,23 @@ struct ChatListView: View {
                     Button("OK") {}
                 } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
+                .toolbar {
+                    if let api {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink("Companions", value: CompanionDirectory())
+                        }
+                    }
+                }
+                .navigationDestination(for: CompanionDirectory.self) { _ in
+                    if let api {
+                        CompanionBrowser(api: api, chats: chats) { chat in
+                            path.append(ChatRoute(chat: chat, isNew: true))
+                        } call: { person in
+                            companion = person
+                            isVoiceCallPresented = true
+                        }
+                    }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ChatRoute.self) { route in
                     if route.kind == .voice {
@@ -145,6 +163,7 @@ struct ChatListView: View {
             chrome.tabBarHidden = false
         }
         .fullScreenCover(isPresented: $isVoiceCallPresented, onDismiss: {
+            companion = nil
             pendingVoiceJournalId = nil
             pendingVoiceJournalTitle = nil
         }) {
@@ -154,6 +173,7 @@ struct ChatListView: View {
                 credits: credits,
                 journalId: pendingVoiceJournalId,
                 journalTitle: pendingVoiceJournalTitle,
+                companion: companion,
                 onViewTranscript: { chat in
                     isVoiceCallPresented = false
                     path.append(ChatRoute(chat: chat))

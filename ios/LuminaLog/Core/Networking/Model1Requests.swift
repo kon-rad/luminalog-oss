@@ -72,6 +72,10 @@ enum Model1Requests {
         var memoryContext: String? = nil
         var recentThreads: String? = nil
         var opening: Bool? = nil
+        var personaId: String?
+        var shareMemories: Bool?
+        var shareJournal: Bool?
+        var shareBiography: Bool?
 
         struct Turn: Encodable {
             let role: String

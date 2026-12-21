@@ -112,6 +112,10 @@ struct VoiceTurnRequest: Encodable, Equatable {
     let chatId: String
     let message: String
     let history: [Turn]
+    var personaId: String?
+    var shareMemories: Bool?
+    var shareJournal: Bool?
+    var shareBiography: Bool?
     var isOpening: Bool?
     var name: String?
     var bio: String?
@@ -149,6 +153,14 @@ struct VoiceTurnRequest: Encodable, Equatable {
             Turn(role: $0.role == .assistant ? "assistant" : "user", content: $0.text)
         }
         self.isOpening = isOpening ? true : nil
+        if let id = context?.personaId {
+            personaId = id
+            shareJournal = false
+            shareBiography = false
+            shareMemories = false
+            self.now = now
+            return
+        }
         self.name = context?.name
         self.now = now
         self.interview = interview

@@ -337,7 +337,7 @@ final class ChatViewModel: ObservableObject {
     /// New chats are titled from their first user message (~40 chars).
     /// Best-effort: a failed rename never blocks the conversation.
     private func updateTitle(from text: String) async {
-        guard !hasUpdatedTitle else { return }
+        guard chat?.personaId == nil, !hasUpdatedTitle else { return }
         hasUpdatedTitle = true
         let newTitle = Self.title(from: text)
         do {

@@ -95,6 +95,7 @@ final class VoiceCallViewModel: ObservableObject {
     private let credits: CreditService
     /// Optional callback fired once a voice call or Life Story sitting ends with transcript messages.
     var onCallEnded: ((Chat, [ChatMessage]) -> Void)?
+    let companion: JournalCompanion?
     let journalTitle: String?
     private let journalId: String?
     private let mirrorId: String?
@@ -113,7 +114,8 @@ final class VoiceCallViewModel: ObservableObject {
     /// at `.connected` and raised live if the user tops up mid-call.
     private var budgetSeconds = 0
 
-    init(voice: VoiceCallService, chats: ChatRepository, credits: CreditService, journalId: String? = nil, journalTitle: String? = nil, mirrorId: String? = nil, interview: LifeInterviewSitting? = nil) {
+    init(voice: VoiceCallService, chats: ChatRepository, credits: CreditService, journalId: String? = nil, journalTitle: String? = nil, mirrorId: String? = nil, interview: LifeInterviewSitting? = nil, companion: JournalCompanion? = nil) {
+        self.companion = companion
         self.voice = voice
         self.chats = chats
         self.credits = credits
@@ -179,6 +181,8 @@ final class VoiceCallViewModel: ObservableObject {
                     section: interview.section.key,
                     item: interview.startItem
                 )
+            } else if let companion {
+                chat = try await chats.createCompanionChat(kind: .voice, name: companion.name, personaId: companion.id)
             } else {
                 chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
             }
