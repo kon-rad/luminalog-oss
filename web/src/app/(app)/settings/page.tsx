@@ -78,6 +78,11 @@ export default function SettingsPage() {
         <ChevronRight size={18} strokeWidth={2} className="shrink-0" style={{ color: 'var(--text2)' }} />
       </Link>
 
+      <Link href="/settings/about-me" className="card flex items-center justify-between p-4 no-underline" style={{ color: 'var(--text)' }}>
+        <span className="serif font-semibold">About me</span>
+        <ChevronRight size={18} />
+      </Link>
+
       <SubscriptionCard />
 
       <AISettingsCard />

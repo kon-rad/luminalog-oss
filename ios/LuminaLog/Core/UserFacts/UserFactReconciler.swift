@@ -2,6 +2,11 @@ import Foundation
 import UIKit
 import OSLog
 
+extension Notification.Name {
+    static let aboutMeFactsChanged = Notification.Name("aboutMeFactsChanged")
+}
+
+
 /// Keeps "Memory" caught up with journals, voice calls, text chats, and Life Story
 /// sittings. Client-driven because the server is zero-knowledge (ADR-0073).
 /// Spec: docs/superpowers/specs/2026-12-02-memory-facts-v2-crosslink-design.md.
@@ -135,6 +140,7 @@ final class UserFactReconciler {
             }
             latestState.promptVersion = UserFactPlanner.promptVersion
             try await repository.saveBatch(outcome.upserts, progress: latestState)
+            if !outcome.upserts.isEmpty { NotificationCenter.default.post(name: .aboutMeFactsChanged, object: nil) }
             result.batches = 1
             result.added = outcome.added
         } catch {
@@ -322,6 +328,7 @@ final class UserFactReconciler {
                 }
                 state.promptVersion = UserFactPlanner.promptVersion
                 try await repository.saveBatch(outcome.upserts, progress: state)
+                if !outcome.upserts.isEmpty { NotificationCenter.default.post(name: .aboutMeFactsChanged, object: nil) }
                 facts = Self.replacing(fresh, with: outcome.upserts)
                 result.batches += 1
                 result.added += outcome.added
@@ -374,6 +381,7 @@ final class UserFactReconciler {
         guard !isPaused() else { return 0 }
         if next != state || !updated.isEmpty {
             try await repository.saveBatch(updated, progress: next != state ? next : nil)
+            if !updated.isEmpty { NotificationCenter.default.post(name: .aboutMeFactsChanged, object: nil) }
             state = next
         }
         facts = Self.replacing(facts.filter { !deletedIds.contains($0.id) }, with: updated)

@@ -68,7 +68,7 @@ export interface UpsertMutation {
   /** The edit alone. Null for a create or a whole-record replacement. */
   patch: RecordPatch | null
   /** What to do when the same content fields changed remotely. */
-  onDivergence: 'sibling' | 'overwrite'
+  onDivergence: 'sibling' | 'overwrite' | 'drop'
   /** Field names whose remote change makes the edit divergent (user-written text). */
   contentFields: string[]
   /** The sealed value of each content field before the edit, or null when it was absent. */
@@ -202,6 +202,11 @@ function revOf(record: VaultRecord | Draft): number {
 
 async function planUpsert(w: Working, m: UpsertMutation): Promise<void> {
   const held = w.latest.get(m.id)
+  // Profile corrections apply only to the original revision. Never recreate a deleted memory.
+  if (m.onDivergence === 'drop' && (!held || m.baseRev === null || revOf(held) !== m.baseRev)) {
+    w.notes.push({ kind: 'dropped', itemId: m.id, itemType: m.itemType, reason: held ? 'both-edited' : 'deleted-remotely' })
+    return
+  }
   const userText = m.onDivergence === 'sibling' && m.contentFields.length > 0
 
   const asNewItem = async (rel: 'conflictOf' | 'recoveredFrom', kind: 'sibling' | 'recovered') => {

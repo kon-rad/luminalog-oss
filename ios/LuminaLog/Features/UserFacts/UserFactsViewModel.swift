@@ -301,6 +301,7 @@ final class UserFactsViewModel: ObservableObject {
             let state = try await repository.state()
             let entries = (try? await loadEntries()) ?? []
             let chats = (try? await loadChats()) ?? []
+            guard !Task.isCancelled else { return }
             entriesById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             chatsById = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             facts = all
@@ -316,7 +317,7 @@ final class UserFactsViewModel: ObservableObject {
             progress = (learning && !readable.isEmpty) ? Progress(read: read, total: readable.count) : nil
             loadState = .loaded
         } catch {
-            loadState = .failed
+            if !Task.isCancelled { loadState = .failed }
         }
     }
 

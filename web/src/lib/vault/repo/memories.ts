@@ -1,20 +1,14 @@
-// Memories (user facts) on a vault account. The web app only reads them. The
-// catalog has no listing route for this type, so the list comes from the
+// Memories (user facts) on a vault account. The catalog has no listing route for this type, so the list comes from the
 // resolved vault head the sync engine already holds.
 
 import { isGeneric, type GenericRecord, type VaultRecord } from '@argo/vault'
 import { openGenericSafe } from './recordCodec'
 import type { VaultSession } from './session'
 
-export interface VaultMemory {
-  id: string
+import { factMetadata, type ProfileFact } from '@/lib/ai/aboutMe'
+
+export interface VaultMemory extends ProfileFact {
   status: string
-  userAuthored: boolean
-  category: string
-  subject: string
-  statement: string
-  /** From the sealed `meta` field when it holds one, else 8 for a fact the user wrote and 5 otherwise. */
-  importance: number | null
 }
 
 async function decodeMemory(session: VaultSession, record: GenericRecord): Promise<VaultMemory> {
@@ -33,7 +27,7 @@ async function decodeMemory(session: VaultSession, record: GenericRecord): Promi
     id: record.id,
     status: typeof record.meta?.status === 'string' ? record.meta.status : '',
     userAuthored,
-    category: fields.category ?? '',
+    ...factMetadata({ ...record.meta, category: fields.category }),
     subject: fields.subject ?? '',
     statement: fields.statement ?? '',
     importance,
