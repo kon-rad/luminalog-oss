@@ -140,7 +140,7 @@ async function retrievePassages(
         const id = hit.entryId.slice(5)
         if (!id || id === chat.id) continue
         const prior = await getChat(session, id).catch(() => null)
-        if (!prior || prior.localModelID !== undefined) continue
+        if (!prior || prior.personaId || prior.localModelID !== undefined) continue
         checkOwner(chat, key)
         const turns = await listMessages(session, id, true).catch(() => null)
         if (!turns) continue
@@ -186,6 +186,7 @@ export async function conversationContext(
 ) {
   const checkOwner: ReturnType<typeof ownerCheck> = ownerCheck(session)
   checkOwner(chat, key)
+  if (chat.personaId || chat.id.startsWith('companion-')) throw new Error('Companion context is isolated')
   const entryFeed = new TimelineFeed(session, 'entry')
   entryFeed.pages = CONTEXT_ENTRY_PAGES
   const chatFeed = new TimelineFeed(session, 'conversation')
@@ -225,7 +226,7 @@ export async function conversationContext(
     .slice(0, CONTEXT_CHATS)
   for (const record of recent) {
     const prior = await decodeConversationRecord(session.uid, record, key)
-    if (prior.id === chat.id || prior.userId !== chat.userId || prior.localModelID !== undefined) continue
+    if (prior.personaId || prior.id === chat.id || prior.userId !== chat.userId || prior.localModelID !== undefined) continue
     checkOwner(chat, key)
     const turns = (await listMessages(session, prior.id)).slice(-8)
     const latest = [...turns].reverse().find((turn) => turn.role === 'user' && turn.text.trim())

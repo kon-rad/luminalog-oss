@@ -316,6 +316,7 @@ export async function decodeEntryRecord(uid: string, record: EntryRecord, dek: C
 // ---------------------------------------------------------------- conversations
 
 export interface ConversationInput {
+  personaId?: string
   id: string
   kind: ChatKind
   title: string
@@ -326,6 +327,7 @@ export interface ConversationInput {
 export async function buildConversationRecord(input: ConversationInput, dek: CryptoKey): Promise<RecordDraft> {
   return {
     t: 'conversation',
+    ...(input.personaId ? { personaId: input.personaId } : {}),
     id: input.id,
     createdAtMs: input.nowMs,
     updatedAtMs: input.nowMs,
@@ -356,6 +358,7 @@ export async function decodeConversationRecord(
     lastMessageAt: new Date(record.updatedAtMs),
   }
   if (record.localModelId !== null && record.localModelId !== undefined) chat.localModelID = record.localModelId
+  if (record.personaId) chat.personaId = record.personaId
   if (record.mirrorId) chat.mirrorId = record.mirrorId
   if (record.journalId) chat.journalId = record.journalId
   if (journalTitle !== undefined) chat.journalTitle = journalTitle

@@ -79,6 +79,7 @@ const BODY_SCHEMA = z.object({
   recentThreads: z.string().optional().default(''),
   focalEntry: z.string().optional().default(''),
   now: z.string().optional().default(''),
+  savedCompanionCall: z.boolean().optional(),
   personaId: z.string().min(1).max(80).optional(),
   shareMemories: z.boolean().optional(),
   shareJournal: z.boolean().optional(),
@@ -111,7 +112,10 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     const body = parsed.data
 
     const uid = (req as any).uid
-    const allowed = body.chatId.startsWith('live-')
+    // A saved iOS call retains its live UUID. Resuming it requires an owned
+    // hosted record, even when the original device created it as a draft.
+    const resume = body.savedCompanionCall === true && body.personaId !== undefined
+    const allowed = body.chatId.startsWith('live-') && !resume
       ? await permitsLiveCall(uid, body.chatId)
       : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection())
     if (!allowed) {
