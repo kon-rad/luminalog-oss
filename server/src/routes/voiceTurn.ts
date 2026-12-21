@@ -1,4 +1,5 @@
-import { addWebEvidence } from '../services/turnSearch'
+import { requirePro } from '../middleware/requirePro'
+import { addWebEvidence, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
 import { permitsHostedConversation } from '../services/hostedConversation'
@@ -282,6 +283,25 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
   }
 }
+
+// Shared by regular text and voice turns, including calls not yet persisted.
+voiceTurnRouter.post('/search-plan', firebaseAuth, requirePro, requireAiConsent, async (req, res) => {
+  const parsed = z.object({
+    chatId: z.string().min(1).max(200), message: z.string().trim().min(1).max(600),
+  }).strict().safeParse(req.body)
+  if (!parsed.success) { res.sendStatus(400); return }
+  const { chatId, message } = parsed.data
+  const uid = (req as any).uid
+  res.setHeader('Cache-Control', 'no-store')
+  try {
+    if (chatId.startsWith('companion-') || !(chatId.startsWith('live-')
+      ? await permitsLiveCall(uid, chatId) : await permitsHostedConversation(uid, chatId))) {
+      res.sendStatus(403)
+      return
+    }
+    res.json(await planPrivateSearch(message))
+  } catch { res.json({ source: 'none' }) }
+})
 
 voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
 // Clients with a saved override use this route so older servers cannot silently ignore it.

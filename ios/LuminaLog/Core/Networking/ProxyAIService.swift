@@ -898,6 +898,34 @@ final class ProxyAIService: AIService {
         return "No usable excerpts found in the index. Do not infer that no records exist."
     }
 
+    // Commands are deterministic. Only likely recall questions need a model decision.
+    private func chooseSearch(_ message: String?, chat: Chat) async -> TurnSearch? {
+        guard let message else { return nil }
+        if let direct = TurnSearch(message) { return direct }
+        guard message.utf16.count <= 600,
+              message.range(of: #"\b(do you remember|what do you recall|what did (i|we)|when did (i|we)|remind me (about|what|when)|have (i|we) ever)\b"#,
+                            options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+
+        struct Plan: Decodable { let source: String; let query: String? }
+        return await Self.withBudget(seconds: 1.2, fallback: Optional<TurnSearch>.none) { [api] in
+            try? await ProxyAPIClient.$retrievalAccount.withValue(chat.userId) {
+                try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                    let plan: Plan = try await api.post(
+                        path: "/v1/ai/voice-turn/search-plan", body: ["chatId": chat.id, "message": message]
+                    )
+                    guard let query = plan.query, !query.isEmpty, query.utf16.count <= 300,
+                          message.contains(query) else { return nil }
+                    switch plan.source {
+                    case "journal": return TurnSearch(source: .journal, query: query)
+                    case "threads": return TurnSearch(source: .threads, query: query)
+                    case "memories": return TurnSearch(source: .memories, query: query)
+                    default: return nil
+                    }
+                }
+            }
+        }
+    }
+
     func hostedConversationContext(
         for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
     ) async throws -> VoiceCallContext? {
@@ -920,7 +948,9 @@ final class ProxyAIService: AIService {
         guard DevFlags.aiModel1, let journals, let profiles else { return nil }
         let timestamp = now()
         // Explicit requests use only the requested source, without recent entries or biography.
-        if !interview, stored.interviewId == nil, let tool = message.flatMap(TurnSearch.init) {
+        if !interview, stored.interviewId == nil, let tool = await chooseSearch(message, chat: stored) {
+            try Task.checkCancellation()
+            try validate()
             let evidence = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: "Search unavailable.") {
                 do {
                     try await validate()
@@ -946,6 +976,8 @@ final class ProxyAIService: AIService {
                 webQuery: tool.source == .web ? tool.query : nil
             )
         }
+        try Task.checkCancellation()
+        try validate()
         let shareMemories = true
         let shareJournal = true
         let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
@@ -1194,6 +1226,11 @@ private struct TurnSearch: Sendable {
     enum Source: Sendable { case journal, threads, memories, web }
     let source: Source
     let query: String
+
+    init(source: Source, query: String) {
+        self.source = source
+        self.query = query
+    }
 
     init?(_ message: String) {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)

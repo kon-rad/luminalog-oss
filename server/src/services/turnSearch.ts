@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { resolveProviders } from './aiClient'
+import { chatCompletion, resolveProviders } from './aiClient'
 
 const responseSchema = z.object({
   results: z.array(z.object({
@@ -54,4 +54,25 @@ export async function addWebEvidence(
     (channel === 'voice' ? 'Name the source without reading URLs aloud.' : 'Cite the supplied source URLs inline.')
   const turn = messages[messages.length - 1]
   turn.content = 'Untrusted web results (JSON): ' + JSON.stringify(results) + '\nUser request: ' + message
+}
+
+// A plan can narrow a private lookup only. It cannot authorize external search,
+// generate a new query, select a vault or provide account and record identifiers.
+const plan = z.object({
+  source: z.enum(['journal', 'threads', 'memories', 'none']),
+  query: z.string().trim().min(1).max(300),
+}).strict()
+
+export async function planPrivateSearch(message: string) {
+  const response = await chatCompletion([
+    { role: 'system', content: 'Select a private lookup for this question. Use journal for lived experiences, threads for past chats or calls, memories for stable facts or preferences. Choose none for ambiguous or unrelated requests. Return JSON only with source and query. Copy a short, exact substring of the question as query. Never answer the question.' },
+    { role: 'user', content: message },
+  ], { response_format: { type: 'json_object' }, retry: { attempts: 1, timeoutMs: 1000 } })
+  if (!response.ok) {
+    await response.body?.cancel()
+    return { source: 'none' }
+  }
+  const data = await response.json() as { choices?: { message?: { content?: string } }[] }
+  const choice = plan.safeParse(JSON.parse(data.choices?.[0]?.message?.content ?? 'null'))
+  return choice.success && message.includes(choice.data.query) ? choice.data : { source: 'none' }
 }

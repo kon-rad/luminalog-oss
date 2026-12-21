@@ -464,7 +464,7 @@ final class ProxyAPIClient {
         return ["/v1/ai/life-story-edition/completed-interview", "/v1/ai/life-story-edition", "/v1/ai/summary", "/v1/ai/entry-ai", "/v1/ai/entry-map",
                 "/v1/ai/daily-prompt", "/v1/ai/daily-report", "/v1/ai/daily-mirror",
                 "/v1/ai/daily-encouragements", "/v1/ai/user-facts", "/v1/ai/info-answer",
-                "/v1/ai/voice-turn", "/v1/ai/voice-turn/full", "/v1/ai/chat", "/v1/chat"].contains(parts.path)
+                "/v1/ai/voice-turn/search-plan", "/v1/ai/voice-turn", "/v1/ai/voice-turn/full", "/v1/ai/chat", "/v1/chat"].contains(parts.path)
     }
 
     private func attachModelHeaders(to request: inout URLRequest, path: String, accountID: String?) throws {
