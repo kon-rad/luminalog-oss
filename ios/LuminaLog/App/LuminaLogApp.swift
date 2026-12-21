@@ -1,4 +1,5 @@
 import SwiftUI
+import FluidAudio
 import OSLog
 import CryptoKit
 import FirebaseCore
@@ -26,6 +27,10 @@ struct LuminaLogApp: App {
     private let onboardingStore = OnboardingStore()
 
     init() {
+        // FluidAudio info logs include transcription and synthesis input.
+        AppLogger.minimumLevel = .warning
+        AppLogger.mirrorsToConsole = false
+        PersonalCallVoice.removeInterruptedRecordings()
         let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "startup")
         // Clear data this version no longer writes (speech history audio copies,
         // the chat model from builds that ran models on the phone).
@@ -79,6 +84,7 @@ struct LuminaLogApp: App {
         // service instances so auth state, profile, and subscription identity
         // stay consistent across the app.
         let services = screenshotMode ? AppServices.mocks(signedIn: true) : AppServices.live()
+        PersonalCallVoice.services = services
         if !screenshotMode { JournalUploadRefresh.register(services: services) }
         let onboarding = onboardingStore
         _services = StateObject(wrappedValue: services)

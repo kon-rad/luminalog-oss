@@ -64,7 +64,7 @@ struct VoiceTurnDetector {
         totalFrames = 0
     }
 
-    mutating func ingest(probability: Float) -> [Event] {
+    mutating func ingest(probability: Float, completion: Float? = nil) -> [Event] {
         var events: [Event] = []
 
         guard isInSpeech else {
@@ -108,7 +108,14 @@ struct VoiceTurnDetector {
             consecutiveVoicedFrames = 0
         }
 
-        if silenceRun >= config.endSilenceFrames || totalFrames >= config.maxUtteranceFrames {
+        // Only a confident decision can change the normal three-frame pause.
+        // Keep onset, deliberate interruptions and the maximum duration independent.
+        var required = config.endSilenceFrames
+        if config == .default, didConfirm, let completion {
+            if completion >= 0.85 { required = 2 }
+            if completion <= 0.15 { required = 5 }
+        }
+        if silenceRun >= required || totalFrames >= config.maxUtteranceFrames {
             events.append(.ended(voicedFrames: voicedFrames, trailingSilenceFrames: silenceRun))
             reset()
         }

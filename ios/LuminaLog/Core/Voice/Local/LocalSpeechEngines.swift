@@ -366,6 +366,11 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         guard ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory else {
             throw CallVoicePreparationError.unsupportedDevice
         }
+        if choice == .personal {
+            guard await PersonalCallVoice.exists else { throw PersonalCallVoice.VoiceError.locked }
+            _ = try await PocketCallSpeaker.shared.prepare()
+            return
+        }
         try await kokoro.prepareVoice(choice)
     }
 
@@ -373,6 +378,10 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         let line = "Hello. I'm here to listen."
         if choice == .device { return try await SystemTextToSpeech().synthesize(line) }
         try await prepareVoice(choice)
+        if choice == .personal {
+            guard let owner = await PersonalCallVoice.owner else { throw PersonalCallVoice.VoiceError.locked }
+            return try await PocketCallSpeaker.shared.speak(line, owner: owner)
+        }
         return try await kokoro.synthesize(line, voice: choice)
     }
 
@@ -472,5 +481,6 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         let oldVoice = kokoro
         kokoro = KokoroTextToSpeech()
         await oldVoice.cleanup()
+        await PocketCallSpeaker.shared.unload()
     }
 }

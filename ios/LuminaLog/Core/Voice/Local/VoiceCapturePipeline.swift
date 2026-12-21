@@ -36,8 +36,35 @@ actor VoiceCapturePipeline {
     private var confirmedTurn = false
     private var peakSpeech: Float = 0
     private var muted = false
+    private let smartTurn: SmartTurn?
+    private var pauseTask: Task<Void, Never>?
+    private var completion: Float?
+    private var resetGeneration = 0
 
-    init(classifier: VoiceFrameClassifying, config: VoiceTurnDetector.Config = .default) {
+    private func cancelPause() {
+        pauseTask?.cancel()
+        pauseTask = nil
+        completion = nil
+    }
+
+    private func acceptScore(_ score: Float?) {
+        guard !Task.isCancelled else { return }
+        completion = score
+    }
+
+    private func scorePause() {
+        guard let smartTurn else { return }
+        cancelPause()
+        let tail = Array(utterance.suffix(8 * Self.sampleRate))
+        // Never stall microphone ingestion waiting for a download or prediction.
+        pauseTask = Task { [weak self] in
+            let score = try? await smartTurn.completion(tail)
+            await self?.acceptScore(score)
+        }
+    }
+
+    init(classifier: VoiceFrameClassifying, config: VoiceTurnDetector.Config = .default, smartTurn: SmartTurn? = nil) {
+        self.smartTurn = smartTurn
         self.classifier = classifier
         self.detector = VoiceTurnDetector(config: config)
     }
@@ -48,6 +75,8 @@ actor VoiceCapturePipeline {
     }
 
     func reset() async {
+        resetGeneration += 1
+        cancelPause()
         pending.removeAll(keepingCapacity: true)
         preRoll.removeAll(keepingCapacity: true)
         utterance.removeAll(keepingCapacity: true)
@@ -59,6 +88,7 @@ actor VoiceCapturePipeline {
     /// Feed any number of 16 kHz mono samples; returns the events they produced.
     func ingest(_ samples: [Float]) async -> [VoiceCaptureEvent] {
         guard !muted else { return [] }
+        let generation = resetGeneration
         pending.append(contentsOf: samples)
         var events: [VoiceCaptureEvent] = []
 
@@ -68,9 +98,10 @@ actor VoiceCapturePipeline {
 
             // A classifier error must not stall the call: treat the frame as silence.
             let probability = (try? await classifier.probability(for: frame)) ?? 0
+            guard !muted, generation == resetGeneration else { return [] }
             let wasInSpeech = detector.isInSpeech
             let wasPaused = detector.silenceRun > 0
-            let detected = detector.ingest(probability: probability)
+            let detected = detector.ingest(probability: probability, completion: completion)
 
             if wasInSpeech || detected.contains(.started) {
                 if !wasInSpeech {
@@ -87,8 +118,10 @@ actor VoiceCapturePipeline {
             // syllable invalidates that prefix, including low-energy speech.
             if confirmedTurn && detector.isInSpeech {
                 if detector.silenceRun == 1 {
+                    scorePause()
                     events.append(.tentativeEnd(utterance))
                 } else if wasPaused && detector.silenceRun == 0 {
+                    cancelPause()
                     events.append(.speechResumed)
                 }
             }
@@ -103,6 +136,7 @@ actor VoiceCapturePipeline {
                 case .sustained:
                     events.append(.sustainedSpeech)
                 case .ended(let voicedFrames, let trailingSilenceFrames):
+                    cancelPause()
                     // Keep one frame of trailing silence; the rest only slows STT down.
                     let trailing = max(0, trailingSilenceFrames - 1) * Self.frameSize
                     let kept = utterance.count > trailing ? Array(utterance.dropLast(trailing)) : utterance

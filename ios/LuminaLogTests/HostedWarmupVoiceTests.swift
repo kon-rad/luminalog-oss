@@ -32,10 +32,9 @@ final class HostedWarmupVoiceTests: XCTestCase {
         XCTAssertEqual(HostedWarmupVoice.voiceID(for: .emma), "venice-kokoro:bf_emma")
     }
 
-    func testEveryNeuralChoiceUsesItsOnDeviceVoiceID() {
-        for choice in CallVoiceChoice.allCases where choice.isNeural {
-            XCTAssertTrue(["af_heart", "af_bella", "am_adam", "bf_emma"].contains(choice.rawValue))
-        }
+    func testHostedVoiceChoicesMatchServerAllowlist() {
+        XCTAssertEqual(Set(CallVoiceChoice.allCases.filter(\.hasHostedCopy).map(\.rawValue)),
+                       ["af_heart", "af_bella", "am_adam", "bf_emma"])
     }
 
     func testEmptyAudioIsAFailure() async {

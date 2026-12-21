@@ -13,6 +13,10 @@ struct CallVoiceSelectionView: View {
     @State private var previewTask: Task<Void, Never>?
     @State private var player = CallVoicePreviewPlayer()
 
+    @State private var enrolling = false
+    @State private var removing = false
+    @State private var hasProfile = PersonalCallVoice.exists
+
     private var neuralAvailable: Bool {
         ProcessInfo.processInfo.physicalMemory >= LocalVoiceEngines.neuralVoiceMinimumMemory
     }
@@ -23,12 +27,43 @@ struct CallVoiceSelectionView: View {
                 ThemedSection(footer: neuralAvailable
                               ? "Voices speak on this iPhone. Another voice may need a one-time download."
                               : "This iPhone has limited memory. Select Device voice to hear replies.") {
-                    ForEach(Array(CallVoiceChoice.allCases.enumerated()), id: \.element.id) { index, choice in
+                    ForEach(Array(CallVoiceChoice.allCases.filter { $0 != .personal || hasProfile }.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }
                         ThemedRow { row(choice) }
                     }
                 }
 
+                if !inCall && (neuralAvailable || hasProfile) {
+                    ThemedSection(footer: "My Voice uses Pocket TTS on this iPhone. Additional voices may require a download.") {
+                        if neuralAvailable {
+                            ThemedRow {
+                                Button(hasProfile ? "Record My Voice again" : "Create My Voice") {
+                                    enrolling = true
+                                }
+                                .disabled(previewing != nil || preference.preparing != nil)
+                            }
+                        }
+                        if hasProfile {
+                            ThemedRow {
+                                Button("Delete My Voice", role: .destructive) { removing = true }
+                                    .disabled(previewing != nil || preference.preparing != nil)
+                            }
+                        }
+                    }
+                }
+
+                if !inCall {
+                    ThemedSection {
+                        ThemedRow {
+                            VStack(alignment: .leading, spacing: Spacing.s) {
+                                Text("Speech models").font(.uiBody)
+                                Link("Pocket TTS by Kyutai · CC BY 4.0", destination: URL(string: "https://huggingface.co/kyutai/pocket-tts")!)
+                                Link("Kokoro by hexgrad · Apache 2.0", destination: URL(string: "https://huggingface.co/hexgrad/Kokoro-82M")!)
+                                Link("Smart Turn by Daily · BSD 2-Clause", destination: URL(string: "https://huggingface.co/aufklarer/Smart-Turn-v3.2-CoreML/blob/main/LICENSE")!)
+                            }.font(.captionText)
+                        }
+                    }
+                }
                 if inCall {
                     ThemedSection {
                         ThemedRow {
@@ -84,6 +119,23 @@ struct CallVoiceSelectionView: View {
                 }
             }
         }
+        .sheet(isPresented: $enrolling) {
+            PersonalVoiceEnrollment {
+                hasProfile = true
+                Task { await preference.select(.personal) }
+            }
+        }
+        .confirmationDialog("Delete this voice profile from this iPhone?", isPresented: $removing) {
+            Button("Delete My Voice", role: .destructive) {
+                guard let owner = PersonalCallVoice.owner else { return }
+                do {
+                    try PersonalCallVoice.delete(for: owner)
+                    hasProfile = false
+                    preference.personalVoiceDeleted()
+                    Task { await PocketCallSpeaker.shared.unload() }
+                } catch { previewError = "Couldn’t delete My Voice. Try again." }
+            }
+        } message: { Text("Existing call recordings will remain in your journal.") }
         .presentationDetents([.medium, .large])
         .presentationCornerRadius(CornerRadius.xLarge)
         .presentationBackground(Color.appBackground)
@@ -148,7 +200,7 @@ struct CallVoiceSelectionView: View {
 
 /// Output-only preview player. It never starts the microphone or stores audio.
 @MainActor
-private final class CallVoicePreviewPlayer {
+final class CallVoicePreviewPlayer {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private let format = AVAudioFormat(
