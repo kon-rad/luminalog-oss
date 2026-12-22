@@ -14,10 +14,14 @@ vi.mock('@/lib/firebase', () => ({ db: {}, auth: { currentUser: { uid: 'owner' }
 vi.mock('@/lib/crypto/dek', () => ({ getCachedDEK: () => ({}) }))
 vi.mock('@/lib/firestore/codec', () => ({ decodeChat: async (id: string, data: object) => ({ id, ...data }) }))
 vi.mock('@/lib/api/chat', () => ({ streamChat: mocks.send }))
-vi.mock('@/lib/firestore/chatOpening', () => ({
+vi.mock('@/lib/data/conversation', () => ({
   checkOwner: vi.fn(), readHistory: mocks.history, conversationContext: mocks.context, saveMessage: mocks.save,
 }))
-vi.mock('@/lib/firestore/chats', () => ({
+vi.mock('@/lib/data/chats', () => ({
+  getChat: async (id: string) => {
+    const snap = await mocks.get()
+    return snap.exists() ? { id, ...snap.data() } : null
+  },
   takeFreshTextChat: mocks.fresh,
   updateChatTitle: mocks.title,
   streamMessages: (_id: string, callback: Function) => {

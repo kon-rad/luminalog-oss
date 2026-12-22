@@ -1,3 +1,4 @@
+import { storedProfiles } from '../personas/registry'
 import { companions, companionCard, directory, withSeedGallery } from '../personas/companions'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
@@ -5,19 +6,14 @@ import {
   personasCollection, personaFavoritesCollection, personaChatsCollection, PERSONA_COLLECTION_SUFFIX, cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES, type Persona,
 } from '../personas/schema'
 
-/**
- * Persona catalogue and favorites. Catalogue reads are Admin SDK reads of
- * `personas_dev`; the system prompt never leaves the server. Hidden and
- * review-held personas look like they do not exist.
- */
+// Profile content and media locations come from the reviewed API release.
 export const personasRouter = Router()
 
 const available = (p: Persona | undefined): p is Persona => !!p && p.visible === true && p.reviewRequired !== true
 const favoriteId = (uid: string, id: string) => `${uid}_${id}`
 
 async function loadAvailable(id: string): Promise<Persona | undefined> {
-  const snap = await db.collection(personasCollection()).doc(id).get()
-  const p = snap.exists ? snap.data() as Persona : undefined
+  const p = storedProfiles().get(id)
   return available(p) ? p : undefined
 }
 
@@ -29,9 +25,7 @@ export async function listPersonasHandler(req: Request, res: Response): Promise<
       res.status(400).json({ error: 'Unknown category' })
       return
     }
-    const snap = await db.collection(personasCollection()).get()
-    const personas = snap.docs
-      .map(d => d.data() as Persona)
+    const personas = [...storedProfiles().values()]
       .filter(p => available(p) && (!category || p.category === category))
       .sort((a, b) => a.sortOrder - b.sortOrder)
     const favs = await db.collection(personaFavoritesCollection()).where('uid', '==', uid).get()
@@ -131,10 +125,8 @@ export async function listCompanionsHandler(req: Request, res: Response): Promis
   try {
     // Only clients that render attribution should receive licensed galleries.
     const expanded = req.query.gallery === '1'
-    const collection = db.collection(personasCollection())
-    const snapshot = await (expanded ? collection : collection.where('kind', '==', 'historical')).get()
-    const stored = snapshot.docs.map(d => d.data() as Persona)
-    const reserved = new Set(stored.map(p => p.id))
+    const stored = [...storedProfiles().values()].filter(p => expanded || p.kind === 'historical')
+    const reserved = storedProfiles()
     const bundled = expanded ? [...companions.values(), ...directory.values()] : [...companions.values()]
     const cards = bundled.filter(p => !reserved.has(p.id) && p.visible && !p.reviewRequired && !p.ageGate).map(companionCard)
     for (const p of stored) {

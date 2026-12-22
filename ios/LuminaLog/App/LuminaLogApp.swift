@@ -196,13 +196,17 @@ struct LuminaLogApp: App {
                                 ) {
                                     RootView()
                                         .id(uid)
-                                        .modifier(VaultMigrationHost(model: services.vaultMigration, uid: uid))
                                         // One-time server-RAG migration: ship the local corpus
                                         // to the server index after key unlock and AI consent
                                         // have both passed. Resumable and a no-op once latched.
                                         .task(id: uid) {
                                             await services.migrateServerIndexIfNeeded()
                                         }
+                                        .modifier(VaultMigrationHost(
+                                            model: services.vaultMigration, uid: uid,
+                                            resolver: services.vaultRouter?.resolver,
+                                            signOut: { try? services.auth.signOut() }
+                                        ))
                                 }
                             }
                             // Resume after key unlock, even while another gate is visible.

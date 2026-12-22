@@ -2,10 +2,7 @@ import net from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest'
 
-// Boots the real app (src/index.ts) with no journal database configured, the
-// state production is in today, and checks that it starts, that existing routes
-// answer as before and that the vault routes answer "firestore" or 503.
-//
+// Missing catalog configuration must never reenable the legacy journal.
 // Only Firebase Admin is replaced. The token is the uid.
 vi.mock('firebase-admin', () => {
   const admin = {
@@ -97,10 +94,10 @@ describe('app boot with JOURNAL_DATABASE_URL unset', () => {
     expect((await call('GET', '/v1/no-such-route')).status).toBe(404)
   })
 
-  it('answers firestore on the vault account route', async () => {
+  it('refuses to select storage without the vault database', async () => {
     expect((await call('GET', '/v1/vault/account')).status).toBe(401)
     expect(await call('GET', '/v1/vault/account', 'u1'))
-      .toEqual({ status: 200, body: { backend: 'firestore', migrationState: 'none' } })
+      .toEqual({ status: 503, body: { error: 'vault_unavailable' } })
   })
 
   it('answers 503 vault_unavailable on every other vault route, after checking the token', async () => {

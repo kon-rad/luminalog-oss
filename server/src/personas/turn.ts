@@ -1,15 +1,13 @@
 import { companions, directory } from './companions'
-import { db } from '../middleware/firebaseAuth'
-import { cleanImportedPersona, personasCollection, type Persona } from './schema'
+import { storedProfiles } from './registry'
+import { cleanImportedPersona, type Persona } from './schema'
 import type { ProfileFields } from '../services/profileContext'
 
 /** Unknown, hidden or held-for-review personas look the same to callers. */
 export async function loadAvailablePersona(personaId: unknown): Promise<Pick<Persona, 'id' | 'name' | 'kind' | 'systemPrompt'> | undefined> {
   if (typeof personaId !== 'string' || !personaId || personaId.includes('/')) return undefined
-  const snap = await db.collection(personasCollection()).doc(personaId).get()
-  // The same stored override (including a review hold) wins in the directory and on every turn.
-  if (snap.exists) {
-    const persona = snap.data() as Persona
+  const persona = storedProfiles().get(personaId)
+  if (persona) {
     return persona.visible && !persona.reviewRequired && !persona.ageGate ? cleanImportedPersona(persona) : undefined
   }
   const original = companions.get(personaId) ?? directory.get(personaId)

@@ -223,7 +223,7 @@ final class WiringFixture {
             lastKnown: lastKnown, now: { box.value?.clock ?? Date() })
         runtime = VaultRuntime(factory: factory, profileBase: profileBase, status: status)
         router = VaultBackendRouter(resolver: resolver, runtime: runtime, currentUid: { auth.currentUserId })
-        journals = RoutedJournalRepository(firestore: firestoreJournals, router: router)
+        journals = RoutedJournalRepository(router: router)
         chats = RoutedChatRepository(firestore: firestoreChats, router: router)
         profiles = RoutedProfileRepository(firestore: profileBase, router: router)
         reports = RoutedDailyReportRepository(firestore: CountingDailyReportRepository(log: log), router: router)

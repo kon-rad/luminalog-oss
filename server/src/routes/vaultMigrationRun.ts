@@ -27,7 +27,7 @@ import { journalPool } from '../db/journalDb'
 import { db, firebaseAuth } from '../middleware/firebaseAuth'
 import { s3 } from '../services/s3'
 import { SqlCatalogStore, type CatalogStore } from '../services/vault/catalogStore'
-import { createFirestoreFence, parseMigrationAllowList } from '../services/vault/migrationState'
+import { createFirestoreFence } from '../services/vault/migrationState'
 import { decodeDataKey } from '../services/vault/migrationRunner/dataKey.ts'
 import { MigrationRunner } from '../services/vault/migrationRunner/runner.ts'
 import type { AdminFirestore } from '../services/vault/migrationRunner/adminReader.ts'
@@ -51,7 +51,7 @@ function productionRunner(): MigrationRunner {
   defaultRunner ??= new MigrationRunner({
     getStore: defaultStore,
     fence: createFirestoreFence(db),
-    allowList: parseMigrationAllowList(config.VAULT_MIGRATION_UIDS),
+    allowList: null, // Runner is bound to the authenticated owner.
     firestore: db as unknown as AdminFirestore,
     sdk: {
       documentId: () => admin.firestore.FieldPath.documentId(),

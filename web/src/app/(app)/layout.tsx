@@ -8,6 +8,7 @@ import { ThemeProvider } from '@/lib/theme'
 import { SessionProvider } from '@/lib/session/session-context'
 import PaywallGate from '@/components/app/PaywallGate'
 import KeyUnlockGate from '@/components/app/keys/KeyUnlockGate'
+import VaultGate from './VaultGate'
 import AppShell from '@/components/app/AppShell'
 import OfflineBanner from '@/components/app/OfflineBanner'
 
@@ -18,7 +19,7 @@ export default function AppGroupLayout({ children }: { children: ReactNode }) {
       <SessionProvider>
         <PaywallGate>
           <KeyUnlockGate>
-            <AppShell>{children}</AppShell>
+            <VaultGate><AppShell>{children}</AppShell></VaultGate>
           </KeyUnlockGate>
         </PaywallGate>
       </SessionProvider>

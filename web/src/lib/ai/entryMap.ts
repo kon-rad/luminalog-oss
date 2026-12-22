@@ -1,6 +1,6 @@
 import { isCognitiveMap, type Beat, type CognitiveMap, type Edge } from '@/lib/cognitive-map'
 import { apiGet, apiPost } from '@/lib/api/client'
-import { updateCognitiveMap } from '@/lib/firestore/journals'
+import { updateCognitiveMap } from '@/lib/data/journals'
 import { needsCognitiveMap } from '@/lib/firestore/codec'
 import { COGNITIVE_MAP_VERSION, type JournalEntry } from '@/lib/firestore/models'
 

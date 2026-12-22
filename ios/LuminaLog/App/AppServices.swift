@@ -360,10 +360,8 @@ final class AppServices: ObservableObject {
         let failedReports = FailedReportStore(auth: auth)
         let media = ProxyMediaUploader(api: api, keys: keys, auth: auth)
 
-        // Portable vault. Each account's journal is in Firestore or in its vault;
-        // `GET /v1/vault/account` says which. An account never seen on the vault
-        // starts on Firestore at once and the route is asked in the background,
-        // so a Firestore account launches and behaves exactly as before.
+        // Journal content requires the vault. Legacy account metadata still
+        // supplies identity and key enrollment until its PostgreSQL migration.
         let firestoreProfiles = FirestoreProfileRepository(auth: auth, keys: keys)
         let vaultTokens = FirebaseTokenProvider()
         let vaultFactory = LiveVaultSessionFactory(
@@ -383,8 +381,7 @@ final class AppServices: ObservableObject {
             for await uid in auth.authStateStream() { await vaultRouter.accountChanged(to: uid) }
         }
 
-        let baseJournals = RoutedJournalRepository(
-            firestore: FirestoreJournalRepository(auth: auth, keys: keys), router: vaultRouter)
+        let baseJournals = RoutedJournalRepository(router: vaultRouter)
         let profiles = RoutedProfileRepository(firestore: firestoreProfiles, router: vaultRouter)
         let dailyReports = RoutedDailyReportRepository(
             firestore: FirestoreDailyReportRepository(auth: auth, keys: keys), router: vaultRouter)

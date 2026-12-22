@@ -1,5 +1,7 @@
 # Argo Private AI Journal repository
 
+Argo Journal uses Firebase only for Authentication. Store journal content, files, images and assets in S3 and structured data and indexes in PostgreSQL. Never add Firestore or Firebase Storage reads, writes or fallbacks outside the one-time legacy migration.
+
 This repository, `kon-rad/luminalog-oss`, contains the Argo Private AI Journal iOS app, the https://myargoquest.com website and their API.
 
 - `ios/`: native SwiftUI iOS app.

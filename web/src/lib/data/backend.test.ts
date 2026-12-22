@@ -67,13 +67,13 @@ describe('backend resolver', () => {
     expect(fetchAccount).toHaveBeenCalledTimes(3)
   })
 
-  it('an account never seen on the vault uses Firestore when the route fails, and asks again later', async () => {
+  it('an account never seen on the vault fails closed when the route fails, and asks again later', async () => {
     let fail = true
     const { resolver, fetchAccount, state } = setup(async () => {
       if (fail) throw new CatalogNetworkError()
       return VAULT
     })
-    expect(await resolver.resolve()).toEqual({ kind: 'firestore' })
+    expect(await resolver.resolve()).toEqual({ kind: 'unavailable', reason: 'unreachable' })
     expect(state.known.alice).toBeUndefined()
     // Reused inside the retry window, asked again after it.
     await resolver.resolve()
@@ -83,11 +83,11 @@ describe('backend resolver', () => {
     expect((await resolver.resolve()).kind).toBe('vault')
   })
 
-  it('an account never seen on the vault uses Firestore on a 503', async () => {
+  it('an account never seen on the vault fails closed on a 503', async () => {
     const { resolver } = setup(async () => {
       throw new VaultUnavailableError()
     })
-    expect(await resolver.resolve()).toEqual({ kind: 'firestore' })
+    expect(await resolver.resolve()).toEqual({ kind: 'unavailable', reason: 'vault_unavailable' })
   })
 
   it('a known vault account is unavailable, never Firestore, when the route cannot be reached', async () => {

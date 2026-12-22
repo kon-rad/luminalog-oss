@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { BarChart3, Hexagon, Search } from 'lucide-react'
 import { useSession } from '@/lib/session/session-context'
-import { streamEntries } from '@/lib/firestore/journals'
+import { streamEntries, loadMoreEntries } from '@/lib/data/journals'
 import EntryRow from '@/components/app/EntryRow'
 import EmptyState from '@/components/app/EmptyState'
 import { SkeletonRow } from '@/components/app/Skeleton'
@@ -69,6 +69,7 @@ export default function JournalPage() {
   const router = useRouter()
   const { uid, profile } = useSession()
 
+  const [more, setMore] = useState(true)
   const [filter, setFilter] = useState<FilterKey>('all')
   // `null` = loading; array (possibly empty) once the first snapshot lands.
   const [entries, setEntries] = useState<JournalEntry[] | null>(null)
@@ -80,6 +81,7 @@ export default function JournalPage() {
 
   useEffect(() => {
     if (!uid) return
+    setMore(true)
     setEntries(null)
     setError(null)
     const unsubscribe = streamEntries(
@@ -196,6 +198,11 @@ export default function JournalPage() {
             </section>
           ))}
         </div>
+      )}
+      {more && entries && entries.length >= 20 && !loadError && (
+        <button className="min-h-11" onClick={() => void loadMoreEntries().then(setMore).catch(() => setError('Unable to load older entries.'))}>
+          Load older entries
+        </button>
       )}
     </div>
   )
