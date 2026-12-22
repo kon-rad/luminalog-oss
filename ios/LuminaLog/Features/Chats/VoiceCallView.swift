@@ -801,7 +801,7 @@ struct BreathingOrb: View {
         case .listening:
             // Gentle resting pulse.
             return (1.6, 0.035, .accentWarm)
-        case .thinking:
+        case .thinking, .searchingWeb:
             // Quick, tight shimmer.
             return (5.0, 0.02, .accentWarm)
         case .assistantSpeaking:

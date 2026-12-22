@@ -43,6 +43,7 @@ enum VoiceCallEvent: Equatable, Sendable {
     case connected
     /// The assistant is idle and waiting for the user.
     case listening
+    case webSearch(Bool)
     /// The assistant is thinking (`partial == nil`) or speaking
     /// (`partial` carries the in-progress spoken text for live captions).
     case assistantSpeaking(partial: String?)

@@ -149,7 +149,12 @@ struct ChatView: View {
                         }
 
                         if viewModel.isAwaitingFirstToken {
-                            TypingIndicator()
+                            if viewModel.isSearchingWeb {
+                                Label("Searching the web…", systemImage: "magnifyingglass")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                TypingIndicator()
+                            }
                         }
 
                         if let partial = viewModel.streamingReply {

@@ -191,6 +191,8 @@ final class ProxyAIService: AIService {
     /// One SSE chunk of a streamed chat reply.
     private struct ChatDelta: Decodable {
         let delta: String?
+        let tool: String?
+        let active: Bool?
     }
 
     private struct ChatPromptEvent: Decodable {
@@ -404,9 +406,10 @@ final class ProxyAIService: AIService {
                        temporary: (chat, history), onPromptDetails: { _ in })
     }
 
-    private func streamChatTurn(
+    func streamChatTurn(
         chatId: String, message: String?, messageId: String?,
         temporary: (Chat, [ChatMessage])? = nil,
+        onSearch: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
         onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
     ) -> AsyncThrowingStream<String, Error> {
         let startingAccount = api.modelSettings?.accountID
@@ -461,7 +464,9 @@ final class ProxyAIService: AIService {
                         // fall back to raw text for plain SSE payloads.
                         if let data = payload.data(using: .utf8),
                            let chunk = try? JSONDecoder().decode(ChatDelta.self, from: data) {
-                            if let delta = chunk.delta, !delta.isEmpty {
+                            if chunk.tool == "web", let active = chunk.active {
+                                onSearch(active)
+                            } else if let delta = chunk.delta, !delta.isEmpty {
                                 continuation.yield(delta)
                             } else if let event = try? JSONDecoder().decode(ChatPromptEvent.self, from: data) {
                                 onPromptDetails(event.promptDetails)
