@@ -100,7 +100,7 @@ app.use('/v1/profile', profileRouter) // authed: public username claim/check (ag
 // zero-knowledge; audio lives under the public/cardgame/ S3 prefix (ADR-0129).
 app.use('/v1/cardgame', cardGameRouter)
 app.use('/v1/inbox', inboxRouter) // agent info requests: POST /requests + GET /signer public, rest authed
-// Portable journal vault: catalog sync, object URLs, migration. Answers "firestore" or 503 until JOURNAL_DATABASE_URL is set.
+// Portable journal vault: catalog sync, object URLs, migration. Requires the PostgreSQL catalog.
 app.use('/v1/vault', vaultRouter)
 
 // Backstop error middleware: catches anything routes forward via next(err).

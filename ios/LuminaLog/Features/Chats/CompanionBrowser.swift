@@ -170,8 +170,6 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 }
 
-struct CompanionDirectory: Hashable {}
-
 // Keep the Menu navigation stack intact when returning from a chat or transcript.
 struct MenuPersonas: View {
     @EnvironmentObject private var services: AppServices
@@ -205,10 +203,6 @@ struct MenuPersonas: View {
             })
         }
     }
-}
-
-private struct EarlierCatalog: Decodable {
-    let personas: [JournalCompanion]
 }
 
 struct CompanionBrowser: View {
@@ -254,7 +248,7 @@ struct CompanionBrowser: View {
                     }
                 }
                 if failed {
-                    Button(people == nil ? "Couldn’t load personas. Retry" : "Some personas couldn’t load. Retry") {
+                    Button(people == nil ? "Couldn’t load personas. Retry" : "Couldn’t refresh personas. Retry") {
                         Task { await load() }
                     }
                 }
@@ -330,14 +324,11 @@ struct CompanionBrowser: View {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        async let current: [JournalCompanion]? = try? api.get(path: "/v1/personas/companions?gallery=1")
-        async let earlier: EarlierCatalog? = try? api.get(path: "/v1/personas")
-        let (pilot, archive) = await (current, earlier)
+        let response: [JournalCompanion]? = try? await api.get(path: "/v1/personas/companions?gallery=1")
         guard !Task.isCancelled else { return }
-        failed = pilot == nil || archive == nil
-        guard pilot != nil || archive != nil else { return }
+        failed = response == nil
+        guard let catalog = response else { return }
         var seen = Set<String>()
-        let catalog = (pilot ?? []) + (archive?.personas ?? [])
         let unique = catalog.filter { $0.included && !$0.isUserClone && seen.insert($0.id).inserted }
         people = unique.map(\.displayCard).sorted {
             if $0.gallery.isEmpty != $1.gallery.isEmpty { return !$0.gallery.isEmpty }

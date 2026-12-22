@@ -116,7 +116,8 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
-    if (!opening && body.personaId === undefined && body.webQuery !== undefined) {
+    messages[0].content += '\nFor a current web lookup, ask the user to say "search the web for" followed by their query. Claim a lookup only when results are supplied.'
+    if (!opening && body.webQuery !== undefined) {
       await addWebEvidence(messages, message, body.webQuery, 'chat')
       if (res.destroyed) return
     }

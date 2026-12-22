@@ -1,27 +1,14 @@
 'use client'
 
-// Journal Detail (design B.9) — read one entry + its AI. M2 builds the
-// TEXT-relevant behavior in full (body, AI Summary/Insights/Prompts once the
-// server produces them, exclude-from-share); Related and Chat are later
-// milestones (placeholders below).
-//
-// Live-decodes the doc via a single-doc `onSnapshot` (so an async summary/
-// insights/prompts write from the server appears without a refresh) rather
-// than a one-shot `getEntry`. The DEK is guaranteed present here: `KeyUnlockGate`
-// resolves the key before any authenticated route renders, so this page never
-// mounts without one. That is why there is no key-arrival race to handle.
-
 import { useCallback, useEffect, useMemo, useRef, useState, use } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { doc, onSnapshot } from 'firebase/firestore'
 import { ArrowRight, AudioLines, ChevronDown, Ellipsis, Loader2, MessageCircle, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { auth, db } from '@/lib/firebase'
+import { auth } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { fetchDecryptedObjectUrl, fetchViewUrls } from '@/lib/api/media'
-import { decodeEntry } from '@/lib/firestore/codec'
-import { createChat } from '@/lib/firestore/chats'
-import { deleteEntry, setExcludeFromShare } from '@/lib/firestore/journals'
+import { createChat } from '@/lib/data/chats'
+import { deleteEntry, setExcludeFromShare, streamEntry } from '@/lib/data/journals'
 import { fetchRelated, fetchSummary, type RelatedEntry } from '@/lib/api/ai'
 import EntryEditModal from '@/components/app/EntryEditModal'
 import TypePill from '@/components/app/TypePill'
@@ -77,57 +64,18 @@ export default function JournalDetailPage({ params }: { params: Promise<{ id: st
     setEntry(null)
     setTab('main')
 
-    const decodeLatest = async (raw: Record<string, unknown>, dek: CryptoKey) => {
+    const unsubscribe = streamEntry(id, current => {
       if (cancelled) return
-      try {
-        const decoded = await decodeEntry(id, raw, dek)
-        if (cancelled) return
-        if (decoded === null) setStatus('decryptFailed')
-        else if (decoded.userId !== auth.currentUser?.uid) {
-          // Cheap defense-in-depth: this doc decrypted fine (so it's a
-          // legitimate envelope for someone's DEK) but doesn't belong to the
-          // signed-in user. Security rules + fail-closed decoding already
-          // protect against cross-tenant reads — this is just an explicit
-          // client-side assertion, treated the same as decrypt-fail/not-found.
-          console.error('[journal-detail] owner mismatch: entry.userId does not match current user')
-          setStatus('decryptFailed')
-        } else {
-          setEntry(decoded)
-          setStatus('ready')
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error('[journal-detail] decode failed:', err)
-          setStatus('decryptFailed')
-        }
+      if (!current || current.userId !== auth.currentUser?.uid) {
+        setEntry(null)
+        setStatus(current ? 'decryptFailed' : 'notFound')
+        return
       }
-    }
-
-    const unsubscribe = onSnapshot(
-      doc(db, 'journals', id),
-      (snap) => {
-        if (cancelled) return
-        if (!snap.exists()) {
-          setStatus('notFound')
-          return
-        }
-        const dek = getCachedDEK()
-        if (!dek) {
-          // Unreachable behind KeyUnlockGate. Fail closed rather than render
-          // ciphertext or an empty entry that would read as data loss.
-          console.error('[journal-detail] no encryption key loaded')
-          setStatus('decryptFailed')
-          return
-        }
-        void decodeLatest(snap.data(), dek)
-      },
-      (err) => {
-        if (!cancelled) {
-          console.error('[journal-detail] snapshot error:', err)
-          setStatus('decryptFailed')
-        }
-      },
-    )
+      setEntry(current)
+      setStatus('ready')
+    }, () => {
+      if (!cancelled) setStatus('decryptFailed')
+    })
 
     return () => {
       cancelled = true

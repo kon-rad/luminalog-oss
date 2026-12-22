@@ -153,6 +153,11 @@ struct ScreenshotHost: View {
             case "connecting": vm.setPreviewState(phase: .connecting)
             case "failed": vm.setPreviewState(phase: .failed(message: "Unable to connect. Please try again."))
             case "ended": vm.setPreviewState(phase: .ended(reason: nil), chat: vm.chat)
+            case "thinking", "listening":
+                CallVoicePreference.shared.reportEffective(.device)
+                CallVoicePreference.shared.reportRecognition(hosted: false)
+                vm.setPreviewState(phase: .active, speakingState: args[index + 1] == "thinking" ? .thinking : .listening,
+                                   transcript: messages, elapsedSeconds: 86, displayMode: .transcript, chat: vm.chat)
             case "muted": vm.toggleMute()
             default: break
             }
@@ -434,7 +439,7 @@ struct ScreenshotHost: View {
             case .chats:
                 ChatListView(
                     chats: services.chats, ai: services.ai, speech: services.speech,
-                    voice: services.voice, credits: services.credits, api: services.api,
+                    voice: services.voice, credits: services.credits,
                     journals: services.journals, profiles: services.profiles, media: services.media)
             case .settings:
                 SettingsView(

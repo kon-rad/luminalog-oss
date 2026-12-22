@@ -157,6 +157,8 @@ struct JournalDetailView: View {
                             .padding(.top, Spacing.l)
                             .padding(.bottom, Spacing.m)
                     }
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
                     .padding(.bottom, AppTabBar.scrollBottomPadding)
                 }
             }

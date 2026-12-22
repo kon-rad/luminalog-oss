@@ -5,6 +5,7 @@ struct VaultMigrationSheet: View {
 
     @ObservedObject var model: VaultMigrationModel
     /// Close without deciding ("Not now"), or after the move ended.
+    var required = false
     var close: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
@@ -21,7 +22,7 @@ struct VaultMigrationSheet: View {
                 }
                 Spacer(minLength: 0)
                 KeyGatePrimaryButton(title: "Move my journal") { Task { await model.start() } }
-                secondary("Not now", action: close)
+                secondary(required ? "Sign out" : "Not now", action: close)
             case .running(let run):
                 title("Moving your journal")
                 card {
@@ -41,11 +42,11 @@ struct VaultMigrationSheet: View {
                 title("The move did not finish")
                 card {
                     Text(reason).font(.uiBody).foregroundStyle(Color.textPrimary)
-                    point("Your journal is unchanged and works as before.")
+                    point("Your original journal is retained. Finish the move before opening your journal.")
                 }
                 Spacer(minLength: 0)
                 KeyGatePrimaryButton(title: "Try again") { Task { await model.start() } }
-                secondary("Not now", action: close)
+                secondary(required ? "Sign out" : "Not now", action: close)
             }
         }
         .padding(.horizontal, Spacing.screenMargin)
@@ -87,21 +88,50 @@ struct VaultMigrationSheet: View {
     }
 }
 
-/// Offers the move after launch and rebuilds the journal screens once the account is on its vault.
+/// Keep journal views and their background tasks unmounted until the vault is confirmed.
 struct VaultMigrationHost: ViewModifier {
-
     @ObservedObject var model: VaultMigrationModel
     let uid: String
+    let resolver: VaultBackendResolver?
+    let signOut: () -> Void
+    @State private var ready: String?
+    @State private var legacy: String?
+    @State private var retry = false
+    @State private var attempt = 0
 
     func body(content: Content) -> some View {
-        content
-            .id(model.switches)
-            .task(id: uid) { await model.refresh() }
-            .sheet(isPresented: $model.presented) {
-                VaultMigrationSheet(model: model) {
-                    if model.state == .done { model.presented = false } else { model.snooze() }
+        Group {
+            if resolver == nil || ready == uid {
+                content
+            } else if legacy == uid {
+                VaultMigrationSheet(model: model, required: true) {
+                    if model.state == .done { attempt += 1 } else { signOut() }
                 }
+            } else if retry {
+                VStack(spacing: Spacing.m) {
+                    Text("Your vault could not be opened. Check your connection and try again.")
+                    Button("Retry") { attempt += 1 }
+                    Button("Sign out", action: signOut)
+                }.padding(Spacing.screenMargin)
+            } else {
+                ProgressView("Opening your journal")
             }
+        }
+        .task(id: "\(uid)-\(attempt)") {
+            guard let resolver else { return }
+            retry = false
+            legacy = nil
+            let answer = await resolver.recheck()
+            guard !Task.isCancelled else { return }
+            switch answer {
+            case .vault: ready = uid
+            case .unavailable: retry = true
+            case .firestore:
+                await model.prepareRequiredMove()
+                guard !Task.isCancelled else { return }
+                legacy = uid
+            }
+        }
     }
 }
 

@@ -9,10 +9,11 @@ import { companions, directory, withSeedGallery } from '../personas/companions'
 import { personaSchema, type Persona } from '../personas/schema'
 import type { SeedablePersona } from '../personas/store'
 
-const DATA_DIR = path.resolve(__dirname, '../../data/personas')
+const DATA_DIR = path.resolve(__dirname, path.basename(path.dirname(__dirname)) === 'dist'
+  ? '../data/personas' : '../../data/personas')
 
 export function loadPersonas(dir: string = DATA_DIR): Persona[] {
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()
+  const files = fs.readdirSync(dir).filter(f => !f.startsWith('.') && f.endsWith('.json')).sort()
   const personas: Persona[] = []
   const seen = new Set<string>()
   for (const f of files) {

@@ -51,6 +51,13 @@ final class VaultMigrationModel: ObservableObject {
         return false
     }
 
+    func prepareRequiredMove() async {
+        state = .hidden
+        await refresh()
+        presented = false
+        if state == .hidden { state = .failed(Self.noConnection) }
+    }
+
     /// Ask the API whether to offer the move, and pick up a run that is under way.
     func refresh() async {
         guard let api = await environment?.api() else {

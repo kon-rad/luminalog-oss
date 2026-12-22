@@ -9,7 +9,7 @@ vi.mock('@/lib/api/client', () => ({
   apiPost: (...a: unknown[]) => apiPost(...a),
   apiGet: (...a: unknown[]) => apiGet(...a),
 }))
-vi.mock('@/lib/firestore/journals', () => ({
+vi.mock('@/lib/data/journals', () => ({
   updateCognitiveMap: (...a: unknown[]) => updateCognitiveMap(...a),
 }))
 

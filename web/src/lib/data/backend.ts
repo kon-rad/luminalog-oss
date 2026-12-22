@@ -1,23 +1,4 @@
-// Which store holds an account's journal: Firestore or the vault.
-//
-// The answer comes from `GET /v1/vault/account`, asked once per account and
-// session and remembered until the account changes. Three outcomes:
-//
-//   firestore    The account was never moved. Every data function delegates to
-//                the existing Firestore module, unchanged.
-//   vault        The account was switched. Data functions use the vault
-//                repositories. The device remembers this.
-//   unavailable  The account is known to be on the vault, but the route failed,
-//                answered 503, or no longer knows the account. A switched
-//                account is fenced in Firestore: its old documents are frozen
-//                and its writes refused there. Falling back would show stale
-//                entries and lose new ones, so nothing is read or written and
-//                the UI shows that the journal is unavailable.
-//
-// An account this device has never seen on the vault uses Firestore when the
-// route fails: for those accounts the route is only a question, and the app
-// must keep working when the answer does not arrive.
-
+// A legacy response is a migration signal. Outages never authorize fallback.
 import type { AccountResponse, VaultAccount } from '@/lib/vault/sync/catalogClient'
 import type { VaultSession } from '@/lib/vault/repo/session'
 
@@ -130,7 +111,6 @@ export class BackendResolver {
     try {
       account = await this.deps.fetchAccount(uid)
     } catch (err) {
-      if (!wasVault) return { state: { kind: 'firestore' }, transient: true }
       const reason: UnavailableReason = (err as { status?: number })?.status === 503 ? 'vault_unavailable' : 'unreachable'
       return { state: { kind: 'unavailable', reason }, transient: true }
     }

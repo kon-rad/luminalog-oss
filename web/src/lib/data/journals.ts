@@ -1,31 +1,12 @@
-// Journal entries, whichever store the account is on.
-//
-// Every function has the name, parameters and result of the one in
-// `lib/firestore/journals.ts`. For a Firestore account the call is passed
-// straight to that module. For a vault account it goes to
-// `lib/vault/repo/journals.ts`. `streamEntry` and `loadMoreEntries` are new:
-// the first replaces the single-document listener the entry page opens
-// itself, the second asks a vault timeline for its next page of 20.
-//
-// Search indexing is not a function here. Each backend sends an entry's chunks
-// to the server index itself after a save and removes them after a delete: the
-// Firestore module right after its write, the vault repository once the sync
-// engine has committed the change.
-
-import { doc, onSnapshot } from 'firebase/firestore'
-import { auth, db } from '@/lib/firebase'
-import { getCachedDEK } from '@/lib/crypto/dek'
-import { decodeEntry } from '@/lib/firestore/codec'
-import * as firestoreJournals from '@/lib/firestore/journals'
+import type { CreateTextEntryInput } from '@/lib/vault/repo/journals'
 import type { CognitiveMapGeneration, JournalEntry } from '@/lib/firestore/models'
 import * as vaultJournals from '@/lib/vault/repo/journals'
-import { route, routeStream } from './runtime'
+import { vaultRoute, vaultStream } from './runtime'
 
-export type { CreateTextEntryInput } from '@/lib/firestore/journals'
+export type { CreateTextEntryInput } from '@/lib/vault/repo/journals'
 
-export const createTextEntry = (input: firestoreJournals.CreateTextEntryInput, id?: string): Promise<string> =>
-  route(
-    () => firestoreJournals.createTextEntry(input, id),
+export const createTextEntry = (input: CreateTextEntryInput, id?: string): Promise<string> =>
+  vaultRoute(
     (session) => vaultJournals.createTextEntry(session, input, id),
   )
 
@@ -34,26 +15,18 @@ export const streamEntries = (
   onData: (entries: JournalEntry[]) => void,
   onError?: (e: unknown) => void,
 ): (() => void) =>
-  routeStream(
-    () => firestoreJournals.streamEntries(uid, onData, onError),
+  vaultStream(
     (session) => vaultJournals.streamEntries(session, uid, onData, onError),
     onError,
   )
 
-/**
- * Show the next page of entries. A Firestore stream already holds every entry,
- * so this answers false there. On a vault account it answers whether a stream
- * had another page to load.
- */
 export const loadMoreEntries = (): Promise<boolean> =>
-  route(
-    () => false,
+  vaultRoute(
     (session) => vaultJournals.loadMoreEntries(session),
   )
 
 export const getEntry = (id: string): Promise<JournalEntry | null> =>
-  route(
-    () => firestoreJournals.getEntry(id),
+  vaultRoute(
     (session) => vaultJournals.getEntry(session, id),
   )
 
@@ -68,35 +41,7 @@ export const streamEntry = (
   onError?: (e: unknown) => void,
   onMissing?: () => void,
 ): (() => void) =>
-  routeStream(
-    () => {
-      let latest = 0
-      return onSnapshot(
-        doc(db, 'journals', id),
-        (snap) => {
-          const seq = ++latest
-          if (!snap.exists()) {
-            onMissing?.()
-            onData(null)
-            return
-          }
-          const dek = getCachedDEK()
-          if (!dek) {
-            onError?.(new Error('requireDEK: no encryption key loaded'))
-            return
-          }
-          decodeEntry(id, snap.data(), dek)
-            .then((entry) => {
-              if (seq !== latest) return
-              onData(entry && entry.userId === auth.currentUser?.uid ? entry : null)
-            })
-            .catch((err) => {
-              if (seq === latest) onError?.(err)
-            })
-        },
-        (err) => onError?.(err),
-      )
-    },
+  vaultStream(
     (session) =>
       vaultJournals.streamEntry(
         session,
@@ -111,14 +56,12 @@ export const streamEntry = (
   )
 
 export const updateContent = (id: string, content: string, contentEditedAt?: Date): Promise<void> =>
-  route(
-    () => firestoreJournals.updateContent(id, content, contentEditedAt),
+  vaultRoute(
     (session) => vaultJournals.updateContent(session, id, content, contentEditedAt),
   )
 
 export const updateCognitiveMap = (id: string, generation: CognitiveMapGeneration): Promise<void> =>
-  route(
-    () => firestoreJournals.updateCognitiveMap(id, generation),
+  vaultRoute(
     (session) => vaultJournals.updateCognitiveMap(session, id, generation),
   )
 
@@ -129,19 +72,22 @@ export const applyEntryEdit = (
   editFields: string[],
   contentEditedAt?: Date,
 ): Promise<void> =>
-  route(
-    () => firestoreJournals.applyEntryEdit(id, title, content, editFields, contentEditedAt),
+  vaultRoute(
     (session) => vaultJournals.applyEntryEdit(session, id, title, content, editFields, contentEditedAt),
   )
 
 export const setExcludeFromShare = (id: string, value: boolean): Promise<void> =>
-  route(
-    () => firestoreJournals.setExcludeFromShare(id, value),
+  vaultRoute(
     (session) => vaultJournals.setExcludeFromShare(session, id, value),
   )
 
 export const deleteEntry = (id: string): Promise<void> =>
-  route(
-    () => firestoreJournals.deleteEntry(id),
+  vaultRoute(
     (session) => vaultJournals.deleteEntry(session, id),
   )
+
+export const getEntriesByIds = (ids: string[]): Promise<Map<string, JournalEntry>> =>
+  vaultRoute(async session => {
+    const entries = await vaultJournals.getEntries(session, ids)
+    return new Map(entries.map(entry => [entry.id, entry]))
+  })

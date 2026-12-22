@@ -1,13 +1,6 @@
 import Foundation
 
-/// Decides, per call, whether a repository call goes to Firestore or to the
-/// vault of the signed-in account.
-///
-/// For a Firestore account every call returns nil from `vault()` and the
-/// routed repository calls the existing Firestore repository. No vault
-/// session is opened and nothing waits on the network: an account never seen
-/// on the vault starts on Firestore while the account route is asked in the
-/// background.
+/// Only a resolved vault may serve journal data. Migration uses its own API.
 @MainActor
 final class VaultBackendRouter {
 
@@ -52,26 +45,16 @@ final class VaultBackendRouter {
         resolver.resolveInBackground()
     }
 
-    /// The vault stack of the signed-in account, or nil when its journal is in Firestore.
-    /// Throws `JournalUnavailableError` for a vault account whose store cannot be reached.
     func vault() async throws -> VaultStack? {
-        guard let uid = currentUid() else { return nil }
-        let backend: JournalBackend
-        if let settled = resolver.peek() {
-            backend = settled
-        } else if resolver.isKnownVault(uid) {
-            backend = await resolver.resolve()
-        } else {
-            resolver.resolveInBackground()
-            return nil
-        }
+        guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
+        let backend = await resolver.resolve()
         return try await stack(uid, backend)
     }
 
     private func stack(_ uid: String, _ backend: JournalBackend) async throws -> VaultStack? {
         switch backend {
         case .firestore:
-            return nil
+            throw JournalUnavailableError(reason: .accountMissing)
         case .unavailable(let reason):
             throw JournalUnavailableError(reason: reason)
         case .vault(let account):
@@ -82,32 +65,24 @@ final class VaultBackendRouter {
 
     /// The same decision for synchronous code. A vault account whose session is not open yet throws.
     func vaultNow() throws -> VaultStack? {
-        guard let uid = currentUid() else { return nil }
+        guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
         switch resolver.peek() {
         case .firestore:
-            return nil
+            throw JournalUnavailableError(reason: .accountMissing)
         case .unavailable(let reason):
             throw JournalUnavailableError(reason: reason)
         case .vault:
             guard let stack = runtime.existing(uid) else { throw JournalUnavailableError(reason: .unreachable) }
             return stack
         case nil:
-            if resolver.isKnownVault(uid) { throw JournalUnavailableError(reason: .unreachable) }
-            return nil
+            throw JournalUnavailableError(reason: .unreachable)
         }
     }
 
-    /// A live stream from whichever store holds the journal.
-    ///
-    /// Once the backend is known to be Firestore this returns the Firestore
-    /// stream itself. Before that, an account never seen on the vault gets the
-    /// Firestore values at once, and the stream moves to the vault only if the
-    /// account route then says the account was switched.
-    func stream<T>(firestore: @escaping @MainActor () -> AsyncStream<T>,
+    func stream<T>(firestore _: (@MainActor () -> AsyncStream<T>)? = nil,
                    vault: @escaping @MainActor (VaultStack) -> AsyncStream<T>,
                    unavailable: (@MainActor () -> AsyncStream<T>)? = nil) -> AsyncStream<T> {
-        guard let uid = currentUid() else { return firestore() }
-        if resolver.peek() == .firestore { return firestore() }
+        guard let uid = currentUid() else { return AsyncStream { $0.finish() } }
         return AsyncStream { continuation in
             let task = Task { @MainActor [weak self] in
                 defer { continuation.finish() }
@@ -116,27 +91,13 @@ final class VaultBackendRouter {
                     for await value in source { continuation.yield(value) }
                 }
                 var backend = self.resolver.peek()
-                if backend == nil, !self.resolver.isKnownVault(uid) {
-                    let early = Task { @MainActor in await forward(firestore()) }
-                    let answer = await withTaskCancellationHandler {
-                        await self.resolver.resolve()
-                    } onCancel: {
-                        early.cancel()
-                    }
-                    if answer == .firestore {
-                        await withTaskCancellationHandler { await early.value } onCancel: { early.cancel() }
-                        return
-                    }
-                    early.cancel()
-                    backend = answer
-                }
                 while !Task.isCancelled && self.currentUid() == uid {
                     let settled: JournalBackend
                     if let backend { settled = backend } else { settled = await self.resolver.resolve() }
                     guard !Task.isCancelled else { return }
                     switch settled {
                     case .firestore:
-                        await forward(firestore())
+                        if let unavailable { await forward(unavailable()) }
                         return
                     case .vault:
                         if let stack = try? await self.stack(uid, settled) {

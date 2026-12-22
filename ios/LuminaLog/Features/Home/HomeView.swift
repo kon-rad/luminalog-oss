@@ -79,21 +79,43 @@ struct HomeView: View {
     @Environment(\.tabResetToken) private var tabResetToken
     @State private var path = NavigationPath()
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var hasRoom = false
+
+    private var expanded: Bool { hasRoom && !typeSize.isAccessibilitySize }
+
+    private var columns: AnyLayout {
+        expanded
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.cardGap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.cardGap))
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.cardGap) {
                     header
-                    soulSection
-                    promptCard
-                    statsRow
-                    reflectionsScroll
-                    recentSection
+                    columns {
+                        VStack(spacing: Spacing.cardGap) {
+                            if !expanded { soulSection }
+                            promptCard
+                            statsRow
+                            if expanded { soulSection }
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Spacing.cardGap) {
+                            reflectionsScroll
+                                .fixedSize(horizontal: false, vertical: true)
+                            recentSection
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.top, Spacing.screenMargin)
                 .padding(.bottom, Spacing.m)
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 640 } action: { hasRoom = $0 }
             .scrollDisabled(galaxyTouched)
             .background(Color.appBackground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)

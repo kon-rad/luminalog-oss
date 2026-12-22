@@ -101,7 +101,10 @@ actor VoiceCapturePipeline {
             guard !muted, generation == resetGeneration else { return [] }
             let wasInSpeech = detector.isInSpeech
             let wasPaused = detector.silenceRun > 0
-            let detected = detector.ingest(probability: probability, completion: completion)
+            // Mean square of the existing 256 ms frame. Avoid log conversion and
+            // retain no additional microphone data for the quiet-tail check.
+            let power = frame.reduce(Float.zero) { $0 + $1 * $1 } / Float(frame.count)
+            let detected = detector.ingest(probability: probability, completion: completion, power: power)
 
             if wasInSpeech || detected.contains(.started) {
                 if !wasInSpeech {

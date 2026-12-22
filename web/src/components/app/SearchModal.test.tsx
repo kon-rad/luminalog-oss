@@ -1,5 +1,5 @@
 /**
- * Renders <SearchModal> into real DOM. The API client and Firestore point reads
+ * Renders <SearchModal> into real DOM. The API client and vault point reads
  * are stubbed; ranking references, owner checks, batching and passage
  * extraction run for real against encrypted fixtures.
  *
@@ -19,6 +19,23 @@ const world = vi.hoisted(() => ({
   getDocs: vi.fn(),
   onSnapshot: vi.fn(),
   docs: {} as Record<string, Record<string, unknown>>,
+}))
+
+vi.mock('@/lib/data/runtime', () => ({
+  vaultRoute: (read: Function) => read({ uid: world.uid }),
+}))
+vi.mock('@/lib/vault/repo/journals', () => ({
+  getEntries: async ({ uid }: { uid: string }, ids: string[]) => {
+    const { decodeEntry } = await import('@/lib/firestore/codec')
+    const entries = []
+    for (const id of ids) {
+      const snap = await world.getDoc({ path: `journals/${id}` })
+      if (snap.exists() && snap.data().userId === uid) {
+        entries.push(await decodeEntry(id, snap.data(), world.dek!))
+      }
+    }
+    return entries
+  },
 }))
 
 vi.mock('next/link', () => ({
