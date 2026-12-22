@@ -28,9 +28,9 @@ vi.mock('../personas/store', () => {
         .sort((a, b) => a.sortOrder - b.sortOrder),
       favoriteIds: new Set([...favsSet].filter(k => k.startsWith(`${uid}:`)).map(k => k.slice(uid.length + 1))),
     }),
-    listCompanionPersonasFromDb: async () =>
+    listCompanionPersonasFromDb: async (expanded = true) =>
       [...personasMap.values()]
-        .filter(p => available(p) && (p.id.startsWith('companion-') || p.kind === 'historical'))
+        .filter(p => available(p) && !p.ageGate && (expanded ? p.kind !== 'living' : (p.id.startsWith('companion-') || p.kind === 'historical')))
         .sort((a, b) => a.sortOrder - b.sortOrder),
     isPersonaFavoriteInDb: async (uid: string, id: string) => favsSet.has(`${uid}:${id}`),
     setPersonaFavoriteInDb: async (uid: string, id: string) => {
@@ -88,11 +88,14 @@ describe('persona catalogue (Postgres)', () => {
     expect(JSON.stringify(r.body)).not.toContain('PERSONA_PROMPT')
     expect(r.body.personas.every((p: any) => p.isFavorite === false && !('systemPrompt' in p))).toBe(true)
   })
-  it('companions endpoint returns voiceId, voiceProvider and gender', async () => {
-    const r = await call(listCompanionsHandler, 'u1')
-    expect(r.body).toHaveLength(1)
-    expect(r.body[0]).toMatchObject({ id: 'companion-0001', voiceId: 'af_sarah', voiceProvider: 'kokoro', gender: 'female' })
-    expect('systemPrompt' in r.body[0]).toBe(false)
+  it('companions endpoint returns voiceId, voiceProvider and gender for default and gallery=1 queries', async () => {
+    const basic = await call(listCompanionsHandler, 'u1')
+    expect(basic.body).toHaveLength(1)
+    expect(basic.body[0]).toMatchObject({ id: 'companion-0001', voiceId: 'af_sarah', voiceProvider: 'kokoro', gender: 'female' })
+    expect('systemPrompt' in basic.body[0]).toBe(false)
+
+    const expanded = await call(listCompanionsHandler, 'u1', {}, { gallery: '1' })
+    expect(expanded.body.map((p: any) => p.id)).toEqual(['a', 'b', 'companion-0001'])
   })
   it('filters by category and rejects an unknown one', async () => {
     expect((await call(listPersonasHandler, 'u1', {}, { category: 'Companions' })).body.personas.map((p: any) => p.id)).toEqual(['a'])

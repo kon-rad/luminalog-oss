@@ -53,7 +53,7 @@ describe('persona chat ownership and prompt', () => {
   beforeEach(() => {
     store.clear(); permits.mockReset().mockResolvedValue(true); completion.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    store.set('p1', { id: 'p1', visible: true, reviewRequired: false, systemPrompt: 'PERSONA_PROMPT '.repeat(20) })
+    store.set('p1', { id: 'p1', visible: true, reviewRequired: false, ageGate: false, systemPrompt: 'PERSONA_PROMPT '.repeat(20) })
   })
   const run = async (body: any) => {
     const r: any = { status: vi.fn((c: number) => { r.code = c; return r }), json: vi.fn(), setHeader: vi.fn(), flushHeaders: vi.fn(), write: vi.fn(), end: vi.fn() }
@@ -107,11 +107,13 @@ describe('persona chat ownership and prompt', () => {
 })
 
 describe('loadAvailablePersona', () => {
-  it('hides held or hidden personas', async () => {
-    store.set('h', { visible: false, reviewRequired: false })
-    store.set('r', { visible: true, reviewRequired: true })
+  it('hides held, hidden or age-gated personas', async () => {
+    store.set('h', { visible: false, reviewRequired: false, ageGate: false })
+    store.set('r', { visible: true, reviewRequired: true, ageGate: false })
+    store.set('g', { visible: true, reviewRequired: false, ageGate: true })
     expect(await loadAvailablePersona('h')).toBeUndefined()
     expect(await loadAvailablePersona('r')).toBeUndefined()
+    expect(await loadAvailablePersona('g')).toBeUndefined()
     expect(await loadAvailablePersona(undefined)).toBeUndefined()
   })
 })

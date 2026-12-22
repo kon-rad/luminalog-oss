@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
-import { cleanImportedPersona, type Persona } from './schema'
+import { cleanImportedPersona, type Persona, type PersonaCredit } from './schema'
+import { withSeedGallery } from './companions'
 
 export class PersonaStoreUnavailableError extends Error {
   constructor(message = 'Persona Postgres database is not configured') {
@@ -7,6 +8,8 @@ export class PersonaStoreUnavailableError extends Error {
     this.name = 'PersonaStoreUnavailableError'
   }
 }
+
+export type SeedablePersona = Omit<Persona, 'imagePrompt'> & { imagePrompt?: string }
 
 interface PersonaRow {
   id: string
@@ -25,6 +28,7 @@ interface PersonaRow {
   avatar_url: string | null
   thumbnail: string | null
   images: string[]
+  credits: PersonaCredit[]
   voice_id: string
   voice_provider: string
   review_required: boolean
@@ -37,6 +41,7 @@ interface PersonaRow {
 }
 
 function rowToPersona(row: PersonaRow): Persona {
+  const credits = Array.isArray(row.credits) && row.credits.length > 0 ? row.credits : undefined
   const persona: Persona = {
     id: row.id,
     name: row.name,
@@ -50,10 +55,11 @@ function rowToPersona(row: PersonaRow): Persona {
     ageGate: row.age_gate,
     systemPrompt: row.system_prompt,
     openingLine: row.opening_line,
-    imagePrompt: row.image_prompt,
+    imagePrompt: row.image_prompt || '',
     ...(row.avatar_url ? { avatarURL: row.avatar_url } : {}),
     ...(row.thumbnail ? { thumbnail: row.thumbnail } : {}),
     images: Array.isArray(row.images) ? row.images : [],
+    ...(credits ? { credits } : {}),
     voiceId: row.voice_id,
     voiceProvider: row.voice_provider,
     reviewRequired: row.review_required,
@@ -61,7 +67,7 @@ function rowToPersona(row: PersonaRow): Persona {
     sortOrder: row.sort_order,
     version: row.version,
   }
-  return cleanImportedPersona(persona)
+  return withSeedGallery(cleanImportedPersona(persona))
 }
 
 export const isPersonaAvailable = (p: Persona | undefined): p is Persona =>
@@ -151,14 +157,23 @@ export async function listAvailablePersonasFromDb(
   })
 }
 
-export async function listCompanionPersonasFromDb(pool?: Pool | null): Promise<Persona[]> {
+export async function listCompanionPersonasFromDb(
+  expanded = true,
+  pool?: Pool | null,
+): Promise<Persona[]> {
   const db = await requirePool(pool)
-  const { rows } = await db.query<PersonaRow>(
-    `SELECT * FROM personas
-     WHERE visible = true AND review_required = false
-       AND (id LIKE 'companion-%' OR kind = 'historical')
-     ORDER BY sort_order ASC, id ASC`,
-  )
+  const { rows } = expanded
+    ? await db.query<PersonaRow>(
+        `SELECT * FROM personas
+         WHERE visible = true AND review_required = false AND age_gate = false AND kind <> 'living'
+         ORDER BY sort_order ASC, id ASC`,
+      )
+    : await db.query<PersonaRow>(
+        `SELECT * FROM personas
+         WHERE visible = true AND review_required = false AND age_gate = false
+           AND (id LIKE 'companion-%' OR kind = 'historical')
+         ORDER BY sort_order ASC, id ASC`,
+      )
   return rows.map(rowToPersona)
 }
 
@@ -235,7 +250,6 @@ export async function recordPersonaConversationInDb(
     )
     if (personaRes.rows.length === 0) return 'missing'
 
-    // Verify ownership of the conversation in Postgres vault_items.
     const itemRes = await client.query<{ entry_type: string | null; flags: Record<string, unknown> | null }>(
       `SELECT entry_type, flags FROM vault_items
        WHERE uid = $1 AND item_id = $2 AND item_type = 'chat' AND NOT deleted
@@ -292,7 +306,7 @@ export async function recordPersonaConversationInDb(
 
 /** Upserts the full persona catalog into Postgres while preserving live counters. */
 export async function upsertPersonasInDb(
-  personas: readonly Persona[],
+  personas: readonly SeedablePersona[],
   pool?: Pool | null,
 ): Promise<number> {
   const db = await requirePool(pool)
@@ -301,18 +315,18 @@ export async function upsertPersonasInDb(
   try {
     await client.query('BEGIN')
     for (const raw of personas) {
-      const p = cleanImportedPersona(raw)
+      const normalized = withSeedGallery(cleanImportedPersona({ ...raw, imagePrompt: raw.imagePrompt ?? '' }))
       await client.query(
         `INSERT INTO personas (
            id, name, tagline, description, category, tags, kind, gender,
            is_fictional, age_gate, system_prompt, opening_line, image_prompt,
-           avatar_url, thumbnail, images, voice_id, voice_provider,
+           avatar_url, thumbnail, images, credits, voice_id, voice_provider,
            review_required, visible, sort_order, version, updated_at
          ) VALUES (
            $1, $2, $3, $4, $5, $6::jsonb, $7, $8,
            $9, $10, $11, $12, $13,
-           $14, $15, $16::jsonb, $17, $18,
-           $19, $20, $21, $22, now()
+           $14, $15, $16::jsonb, $17::jsonb, $18, $19,
+           $20, $21, $22, $23, now()
          )
          ON CONFLICT (id) DO UPDATE SET
            name = EXCLUDED.name,
@@ -330,6 +344,7 @@ export async function upsertPersonasInDb(
            avatar_url = EXCLUDED.avatar_url,
            thumbnail = EXCLUDED.thumbnail,
            images = EXCLUDED.images,
+           credits = EXCLUDED.credits,
            voice_id = EXCLUDED.voice_id,
            voice_provider = EXCLUDED.voice_provider,
            review_required = EXCLUDED.review_required,
@@ -338,10 +353,13 @@ export async function upsertPersonasInDb(
            version = EXCLUDED.version,
            updated_at = now()`,
         [
-          p.id, p.name, p.tagline, p.description, p.category, JSON.stringify(p.tags), p.kind, p.gender,
-          p.isFictional, p.ageGate, p.systemPrompt, p.openingLine, p.imagePrompt,
-          p.avatarURL ?? null, p.thumbnail ?? null, JSON.stringify(p.images), p.voiceId, p.voiceProvider,
-          p.reviewRequired, p.visible, p.sortOrder, p.version,
+          normalized.id, normalized.name, normalized.tagline, normalized.description, normalized.category,
+          JSON.stringify(normalized.tags), normalized.kind, normalized.gender,
+          normalized.isFictional, normalized.ageGate, normalized.systemPrompt, normalized.openingLine, normalized.imagePrompt,
+          normalized.avatarURL ?? null, normalized.thumbnail ?? null,
+          JSON.stringify(normalized.images), JSON.stringify(normalized.credits ?? []),
+          normalized.voiceId, normalized.voiceProvider,
+          normalized.reviewRequired, normalized.visible, normalized.sortOrder, normalized.version,
         ],
       )
     }

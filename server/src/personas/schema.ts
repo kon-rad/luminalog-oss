@@ -42,8 +42,16 @@ const femaleVoiceSet = new Set<string>(KOKORO_FEMALE_VOICES)
 const maleVoiceSet = new Set<string>(KOKORO_MALE_VOICES)
 const allKokoroSet = new Set<string>(KOKORO_VOICE_IDS)
 
-/** One persona row in Postgres `personas`. `systemPrompt` never leaves the server. */
-export const personaSchema = z.object({
+export const personaCreditSchema = z.object({
+  title: z.string(),
+  author: z.string(),
+  source: z.string().url(),
+  license: z.string(),
+  licenseURL: z.string().url().optional(),
+})
+export type PersonaCredit = z.infer<typeof personaCreditSchema>
+
+export const personaFields = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1).max(80),
   tagline: z.string().min(1).max(120),
@@ -61,25 +69,35 @@ export const personaSchema = z.object({
   thumbnail: z.string().url().optional(),
   /** Profile photos, shown as a gallery on the detail page. The first is the avatar when avatarURL is unset. */
   images: z.array(z.string().url()).max(12).default([]),
+  credits: z.array(personaCreditSchema).optional(),
   voiceId: z.string().min(1),
   voiceProvider: z.string().min(1),
   reviewRequired: z.boolean(),
   visible: z.boolean(),
   sortOrder: z.number().int(),
   version: z.number().int().min(1),
-}).superRefine((p, ctx) => {
+})
+
+export function validatePersonaVoice(
+  p: { gender: 'female' | 'male' | 'nonbinary'; voiceId: string; voiceProvider: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (p.voiceProvider !== 'kokoro') return
+  if (!allKokoroSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Unsupported Kokoro voice: ${p.voiceId}` })
+  } else if (p.gender === 'female' && !femaleVoiceSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Female persona must use a female Kokoro voice, got ${p.voiceId}` })
+  } else if (p.gender === 'male' && !maleVoiceSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Male persona must use a male Kokoro voice, got ${p.voiceId}` })
+  }
+}
+
+/** One persona row in Postgres `personas`. `systemPrompt` never leaves the server. */
+export const personaSchema = personaFields.superRefine((p, ctx) => {
   if ((p.kind === 'historical' || p.kind === 'living') && p.isFictional) {
     ctx.addIssue({ code: 'custom', path: ['isFictional'], message: 'Real people are not fictional' })
   }
-  if (p.voiceProvider === 'kokoro') {
-    if (!allKokoroSet.has(p.voiceId)) {
-      ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Unsupported Kokoro voice: ${p.voiceId}` })
-    } else if (p.gender === 'female' && !femaleVoiceSet.has(p.voiceId)) {
-      ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Female persona must use a female Kokoro voice, got ${p.voiceId}` })
-    } else if (p.gender === 'male' && !maleVoiceSet.has(p.voiceId)) {
-      ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Male persona must use a male Kokoro voice, got ${p.voiceId}` })
-    }
-  }
+  validatePersonaVoice(p, ctx)
 })
 export type Persona = z.infer<typeof personaSchema>
 

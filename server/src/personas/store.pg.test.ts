@@ -35,23 +35,27 @@ describe.skipIf(!url)('personas Postgres store', () => {
     await pool?.end()
   })
 
-  it('seeds all 95 personas, serves companions with gender-matched voices, isolates per-user favorites/stats with RLS, and cleans up on account deletion', async () => {
+  it('seeds all 400 personas, serves companions with gender-matched voices, isolates per-user favorites/stats with RLS, and cleans up on account deletion', async () => {
     const seeded = loadAllSeedPersonas()
     const count = await upsertPersonasInDb(seeded, pool)
-    expect(count).toBe(95)
+    expect(count).toBe(400)
 
     // Re-seeding is idempotent and preserves row count.
-    expect(await upsertPersonasInDb(seeded, pool)).toBe(95)
+    expect(await upsertPersonasInDb(seeded, pool)).toBe(400)
 
     const alice = `user-${randomUUID()}`
     const bob = `user-${randomUUID()}`
 
     const listed = await listAvailablePersonasFromDb(alice, undefined, pool)
-    expect(listed.personas).toHaveLength(95)
+    expect(listed.personas).toHaveLength(400)
     expect(listed.favoriteIds.size).toBe(0)
 
-    const companions = await listCompanionPersonasFromDb(pool)
-    expect(companions.length).toBeGreaterThanOrEqual(50)
+    const companions = await listCompanionPersonasFromDb(true, pool)
+    expect(companions).toHaveLength(398)
+    const lincoln = await getAvailablePersonaFromDb('abraham-lincoln', pool)
+    expect(lincoln?.gender).toBe('male')
+    expect(['am_adam', 'am_michael', 'am_puck', 'bm_george', 'bm_fable']).toContain(lincoln?.voiceId)
+    expect(lincoln?.credits?.length).toBeGreaterThanOrEqual(1)
     const einstein = await getAvailablePersonaFromDb('albert-einstein', pool)
     expect(einstein?.voiceId).toBe('bm_fable')
     expect(einstein?.gender).toBe('male')

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { loadPersonas, loadAllSeedPersonas } from '../scripts/seedPersonas'
+import { directory, companionCard, withSeedGallery } from './companions'
 import {
   cleanImportedPersona,
   toPublicPersona,
@@ -17,11 +18,12 @@ const maleVoices = new Set<string>(KOKORO_MALE_VOICES)
 const allVoices = new Set<string>(KOKORO_VOICE_IDS)
 
 describe('persona seed data', () => {
-  it('has 45 directory personas and 95 total seed personas with unique ids', () => {
+  it('has 45 directory personas, 305 published profiles and 400 total seed personas with unique ids', () => {
     expect(personas).toHaveLength(45)
     expect(new Set(personas.map(p => p.id)).size).toBe(45)
-    expect(allSeed).toHaveLength(95)
-    expect(new Set(allSeed.map(p => p.id)).size).toBe(95)
+    expect(directory.size).toBe(305)
+    expect(allSeed).toHaveLength(400)
+    expect(new Set(allSeed.map(p => p.id)).size).toBe(400)
   })
   it('uses all 7 categories', () => {
     expect(new Set(personas.map(p => p.category))).toEqual(new Set(PERSONA_CATEGORIES))
@@ -51,7 +53,7 @@ describe('persona seed data', () => {
     }
     expect(personas.filter(p => p.kind === 'living').map(p => p.id).sort()).toEqual(['oprah-winfrey', 'taylor-swift'])
   })
-  it('matches every persona to a gender-appropriate supported Kokoro voice', () => {
+  it('matches every single persona (all 400) to a gender-appropriate supported Kokoro voice', () => {
     for (const p of allSeed) {
       expect(p.voiceProvider, p.id).toBe('kokoro')
       expect(allVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
@@ -60,8 +62,13 @@ describe('persona seed data', () => {
     }
     const usedFemale = new Set(allSeed.filter(p => p.gender === 'female').map(p => p.voiceId))
     const usedMale = new Set(allSeed.filter(p => p.gender === 'male').map(p => p.voiceId))
-    expect(usedFemale.size).toBeGreaterThanOrEqual(4)
-    expect(usedMale.size).toBeGreaterThanOrEqual(4)
+    expect(usedFemale.size).toBe(6)
+    expect(usedMale.size).toBe(5)
+    // Spot-check previously mismatched historical figures.
+    expect(maleVoices.has(directory.get('abraham-lincoln')!.voiceId)).toBe(true)
+    expect(maleVoices.has(directory.get('alan-turing')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(directory.get('florence-nightingale')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(directory.get('catherine-the-great')!.voiceId)).toBe(true)
   })
   it('contains no em dash', () => {
     for (const p of personas) expect(JSON.stringify(p), p.id).not.toContain(String.fromCharCode(0x2014))
@@ -72,6 +79,15 @@ describe('persona seed data', () => {
       expect(p.images[0]).toBe(p.avatarURL)
       expect([p.description, p.systemPrompt, ...p.tags].join(' ')).not.toMatch(/wengf/i)
     }
+  })
+  it('restores full galleries and credits for legacy profiles without duplicating images', () => {
+    const odysseus = withSeedGallery(personas.find(p => p.id === 'odysseus')!)
+    expect(odysseus.images).toHaveLength(3)
+    const card = companionCard(odysseus)
+    expect(card.images).toHaveLength(3)
+    expect(card.voiceId).toBe('bm_fable')
+    expect(card.gender).toBe('male')
+    expect(card.credits?.length).toBeGreaterThanOrEqual(1)
   })
   it('cleans existing documents for clients and conversations without breaking references', () => {
     const original = personas.find(p => p.name === 'Aiko')!

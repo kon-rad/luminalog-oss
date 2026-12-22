@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
-import { companionCard } from '../personas/companions'
+import { companionCard, withSeedGallery } from '../personas/companions'
 import { PERSONA_CATEGORIES, toPublicPersona } from '../personas/schema'
 import {
   PersonaStoreUnavailableError,
@@ -39,16 +39,17 @@ export async function listPersonasHandler(req: Request, res: Response): Promise<
       return
     }
     const { personas, favoriteIds } = await listAvailablePersonasFromDb(uid, category)
-    res.json({ personas: personas.map(p => toPublicPersona(p, favoriteIds.has(p.id))) })
+    res.json({ personas: personas.map(p => toPublicPersona(withSeedGallery(p), favoriteIds.has(p.id))) })
   } catch (err) {
     handleStoreError(res, err, 'Could not load personas')
   }
 }
 
-export async function listCompanionsHandler(_req: Request, res: Response): Promise<void> {
+export async function listCompanionsHandler(req: Request, res: Response): Promise<void> {
   try {
-    const personas = await listCompanionPersonasFromDb()
-    res.json(personas.map(companionCard))
+    const expanded = req.query.gallery === '1'
+    const personas = await listCompanionPersonasFromDb(expanded)
+    res.json(personas.map(p => companionCard(withSeedGallery(p))))
   } catch (err) {
     handleStoreError(res, err, 'Could not load companions')
   }
@@ -63,7 +64,7 @@ export async function getPersonaHandler(req: Request, res: Response): Promise<vo
       isPersonaFavoriteInDb(uid, id),
     ])
     if (!persona) { res.status(404).json({ error: 'Persona not found' }); return }
-    res.json({ persona: toPublicPersona(persona, isFavorite) })
+    res.json({ persona: toPublicPersona(withSeedGallery(persona), isFavorite) })
   } catch (err) {
     handleStoreError(res, err, 'Could not load persona')
   }
