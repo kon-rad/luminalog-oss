@@ -1,3 +1,4 @@
+import type { EncryptedField } from '@/lib/crypto/envelope'
 import { apiGet, apiPut } from '@/lib/api/client'
 import { isWrappedKeyEnvelope, type WrappedKeyEnvelope } from '@/lib/crypto/wrappedKey'
 
@@ -54,9 +55,9 @@ export async function fetchWraps(): Promise<StoredWraps> {
  * the other. Throws on an empty map instead of issuing a request the server is
  * guaranteed to reject with a 400.
  */
-export async function uploadWraps(wraps: WrapMap, keyVersion = 1): Promise<void> {
+export async function uploadWraps(wraps: WrapMap, keyVersion = 1, enrollmentCheck?: EncryptedField): Promise<void> {
   if (Object.keys(wraps).length === 0) {
     throw new Error('uploadWraps: at least one envelope is required')
   }
-  await apiPut('/api/keys/wrapped', { wraps, keyVersion })
+  await apiPut('/api/keys/wrapped', { wraps, keyVersion, enrollmentCheck })
 }

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { apiGet } from '@/lib/api/client'
-import { route } from '@/lib/data/runtime'
+import { vaultRoute } from '@/lib/data/runtime'
 import { useSession } from '@/lib/session/session-context'
 import { createChat, streamChats, loadMoreChats, deleteChat } from '@/lib/vault/repo/chats'
 import type { Chat, ChatKind } from '@/lib/firestore/models'
@@ -40,7 +40,7 @@ function Directory({ uid }: { uid: string }) {
   const [more, setMore] = useState(true)
   const [remove, setRemove] = useState('')
   async function vault() {
-    const session = await route(() => null, s => s)
+    const session = await vaultRoute(s => s)
     if (!session || session.disposed || session.uid !== uid) throw new Error('Vault unavailable')
     return session
   }
@@ -49,7 +49,7 @@ function Directory({ uid }: { uid: string }) {
     let active = true
     let unsubscribe: (() => void) | undefined
     setError('')
-    void route(() => null, s => s).then(async session => {
+    void vaultRoute(s => s).then(async session => {
       if (!active) return
       if (!session || session.uid !== uid) {
         setError('Companions require a portable vault account.')

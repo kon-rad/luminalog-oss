@@ -455,7 +455,7 @@ final class VaultWiringTests: XCTestCase {
         fixture.switchToVault()
         await fixture.router.accountChanged(to: fixture.uid)
         let media = makeUploader()
-        media.vaultRoute = { [router = fixture.router] in try await router.vault()?.opened.media }
+        media.vaultRoute = { [router = fixture.router] in try await router.vault().opened.media }
         WiringURLProtocol.requests = []
 
         let target = try await media.presignUpload(s3Key: nil, kind: .audio, ext: "m4a", bytes: 10, journalId: "e1")
@@ -492,7 +492,7 @@ final class VaultWiringTests: XCTestCase {
         let fixture = try await WiringFixture()
         await fixture.router.accountChanged(to: fixture.uid)
         let media = makeUploader()
-        media.vaultRoute = { [router = fixture.router] in try await router.vault()?.opened.media }
+        media.vaultRoute = { [router = fixture.router] in try await router.vault().opened.media }
         WiringURLProtocol.requests = []
 
         do {

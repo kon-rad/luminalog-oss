@@ -1,6 +1,4 @@
 import { permitsHostedConversation } from '../services/hostedConversation'
-import { db } from '../middleware/firebaseAuth'
-import { personaChatsCollection } from '../personas/schema'
 import { Request, Response } from 'express'
 import { chatCompletion, activeChatModel } from '../services/aiClient'
 import { PROMPTS } from '../services/prompts'
@@ -31,7 +29,7 @@ async function complete(systemPrompt: string): Promise<string> {
  * Spec: docs/superpowers/specs/2026-09-28-user-facts-design.md (workspace root).
  *
  * Zero-knowledge: the client sends the batch as PLAINTEXT and owns decisions,
- * encryption and storage. Conversation ownership and routing metadata are checked in Firestore. The request body
+ * encryption and storage. Conversation ownership and routing metadata are checked in the vault catalog. The request body
  * is never logged. Synchronous: input is bounded, so it is one model call. No
  * fallback on failure: a made-up fact stored as memory is worse than none.
  */
@@ -47,17 +45,13 @@ export async function userFactsHandler(req: Request, res: Response): Promise<voi
       if (ref) chatIds.add(ref[1])
       else if (entry.sourceKind && entry.sourceKind !== 'journal') chatIds.add(entry.id)
     }
-    const personaId = req.body?.personaId
-    if (personaId !== undefined && (typeof personaId !== 'string' || !personaId || personaId.includes('/') || parsed.entries.some(e => !/^(chat|call):/.test(e.id)) || parsed.includeGraphCandidates)) {
-      res.status(400).json({ error: 'Invalid persona memory request' }); return
+    // This obsolete protocol relied on persona IDs in Firestore. Never
+    // authorize persona-specific processing from a caller-supplied ID.
+    if (req.body?.personaId !== undefined) {
+      res.status(410).json({ error: 'Legacy persona memory requests are no longer available' })
+      return
     }
-    const allowed = await Promise.all(Array.from(chatIds, async id => {
-      if (personaId === undefined) return permitsHostedConversation((req as any).uid, id)
-      if (!id || id.includes('/')) return false
-      const [snap] = await db.getAll(db.collection(personaChatsCollection()).doc(id), { fieldMask: ['userId', 'personaId', 'localModelID', 'personaMemoryDeleting'] })
-      const data = snap.data()
-      return data?.userId === (req as any).uid && data?.personaId === personaId && data?.personaMemoryDeleting !== true && !Object.prototype.hasOwnProperty.call(data, 'localModelID')
-    }))
+    const allowed = await Promise.all(Array.from(chatIds, id => permitsHostedConversation((req as any).uid, id)))
     if (allowed.includes(false)) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return

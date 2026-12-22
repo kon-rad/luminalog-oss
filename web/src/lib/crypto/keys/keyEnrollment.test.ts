@@ -30,12 +30,15 @@ vi.mock('./browserSlot', () => ({
   requestPersistence: async () => {},
 }))
 
+const checks = vi.hoisted(() => ({ save: vi.fn() }))
+
 vi.mock('./wrapTransport', () => ({
   fetchWraps: async () => {
     if (world.failFetch) throw new Error('offline')
     return { wrappedKeys: world.wraps, zkKeyVersion: 1 }
   },
-  uploadWraps: async (wraps: Record<string, WrappedKeyEnvelope>) => {
+  uploadWraps: async (wraps: Record<string, WrappedKeyEnvelope>, version: number, check: unknown) => {
+    checks.save(check)
     world.uploaded.push(wraps)
     if (!world.swallowUploads) world.wraps = { ...world.wraps, ...wraps }
   },
@@ -118,6 +121,11 @@ describe('resolveKey', () => {
     const { unwrap } = await import('@/lib/crypto/wrappedKey')
     const recovered = await unwrap(await deriveKEK(state.code), world.wraps.recovery)
     expect(Array.from(recovered)).toEqual(Array.from(world.installed[0]))
+    const { decryptField } = await import('@/lib/crypto/envelope')
+    const key = await crypto.subtle.importKey('raw', Uint8Array.from(recovered), 'AES-GCM', false, ['decrypt'])
+    const slot = world.wraps.recovery
+    const context = ['argo.enrollment.v1', 'uid-1', slot.iv, slot.ct, slot.tag].join(':')
+    expect(await decryptField(key, checks.save.mock.lastCall![0], context)).toBe('uid-1')
   })
 
   it('installs nothing when the enrollment verify gate fails', async () => {

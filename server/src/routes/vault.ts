@@ -13,7 +13,6 @@ import { forgetAccountBackend } from '../services/vault/accountBackend'
 import { SqlCatalogStore, type CatalogStore } from '../services/vault/catalogStore'
 import {
   createFirestoreFence,
-  parseMigrationAllowList,
   parseMigrationRequest,
   runMigrationAction,
   type JournalStoreFence,
@@ -54,7 +53,7 @@ export interface VaultRouterDeps {
   /** The catalog, or null when no database is configured. Read on every request. */
   getStore?: () => CatalogStore | null
   fence?: JournalStoreFence
-  /** uids allowed to migrate. Defaults to VAULT_MIGRATION_UIDS. */
+  /** Explicit test harness access to the low-level state machine. */
   migrationAllowList?: ReadonlySet<string>
   /** Passed through to the object URL router (tests). */
   s3Client?: S3Client
@@ -78,7 +77,8 @@ const BACKEND_CHANGING_ACTIONS: ReadonlySet<string> = new Set(['fence', 'switch'
 export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
   const getStore = deps.getStore ?? defaultStore
   const fence = deps.fence ?? createFirestoreFence(db)
-  const allowList = deps.migrationAllowList ?? parseMigrationAllowList(config.VAULT_MIGRATION_UIDS)
+  // Only the server runner may authorize a production switch or write before verification.
+  const allowList = deps.migrationAllowList ?? new Set<string>()
 
   function fail(res: Response, route: string, err: unknown): void {
     const mapped = toHttpError(err)
@@ -141,8 +141,7 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
     }
     const uid = (req as any).uid as string
     try {
-      // Any signed-in owner may run the checked server migration. The legacy
-      // low-level migration endpoints retain their separate allow list.
+      // An owner may use the checked runner without access to its internal actions.
       const body = accountResponse(uid, await store.getAccount(uid))
       if (body.backend === 'vault' && body.storageKind === 'argo_s3') {
         body.supportsSave = true

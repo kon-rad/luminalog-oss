@@ -10,7 +10,6 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
 import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
-import { personaChatsCollection } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import {
   CHALLENGE_PROBES,
@@ -124,7 +123,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       ? await permitsTemporaryCompanion(uid, body.chatId, body.personaId)
       : body.chatId.startsWith('live-') && !resume
         ? await permitsLiveCall(uid, body.chatId)
-        : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined || body.chatId.startsWith('companion-') ? 'chats' : personaChatsCollection())
+        : await permitsHostedConversation(uid, body.chatId)
     if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return

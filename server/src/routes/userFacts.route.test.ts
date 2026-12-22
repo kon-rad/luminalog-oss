@@ -71,20 +71,13 @@ const goodReply = JSON.stringify({ ops: [
 beforeEach(() => { chatCompletion.mockReset(); getAll.mockReset() })
 
 describe('userFactsHandler', () => {
-  it('only extracts persona memories for the authenticated owner and selected persona', async () => {
+  it('rejects legacy persona memory requests before any transcript read', async () => {
     const request = { personaId: 'curie', entries: [{ id: 'call:c1', sourceKind: 'voiceCall', date: '2026-09-21', title: 'Call', text: '[User]: I like chess.' }], facts: [], rejected: [] }
-    for (const record of [{ userId: 'other', personaId: 'curie' }, { userId: 'u1', personaId: 'other' }, { userId: 'u1', personaId: 'curie', localModelID: 'local' }, { userId: 'u1', personaId: 'curie', personaMemoryDeleting: true }]) {
-      getAll.mockResolvedValueOnce([{ data: () => record }])
-      const denied = mockRes()
-      await userFactsHandler({ uid: 'u1', body: request } as any, denied)
-      expect(denied.statusCode).toBe(403)
-    }
+    const res = mockRes()
+    await userFactsHandler({ uid: 'u1', body: request } as any, res)
+    expect(res.statusCode).toBe(410)
+    expect(getAll).not.toHaveBeenCalled()
     expect(chatCompletion).not.toHaveBeenCalled()
-    getAll.mockResolvedValueOnce([{ data: () => ({ userId: 'u1', personaId: 'curie' }) }])
-    chatCompletion.mockResolvedValueOnce(modelReply('{"ops":[]}'))
-    const allowed = mockRes()
-    await userFactsHandler({ uid: 'u1', body: request } as any, allowed)
-    expect(allowed.statusCode).toBe(200)
   })
 
   it('returns source-bound candidates only when explicitly requested', async () => {

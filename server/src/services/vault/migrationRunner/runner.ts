@@ -10,7 +10,7 @@
 //
 // One call runs copy, verify, fence, delta, verify and switch. There is no
 // confirmation in the middle. A failure before the switch fails or rolls back
-// the run, clears the fence and leaves the account on Firestore and writable.
+// the run, clears the fence and leaves the originals available for a retry.
 // Nothing in Firestore is written apart from the server-owned fence field.
 //
 // At most one run exists in this process at a time, and one per account. The
@@ -80,6 +80,7 @@ export interface RunnerDeps {
   /** The catalog, or null when no database is configured. Read on every call. */
   getStore: () => CatalogStore | null
   fence: JournalStoreFence
+  enrollmentCheck?: (uid: string) => Promise<unknown>
   allowList: ReadonlySet<string> | null
   firestore: AdminFirestore
   sdk: AdminSdk
@@ -122,7 +123,7 @@ const BLOCKER_SENTENCES: Record<string, string> = {
   sample_decrypt: 'Part of the copy could not be opened again.',
 }
 
-const NOT_SWITCHED = 'The account was not switched and can still be used as before.'
+const NOT_SWITCHED = 'The account was not switched. Your originals are preserved. Retry to open your journal.'
 
 const ERROR_SENTENCES: [RegExp, string][] = [
   [/migration_not_allowed/, 'Migration is not available for this account.'],
@@ -339,7 +340,7 @@ export class MigrationRunner {
     })
     let verdict
     try {
-      verdict = await verifyDataKey({ uid, dek, reader, store: objects })
+      verdict = await verifyDataKey({ uid, dek, reader, store: objects, enrollmentCheck: this.deps.enrollmentCheck })
     } catch (err) {
       // The name only. A message can quote a document path or an object key.
       console.error('[vault-migration] key check could not run:', err instanceof Error ? err.name : 'Error')

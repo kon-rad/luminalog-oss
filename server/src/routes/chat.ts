@@ -7,7 +7,6 @@ import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
 import { conversationMessages, personaConversationMessages } from '../services/prompts'
-import { personaChatsCollection } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import type { ProfileFields } from '../services/profileContext'
 
@@ -52,7 +51,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     }
     const allowed = chatId.startsWith('temporary-companion-')
       ? await permitsTemporaryCompanion(uid, chatId, body.personaId)
-      : await permitsHostedConversation(uid, chatId, body.personaId === undefined || chatId.startsWith('companion-') ? 'chats' : personaChatsCollection())
+      : await permitsHostedConversation(uid, chatId)
     if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return

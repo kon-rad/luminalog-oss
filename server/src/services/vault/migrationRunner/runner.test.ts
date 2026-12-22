@@ -11,7 +11,7 @@ import {
   FakeFirestore, FakeS3, T0, TEST_KEY_BYTES, WRONG_KEY_BASE64, seedAccount, seedEntry, seedMessage,
   type SeedOptions, type Seeded,
 } from './testSupport.ts'
-import { conversationMessages, isMessages, liveRecords, openEntry, openMessage, readVault } from './vendor/argo-vault/src/index.ts'
+import { sealField, conversationMessages, isMessages, liveRecords, openEntry, openMessage, readVault } from './vendor/argo-vault/src/index.ts'
 import { countVault, type MigrationCheckpoint, type ProgressEvent } from './vendor/argo-vault-migrate/src/index.ts'
 
 const UID = 'synthetic-user-1'
@@ -225,6 +225,28 @@ describe('server-side vault migration runner', () => {
     expect(await refusal(runner.start(UID, TEST_KEY_BYTES(), false))).toEqual({ status: 400, code: 'data_key_unverifiable' })
     expect(s3.puts).toEqual([])
     expect(db.writes).toEqual([])
+  })
+
+  it('opens an empty account only with its own enrollment check and recovery slot', async () => {
+    const w = await world()
+    const user = w.db.peek('users', UID)!
+    const recovery = (user.wrappedKeys as any).recovery
+    w.db.clearDocuments()
+    w.db.seed('users', UID, { wrappedKeys: { recovery }, displayName: 'Fresh' })
+    const context = ['argo.enrollment.v1', UID, recovery.iv, recovery.ct, recovery.tag].join(':')
+    const check = await sealField(w.seeded.dek, UID, context)
+    const runner = w.runner({ enrollmentCheck: async uid => uid === UID ? check : undefined })
+    expect(await refusal(runner.start(UID, Buffer.from(WRONG_KEY_BASE64(), 'base64'), false)))
+      .toMatchObject({ code: 'data_key_rejected' })
+    w.db.seed('journals', 'old', { userId: UID })
+    expect(await refusal(runner.start(UID, TEST_KEY_BYTES(), false))).toMatchObject({ code: 'data_key_unverifiable' })
+    expect(w.s3.puts).toEqual([])
+    w.db.remove('journals', 'old')
+    await runner.start(UID, TEST_KEY_BYTES(), false)
+    await runner.settled()
+    expect(await runner.status(UID)).toMatchObject({ state: 'done' })
+    expect(await w.catalog.getAccount(UID)).toMatchObject({ backend: 'vault', storageKind: 'argo_s3' })
+    expect((await w.vault()).state).toBeDefined()
   })
 
   it('a dry run writes nothing', async () => {

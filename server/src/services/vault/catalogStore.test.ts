@@ -48,6 +48,15 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
 
   catalogStoreContract('postgres', () => new SqlCatalogStore(pool))
 
+  it('isolates enrollment checks by owner without opening a vault', async () => {
+    const store = new SqlCatalogStore(pool)
+    const uid = 'fresh-' + randomUUID()
+    await store.saveEnrollmentCheck(uid, { ct: 'synthetic' })
+    expect(await store.enrollmentCheck(uid)).toEqual({ ct: 'synthetic' })
+    expect(await store.enrollmentCheck('other-' + randomUUID())).toBeUndefined()
+    expect(await store.getAccount(uid)).toMatchObject({ backend: 'firestore', migrationState: 'none' })
+  })
+
   it('stores each file revision at its catalog key, rejects stale edits and recovers a failed upload', async () => {
     const uid = 'files-' + randomUUID()
     const vaultId = randomUUID()
@@ -129,7 +138,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
       expect(await runJournalMigrations(client)).toEqual([])
       const { rows } = await client.query('SELECT name FROM schema_migrations ORDER BY name')
       expect(rows.map((r) => r.name)).toEqual([
-        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql',
+        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql', '0006_enrollment_check.sql',
       ])
     } finally {
       await client.end()

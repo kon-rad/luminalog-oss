@@ -114,7 +114,7 @@ final class AppServices: ObservableObject {
 
     /// Sync state of a portable-vault account for the Storage screen. Shows nothing for a Firestore account.
     let vaultSync: VaultSyncStatusModel
-    /// Chooses Firestore or the vault per account. Nil in mock wiring, where every repository is a mock.
+    /// Requires a confirmed vault before accessing journal content. Nil in mock wiring, where every repository is a mock.
     let vaultRouter: VaultBackendRouter?
     /// Offers the move to the vault to an account that is still on Firestore and allowed to make it.
     let vaultMigration: VaultMigrationModel
@@ -384,19 +384,16 @@ final class AppServices: ObservableObject {
             runtime: VaultRuntime(factory: vaultFactory, profileBase: firestoreProfiles, status: VaultSyncStatusModel()),
             currentUid: { auth.currentUserId })
         // New media of a vault account is written under `vault/objects/` through the vault object route.
-        media.vaultRoute = { try await vaultRouter.vault()?.opened.media }
+        media.vaultRoute = { try await vaultRouter.vault().opened.media }
         Task { @MainActor in
             for await uid in auth.authStateStream() { await vaultRouter.accountChanged(to: uid) }
         }
 
         let baseJournals = RoutedJournalRepository(router: vaultRouter)
         let profiles = RoutedProfileRepository(firestore: firestoreProfiles, router: vaultRouter)
-        let dailyReports = RoutedDailyReportRepository(
-            firestore: FirestoreDailyReportRepository(auth: auth, keys: keys), router: vaultRouter)
-        let encouragements = RoutedEncouragementRepository(
-            firestore: FirestoreEncouragementRepository(auth: auth, keys: keys), router: vaultRouter)
-        let baseChats = RoutedChatRepository(
-            firestore: FirestoreChatRepository(auth: auth, keys: keys, media: media), router: vaultRouter)
+        let dailyReports = RoutedDailyReportRepository(router: vaultRouter)
+        let encouragements = RoutedEncouragementRepository(router: vaultRouter)
+        let baseChats = RoutedChatRepository(router: vaultRouter)
 
         // Semantic RAG runs entirely SERVER-side (zero-knowledge): the client chunks
         // on-device (`JournalChunker`) and ships plaintext chunks to `/v1/rag/*`, where
@@ -544,8 +541,7 @@ final class AppServices: ObservableObject {
             infoAnswerDrafter: InfoAnswerDrafter(
                 api: api, journals: journals, profiles: profiles, searcher: coordinator
             ),
-            userFacts: RoutedUserFactRepository(
-                firestore: FirestoreUserFactRepository(auth: auth, keys: keys), router: vaultRouter),
+            userFacts: RoutedUserFactRepository(router: vaultRouter),
             vaultRouter: vaultRouter,
             vaultMigration: VaultMigrationModel(environment: .init(
                 api: {

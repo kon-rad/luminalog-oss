@@ -3,7 +3,7 @@ import { companions, companionCard, directory, withSeedGallery } from '../person
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import {
-  personasCollection, personaFavoritesCollection, personaChatsCollection, PERSONA_COLLECTION_SUFFIX, cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES, type Persona,
+  personaFavoritesCollection, cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES, type Persona,
 } from '../personas/schema'
 
 // Profile content and media locations come from the reviewed API release.
@@ -80,43 +80,10 @@ export async function deleteFavoriteHandler(req: Request, res: Response): Promis
 }
 
 
-/** One receipt per conversation makes aggregate updates safe to retry. */
-export async function recordPersonaConversationHandler(req: Request, res: Response): Promise<void> {
-  const uid = (req as any).uid as string
-  const id = String(req.params.id), chatId = String(req.params.chatId)
-  if (!/^[a-z0-9-]+$/.test(id) || !/^[a-zA-Z0-9-]+$/.test(chatId)) { res.status(400).json({ error: 'Invalid identifier' }); return }
-  const score = req.body?.rating
-  if (score !== undefined && (!Number.isInteger(score) || score < 1 || score > 5)) { res.status(400).json({ error: 'Rating must be 1 to 5' }); return }
-  try {
-    const personaRef = db.collection(personasCollection()).doc(id)
-    const chatRef = db.collection(personaChatsCollection()).doc(chatId)
-    const receiptRef = db.collection(`personaConversationStats${PERSONA_COLLECTION_SUFFIX}`).doc(chatId)
-    const outcome = await db.runTransaction(async tx => {
-      const [personaDoc, chatDoc, receiptDoc] = await Promise.all([tx.get(personaRef), tx.get(chatRef), tx.get(receiptRef)])
-      const persona = personaDoc.data() as Persona | undefined, chat = chatDoc.data(), receipt = receiptDoc.data()
-      if (!available(persona)) return 'missing'
-      if (!chat || chat.userId !== uid || chat.personaId !== id || (score !== undefined && chat.kind !== 'voice')) return 'forbidden'
-      if (receipt && (receipt.uid !== uid || receipt.personaId !== id)) return 'forbidden'
-      if (receipt?.rating !== undefined && score !== undefined && receipt.rating !== score) return 'rated'
-      const stats = persona as Persona & { chatCount?: number; ratingCount?: number; ratingSum?: number }
-      const patch: Record<string, number> = {}
-      if (!receipt) patch.chatCount = (stats.chatCount ?? 0) + 1
-      if (score !== undefined && receipt?.rating === undefined) {
-        patch.ratingCount = (stats.ratingCount ?? 0) + 1
-        patch.ratingSum = (stats.ratingSum ?? 0) + score
-      }
-      if (Object.keys(patch).length) tx.update(personaRef, patch)
-      tx.set(receiptRef, { uid, personaId: id, ...(score !== undefined ? { rating: score } : {}) }, { merge: true })
-      return 'ok'
-    })
-    if (outcome === 'missing') { res.status(404).json({ error: 'Persona not found' }); return }
-    if (outcome === 'forbidden') { res.status(403).json({ error: 'Conversation unavailable' }); return }
-    if (outcome === 'rated') { res.status(409).json({ error: 'Call already rated' }); return }
-    res.json({ saved: true })
-  } catch (err) {
-    console.error('[persona stats]', err)
-    res.status(500).json({ error: 'Could not save persona activity' })
-  }
+// The retired ratings protocol required a Firestore transcript. A vault
+// conversation does not expose enough metadata to attest the persona or kind.
+export async function recordPersonaConversationHandler(_req: Request, res: Response): Promise<void> {
+  res.status(410).json({ error: 'Legacy persona ratings are no longer available' })
 }
 
 personasRouter.get('/', firebaseAuth, listPersonasHandler)

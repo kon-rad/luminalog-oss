@@ -1,23 +1,7 @@
 import type { Pool } from 'pg'
 import type { CatalogItem, CatalogStore, VaultBackend } from './catalogStore'
 
-// Which store holds an account's journal content: Firestore or the vault.
-//
-// Server code that reads or writes journal content asks here first. The answer
-// must cost nothing for an installation without a catalog database:
-//   - no database configured: 'firestore', synchronously decided, no I/O at all;
-//   - database configured: one catalog (Postgres) read per uid per CACHE_TTL_MS.
-// It never reads Firestore.
-//
-// This module is imported by code on every hosted AI path, so it loads neither the
-// configuration nor the Postgres driver until a catalog database is known to be
-// configured. The configuration is parsed from the process environment, so an empty
-// JOURNAL_DATABASE_URL there means config.JOURNAL_DATABASE_URL is empty too.
-//
-// A lookup that fails (database unreachable) rejects. Callers that gate hosted
-// processing must treat that as "refuse", never as "firestore": an account that
-// was switched to the vault must not be judged by a stale Firestore document.
-
+// Only a successful catalog lookup can determine migration status.
 /** How long one answer is reused. Short, so a switched account is noticed quickly. */
 export const ACCOUNT_BACKEND_TTL_MS = 30_000
 const MAX_CACHED_UIDS = 10_000
@@ -48,18 +32,16 @@ export async function vaultCatalog(): Promise<CatalogStore | null> {
   return sqlStore.store
 }
 
-/**
- * The account's backend. Resolves 'firestore' without I/O when no catalog is
- * configured, and for a user who has no catalog account. Rejects when the
- * catalog cannot be read.
- */
 export function accountBackend(uid: string, now: number = Date.now()): Promise<VaultBackend> {
-  if (!vaultCatalogConfigured()) return Promise.resolve('firestore')
+  if (!vaultCatalogConfigured()) return Promise.reject(new Error('vault catalog is not configured'))
   const hit = cache.get(uid)
   if (hit && hit.expiresAt > now) return hit.backend
   if (cache.size >= MAX_CACHED_UIDS) cache.clear()
   const backend = vaultCatalog()
-    .then(store => (store ? store.getAccount(uid) : null))
+    .then(store => {
+      if (!store) throw new Error('vault catalog is not configured')
+      return store.getAccount(uid)
+    })
     .then((account): VaultBackend => account?.backend ?? 'firestore')
   const entry: CacheEntry = { expiresAt: now + ACCOUNT_BACKEND_TTL_MS, backend }
   cache.set(uid, entry)

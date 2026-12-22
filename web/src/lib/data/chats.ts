@@ -1,9 +1,9 @@
-import type { CreateChatInput } from '@/lib/firestore/chats'
+import type { CreateChatInput } from '@/lib/vault/repo/chats'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
 import * as vaultChats from '@/lib/vault/repo/chats'
 import { vaultRoute, vaultStream } from './runtime'
 
-export type { CreateChatInput } from '@/lib/firestore/chats'
+export type { CreateChatInput } from '@/lib/vault/repo/chats'
 
 export const createChat = (input: CreateChatInput = {}): Promise<string> =>
   vaultRoute(

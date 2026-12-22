@@ -1,3 +1,4 @@
+import { encryptField } from '@/lib/crypto/envelope'
 import { installDEK } from '@/lib/crypto/dek'
 import { unwrap, wrap } from '@/lib/crypto/wrappedKey'
 import { clearSlot, loadSlot, requestPersistence, saveSlot } from './browserSlot'
@@ -49,7 +50,10 @@ async function enroll(uid: string): Promise<KeyState> {
   const code = generate()
   const kek = await deriveKEK(code)
 
-  await uploadWraps({ recovery: await wrap(kek, dekBytes) })
+  const recovery = await wrap(kek, dekBytes)
+  const aad = ['argo.enrollment.v1', uid, recovery.iv, recovery.ct, recovery.tag].join(':')
+  const key = await crypto.subtle.importKey('raw', dekBytes, 'AES-GCM', false, ['encrypt'])
+  await uploadWraps({ recovery }, 1, await encryptField(key, uid, aad))
 
   // VERIFY GATE. Re-fetch and prove the stored wrap recovers this exact DEK
   // before the key is installed anywhere. Mirrors ClientKeyEnroller.enroll.
