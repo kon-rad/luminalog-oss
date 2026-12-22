@@ -283,6 +283,12 @@ final class AppServices: ObservableObject {
                 }
                 return UserFactsMemory.openingBlock(facts: current, limit: 3)
             }
+            proxy.clonePortraitProvider = { [facts] now in
+                guard DevFlags.userFacts else { return nil }
+                let current = (try? await facts.all()) ?? []
+                let lines = UserFactsMemory.portrait(current, now: now).map(\.statement)
+                return lines.isEmpty ? nil : lines.joined(separator: "\n")
+            }
         }
     }
 

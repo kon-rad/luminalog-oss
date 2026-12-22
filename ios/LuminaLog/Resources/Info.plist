@@ -47,7 +47,7 @@
 	<key>FACEBOOK_APP_ID</key>
 	<string>$(FACEBOOK_APP_ID)</string>
 	<key>GitCommitHash</key>
-	<string>3d993d7f</string>
+	<string>7ef49bf4</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>

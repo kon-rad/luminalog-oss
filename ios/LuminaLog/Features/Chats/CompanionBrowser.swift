@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct JournalCompanion: Decodable, Identifiable, Hashable {
+    static let aiCloneId = "ai-clone"
+
     let id: String
     let name: String
     let tagline: String
@@ -12,12 +14,53 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     let thumbnail: URL?
     let images: [URL]
     let ageGate: Bool?
+    let gender: String?
+    let voiceId: String?
+    let voiceProvider: String?
     // Session choices belong to this profile visit, never to catalog data.
     var sharing = true
     var saveHistory = true
     enum CodingKeys: String, CodingKey {
-        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, images, ageGate
+        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, images, ageGate, gender, voiceId, voiceProvider
     }
+
+    init(
+        id: String,
+        name: String,
+        tagline: String,
+        description: String,
+        openingLine: String,
+        kind: String,
+        tags: [String],
+        avatarURL: URL?,
+        thumbnail: URL?,
+        images: [URL],
+        ageGate: Bool? = false,
+        gender: String? = nil,
+        voiceId: String? = nil,
+        voiceProvider: String? = nil,
+        sharing: Bool = true,
+        saveHistory: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.tagline = tagline
+        self.description = description
+        self.openingLine = openingLine
+        self.kind = kind
+        self.tags = tags
+        self.avatarURL = avatarURL
+        self.thumbnail = thumbnail
+        self.images = images
+        self.ageGate = ageGate
+        self.gender = gender
+        self.voiceId = voiceId
+        self.voiceProvider = voiceProvider
+        self.sharing = sharing
+        self.saveHistory = saveHistory
+    }
+
+    var isUserClone: Bool { id == Self.aiCloneId }
 
     // Older catalog responses contain an import label in prose and tags.
     // Keep the original document key for saved chats and favorites.
@@ -41,6 +84,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 
     var group: String {
+        if isUserClone { return "Your Clone" }
         switch kind {
         case "historical": return "Historical"
         case "public_domain": return "Literary"
@@ -49,12 +93,68 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 
     var included: Bool {
+        if isUserClone { return true }
         guard ageGate != true else { return false }
         switch kind {
         case "original": return !["coach-rhea", "atlas-career-mentor", "elder-anaya"].contains(id)
         case "historical", "public_domain": return true
         default: return false
         }
+    }
+
+    /// Predefined, locked voice for this persona. Only Argo (regular journal calls,
+    /// where `companion == nil`) allows choosing a voice.
+    @MainActor
+    var resolvedCallVoice: CallVoiceChoice {
+        if isUserClone {
+            return PersonalCallVoice.exists ? .personal : defaultGenderVoice
+        }
+        if let voiceId, let choice = CallVoiceChoice(rawValue: voiceId),
+           choice != .device, choice != .personal {
+            return choice
+        }
+        return defaultGenderVoice
+    }
+
+    private var defaultGenderVoice: CallVoiceChoice {
+        switch gender?.lowercased() {
+        case "male": return .adam
+        case "female": return .bella
+        default: return .heart
+        }
+    }
+
+    static func aiClone(profile: UserProfile?, avatarURL: URL?, portraitSummary: String?) -> JournalCompanion {
+        let trimmedName = profile?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = trimmedName.isEmpty ? "My AI Clone" : "\(trimmedName) (AI Clone)"
+        let bio = profile?.biography.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let description: String
+        if !bio.isEmpty {
+            description = bio
+        } else if let portraitSummary, !portraitSummary.isEmpty {
+            description = portraitSummary
+        } else {
+            description = "An AI mirror built directly from your user profile, About me memories and your cloned voice. Fill out your profile and clone your voice below to talk with yourself."
+        }
+        let greeting = trimmedName.isEmpty
+            ? "Hey — it's me, your AI clone. What are we thinking through today?"
+            : "Hey \(trimmedName) — it's your AI clone. What are we thinking through today?"
+        return JournalCompanion(
+            id: aiCloneId,
+            name: title,
+            tagline: "Your AI clone · Your profile and voice",
+            description: description,
+            openingLine: greeting,
+            kind: "clone",
+            tags: ["ai clone", "my voice", "my profile", "self-reflection"],
+            avatarURL: avatarURL,
+            thumbnail: avatarURL,
+            images: avatarURL.map { [$0] } ?? [],
+            ageGate: false,
+            gender: profile?.details.gender,
+            voiceId: CallVoiceChoice.personal.rawValue,
+            voiceProvider: "pocket-tts"
+        )
     }
 }
 
@@ -106,16 +206,24 @@ struct CompanionBrowser: View {
     let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
     @State private var people: [JournalCompanion]?
+    @State private var userClone: JournalCompanion?
     @State private var query = ""
     @State private var filter = "All"
     @State private var failed = false
     @State private var loading = false
 
+    private var allPeople: [JournalCompanion] {
+        var list = people ?? []
+        if let userClone {
+            list.insert(userClone, at: 0)
+        }
+        return list
+    }
+
     private var matches: [JournalCompanion] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (people ?? []).filter { person in
-            guard filter == "All" || filter == person.group ||
-                    (filter == "With photos" && !person.gallery.isEmpty) else { return false }
+        return allPeople.filter { person in
+            guard filter == "All" || filter == person.group else { return false }
             let fields = [person.name, person.tagline, person.description, person.group] + person.tags
             return term.isEmpty || fields.joined(separator: " ").localizedStandardContains(term)
         }
@@ -127,7 +235,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "With photos", "Fictional", "Historical", "Literary"], id: \.self) { option in
+                        ForEach(["All", "Fictional", "Historical", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
@@ -138,7 +246,7 @@ struct CompanionBrowser: View {
                         Task { await load() }
                     }
                 }
-                if people != nil {
+                if people != nil || userClone != nil {
                     let rows = matches
                     Text("\(rows.count) personas").font(.captionText).foregroundStyle(Color.textSecondary)
                     if rows.isEmpty { Text("No matches. Try another search or filter.") }
@@ -174,8 +282,36 @@ struct CompanionBrowser: View {
         .navigationDestination(for: JournalCompanion.self) { person in
             PersonaProfile(person: person, chats: chats, open: open, call: call)
         }
-        .task { if people == nil { await load() } }
-        .refreshable { await load() }
+        .task {
+            if userClone == nil { await loadUserClone() }
+            if people == nil { await load() }
+        }
+        .refreshable {
+            await loadUserClone()
+            await load()
+        }
+    }
+
+    private func loadUserClone() async {
+        var loadedProfile: UserProfile?
+        for await value in services.profiles.profile() {
+            loadedProfile = value
+            break
+        }
+        guard !Task.isCancelled else { return }
+        var resolvedAvatar: URL?
+        if let rawURL = loadedProfile?.photoURL {
+            if rawURL.scheme == "http" || rawURL.scheme == "https" {
+                resolvedAvatar = rawURL
+            } else {
+                resolvedAvatar = try? await services.media.localFileURL(for: rawURL.absoluteString)
+            }
+        }
+        let facts = (try? await services.userFacts.all()) ?? []
+        let portraitLines = UserFactsMemory.portrait(facts, now: Date()).prefix(4).map(\.statement)
+        let summary = portraitLines.isEmpty ? nil : portraitLines.joined(separator: " ")
+        guard !Task.isCancelled else { return }
+        userClone = JournalCompanion.aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: summary)
     }
 
     private func load() async {
@@ -190,7 +326,7 @@ struct CompanionBrowser: View {
         guard pilot != nil || archive != nil else { return }
         var seen = Set<String>()
         let catalog = (archive?.personas ?? []) + (pilot ?? [])
-        let unique = catalog.filter { $0.included && seen.insert($0.id).inserted }
+        let unique = catalog.filter { $0.included && !$0.isUserClone && seen.insert($0.id).inserted }
         people = unique.map(\.displayCard).sorted {
             if $0.gallery.isEmpty != $1.gallery.isEmpty { return !$0.gallery.isEmpty }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -206,13 +342,13 @@ private struct PersonaPhoto: View {
 
     var body: some View {
         let avatar = fullSize == nil || fullSize == person.gallery.first
-        let preview = avatar ? UIImage(named: person.portraitAsset) : nil
+        let preview = (avatar && !person.isUserClone) ? UIImage(named: person.portraitAsset) : nil
         Color.accentTint
             .overlay {
                 if let image = loaded ?? preview {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Text(person.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
+                    Text(initials)
                         .font(.sectionHeader).foregroundStyle(Color.accentText)
                 }
             }
@@ -220,6 +356,10 @@ private struct PersonaPhoto: View {
             .accessibilityHidden(true)
             .task(id: self.request) {
                 loaded = nil
+                if let localURL = (fullSize ?? person.avatarURL ?? person.thumbnail), localURL.isFileURL {
+                    loaded = UIImage(contentsOfFile: localURL.path)
+                    return
+                }
                 if avatar && preview == nil, let thumb = await CardImageLoader.load(person.thumbnail) {
                     guard !Task.isCancelled else { return }
                     loaded = thumb
@@ -231,7 +371,12 @@ private struct PersonaPhoto: View {
             }
     }
 
-    private var request: [URL?] { [fullSize, person.thumbnail, person.gallery.first] }
+    private var initials: String {
+        let clean = person.name.replacingOccurrences(of: " (AI Clone)", with: "")
+        return clean.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined()
+    }
+
+    private var request: [URL?] { [fullSize, person.avatarURL, person.thumbnail, person.gallery.first] }
 }
 
 private struct PersonaProfile: View {
@@ -247,6 +392,18 @@ private struct PersonaProfile: View {
     @State private var page = 0
     @State private var starting = false
     @State private var chatFailed = false
+    @State private var hasClonedVoice = PersonalCallVoice.exists
+    @State private var enrollingVoice = false
+    @State private var removingVoice = false
+    @State private var previewingVoice = false
+    @State private var voicePreviewError: String?
+    @State private var voicePreviewTask: Task<Void, Never>?
+    @State private var previewPlayer = CallVoicePreviewPlayer()
+    @State private var promptVoiceBeforeCall = false
+
+    private var neuralAvailable: Bool {
+        ProcessInfo.processInfo.physicalMemory >= LocalVoiceEngines.neuralVoiceMinimumMemory
+    }
 
     var body: some View {
         ScrollView {
@@ -254,9 +411,15 @@ private struct PersonaProfile: View {
                 if !person.gallery.isEmpty {
                     gallery
                     if let photoCredit { Text(photoCredit).font(.captionText).tint(Color.accentText) }
+                } else if person.isUserClone {
+                    PersonaPhoto(person: person, fullSize: nil)
+                        .frame(width: 112, height: 112)
+                        .clipShape(Circle())
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Spacing.s)
                 }
                 Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
-                Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
+                Text(roleLabel)
                     .font(.captionText).foregroundStyle(Color.accentText)
                 Text(person.description).font(.journalBody)
                 Group {
@@ -268,11 +431,21 @@ private struct PersonaProfile: View {
                 }
                 .font(.uiBody.weight(.semibold))
                 .disabled(starting)
+                if person.isUserClone {
+                    cloneVoiceCard
+                } else {
+                    predefinedVoiceCard
+                }
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     Toggle("Share my journal context", isOn: $sharing)
                         .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
-                    Text(sharing ? "Allow access to your profile, memories and relevant journal entries."
-                                 : "Only messages in this conversation go to the companion. You’re still signed in.")
+                    Text(sharing
+                         ? (person.isUserClone
+                            ? "Your profile defines your AI clone. Also share your recent journal entries and memories."
+                            : "Allow access to your profile, memories and relevant journal entries.")
+                         : (person.isUserClone
+                            ? "Your profile still defines your AI clone, without sharing recent journal entries."
+                            : "Only messages in this conversation go to the companion. You’re still signed in."))
                     Divider().overlay(Color.line)
                     Toggle("Save this conversation", isOn: $saveHistory)
                         .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
@@ -298,6 +471,49 @@ private struct PersonaProfile: View {
         .background(Color.appBackground)
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            hasClonedVoice = PersonalCallVoice.exists
+            // Pre-warm this persona's fixed voice in the background so calling feels instant.
+            let targetVoice = person.resolvedCallVoice
+            if targetVoice.isNeural && neuralAvailable {
+                if targetVoice != .personal || PersonalCallVoice.exists {
+                    try? await LocalVoiceEngines.shared.prepareVoice(targetVoice)
+                }
+            }
+        }
+        .onDisappear {
+            voicePreviewTask?.cancel()
+            previewPlayer.stop()
+        }
+        .sheet(isPresented: $enrollingVoice) {
+            PersonalVoiceEnrollment(saveButtonTitle: "Save Your Cloned Voice") {
+                hasClonedVoice = PersonalCallVoice.exists
+            }
+        }
+        .confirmationDialog("Clone your voice for your AI clone?", isPresented: $promptVoiceBeforeCall, titleVisibility: .visible) {
+            if neuralAvailable {
+                Button("Clone Your Voice") { enrollingVoice = true }
+            }
+            Button("Continue with default voice") { startCallNow() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Record a 10-second sample on this iPhone so your AI clone speaks in your own voice.")
+        }
+        .confirmationDialog("Delete your cloned voice from this iPhone?", isPresented: $removingVoice) {
+            Button("Delete Cloned Voice", role: .destructive) {
+                guard let owner = PersonalCallVoice.owner else { return }
+                do {
+                    try PersonalCallVoice.delete(for: owner)
+                    hasClonedVoice = false
+                    CallVoicePreference.shared.personalVoiceDeleted()
+                    Task { await PocketCallSpeaker.shared.unload() }
+                } catch {
+                    voicePreviewError = "Couldn’t delete your cloned voice. Try again."
+                }
+            }
+        } message: {
+            Text("Existing call recordings will remain in your journal.")
+        }
         .fullScreenCover(item: $temporaryChat) { chat in
             NavigationStack {
                 ChatView(chatId: chat.id, kind: .text, title: chat.title, isNew: true,
@@ -311,6 +527,127 @@ private struct PersonaProfile: View {
         }
         .alert("Couldn’t start this chat. Check your connection and try again.", isPresented: $chatFailed) {
             Button("OK") {}
+        }
+    }
+
+    private var roleLabel: String {
+        if person.isUserClone { return "Your personal AI clone · System prompt built from your profile" }
+        return person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion"
+    }
+
+    private var predefinedVoiceCard: some View {
+        HStack(spacing: Spacing.s) {
+            Image(systemName: "waveform")
+                .foregroundStyle(Color.accentText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Voice: \(person.resolvedCallVoice.title)")
+                    .font(.uiBody.bold())
+                    .foregroundStyle(Color.textPrimary)
+                Text("Predefined voice for this persona. Only Argo’s voice can be changed.")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            Spacer()
+        }
+        .padding(Spacing.m)
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+    }
+
+    private var cloneVoiceCard: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: hasClonedVoice ? "checkmark.circle.fill" : "waveform.badge.mic")
+                    .foregroundStyle(hasClonedVoice ? Color.accentWarm : Color.accentText)
+                Text("Your Cloned Voice")
+                    .font(.uiBody.bold())
+                    .foregroundStyle(Color.textPrimary)
+                Spacer()
+            }
+            Text(hasClonedVoice
+                 ? "Your encrypted on-device voice profile is ready and will be used automatically when calling your AI clone."
+                 : "Record a 10-second sample on this iPhone to clone your voice privately with Pocket TTS. Your AI clone will speak with your voice on calls.")
+                .font(.captionText)
+                .foregroundStyle(Color.textSecondary)
+            if !neuralAvailable {
+                Text("This iPhone has limited memory for local voice cloning.")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            } else if hasClonedVoice {
+                HStack(spacing: Spacing.s) {
+                    Button {
+                        previewClonedVoice()
+                    } label: {
+                        HStack(spacing: Spacing.xs) {
+                            if previewingVoice {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "play.fill")
+                            }
+                            Text("Preview")
+                        }
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.accentText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(previewingVoice)
+
+                    Button {
+                        enrollingVoice = true
+                    } label: {
+                        Text("Record again")
+                            .font(.uiBody.weight(.semibold))
+                            .foregroundStyle(Color.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color.appBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(previewingVoice)
+                }
+                Button("Delete Cloned Voice", role: .destructive) {
+                    removingVoice = true
+                }
+                .font(.captionText.weight(.semibold))
+                .frame(minHeight: 44, alignment: .leading)
+                .disabled(previewingVoice)
+            } else {
+                Button {
+                    enrollingVoice = true
+                } label: {
+                    Label("Clone Your Voice", systemImage: "mic.fill")
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                }
+                .buttonStyle(.plain)
+            }
+            if let voicePreviewError {
+                Text(voicePreviewError)
+                    .font(.captionText)
+                    .foregroundStyle(Color.callErrorText)
+            }
+        }
+        .padding(Spacing.m)
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+    }
+
+    private func previewClonedVoice() {
+        voicePreviewTask?.cancel()
+        previewPlayer.stop()
+        voicePreviewError = nil
+        previewingVoice = true
+        voicePreviewTask = Task {
+            defer { previewingVoice = false }
+            do {
+                let samples = try await LocalVoiceEngines.shared.sample(.personal)
+                try Task.checkCancellation()
+                try await previewPlayer.play(samples)
+            } catch is CancellationError {
+            } catch {
+                voicePreviewError = error.localizedDescription
+            }
         }
     }
 
@@ -339,17 +676,21 @@ private struct PersonaProfile: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
             .overlay(alignment: .top) {
-                HStack(spacing: Spacing.xs) {
-                    ForEach(photos.indices, id: \.self) { index in
-                        Capsule().fill(index == page ? Color.accentWarm : Color.cardBackground.opacity(0.7)).frame(height: 4)
+                if photos.count > 1 {
+                    HStack(spacing: Spacing.xs) {
+                        ForEach(photos.indices, id: \.self) { index in
+                            Capsule().fill(index == page ? Color.accentWarm : Color.cardBackground.opacity(0.7)).frame(height: 4)
+                        }
                     }
+                    .padding(Spacing.m).shadow(radius: 2).allowsHitTesting(false)
                 }
-                .padding(Spacing.m).shadow(radius: 2).allowsHitTesting(false)
             }
             .overlay(alignment: .bottomTrailing) {
-                Text("\(page + 1) / \(photos.count)").font(.captionText.bold())
-                    .foregroundStyle(Color.textPrimary).padding(Spacing.s).background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-                    .padding(Spacing.m).allowsHitTesting(false)
+                if photos.count > 1 {
+                    Text("\(page + 1) / \(photos.count)").font(.captionText.bold())
+                        .foregroundStyle(Color.textPrimary).padding(Spacing.s).background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                        .padding(Spacing.m).allowsHitTesting(false)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
             .accessibilityElement(children: .ignore)
@@ -373,10 +714,11 @@ private struct PersonaProfile: View {
         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
         .buttonStyle(.plain)
         Button {
-            var selected = person
-            selected.sharing = sharing
-            selected.saveHistory = saveHistory
-            call(selected)
+            if person.isUserClone && !hasClonedVoice && neuralAvailable {
+                promptVoiceBeforeCall = true
+            } else {
+                startCallNow()
+            }
         } label: {
             Label("Start call", systemImage: "phone.fill")
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
@@ -384,6 +726,13 @@ private struct PersonaProfile: View {
         .foregroundStyle(Color.accentText)
         .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
         .buttonStyle(.plain)
+    }
+
+    private func startCallNow() {
+        var selected = person
+        selected.sharing = sharing
+        selected.saveHistory = saveHistory
+        call(selected)
     }
 
     private func startChat() {

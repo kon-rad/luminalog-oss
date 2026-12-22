@@ -157,11 +157,19 @@ struct VoiceTurnRequest: Encodable, Equatable {
         if let id = context?.personaId {
             personaId = id
             let share = context?.companionSharing == true
+            let isClone = id == JournalCompanion.aiCloneId
             shareJournal = share
-            shareBiography = share
-            shareMemories = share
+            shareBiography = isClone ? true : share
+            shareMemories = isClone ? true : share
             self.now = now
-            guard share else { return }
+            if !share && !isClone { return }
+            if isClone && !share {
+                self.name = context?.name
+                self.bio = context?.bio
+                self.profile = context?.profile
+                self.memoryContext = context?.memoryContext
+                return
+            }
         }
         self.name = context?.name
         self.now = now

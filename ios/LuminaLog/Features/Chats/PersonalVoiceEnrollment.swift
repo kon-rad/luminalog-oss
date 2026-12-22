@@ -15,6 +15,7 @@ struct PersonalVoiceEnrollment: View {
     @State private var player = CallVoicePreviewPlayer()
     @State private var work: Task<Void, Never>?
     @State private var owner = PersonalCallVoice.owner
+    var saveButtonTitle = "Save and use My Voice"
     let onSave: () -> Void
 
     var body: some View {
@@ -39,7 +40,7 @@ struct PersonalVoiceEnrollment: View {
                             work = Task { await record() }
                         }.disabled(!consent)
                         if let candidate, let owner {
-                            Button("Save and use My Voice") {
+                            Button(saveButtonTitle) {
                                 do {
                                     try PersonalCallVoice.save(candidate, for: owner)
                                     onSave()

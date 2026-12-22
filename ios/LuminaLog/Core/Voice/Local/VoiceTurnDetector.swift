@@ -112,7 +112,7 @@ struct VoiceTurnDetector {
         // Keep onset, deliberate interruptions and the maximum duration independent.
         var required = config.endSilenceFrames
         if config == .default, didConfirm, let completion {
-            if completion >= 0.85 { required = 2 }
+            if completion >= 0.70 { required = 2 }
             if completion <= 0.15 { required = 5 }
         }
         if silenceRun >= required || totalFrames >= config.maxUtteranceFrames {

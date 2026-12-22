@@ -29,7 +29,7 @@ function tempMigrations(files: Record<string, string>): string {
 describe('journal migration runner', () => {
   it('ships the numbered migration files', () => {
     expect(readdirSync(JOURNAL_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()).toEqual([
-      '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql',
+      '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql', '0006_personas.sql',
     ])
   })
 
@@ -39,6 +39,12 @@ describe('journal migration runner', () => {
       expect(sql).toMatch(new RegExp(`ALTER TABLE ${table}\\s+ENABLE ROW LEVEL SECURITY`))
       expect(sql).toMatch(new RegExp(`ALTER TABLE ${table}\\s+FORCE ROW LEVEL SECURITY`))
       expect(sql).toMatch(new RegExp(`ON ${table}\\s+USING \\(uid = current_setting\\('app.uid', true\\)\\)`))
+    }
+    const personaSql = readFileSync(path.join(JOURNAL_MIGRATIONS_DIR, '0006_personas.sql'), 'utf8')
+    for (const table of ['persona_favorites', 'persona_conversation_stats']) {
+      expect(personaSql).toMatch(new RegExp(`ALTER TABLE ${table}\\s+ENABLE ROW LEVEL SECURITY`))
+      expect(personaSql).toMatch(new RegExp(`ALTER TABLE ${table}\\s+FORCE ROW LEVEL SECURITY`))
+      expect(personaSql).toMatch(new RegExp(`ON ${table}\\s+USING \\(uid = current_setting\\('app.uid', true\\)\\)`))
     }
   })
 

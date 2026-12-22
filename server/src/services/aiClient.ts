@@ -448,6 +448,11 @@ export async function chatCompletion(
      * selected model is kept.
      */
     veniceModel?: string
+    /**
+     * Latency-tuned voice call turn: disables Venice's extra default system prompt
+     * and web search/scraping overhead on managed and selected Venice calls.
+     */
+    fastVoice?: boolean
   } = {},
 ): Promise<Response> {
   const p = hasAiSelection() ? resolveProviders().primary : (opts.provider ?? resolveProviders().primary)
@@ -462,8 +467,12 @@ export async function chatCompletion(
   if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }
   if (opts.response_format) body.response_format = opts.response_format
-  if (p.name === 'venice' && hasAiSelection()) {
-    body.venice_parameters = { enable_web_search: 'off', enable_web_scraping: false }
+  if (p.name === 'venice' && (hasAiSelection() || opts.fastVoice)) {
+    body.venice_parameters = {
+      enable_web_search: 'off',
+      enable_web_scraping: false,
+      ...(opts.fastVoice ? { include_venice_system_prompt: false } : {}),
+    }
   }
   let response: Response
   try {

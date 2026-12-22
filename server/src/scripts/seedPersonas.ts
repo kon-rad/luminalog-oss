@@ -1,10 +1,12 @@
-// Seeds the persona catalogue from server/data/personas/*.json.
+// Seeds the full persona catalogue (data/personas/*.json + companions.json) into Postgres.
+// No persona data is written to Firebase.
 // Usage:
 //   npx tsx src/scripts/seedPersonas.ts            (dry run, writes nothing)
-//   npx tsx src/scripts/seedPersonas.ts --write    (writes ONLY personas<suffix>)
+//   npx tsx src/scripts/seedPersonas.ts --write    (upserts into Postgres `personas`)
 import fs from 'node:fs'
 import path from 'node:path'
-import { personaSchema, personasCollection, type Persona } from '../personas/schema'
+import { companions } from '../personas/companions'
+import { personaSchema, type Persona } from '../personas/schema'
 
 const DATA_DIR = path.resolve(__dirname, '../../data/personas')
 
@@ -24,41 +26,51 @@ export function loadPersonas(dir: string = DATA_DIR): Persona[] {
   return personas.sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
+export function loadAllSeedPersonas(dir: string = DATA_DIR): Persona[] {
+  const fromDir = loadPersonas(dir)
+  const seen = new Set(fromDir.map(p => p.id))
+  const all = [...fromDir]
+  for (const companion of companions.values()) {
+    if (seen.has(companion.id)) throw new Error(`duplicate persona id across companions and data: ${companion.id}`)
+    seen.add(companion.id)
+    all.push(companion)
+  }
+  return all.sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+}
+
 async function main() {
+  await import('dotenv/config')
   const write = process.argv.includes('--write')
-  const personas = loadPersonas()
-  console.log('order  id                    category                   kind          visible  review  prompt')
+  const personas = loadAllSeedPersonas()
+  console.log('order  id                      gender     voice        kind          visible  review  prompt')
   for (const p of personas) {
     console.log(
-      [String(p.sortOrder).padEnd(5), p.id.padEnd(21), p.category.padEnd(26), p.kind.padEnd(13),
-        String(p.visible).padEnd(8), String(p.reviewRequired).padEnd(7), p.systemPrompt.length].join(' '),
+      [String(p.sortOrder).padEnd(5), p.id.padEnd(23), p.gender.padEnd(10), p.voiceId.padEnd(12),
+        p.kind.padEnd(13), String(p.visible).padEnd(8), String(p.reviewRequired).padEnd(7), p.systemPrompt.length].join(' '),
     )
   }
   const visible = personas.filter(p => p.visible).length
   console.log(`\n${personas.length} personas, ${visible} visible, ${personas.length - visible} held for review`)
-  console.log(`target collection: ${personasCollection()}`)
+  console.log('target store: Postgres table `personas` (JOURNAL_DATABASE_URL)')
 
   if (!write) {
-    console.log('dry run: nothing written. Pass --write to seed.')
+    console.log('dry run: nothing written. Pass --write to seed Postgres.')
     return
   }
-  if (!process.env.PERSONA_COLLECTION_SUFFIX) {
-    throw new Error('refusing to write: PERSONA_COLLECTION_SUFFIX is empty or unset')
+  const url = process.env.JOURNAL_DATABASE_URL
+  if (!url) {
+    throw new Error('refusing to write: JOURNAL_DATABASE_URL is not set')
   }
-  // Loaded lazily so a dry run needs no Firebase credentials.
-  const { db } = await import('../middleware/firebaseAuth.js')
-  const col = db.collection(personasCollection())
-  const batch = db.batch()
-  const refs = personas.map(p => col.doc(p.id))
-  const existing = await db.getAll(...refs)
-  for (let i = 0; i < personas.length; i++) {
-    const p = personas[i]
-    // Preserve live counters and a real creation time across seed updates.
-    const createdAt = existing[i].exists ? {} : { createdAt: new Date().toISOString() }
-    batch.set(refs[i], { ...p, ...createdAt }, { merge: true })
+  // Loaded lazily so dry-run and unit tests require no full server env config.
+  const { Pool } = await import('pg')
+  const { upsertPersonasInDb } = await import('../personas/store.js')
+  const pool = new Pool({ connectionString: url, max: 4 })
+  try {
+    const count = await upsertPersonasInDb(personas, pool)
+    console.log(`upserted ${count} personas into Postgres`)
+  } finally {
+    await pool.end()
   }
-  await batch.commit()
-  console.log(`wrote ${personas.length} documents to ${personasCollection()}`)
 }
 
 if (require.main === module) {

@@ -96,6 +96,9 @@ protocol AIService: AnyObject {
     /// Assemble the current user's hosted context for a text or spoken turn.
     func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext?
 
+    /// Drops any per-call static context cached for faster voice turns.
+    func clearVoiceCallContextCache()
+
     /// Today's five personalized prompts — one per life area — generated in a
     /// single server-side LLM call. The client caches them for the day.
     func dailyPrompt() async throws -> [DailyPromptItem]
@@ -209,6 +212,7 @@ extension AIService {
     }
 
     func hostedConversationContext(for chat: Chat, message: String?, history: [ChatMessage], interview: Bool) async throws -> VoiceCallContext? { nil }
+    func clearVoiceCallContextCache() {}
 
     /// Default: search is served only by the production proxy.
     func searchJournal(query: String) async throws -> JournalSearchOutcome {
