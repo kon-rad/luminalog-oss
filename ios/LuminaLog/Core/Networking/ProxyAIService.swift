@@ -962,6 +962,11 @@ final class ProxyAIService: AIService {
         guard !(chat.id.hasPrefix("companion-") || chat.isTemporary) || chat.personaId != nil else {
             throw AIServiceError.unavailable
         }
+        if let message, let command = TurnSearch(message), command.source == .web {
+            return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
+                                    focalEntry: nil, personaId: chat.personaId,
+                                    companionSharing: chat.sharesContext, webQuery: command.query)
+        }
         if let id = chat.personaId, !chat.sharesContext {
             return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
                                     focalEntry: nil, personaId: id)
