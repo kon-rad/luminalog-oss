@@ -32,6 +32,8 @@ function doPost(
   journalId: string | undefined,
   opts: StreamChatOptions,
 ): Promise<Response> {
+  const command = /^(?:(?:can|could) you )?(?:please )?(?:search (?:the )?(?:web|internet|online)|look online|web search)(?: for| about)?(?:[:,] *| +)(.+)$/i
+  const webQuery = message && command.exec(message.trim())?.[1].trim()
   const voice = opts.companion?.voice
   return fetch(voice ? '/api/ai/voice-turn' : '/api/ai/chat', {
     method: 'POST',
@@ -44,6 +46,7 @@ function doPost(
     body: JSON.stringify({
       chatId,
       ...(message === undefined ? (voice ? { isOpening: true } : { opening: true }) : { message }),
+      ...(webQuery && webQuery.length <= 300 ? { webQuery } : {}),
       history: opts.history ?? [],
       ...(opts.companion ? {
         personaId: opts.companion.id, shareBiography: false, shareJournal: false, shareMemories: false,

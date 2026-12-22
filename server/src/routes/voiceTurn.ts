@@ -188,7 +188,8 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
-    if (!body.isOpening && !body.interview && body.personaId === undefined && body.webQuery !== undefined) {
+    messages[0].content += '\nFor a current web lookup, ask the user to say "search the web for" followed by their query. Claim a lookup only when results are supplied.'
+    if (!body.isOpening && body.webQuery !== undefined) {
       await addWebEvidence(messages, body.message, body.webQuery, 'voice', provider)
       if (res.destroyed) return
     }
