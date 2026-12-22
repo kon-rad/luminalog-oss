@@ -172,8 +172,7 @@ struct CompanionBrowser: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let saved = favorites
         return (people ?? []).filter { person in
-            guard (filter == "Favorites" && saved.contains(person.id)) || filter == "All" || filter == person.group ||
-                    (filter == "With photos" && !person.gallery.isEmpty) else { return false }
+            guard (filter == "Favorites" && saved.contains(person.id)) || filter == "All" || filter == person.group else { return false }
             let fields = [person.name, person.tagline, person.description, person.group] + person.tags
             return term.isEmpty || fields.joined(separator: " ").localizedStandardContains(term)
         }
@@ -185,7 +184,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "Favorites", "With photos", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
+                        ForEach(["All", "Favorites", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
