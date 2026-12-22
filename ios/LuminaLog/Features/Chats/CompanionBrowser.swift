@@ -78,7 +78,13 @@ struct MenuPersonas: View {
     @State private var caller: JournalCompanion?
 
     var body: some View {
-        CompanionBrowser(api: api, chats: services.chats) { chat in
+        if let owner = services.auth.currentUserId {
+            browser(owner: owner).id(owner)
+        }
+    }
+
+    private func browser(owner: String) -> some View {
+        CompanionBrowser(owner: owner, api: api, chats: services.chats) { chat in
             path.append(ChatRoute(chat: chat, isNew: true))
         } call: { caller = $0 }
         .navigationDestination(for: ChatRoute.self) { route in
@@ -104,12 +110,57 @@ struct MenuPersonas: View {
     }
 }
 
+private struct PersonaStarButton: View {
+    let person: JournalCompanion
+    @Binding var favorites: Set<String>
+
+    private var isFavorite: Bool { favorites.contains(person.id) }
+
+    private func toggle() {
+        if isFavorite { favorites.remove(person.id) }
+        else { favorites.insert(person.id) }
+    }
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+                .font(.system(size: 20))
+                .foregroundStyle(isFavorite ? Color.accentWarm : Color.textSecondary)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(person.name)
+        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+    }
+}
+
 struct CompanionBrowser: View {
     @EnvironmentObject private var services: AppServices
     let api: ProxyAPIClient
     let chats: ChatRepository
     let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
+    @AppStorage private var favoriteData: Data
+    private var favorites: Set<String> {
+        get { (try? JSONDecoder().decode(Set<String>.self, from: favoriteData)) ?? [] }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { favoriteData = data }
+        }
+    }
+
+    init(owner: String, api: ProxyAPIClient, chats: ChatRepository,
+         open: @escaping (Chat) -> Void, call: @escaping (JournalCompanion) -> Void) {
+        _favoriteData = AppStorage(wrappedValue: Data(), "personaFavorites.v1." + owner)
+        self.api = api
+        self.chats = chats
+        self.open = open
+        self.call = call
+    }
+
+    private var favoriteBinding: Binding<Set<String>> {
+        Binding(get: { favorites }, set: { favorites = $0 })
+    }
+
     @State private var people: [JournalCompanion]?
     @State private var query = ""
     @State private var filter = "All"
@@ -118,8 +169,9 @@ struct CompanionBrowser: View {
 
     private var matches: [JournalCompanion] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = favorites
         return (people ?? []).filter { person in
-            guard filter == "All" || filter == person.group ||
+            guard (filter == "Favorites" && saved.contains(person.id)) || filter == "All" || filter == person.group ||
                     (filter == "With photos" && !person.gallery.isEmpty) else { return false }
             let fields = [person.name, person.tagline, person.description, person.group] + person.tags
             return term.isEmpty || fields.joined(separator: " ").localizedStandardContains(term)
@@ -132,7 +184,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "With photos", "Fictional", "Historical", "Literary"], id: \.self) { option in
+                        ForEach(["All", "Favorites", "With photos", "Fictional", "Historical", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
@@ -146,24 +198,31 @@ struct CompanionBrowser: View {
                 if people != nil {
                     let rows = matches
                     Text("\(rows.count) personas").font(.captionText).foregroundStyle(Color.textSecondary)
-                    if rows.isEmpty { Text("No matches. Try another search or filter.") }
+                    if rows.isEmpty {
+                        Text(filter == "Favorites" && query.isEmpty
+                             ? "Tap the star on a persona to keep it here on this device."
+                             : "No matches. Try another search or filter.")
+                    }
                     ForEach(rows) { person in
-                        NavigationLink(value: person) {
-                            HStack(spacing: Spacing.m) {
-                                PersonaPhoto(person: person, fullSize: nil)
-                                    .frame(width: 64, height: 76)
-                                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
-                                VStack(alignment: .leading, spacing: Spacing.xs) {
-                                    Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
-                                    Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
-                                    Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentText)
+                        HStack(spacing: Spacing.s) {
+                            NavigationLink(value: person) {
+                                HStack(spacing: Spacing.m) {
+                                    PersonaPhoto(person: person, fullSize: nil)
+                                        .frame(width: 64, height: 76)
+                                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
+                                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                                        Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
+                                        Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
+                                        Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentText)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            PersonaStarButton(person: person, favorites: favoriteBinding)
                         }
-                        .buttonStyle(.plain)
                         Divider().overlay(Color.line)
                     }
                 } else if loading { ProgressView() }
@@ -177,7 +236,7 @@ struct CompanionBrowser: View {
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, chats: chats, open: open, call: call)
+            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, open: open, call: call)
         }
         .task { if people == nil { await load() } }
         .refreshable { await load() }
@@ -239,6 +298,7 @@ private struct PersonaPhoto: View {
 
 private struct PersonaProfile: View {
     let person: JournalCompanion
+    @Binding var favorites: Set<String>
     let chats: ChatRepository
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -321,6 +381,11 @@ private struct PersonaProfile: View {
         .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle(person.name)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                PersonaStarButton(person: person, favorites: $favorites)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $enlarged) {
             NavigationStack {
