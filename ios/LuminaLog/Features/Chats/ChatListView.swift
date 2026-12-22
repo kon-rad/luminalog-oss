@@ -35,15 +35,11 @@ struct ChatListView: View {
     private let speech: SpeechTranscriber
     private let voice: VoiceCallService
     private let credits: CreditService
-    /// Used by the voice-call detail view to fetch a signed recording URL.
-    /// Optional so previews/mocks can omit it (audio then shows as unavailable).
-    private let api: ProxyAPIClient?
     private let journals: JournalRepository
     private let profiles: ProfileRepository
     private let media: MediaUploader
 
     @State private var path = NavigationPath()
-    @State private var companion: JournalCompanion?
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
     @State private var pendingVoiceJournalId: String? = nil
@@ -55,7 +51,6 @@ struct ChatListView: View {
         speech: SpeechTranscriber,
         voice: VoiceCallService,
         credits: CreditService,
-        api: ProxyAPIClient? = nil,
         journals: JournalRepository,
         profiles: ProfileRepository,
         media: MediaUploader
@@ -66,7 +61,6 @@ struct ChatListView: View {
         self.speech = speech
         self.voice = voice
         self.credits = credits
-        self.api = api
         self.journals = journals
         self.profiles = profiles
         self.media = media
@@ -92,23 +86,6 @@ struct ChatListView: View {
                     Button("OK") {}
                 } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
-                .toolbar {
-                    if let api {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            NavigationLink("Companions", value: CompanionDirectory())
-                        }
-                    }
-                }
-                .navigationDestination(for: CompanionDirectory.self) { _ in
-                    if let api {
-                        CompanionBrowser(api: api, chats: chats) { chat in
-                            path.append(ChatRoute(chat: chat, isNew: true))
-                        } call: { person in
-                            companion = person
-                            isVoiceCallPresented = true
-                        }
-                    }
-                }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ChatRoute.self) { route in
                     if route.kind == .voice {
@@ -163,7 +140,6 @@ struct ChatListView: View {
             chrome.tabBarHidden = false
         }
         .fullScreenCover(isPresented: $isVoiceCallPresented, onDismiss: {
-            companion = nil
             pendingVoiceJournalId = nil
             pendingVoiceJournalTitle = nil
         }) {
@@ -173,7 +149,6 @@ struct ChatListView: View {
                 credits: credits,
                 journalId: pendingVoiceJournalId,
                 journalTitle: pendingVoiceJournalTitle,
-                companion: companion,
                 onViewTranscript: { chat in
                     isVoiceCallPresented = false
                     path.append(ChatRoute(chat: chat))

@@ -236,8 +236,8 @@ struct VoiceCallView: View {
                 animationMode
                 Spacer(minLength: Spacing.s)
             case .transcript:
-                ThemedPillSegmented(options: TranscriptTab.allCases, selection: $transcriptTab,
-                                    title: { $0.rawValue }, accessibilityLabel: "Call tab", minimumSegmentHeight: 44)
+                UnderlineTabs(options: TranscriptTab.allCases, selection: $transcriptTab, title: \.rawValue)
+                    .padding(.horizontal, -Spacing.m)
                 Group {
                     if transcriptTab == .details {
                         ConversationPromptDetailsView(messages: viewModel.transcript)
