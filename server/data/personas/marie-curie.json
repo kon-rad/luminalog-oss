@@ -21,5 +21,14 @@
   "reviewRequired": false,
   "visible": true,
   "sortOrder": 1,
-  "version": 2
+  "version": 2,
+  "avatarURL": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/1.jpg",
+  "thumbnail": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/thumb.jpg",
+  "images": [
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/1.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/2.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/3.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/4.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/marie-curie/5.jpg"
+  ]
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { loadPersonas } from '../scripts/seedPersonas'
-import { PERSONA_CATEGORIES } from './schema'
+import { cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES } from './schema'
 
 const personas = loadPersonas()
 const real = personas.filter(p => p.kind === 'historical' || p.kind === 'living')
@@ -44,6 +44,21 @@ describe('persona seed data', () => {
   })
   it('contains no em dash', () => {
     for (const p of personas) expect(JSON.stringify(p), p.id).not.toContain(String.fromCharCode(0x2014))
+  })
+  it('ships a thumbnail and neutral copy for every seeded profile', () => {
+    for (const p of personas) {
+      expect(p.thumbnail).toMatch(/\/thumb\.jpg$/)
+      expect(p.images[0]).toBe(p.avatarURL)
+      expect([p.description, p.systemPrompt, ...p.tags].join(' ')).not.toMatch(/wengf/i)
+    }
+  })
+  it('cleans existing documents for clients and conversations without breaking references', () => {
+    const original = personas.find(p => p.name === 'Aiko')!
+    const legacy = { ...original, tags: [...original.tags, 'wengf'],
+      description: original.description + ' A fictional AI companion character from the WenGF app.',
+      systemPrompt: 'An AI from the WenGF dating app.' }
+    expect(toPublicPersona(legacy, true)).toEqual(toPublicPersona(original, true))
+    expect(cleanImportedPersona(legacy).systemPrompt).toBe('An AI.')
   })
   it('images default to an empty list and, when set, lead with the avatar', () => {
     for (const p of personas) {

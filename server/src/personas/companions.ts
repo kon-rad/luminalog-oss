@@ -11,6 +11,6 @@ export const companions = new Map(originals.map(p => [p.id, p]))
 if (companions.size !== 50) throw new Error('Expected 50 unique companions')
 
 export function companionCard(p: Persona) {
-  const { id, name, tagline, description, tags, kind, images, avatarURL, openingLine } = p
-  return { id, name, tagline, description, tags, kind, images, avatarURL, openingLine }
+  const { id, name, tagline, description, tags, kind, images, avatarURL, thumbnail, openingLine } = p
+  return { id, name, tagline, description, tags, kind, images, avatarURL, thumbnail, openingLine }
 }

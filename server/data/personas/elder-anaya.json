@@ -21,5 +21,12 @@
   "reviewRequired": false,
   "visible": true,
   "sortOrder": 11,
-  "version": 2
+  "version": 2,
+  "avatarURL": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/elder-anaya/1.jpg",
+  "thumbnail": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/elder-anaya/thumb.jpg",
+  "images": [
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/elder-anaya/1.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/elder-anaya/2.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/elder-anaya/3.jpg"
+  ]
 }

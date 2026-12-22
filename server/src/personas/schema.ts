@@ -48,9 +48,21 @@ export const personaSchema = z.object({
 })
 export type Persona = z.infer<typeof personaSchema>
 
+// Already-seeded documents keep their stable keys for favorites and chat history.
+// Remove import branding from both the public card and model instructions.
+export function cleanImportedPersona(p: Persona): Persona {
+  if (!p.id.startsWith('wengf-')) return p
+  return {
+    ...p,
+    tags: p.tags.filter(tag => tag.toLowerCase() !== 'wengf'),
+    description: p.description.replace(/ A fictional AI companion character from the WenGF app\./gi, ''),
+    systemPrompt: p.systemPrompt.replace(/ from the WenGF dating app/gi, ''),
+  }
+}
+
 /** What clients may see: everything except the prompt. */
 export type PublicPersona = Omit<Persona, 'systemPrompt'> & { isFavorite: boolean }
 export const toPublicPersona = (p: Persona, isFavorite: boolean): PublicPersona => {
-  const { systemPrompt: _omit, ...rest } = p
+  const { systemPrompt: _omit, ...rest } = cleanImportedPersona(p)
   return { ...rest, isFavorite }
 }
