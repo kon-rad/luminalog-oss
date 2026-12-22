@@ -1,5 +1,13 @@
 import SwiftUI
 
+struct PersonaCredit: Decodable, Hashable {
+    let title: String
+    let author: String
+    let source: URL
+    let license: String
+    let licenseURL: URL?
+}
+
 struct JournalCompanion: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
@@ -10,13 +18,15 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var tags: [String]
     let avatarURL: URL?
     let thumbnail: URL?
-    let images: [URL]
+    let credits: [PersonaCredit]?
+    private let storedImages: [URL]?
     let ageGate: Bool?
     // Session choices belong to this profile visit, never to catalog data.
     var sharing = true
     var saveHistory = true
     enum CodingKeys: String, CodingKey {
-        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, images, ageGate
+        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, credits, ageGate
+        case storedImages = "images"
     }
 
     // Older catalog responses contain an import label in prose and tags.
@@ -37,7 +47,8 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
 
     var gallery: [URL] {
         var seen = Set<URL>()
-        return ([avatarURL].compactMap { $0 } + images).filter { seen.insert($0).inserted }
+        let photos = ([avatarURL].compactMap { $0 } + (storedImages ?? [])).filter { seen.insert($0).inserted }
+        return photos.isEmpty ? [thumbnail].compactMap { $0 } : photos
     }
 
     var group: String {
@@ -51,7 +62,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var included: Bool {
         guard ageGate != true else { return false }
         switch kind {
-        case "original": return !["coach-rhea", "atlas-career-mentor", "elder-anaya"].contains(id)
+        case "original": return true
         case "historical", "public_domain": return true
         default: return false
         }
@@ -182,14 +193,14 @@ struct CompanionBrowser: View {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        async let current: [JournalCompanion]? = try? api.get(path: "/v1/personas/companions")
+        async let current: [JournalCompanion]? = try? api.get(path: "/v1/personas/companions?gallery=1")
         async let earlier: EarlierCatalog? = try? api.get(path: "/v1/personas")
         let (pilot, archive) = await (current, earlier)
         guard !Task.isCancelled else { return }
         failed = pilot == nil || archive == nil
         guard pilot != nil || archive != nil else { return }
         var seen = Set<String>()
-        let catalog = (archive?.personas ?? []) + (pilot ?? [])
+        let catalog = (pilot ?? []) + (archive?.personas ?? [])
         let unique = catalog.filter { $0.included && seen.insert($0.id).inserted }
         people = unique.map(\.displayCard).sorted {
             if $0.gallery.isEmpty != $1.gallery.isEmpty { return !$0.gallery.isEmpty }
@@ -210,7 +221,8 @@ private struct PersonaPhoto: View {
         Color.accentTint
             .overlay {
                 if let image = loaded ?? preview {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(uiImage: image).resizable()
+                        .aspectRatio(contentMode: fullSize == nil ? .fill : .fit)
                 } else {
                     Text(person.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
                         .font(.sectionHeader).foregroundStyle(Color.accentText)
@@ -245,6 +257,7 @@ private struct PersonaProfile: View {
     let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
     @State private var page = 0
+    @State private var enlarged = false
     @State private var starting = false
     @State private var chatFailed = false
 
@@ -253,7 +266,27 @@ private struct PersonaProfile: View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 if !person.gallery.isEmpty {
                     gallery
-                    if let photoCredit { Text(photoCredit).font(.captionText).tint(Color.accentText) }
+                    if let credits = person.credits, credits.indices.contains(page) {
+                        let credit = credits[page]
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            Link(credit.author, destination: credit.source)
+                            HStack {
+                                if let url = credit.licenseURL {
+                                    Link(credit.license, destination: url)
+                                } else {
+                                    Text(credit.license)
+                                }
+                                Text("· Resized")
+                            }
+                        }
+                        .font(.captionText).tint(Color.accentText).foregroundStyle(Color.textSecondary)
+                    } else if let photoCredit {
+                        Text(photoCredit).font(.captionText).tint(Color.accentText)
+                    }
+                } else if let portrait = UIImage(named: person.portraitAsset) {
+                    Image(uiImage: portrait).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
                 }
                 Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
                 Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
@@ -298,6 +331,20 @@ private struct PersonaProfile: View {
         .background(Color.appBackground)
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $enlarged) {
+            NavigationStack {
+                slides
+                    .background(Color.appBackground)
+                    .navigationTitle(person.name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { enlarged = false }
+                        }
+                    }
+            }
+            .tint(Color.accentText)
+        }
         .fullScreenCover(item: $temporaryChat) { chat in
             NavigationStack {
                 ChatView(chatId: chat.id, kind: .text, title: chat.title, isNew: true,
@@ -327,34 +374,51 @@ private struct PersonaProfile: View {
         }
     }
 
+    private var slides: some View {
+        let photos = person.gallery
+        return TabView(selection: $page) {
+            ForEach(photos.indices, id: \.self) { index in
+                PersonaPhoto(person: person, fullSize: photos[index])
+                    .accessibilityHidden(false)
+                    .accessibilityLabel("\(person.name), photo \(index + 1) of \(photos.count)")
+                    .tag(index)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+    }
+
     private var gallery: some View {
         let photos = person.gallery
         return Color.clear.aspectRatio(0.85, contentMode: .fit)
-            .overlay {
-                TabView(selection: $page) {
-                    ForEach(photos.indices, id: \.self) { index in
-                        PersonaPhoto(person: person, fullSize: photos[index]).tag(index)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-            }
+            .overlay { slides }
             .overlay(alignment: .top) {
-                HStack(spacing: Spacing.xs) {
-                    ForEach(photos.indices, id: \.self) { index in
-                        Capsule().fill(index == page ? Color.accentWarm : Color.cardBackground.opacity(0.7)).frame(height: 4)
+                if photos.count > 1 {
+                    HStack(spacing: Spacing.xs) {
+                        ForEach(photos.indices, id: \.self) { index in
+                            Capsule().fill(index == page ? Color.accentWarm : Color.cardBackground.opacity(0.7))
+                                .frame(height: 4)
+                        }
                     }
+                    .padding(Spacing.m).shadow(radius: 2).allowsHitTesting(false)
                 }
-                .padding(Spacing.m).shadow(radius: 2).allowsHitTesting(false)
             }
             .overlay(alignment: .bottomTrailing) {
-                Text("\(page + 1) / \(photos.count)").font(.captionText.bold())
-                    .foregroundStyle(Color.textPrimary).padding(Spacing.s).background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-                    .padding(Spacing.m).allowsHitTesting(false)
+                HStack(spacing: Spacing.s) {
+                    if photos.count > 1 { Text("\(page + 1) / \(photos.count)") }
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+                .font(.captionText.bold()).foregroundStyle(Color.textPrimary)
+                .padding(Spacing.s).background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                .padding(Spacing.m).allowsHitTesting(false)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { enlarged = true }
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(person.name) photos")
             .accessibilityValue("\(page + 1) of \(photos.count)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { enlarged = true }
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: page = min(page + 1, photos.count - 1)

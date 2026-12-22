@@ -1,16 +1,19 @@
-import { companions } from './companions'
+import { companions, directory } from './companions'
 import { db } from '../middleware/firebaseAuth'
 import { cleanImportedPersona, personasCollection, type Persona } from './schema'
 import type { ProfileFields } from '../services/profileContext'
 
 /** Unknown, hidden or held-for-review personas look the same to callers. */
-export async function loadAvailablePersona(personaId: unknown): Promise<Persona | undefined> {
-  if (typeof personaId !== 'string' || !personaId) return undefined
-  const original = companions.get(personaId)
-  if (original) return original.visible && !original.reviewRequired ? original : undefined
+export async function loadAvailablePersona(personaId: unknown): Promise<Pick<Persona, 'id' | 'name' | 'kind' | 'systemPrompt'> | undefined> {
+  if (typeof personaId !== 'string' || !personaId || personaId.includes('/')) return undefined
   const snap = await db.collection(personasCollection()).doc(personaId).get()
-  const persona = snap.exists ? (snap.data() as Persona) : undefined
-  return persona && persona.visible && !persona.reviewRequired ? cleanImportedPersona(persona) : undefined
+  // The same stored override (including a review hold) wins in the directory and on every turn.
+  if (snap.exists) {
+    const persona = snap.data() as Persona
+    return persona.visible && !persona.reviewRequired && !persona.ageGate ? cleanImportedPersona(persona) : undefined
+  }
+  const original = companions.get(personaId) ?? directory.get(personaId)
+  return original?.visible && !original.reviewRequired && !original.ageGate ? original : undefined
 }
 
 export interface PersonaShareFlags { shareMemories?: boolean; shareJournal?: boolean; shareBiography?: boolean }

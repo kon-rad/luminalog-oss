@@ -19,7 +19,7 @@ export const PERSONA_CATEGORIES = [
 export const PERSONA_KINDS = ['historical', 'original', 'public_domain', 'living'] as const
 
 /** One persona document, `personas_dev/{id}`. `systemPrompt` never leaves the server. */
-export const personaSchema = z.object({
+export const personaFields = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1).max(80),
   tagline: z.string().min(1).max(120),
@@ -43,7 +43,8 @@ export const personaSchema = z.object({
   visible: z.boolean(),
   sortOrder: z.number().int(),
   version: z.number().int().min(1),
-}).superRefine((p, ctx) => {
+})
+export const personaSchema = personaFields.superRefine((p, ctx) => {
   if ((p.kind === 'historical' || p.kind === 'living') && p.isFictional) ctx.addIssue({ code: 'custom', path: ['isFictional'], message: 'Real people are not fictional' })
 })
 export type Persona = z.infer<typeof personaSchema>

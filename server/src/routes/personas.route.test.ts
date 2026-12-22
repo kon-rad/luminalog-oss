@@ -25,7 +25,7 @@ vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm' }))
 vi.mock('../services/hostedConversation', () => ({ permitsHostedConversation: async () => true }))
 
-import { listPersonasHandler, getPersonaHandler, putFavoriteHandler, deleteFavoriteHandler } from './personas'
+import { listCompanionsHandler, listPersonasHandler, getPersonaHandler, putFavoriteHandler, deleteFavoriteHandler } from './personas'
 import { chatHandler } from './chat'
 import { personasCollection } from '../personas/schema'
 
@@ -157,5 +157,24 @@ describe('POST /chat persona branch', () => {
         else expect(t).toContain(k)
       }
     }
+  })
+})
+
+describe('expanded companion catalog', () => {
+  it('repairs an old Odysseus document and does not leak hidden people or prompts', async () => {
+    const db = store.get(personasCollection())!
+    db.set('odysseus', persona('odysseus', { kind: 'public_domain', images: [] }))
+    db.set('steve-jobs', persona('steve-jobs', { kind: 'historical', reviewRequired: true }))
+    db.set('held', persona('held', { ageGate: true }))
+    const cards = (await call(listCompanionsHandler, 'u', {}, { gallery: '1' })).body
+    expect(cards.map((p: any) => p.id)).not.toContain('steve-jobs')
+    expect(cards.map((p: any) => p.id)).not.toContain('held')
+    expect(cards.every((p: any) => !('systemPrompt' in p) && !('imagePrompt' in p))).toBe(true)
+    const hero = cards.find((p: any) => p.id === 'odysseus')
+    expect(hero.images).toHaveLength(3)
+    expect(hero.images[0]).toBe(hero.avatarURL)
+    expect(hero.thumbnail).toMatch(/odysseus\/thumb.jpg$/)
+    expect((await call(getPersonaHandler, 'u', { id: 'odysseus' })).body.persona.images).toEqual(hero.images)
+    expect(cards.find((p: any) => p.id === 'nikola-tesla').credits).toHaveLength(3)
   })
 })
