@@ -21288,7 +21288,125 @@ function PopeAiWeaponsBanCallContent() {
   )
 }
 
+/* ── Post: What Google's new Flow agent can do in a video project ── */
+function GoogleFlowAgentVideoPreviewContent() {
+  return (
+    <>
+      <P>
+        Making a short video involves several connected decisions. A shot needs to match the script, narration needs to land at the right moment, and music must fit the cut. Changing one title card late in the process should not require rebuilding every scene. On December 15, 2026, Google introduced a redesigned <A href="https://blog.google/innovation-and-ai/models-and-research/google-labs/google-flow-agent-preview/">agent in Flow</A> to handle more of that sequence inside one project conversation.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-1.jpg"
+        alt="Cinema camera with a mounted lens"
+        width={1880}
+        height={1253}
+        priority
+        caption="Photo: Sinan KRIYA / Pexels"
+      />
+      <P>
+        Google says the preview can help plan, generate, score and edit multi-shot videos up to 60 seconds long. A user can supply reference images and a logo, ask for a shot list, produce visuals and voiceover, then revise a specific frame or timing. The preview is opening to eligible Google AI Ultra subscribers on desktop web. Google describes the workflow; it has not published a measured success rate or time saving for finished projects.
+      </P>
+      <P>
+        The change is more than adding another image prompt to a video app. Flow&apos;s agent is supposed to keep track of a project across planning, asset creation and revision. That makes the details of control important: what the user supplies, which decisions the agent makes, which credits are spent and how a person checks the final edit.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-2.jpg"
+        alt="Google introduces the creative agent in Flow"
+        width={1920}
+        height={1327}
+        caption="blog.google"
+      />
+      <H2>What happens before the video is generated?</H2>
+      <P>
+        Google&apos;s example begins with a request for a 60-second launch video. The agent can map a multi-shot plan, including a storyline, visual references, clips and a proposed film style. A shot list is a sequence of scenes with a purpose and expected content. It gives a creator a chance to correct the structure before paying for generated images or video. A launch video that needs to show a product in use, for example, could require an opening problem, a demonstration and a closing brand card.
+      </P>
+      <P>
+        The announcement says users can upload reference imagery and an exact logo directly into the chat. These inputs give the agent something concrete to use when it plans shots and motion graphics. Google also says the agent can use web research and Google Maps to ground a project in real-world context. Those capabilities are useful only if the creator verifies the resulting facts, locations and rights to use the material. A generated travel scene that looks plausible is not evidence that a place or business appears as shown.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-3.jpg"
+        alt="Hands arranging index cards on a table"
+        width={1880}
+        height={1253}
+        caption="Photo: Ron Lach / Pexels"
+      />
+      <P>
+        Flow offers Standard and Deep Thinking modes for the agent. Google describes them as ways to handle longer, multi-step production work. The public announcement does not define a measured quality difference between the modes. A practical first step is therefore to review the shot list and the references in the same way an editor would review a storyboard, making the task specific before generation starts.
+      </P>
+      <H2>How does the agent assemble a cut?</H2>
+      <P>
+        Google says the agent can create visuals, add narration, sync cuts to audio and mix a continuous background soundtrack using Lyria. Lyria is Google&apos;s music-generation system. A video cut combines pictures and sound on a timeline; a change in narration can force a different shot duration, while a shot change can alter where a musical accent should fall. The appeal of a single project agent is that it can consider those linked changes in one context.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-4.jpg"
+        alt="Storyboard sketches laid out in sequence"
+        width={1920}
+        height={1234}
+        caption="Photo: Matt Popovich / Unsplash"
+      />
+      <P>
+        The launch also describes motion graphics. The agent can animate an uploaded logo, build kinetic text, create diagrams, product mockups and charts, and place exact brand marks on the final frames. Those are product claims about the preview&apos;s tools. Creators still need to inspect text, diagrams and brand elements in the rendered output. A chart especially needs source data and a correct scale; an attractive animation does not make an unsupported number true.
+      </P>
+      <P>
+        Google lists three export aspect ratios: 16:9 for a common landscape video, 9:16 for a vertical short and 1:1 for a square cut. Different shapes require more than cropping the same frame. A title near the edge of a landscape scene may be unreadable after a vertical resize. The announcement says Flow can resize a finished cut, but a publisher should still review each exported frame and caption placement for its destination.
+      </P>
+      <H2>What can be revised without starting again?</H2>
+      <P>
+        Google emphasizes targeted fixes: change title-card text, swap one shot or adjust voiceover timing in an existing project. A creator may discover that the opening is too slow after watching a rough cut. They can ask the agent to replace that scene while keeping the remaining structure. They may also need to correct a mispronounced name or an inaccurate on-screen statement. The advertised workflow keeps the rest of the project available for revision.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-5.jpg"
+        alt="Film crew setting up a camera"
+        width={1880}
+        height={1253}
+        caption="Photo: Minh Tri / Pexels"
+      />
+      <P>
+        This is a meaningful difference from a generator that treats each prompt as a new independent clip. Revision is how real editing works. The user makes a selection, compares the new version with the previous one, then decides whether the change improved the piece. Google has not supplied a controlled comparison of how often a targeted edit preserves the surrounding material. That question can be answered only by using the preview on varied projects and inspecting the output.
+      </P>
+      <P>
+        The agent can also write and generate voiceovers and background music. Those assets require the same editorial checks as pictures. Names and facts in a script need source verification; sound levels should leave speech clear; a musical mood should support the point of the video. A continuous chat thread may make it easier to request these changes, but it does not remove the creator&apos;s responsibility for the final cut.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-6.jpg"
+        alt="Multiple tracks on a video editing timeline"
+        width={1920}
+        height={1280}
+        caption="Photo: Peter Stumpf / Unsplash"
+      />
+      <H2>Who can use it now, and what does it cost?</H2>
+      <P>
+        Google&apos;s footnote sets the present boundary. Early access is rolling out to eligible Google AI Ultra subscribers aged 18 or older on desktop web at Flow. Eligible users are automatically enrolled and can switch back to classic Flow in Settings. Google plans wider availability in early 2027, according to its December announcement. Features can vary by subscription tier, platform and region.
+      </P>
+      <P>
+        During the preview, Google says agent planning and code execution are included without an additional charge. Generated images and videos still use standard Flow credits. That means a person can plan a project in the agent without assuming every render is free. Before producing several versions, a creator should inspect the current credit balance and the cost shown by the product for the intended generation.
+      </P>
+      <Figure
+        src="/blog/google-flow-agent-video-preview-7.jpg"
+        alt="Film slate held up outdoors"
+        width={1920}
+        height={1298}
+        caption="Photo: Jakob Owens / Unsplash"
+      />
+      <P>
+        The best way to evaluate the preview is a small project with a fixed script, a reference image, a logo and one requested revision. Check whether the shot list matches the brief, whether the generated scenes support the facts, and whether changing a title leaves the rest of the timeline intact. Google&apos;s December launch gives creators a workflow to try; the quality of each finished cut still needs direct review.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "google-flow-agent-video-preview",
+    title: "What Google's new Flow agent can do in a video project",
+    description: "Flow's agent preview can plan, make and revise a multi-shot video in one thread, with early access limited to eligible AI Ultra users.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "6 min read",
+    image: "/blog/google-flow-agent-video-preview-1.jpg",
+    Content: GoogleFlowAgentVideoPreviewContent,
+  },
   {
     slug: "pope-ai-weapons-ban-call",
     title: "What the Pope's call to ban autonomous weapons asks governments to do",
