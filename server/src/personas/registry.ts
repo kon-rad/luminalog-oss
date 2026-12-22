@@ -1,6 +1,12 @@
-import { loadPersonas } from '../scripts/seedPersonas'
-import type { Persona } from './schema'
+import records from './master.json'
+import { personaSchema, type Persona } from './schema'
 
-// Visibility and review holds are part of the versioned release, not client input.
-const seed = new Map(loadPersonas().map(p => [p.id, p]))
-export function storedProfiles(): ReadonlyMap<string, Persona> { return seed }
+const profiles = new Map<string, Persona>()
+for (const record of records) {
+  const result = personaSchema.safeParse(record)
+  if (!result.success) throw new Error(record.id + ': ' + result.error.message)
+  if (profiles.has(record.id)) throw new Error('Duplicate persona: ' + record.id)
+  profiles.set(record.id, result.data)
+}
+
+export function storedProfiles(): ReadonlyMap<string, Persona> { return profiles }

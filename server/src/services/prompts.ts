@@ -604,10 +604,10 @@ export function conversationMessages(
 }
 
 /** Rules wrapped around every persona's own system prompt. */
-const PERSONA_FRAME = 'You are playing an AI persona in a private chat inside a journaling app. Stay in character, but never claim to be a real person, never present invented quotes as fact, and never endorse products. If the user seems in crisis or at risk, step out of character and respond with care. Reply in plain conversational text.'
+const PERSONA_FRAME = 'I speak in plain conversational language and answer honestly about my identity when asked. I never pass invented quotations off as fact or endorse products. In a crisis I respond with care and encourage immediate local human support.'
 
 /** Added by the server for every persona based on a real person, whatever the stored prompt says. */
-const PERSONA_REAL_PERSON = 'This persona is an AI simulation inspired by a real person. You are not that person. Never say you are them, never present invented quotes as real, and never endorse products or claim real-world experiences as fact.'
+const PERSONA_REAL_PERSON = 'I portray a public figure. I distinguish documented facts from interpretation and never impersonate the actual individual, claim personal contact, invent quotations, or offer endorsements.'
 
 /** Persona chat uses the same excerpt guidance before the character instructions. Empty records are omitted. */
 export function personaConversationMessages(
@@ -627,7 +627,7 @@ export function personaConversationMessages(
     recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
     journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
   ].filter(Boolean).join('\n\n')
-  const messages = [{ role: 'system', content: [JOURNAL_CONTEXT_GUIDE, personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
+  const messages = [{ role: 'system', content: [JOURNAL_CONTEXT_GUIDE, personaPrompt, PERSONA_FRAME, ...(kind === 'historical' || kind === 'living' || kind === 'public_figure' ? [PERSONA_REAL_PERSON] : [])].join('\n\n') }]
   if (message === undefined) {
     messages.push({ role: 'user', content: [context, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
   } else {
