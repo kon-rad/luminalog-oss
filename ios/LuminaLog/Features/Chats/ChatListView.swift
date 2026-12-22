@@ -79,6 +79,7 @@ struct ChatListView: View {
                         floatingActions
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .background(Color.appBackground.ignoresSafeArea())
                 .alert("Couldn’t start chat", isPresented: Binding(
                     get: { viewModel.creationError != nil }, set: { if !$0 { viewModel.creationError = nil } }
@@ -172,7 +173,7 @@ struct ChatListView: View {
         } else if viewModel.chats.isEmpty {
             emptyState
         } else {
-            chatList
+            chatList.frame(maxWidth: 640)
         }
     }
 

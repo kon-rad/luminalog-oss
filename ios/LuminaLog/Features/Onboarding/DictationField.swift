@@ -12,9 +12,6 @@ struct DictationField: View {
     @State private var isListening = false
     @State private var task: Task<Void, Never>?
 
-    // ~42% of screen height gives a spacious writing area across all devices.
-    private let textAreaHeight: CGFloat = UIScreen.main.bounds.height * 0.42
-
     var body: some View {
         VStack(spacing: Spacing.xs) {
             if multiline {
@@ -39,7 +36,7 @@ struct DictationField: View {
     // Spacious editor for long-form answers (biography, goals, hobbies, …).
     private var multilineEditor: some View {
         TextEditor(text: $text)
-            .frame(height: textAreaHeight)
+            .containerRelativeFrame(.vertical) { height, _ in max(140, height * 0.42) }
             .scrollContentBackground(.hidden)
             .font(.uiBody)
             .foregroundStyle(Color.textPrimary)

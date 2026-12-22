@@ -11,3 +11,5 @@ Read component documentation before making changes. Preserve compatibility with 
 Keep private project notes, research, plans, build records and production configuration in the private parent workspace, outside this public repository. Never commit credentials, private journal content or private infrastructure details here. Use the owner’s established release procedure for deployments.
 
 AI models are chosen by the API, not the iOS build: the server config names the model (for example `HANDWRITING_MODEL`), the app sends `models=server` and accepts whatever model and prompt ID the API reports. Change a model with an API release. Builds that do not send `models=server` stay pinned to the old model.
+
+Support iPhone Duo by adapting SwiftUI views to the current window, preserving drafts and navigation across resizing, and checking compact and expanded layouts.
