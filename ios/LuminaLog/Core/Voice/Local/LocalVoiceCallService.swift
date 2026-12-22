@@ -35,6 +35,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private var engines: LocalVoiceEngineSet?
     private var captureTask: Task<Void, Never>?
     private var turnTask: Task<Void, Never>?
+    private var activeSynthesis: Task<Void, Never>?
     private var conversation: VoiceCallConversation?
     private var chatId: String { conversation?.chat.id ?? "" }
     private var initialContext: Task<VoiceCallContext?, Error>?
@@ -378,6 +379,8 @@ final class LocalVoiceCallService: VoiceCallService {
         Self.logger.log("barge-in, spokenChars=\(self.spokenText.count, privacy: .public)")
         generation += 1
         turnTask?.cancel()
+        activeSynthesis?.cancel()
+        activeSynthesis = nil
         audio?.stopPlayback()
         // Record what was actually heard, so the next turn's history matches reality.
         commitAssistantMessage()
@@ -550,7 +553,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await self?.play(sentences: sentences, generation: turnGeneration, timings: timings)
         }
 
-        var chunker = VoiceSentenceChunker()
+        var chunker = VoiceSentenceChunker(openingPhrase: CallVoicePreference.shared.selected == .personal)
         var receivedAny = false
         var pendingProgress: VoiceReplyChunk.InterviewProgress?
         var terminalReason: String?
@@ -647,13 +650,63 @@ final class LocalVoiceCallService: VoiceCallService {
         finishTurn(generation: turnGeneration)
     }
 
+    private typealias SpeechClip = (text: String, samples: [Float], voiceID: String?,
+                                    remaining: AsyncThrowingStream<[Float], Error>?)
+
+    /// Start with three 80 ms frames to absorb jitter. Retain quiet lead-in,
+    /// but do not hand off a silent clip or retry a partially heard sentence.
+    private func streamPersonal(_ sentence: String, generation version: Int,
+                                into clips: AsyncStream<SpeechClip>.Continuation) async -> Bool {
+        let thermal = ProcessInfo.processInfo.thermalState
+        guard thermal != .serious, thermal != .critical, engines?.neuralVoice != nil,
+              let owner = conversation?.chat.userId else { return false }
+        let (tail, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
+        var started = false
+        let start = Date()
+        func begin(_ samples: [Float]) {
+            started = true
+            CallVoicePreference.shared.reportEffective(.personal)
+            clips.yield((sentence, samples, "pocket-tts:personal", tail))
+            Self.logger.info("Pocket first buffer ms=\(Self.milliseconds(since: start), privacy: .public)")
+        }
+        do {
+            let text = VoiceTurnText.sanitizeForSpeech(sentence)
+            let frames = try await PocketCallSpeaker.shared.callFrames(text, owner: owner)
+            var initial = [Float]()
+            for try await frame in frames {
+                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else {
+                    throw CancellationError()
+                }
+                guard !frame.samples.isEmpty else { continue }
+                if started {
+                    if case .terminated = feed.yield(frame.samples) { throw CancellationError() }
+                } else {
+                    initial.append(contentsOf: frame.samples)
+                    if initial.count >= 5760, VoiceAudioMeter.normalizedLevel(for: initial) > 0 {
+                        begin(initial)
+                    }
+                }
+            }
+            if !started {
+                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner,
+                      VoiceAudioMeter.normalizedLevel(for: initial) > 0 else { return false }
+                begin(initial)
+            }
+            feed.finish()
+            return true
+        } catch {
+            feed.finish(throwing: error)
+            return started
+        }
+    }
+
     /// Synthesizes sentences one ahead of playback, so the gap between sentences
     /// is the audio hand-off and not the synthesis time.
     private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings) async {
         guard let audio else { return }
         // A voice change made in the sheet waits for the next reply.
         let selected = CallVoicePreference.shared.selected
-        let (clips, clipFeed) = AsyncStream<(text: String, samples: [Float], voiceID: String?)>.makeStream()
+        let (clips, clipFeed) = AsyncStream<SpeechClip>.makeStream()
 
         let synthesis = Task { [weak self] in
             defer { clipFeed.finish() }
@@ -665,7 +718,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 if replyVoice == nil, CallVoicePreference.shared.warming == selected {
                     if self.hostedVoiceAvailable(for: selected),
                        let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
-                        clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                        clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
                         continue
                     }
                 }
@@ -674,8 +727,10 @@ final class LocalVoiceCallService: VoiceCallService {
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
                 }
                 while let voice = replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) {
-                    if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration) {
-                        clipFeed.yield((sentence, clip.samples, clip.voiceID))
+                    if voice == .personal {
+                        if await self.streamPersonal(sentence, generation: turnGeneration, into: clipFeed) { break }
+                    } else if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration) {
+                        clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
                         break
                     }
                     guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
@@ -693,10 +748,15 @@ final class LocalVoiceCallService: VoiceCallService {
             }
         }
 
+        activeSynthesis = synthesis
+        defer {
+            synthesis.cancel()
+            if generation == turnGeneration { activeSynthesis = nil }
+        }
         for await clip in clips {
             guard isCurrent(turnGeneration) else { break }
             if timings.firstAudioMs < 0 { timings.firstAudioMs = Self.milliseconds(since: timings.turnStart) }
-            let played = await audio.play(clip.samples) {
+            func startedPlaying() {
                 guard isCurrent(turnGeneration) else { return }
                 if !isPlaybackActive {
                     let elapsed = Self.milliseconds(since: timings.turnStart)
@@ -707,13 +767,17 @@ final class LocalVoiceCallService: VoiceCallService {
                 if let voiceID = clip.voiceID, !spokenVoiceIDs.contains(voiceID) { spokenVoiceIDs.append(voiceID) }
                 broadcaster.send(.assistantSpeaking(partial: spokenText))
             }
+            let played: Bool
+            if let tail = clip.remaining {
+                played = await audio.playStream(clip.samples, remaining: tail, onStart: startedPlaying)
+            } else {
+                played = await audio.play(clip.samples, onStart: startedPlaying)
+            }
             guard played else {
-                synthesis.cancel()
                 if isCurrent(turnGeneration) { endGenerationFailure(reason: "Audio playback stopped. Please reconnect the call.") }
                 return
             }
         }
-        synthesis.cancel()
         if timings.synthesisFailed, isCurrent(turnGeneration) {
             endGenerationFailure(reason: "The voice could not speak this reply. Please reconnect the call.")
         }
@@ -767,13 +831,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
         let thermal = ProcessInfo.processInfo.thermalState
         let cool = thermal != .serious && thermal != .critical
-        if choice == .personal {
-            guard cool, engines.neuralVoice != nil, let owner = conversation?.chat.userId,
-                  let samples = try? await PocketCallSpeaker.shared.speak(speakable, owner: owner),
-                  isCurrent(turnGeneration) else { return nil }
-            CallVoicePreference.shared.reportEffective(.personal)
-            return (samples, "pocket-tts:personal")
-        }
+        guard choice != .personal else { return nil }
         let neuralVoiceFailed = consecutiveNeuralFailures >= Self.maxConsecutiveNeuralFailures
         if choice.isNeural, let neural = engines.neuralVoice as? KokoroTextToSpeech, !neuralVoiceFailed, cool {
             do {
@@ -875,6 +933,8 @@ final class LocalVoiceCallService: VoiceCallService {
     private func teardown(discardRecording: Bool = true) -> VoiceCallRecorder? {
         generation += 1
         turnTask?.cancel()
+        activeSynthesis?.cancel()
+        activeSynthesis = nil
         turnTask = nil
         discardTentativeSTT()
         captureTask?.cancel()

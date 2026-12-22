@@ -92,12 +92,23 @@ actor PocketCallSpeaker {
         if let loading { return try await loading.value }
         let task = Task {
             // Avoid Metal when an active call continues behind the lock screen.
-            let manager = PocketTtsManager(computeUnits: .init(
+            let units = PocketTtsComputeUnits(
                 conditioner: .cpuAndNeuralEngine, flowLM: .cpuAndNeuralEngine,
-                flowDecoder: .cpuAndNeuralEngine, mimiDecoder: .cpuOnly, mimiEncoder: .cpuOnly))
-            try await manager.initialize()
-            try Task.checkCancellation()
-            return manager
+                flowDecoder: .cpuAndNeuralEngine, mimiDecoder: .cpuOnly, mimiEncoder: .cpuOnly)
+            // The default rank-five graph targets the GPU. Use the ANE-compatible
+            // graph on iPhone, retaining the original pack for offline upgrades.
+            let optimized = PocketTtsManager(placement: .ane, computeUnits: units)
+            do {
+                try await optimized.initialize()
+                try Task.checkCancellation()
+                return optimized
+            } catch {
+                try Task.checkCancellation()
+                let original = PocketTtsManager(computeUnits: units)
+                try await original.initialize()
+                try Task.checkCancellation()
+                return original
+            }
         }
         loading = task
         do { return try await task.value }
@@ -116,6 +127,14 @@ actor PocketCallSpeaker {
         let manager = try await prepare()
         try Task.checkCancellation()
         return try await manager.cloneVoice(from: url)
+    }
+
+    func callFrames(_ text: String, owner: String) async throws
+        -> AsyncThrowingStream<PocketTtsSynthesizer.AudioFrame, Error> {
+        let manager = try await prepare()
+        let voice = try await PersonalCallVoice.load(for: owner)
+        try Task.checkCancellation()
+        return try await manager.synthesizeStreaming(text: text, voiceData: voice)
     }
 
     func render(_ text: String, voice: PocketTtsVoiceData) async throws -> [Float] {
