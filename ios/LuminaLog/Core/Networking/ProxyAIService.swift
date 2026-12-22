@@ -951,6 +951,34 @@ final class ProxyAIService: AIService {
     func hostedConversationContext(
         for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
     ) async throws -> VoiceCallContext? {
+        // Optional personalization must not hold an ordinary greeting behind
+        // a slow profile stream or journal page. Preserve focused calls and interviews.
+        guard chat.kind == .voice, message == nil, !interview, chat.interviewId == nil,
+              chat.journalId == nil, chat.mirrorId == nil else {
+            return try await loadConversationContext(for: chat, message: message, history: history, interview: interview)
+        }
+        let revision = try conversationAccountGuard?(chat.userId)
+        try checkAccount(for: chat)
+        try checkConsent()
+        let minimal = VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
+                                       focalEntry: nil, personaId: chat.personaId, companionSharing: chat.sharesContext)
+        let result: Result<VoiceCallContext?, Error> = await Self.withBudget(
+            seconds: Self.voiceRagBudgetSeconds, fallback: .success(minimal)
+        ) {
+            do {
+                return .success(try await self.loadConversationContext(for: chat, message: nil, history: history, interview: false))
+            } catch { return .failure(error) }
+        }
+        try Task.checkCancellation()
+        try revision?()
+        try checkAccount(for: chat)
+        try checkConsent()
+        return try result.get()
+    }
+
+    private func loadConversationContext(
+        for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
+    ) async throws -> VoiceCallContext? {
         let guardRevision = try conversationAccountGuard?(chat.userId)
         let validate: AccountGuard = {
             try guardRevision?()
