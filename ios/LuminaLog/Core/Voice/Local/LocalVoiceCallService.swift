@@ -609,6 +609,9 @@ final class LocalVoiceCallService: VoiceCallService {
     private func selectedModelFailure(_ error: Error) -> String? {
         if let error = error as? AIModelSettingsError { return error.localizedDescription }
         if case ProxyAPIError.selectedVoiceUnavailable = error { return error.localizedDescription }
+        // No subscription, or the month's credits are used: end the call with
+        // that sentence. The paywall or the allowance screen is raised separately.
+        if let refusal = (error as? ProxyAPIError)?.allowanceRefusal { return refusal.message }
         return nil
     }
 

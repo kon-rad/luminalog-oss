@@ -7,6 +7,7 @@
 import { auth } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { apiErrorStatus, isProRequired } from '@/lib/api/client'
+import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
 import { searchChunks, type ChunkHit } from '@/lib/api/ai'
 import { getEntriesByIds } from '@/lib/firestore/journals'
 import { passages } from '@/lib/ai/passages'
@@ -31,6 +32,8 @@ export type JournalSearchOutcome =
   | { status: 'consent' }
   /** The current plan does not include search. */
   | { status: 'plan' }
+  /** Monthly AI allowance was exhausted. */
+  | { status: 'refused'; refusal: AIRefusal }
   /** The account or key changed while the search ran; the result was discarded. */
   | { status: 'discarded' }
 
@@ -53,6 +56,8 @@ export async function searchJournal(query: string, uid: string): Promise<Journal
   } catch (err) {
     if (!sameSession(uid, key)) return { status: 'discarded' }
     if (isProRequired(err)) return { status: 'plan' }
+    const refusal = aiRefusal(err)
+    if (refusal) return { status: 'refused', refusal }
     if (apiErrorStatus(err) === 403) return { status: 'consent' }
     return { status: 'unavailable' }
   }

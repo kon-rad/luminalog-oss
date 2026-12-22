@@ -94,7 +94,7 @@ struct HostedPaywall: View {
     }
 }
 
-/// Argo Pro paywall — RevenueCat's hosted (dashboard-designed) paywall for
+/// Argo Pro paywall, RevenueCat's hosted (dashboard-designed) paywall for
 /// the current offering. Used as the dismissible Profile sheet and as the hard
 /// app-entry gate (non-dismissible, with a Sign out escape the hosted paywall
 /// doesn't provide). Unlock is observed via the entitlement stream upstream
@@ -102,6 +102,9 @@ struct HostedPaywall: View {
 struct SubscriptionPaywall: View {
 
     @Environment(\.dismiss) private var dismiss
+    /// Nil in previews and screenshot mode, where the plans link is not shown.
+    @Environment(\.allowanceService) private var allowance
+    @State private var showPlans = false
 
     private let isDismissible: Bool
     private let onSignOut: (() -> Void)?
@@ -124,6 +127,9 @@ struct SubscriptionPaywall: View {
         )
         .overlay(alignment: .bottom) {
             VStack(spacing: Spacing.s) {
+                if let allowance {
+                    PlansLink(service: allowance) { showPlans = true }
+                }
                 if !isDismissible, let onSignOut {
                     Button { onSignOut() } label: {
                         Text("Sign out")
@@ -141,12 +147,50 @@ struct SubscriptionPaywall: View {
             }
             .padding(.bottom, Spacing.xs)
         }
+        .sheet(isPresented: $showPlans) {
+            if let allowance {
+                PlansAndCreditsView(service: allowance)
+                    .presentationCornerRadius(CornerRadius.xLarge)
+                    .presentationBackground(Color.appBackground)
+            }
+        }
+        .task { await allowance?.loadProducts() }
+    }
+}
+
+/// The link under the hosted paywall to the native plans sheet: what the AI
+/// credits of each plan are, and the Pro Plus purchase. It names Pro Plus only
+/// when the store returned the product.
+private struct PlansLink: View {
+
+    @ObservedObject var service: AllowanceService
+    let action: () -> Void
+
+    static func title(offersProPlus: Bool) -> String {
+        offersProPlus ? "AI credits and Pro Plus" : "About AI credits"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(Self.title(offersProPlus: service.canOfferProPlus))
+                .font(.subheadline.weight(.semibold))
+                .underline()
+                .foregroundStyle(Color.textPrimary)
+                .padding(.horizontal, Spacing.m)
+                .frame(minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
+                        .fill(Color.cardBackground)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows what each plan includes")
     }
 }
 
 /// Terms of Use + Privacy Policy links, rendered natively at the bottom of every
-/// subscription paywall (App Store Guideline 3.1.2(c)). Kept in-app — rather than
-/// relying solely on the RevenueCat hosted-paywall template's footer config — so
+/// subscription paywall (App Store Guideline 3.1.2(c)). Kept in-app, rather than
+/// relying solely on the RevenueCat hosted-paywall template's footer config, so
 /// the required legal links are always present and verifiable in the binary.
 struct PaywallLegalFooter: View {
     @Environment(\.openURL) private var openURL

@@ -12,6 +12,8 @@ vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: (req: any, res: any
   if (req.headers.authorization !== 'Bearer user') { res.sendStatus(401); return }
   req.uid = 'user'; next()
 }, db: { collection: () => ({ doc: () => ({}) }), getAll: async () => [{ data: () => ({ userId: 'user' }) }] } }))
+// The credits gate has its own tests; here it passes, so these stay about provider selection.
+vi.mock('../middleware/requireCredits', () => ({ creditsGate: () => function requireCredits(_req: any, _res: any, next: any) { next() } }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: (req: any, res: any, next: any) => {
   if (req.headers['x-consent'] === 'no') { res.sendStatus(403); return }
   next()

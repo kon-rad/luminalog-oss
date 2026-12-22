@@ -170,7 +170,7 @@ describe('userFactsHandler', () => {
 describe('/user-facts route wiring', () => {
   interface RouteLayer { route?: { path: string; stack: Array<{ name: string }> } }
 
-  it('is behind firebaseAuth, requirePro, and requireAiConsent', () => {
+  it('is behind firebaseAuth, requireCredits, and requireAiConsent', () => {
     const layer = (aiRouter as unknown as { stack: RouteLayer[] }).stack
       .find(l => l.route?.path === '/user-facts')
     expect(layer?.route, 'no route registered for /user-facts').toBeTruthy()
@@ -178,7 +178,7 @@ describe('/user-facts route wiring', () => {
     const names = layer!.route!.stack.map(h => h.name)
     const authIdx = names.indexOf('firebaseAuth')
     expect(authIdx, `stack was [${names.join(', ')}]`).toBeGreaterThanOrEqual(0)
-    expect(names.indexOf('requirePro')).toBeGreaterThan(authIdx)
+    expect(names.indexOf('requireCredits')).toBeGreaterThan(authIdx)
     expect(names.indexOf('requireAiConsent')).toBeGreaterThan(authIdx)
   })
 })

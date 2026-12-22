@@ -11,7 +11,7 @@ import SocialLinks from '@/components/SocialLinks'
  * share, a no-training pledge, and App Store subscriptions.
  * ────────────────────────────────────────────────────────────────────────── */
 
-export const LEGAL_UPDATED = 'November 23, 2026'
+export const LEGAL_UPDATED = 'December 15, 2026'
 export const PRIVACY_UPDATED = 'December 6, 2026'
 
 export function LegalLayout({
@@ -394,6 +394,7 @@ export function TermsContent({ heading }: { heading?: string }) {
       <UL items={[
         'The Service is offered as a monthly or annual subscription. Subscriptions are sold and managed through the Apple App Store and are billed to your Apple account.',
         'Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel your subscription in your App Store account settings.',
+        'Paid plans are Argo Pro and Argo Pro Plus. Each includes a monthly allowance of AI credits (2,000 for Argo Pro, 6,000 for Argo Pro Plus). Every AI action uses credits, including automatic processing of your entries. The allowance resets at the start of each billing month, unused credits do not carry over, have no cash value and cannot be transferred. When the allowance is used up, AI features pause until the next reset or until you change plan; your journal stays available.',
         'Prices may change; we will give notice as required. Refunds, where applicable, are handled according to Apple’s policies.',
       ]} />
 

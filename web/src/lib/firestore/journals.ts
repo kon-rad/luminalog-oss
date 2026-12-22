@@ -1,4 +1,4 @@
-// The top-level `journals/{journalId}` repository — web port of iOS
+// The top-level `journals/{journalId}` repository, web port of iOS
 // `Core/Persistence/FirestoreJournalRepository.swift` (design §6). Handles the
 // exact text-entry create mapping, the live decrypted entry stream, targeted
 // content/edit updates, exclude-from-share, delete, and the fire-and-forget
@@ -156,7 +156,7 @@ export const createTextEntry = async (
 
 /**
  * Live-stream the decoded entries for `uid`, newest first
- * (`where('userId','==',uid).orderBy('createdAt','desc')` — requires the
+ * (`where('userId','==',uid).orderBy('createdAt','desc')`, requires the
  * composite index from design §6). Each snapshot decodes every doc with the
  * cached DEK (bootstrapping it if needed); entries whose required fields fail
  * to decrypt are DROPPED (fail-closed, matches `decodeEntry`). Returns the
@@ -241,7 +241,7 @@ export const getEntriesByIds = async (ids: string[], batchSize = 10): Promise<Ma
  * Update an entry's body text (design §6 "Update content"): encrypts
  * `content`, recomputes `wordCount`, stamps `contentEditedAt` with a client
  * `Timestamp`, and writes `updatedAt` as a SERVER timestamp (client ts on
- * create, server ts on edit — faithfully reproduces iOS).
+ * create, server ts on edit, faithfully reproduces iOS).
  */
 export const updateContent = async (
   id: string,
@@ -288,7 +288,7 @@ export const updateCognitiveMap = async (
  * fields changed) via `arrayUnion`. `updatedAt` is a server timestamp.
  *
  * `contentEditedAt` is set ONLY when the content changed (pass `undefined` for
- * a title-only edit, so the summary is NOT flagged stale) — parity with the
+ * a title-only edit, so the summary is NOT flagged stale), parity with the
  * iOS `JournalRepository.applyEntryEdit` contract.
  */
 export const applyEntryEdit = async (

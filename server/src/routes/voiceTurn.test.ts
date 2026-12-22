@@ -70,11 +70,11 @@ function body(over: Record<string, any> = {}) {
 beforeEach(() => { chatCompletion.mockReset() })
 
 describe('voiceTurn route', () => {
-  it('is mounted behind auth and AI consent', () => {
+  it('is mounted behind auth, the credits gate and AI consent', () => {
     const layer = (voiceTurnRouter as any).stack.find((l: any) => l.route?.path === '/' && l.route?.methods?.post)
     expect(layer).toBeTruthy()
     const names = layer.route.stack.map((s: any) => s.name)
-    expect(names).toEqual(['firebaseAuth', 'requireAiConsent', 'voiceTurnHandler'])
+    expect(names).toEqual(['firebaseAuth', 'requireCredits', 'requireAiConsent', 'voiceTurnHandler'])
   })
 
   it('streams deltas as SSE and ends with [DONE]', async () => {

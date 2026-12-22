@@ -2,6 +2,56 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
+/// The "AI credits" row of the Settings card, with its divider. Renders nothing
+/// until `GET /v1/credits` has answered with a paid tier, so an account without
+/// a subscription and an older server both see the card exactly as before.
+struct AllowanceSettingsRow: View {
+
+    @ObservedObject var service: AllowanceService
+    let onOpen: () -> Void
+
+    static func detail(for allowance: Allowance) -> String {
+        "\(AllowanceFormat.credits(allowance.remainingCredits)) of \(AllowanceFormat.credits(allowance.allowanceCredits)) left this month"
+    }
+
+    var body: some View {
+        if let allowance = service.allowance {
+            Button(action: onOpen) {
+                HStack(spacing: Spacing.m) {
+                    // Same icon tile as the other rows of the card.
+                    Image(systemName: "gauge.with.dots.needle.33percent")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.accentWarm)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                                .fill(Color.accentWarm.opacity(0.12))
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("AI credits")
+                            .font(.uiBody)
+                            .foregroundStyle(Color.textPrimary)
+                        Text(Self.detail(for: allowance))
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary.opacity(0.6))
+                }
+                .padding(Spacing.m)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("AI credits, \(Self.detail(for: allowance))")
+            Divider()
+                .padding(.leading, Spacing.m + 30 + Spacing.m)
+        }
+    }
+}
+
 /// Value-based routes pushed from the Menu (Settings) stack.
 /// Kept value-based rather than boolean `navigationDestination(isPresented:)`
 /// so child screens that push their own value routes (such as `UserFactsView`
@@ -20,6 +70,7 @@ enum SettingsRoute: Hashable {
     case speechSettings
     case messageHistory
     case appearance
+    case allowance
 }
 
 /// Settings screen (bottom-nav tab): compact profile card at the top navigates
@@ -398,6 +449,8 @@ struct SettingsView: View {
             DailyMessagesHistoryView(repository: services.encouragements)
         case .appearance:
             AppearanceSettingsView()
+        case .allowance:
+            AllowanceView(service: services.allowance)
         }
     }
 
@@ -991,6 +1044,10 @@ struct SettingsView: View {
                 rowDivider
                 subscriptionRow
                 rowDivider
+                // Shown only once the server has answered with a paid tier.
+                AllowanceSettingsRow(service: services.allowance) {
+                    navigationPath.append(SettingsRoute.allowance)
+                }
                 if DevFlags.aiSettings {
                     aiConfigRow
                     rowDivider
