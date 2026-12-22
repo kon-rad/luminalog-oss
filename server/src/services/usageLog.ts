@@ -11,6 +11,8 @@ export interface UsageContext {
   origin?: 'user' | 'background'
   operationId?: string | null
   feature?: string
+  /** Non-PII companion catalog id when a request belongs to a companion conversation. */
+  personaId?: string | null
   payer?: 'argo' | 'user_key'
   tier?: 'free' | 'pro' | 'pro_plus'
   /** True once the gate admitted a subscriber's call that Argo pays for. */
@@ -32,6 +34,11 @@ export interface UsageRecord {
   reportedCostUsd: number | null
   characters: number | null
   audioSeconds: number | null
+  imageCount?: number | null
+  inputImageCount?: number | null
+  musicTracks?: number | null
+  musicSeconds?: number | null
+  videoSeconds?: number | null
   failed: boolean
 }
 
@@ -71,6 +78,11 @@ export function emitUsage(fields: {
   reportedCostUsd?: number | null
   characters?: number | null
   audioSeconds?: number | null
+  imageCount?: number | null
+  inputImageCount?: number | null
+  musicTracks?: number | null
+  musicSeconds?: number | null
+  videoSeconds?: number | null
   failed?: boolean
 }): void {
   const context = usageContext.getStore()
@@ -80,7 +92,13 @@ export function emitUsage(fields: {
       context: { ...context }, atMs: Date.now(), provider: fields.provider, model: fields.model,
       inputTokens: count(fields.inputTokens), outputTokens: count(fields.outputTokens),
       reportedCostUsd: count(fields.reportedCostUsd), characters: count(fields.characters),
-      audioSeconds: count(fields.audioSeconds), failed: fields.failed === true,
+      audioSeconds: count(fields.audioSeconds),
+      imageCount: count(fields.imageCount),
+      inputImageCount: count(fields.inputImageCount),
+      musicTracks: count(fields.musicTracks),
+      musicSeconds: count(fields.musicSeconds),
+      videoSeconds: count(fields.videoSeconds),
+      failed: fields.failed === true,
     })
   } catch (error) {
     console.error('[usage] recorder failed', error instanceof Error ? error.message : 'error')

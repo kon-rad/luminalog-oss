@@ -1,18 +1,26 @@
 import { describe, it, expect } from 'vitest'
 import {
-  CATALOG_VERSION, MICRO_USD_PER_CREDIT, MULTIPLIER, TIER_ALLOWANCE_CREDITS,
-  allowanceMicroUsdFor, backgroundReserveMicroUsd, chargeMicroUsdForCost, creditsFromMicroUsd,
-  microUsdFromCredits, resolveProviderCost, tierFromEntitlementIds, upgradeTierFor,
+  BILLABLE_FEATURES, CATALOG_VERSION, IMAGE_USD_PER_CALL, MICRO_USD_PER_CREDIT, MULTIPLIER,
+  MUSIC_USD_PER_CALL, TIER_ALLOWANCE_CREDITS, TIER_DEFINITIONS, VIDEO_USD_PER_CALL,
+  allowanceMicroUsdFor, backgroundReserveMicroUsd, billableFeatureSpec, chargeMicroUsdForCost,
+  creditsFromMicroUsd, microUsdFromCredits, resolveProviderCost, tierFromEntitlementIds, upgradeTierFor,
 } from './catalog'
 
 describe('catalog', () => {
   it('matches the shared contract', () => {
-    expect(CATALOG_VERSION).toBe('2026-12-15.1')
+    expect(CATALOG_VERSION).toBe('2026-12-22.1')
     expect(MICRO_USD_PER_CREDIT).toBe(10_000)
     expect(MULTIPLIER).toBe(3.5)
     expect(TIER_ALLOWANCE_CREDITS).toEqual({ pro: 2000, pro_plus: 6000 })
+    expect(TIER_DEFINITIONS.pro.monthlyAllowanceCredits).toBe(2000)
+    expect(TIER_DEFINITIONS.pro_plus.monthlyAllowanceCredits).toBe(6000)
     expect(allowanceMicroUsdFor('pro')).toBe(20_000_000)
     expect(allowanceMicroUsdFor('pro_plus')).toBe(60_000_000)
+    expect(billableFeatureSpec('companion_chat')?.unit).toBe('tokens')
+    expect(billableFeatureSpec('companion_voice')?.unit).toBe('tokens')
+    expect(billableFeatureSpec('companion_image')?.unit).toBe('images')
+    expect(BILLABLE_FEATURES.music_generation.unit).toBe('music_tracks')
+    expect(BILLABLE_FEATURES.video_generation.unit).toBe('video_seconds')
   })
 
   it('keeps 15% of the allowance for calls the user starts', () => {
@@ -94,6 +102,33 @@ describe('provider cost', () => {
     const stt = resolveProviderCost({ ...base, model: 'openai/whisper-large-v3', audioSeconds: 60 })
     expect(stt.costSource).toBe('estimated')
     expect(stt.providerCostUsd).toBeCloseTo(0.006, 12)
+  })
+
+  it('estimates image generation/editing, embeddings, and extensible music/video rates', () => {
+    expect(IMAGE_USD_PER_CALL['grok-imagine-edit']).toBeDefined()
+    const solo = resolveProviderCost({ ...base, model: 'grok-imagine-edit', imageCount: 1, inputImageCount: 1 })
+    expect(solo.costSource).toBe('estimated')
+    expect(solo.providerCostUsd).toBeCloseTo(0.0323, 12)
+
+    const withUser = resolveProviderCost({ ...base, model: 'grok-imagine-edit', imageCount: 1, inputImageCount: 2 })
+    expect(withUser.costSource).toBe('estimated')
+    expect(withUser.providerCostUsd).toBeCloseTo(0.0346, 12)
+
+    const embed = resolveProviderCost({ ...base, model: 'text-embedding-bge-m3', inputTokens: 1_000_000 })
+    expect(embed).toEqual({ providerCostUsd: 0.15, costSource: 'estimated' })
+
+    // Extensible music & video rate cards work with zero core changes when registered.
+    MUSIC_USD_PER_CALL['ace-step-test'] = { perTrackUsd: 0.04 }
+    VIDEO_USD_PER_CALL['wan-video-test'] = { perSecondUsd: 0.05 }
+    try {
+      expect(resolveProviderCost({ ...base, model: 'ace-step-test', musicTracks: 2 }))
+        .toEqual({ providerCostUsd: 0.08, costSource: 'estimated' })
+      expect(resolveProviderCost({ ...base, model: 'wan-video-test', videoSeconds: 5 }))
+        .toEqual({ providerCostUsd: 0.25, costSource: 'estimated' })
+    } finally {
+      delete MUSIC_USD_PER_CALL['ace-step-test']
+      delete VIDEO_USD_PER_CALL['wan-video-test']
+    }
   })
 
   it('marks the cost unknown, with nothing to charge, when there is no basis for one', () => {

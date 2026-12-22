@@ -461,6 +461,9 @@ export async function chatCompletion(
   const model = p.name === 'venice' ? veniceModel(requestedModel) : requestedModel
   if (!model) throw new AiSelectionError('Selected provider requires a model')
   const body: Record<string, unknown> = { model, messages, stream: opts.stream ?? false }
+  if (opts.stream && p.name !== 'custom') {
+    body.stream_options = { include_usage: true }
+  }
   if (opts.response_format) body.response_format = opts.response_format
   if (p.name === 'venice' && hasAiSelection()) {
     body.venice_parameters = { enable_web_search: 'off', enable_web_scraping: false }

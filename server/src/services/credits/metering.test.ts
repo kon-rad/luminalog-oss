@@ -32,10 +32,41 @@ describe('usage documents', () => {
     await recordUsage(record(), fs)
     expect(memory.ids('usageEvents')).toHaveLength(1)
     expect(onlyEvent()).toEqual({
-      uid: 'u', atMs: T0, route: '/v1/ai/chat/', feature: 'chat', origin: 'user', operationId: 'op-1',
+      uid: 'u', atMs: T0, route: '/v1/ai/chat/', feature: 'chat', unit: 'tokens', personaId: null,
+      origin: 'user', operationId: 'op-1',
       provider: 'venice', model: 'deepseek-v4-1-flash-uncensored', inputTokens: 4000, outputTokens: 400,
+      imageCount: null, inputImageCount: null, musicTracks: null, musicSeconds: null, videoSeconds: null,
       providerCostUsd: 0.0035, costSource: 'reported', payer: 'argo', chargedMicroUsd: 12_250, tier: 'pro',
     })
+  })
+
+  it('tracks companion chat, companion voice and companion image usage per user', async () => {
+    await recordUsage(
+      record({ reportedCostUsd: 0.002 }, { feature: 'companion_chat', personaId: 'aria', route: '/v1/ai/chat/' }),
+      fs,
+    )
+    await recordUsage(
+      record({ reportedCostUsd: 0.003 }, { feature: 'companion_voice', personaId: 'aria', route: '/v1/ai/voice-turn/' }),
+      fs,
+    )
+    await recordUsage(
+      record(
+        { model: 'grok-imagine-edit', reportedCostUsd: null, inputTokens: null, outputTokens: null, imageCount: 1, inputImageCount: 2 },
+        { feature: 'companion_image', personaId: 'aria', route: '/v1/ai/companion-image/' },
+      ),
+      fs,
+    )
+    expect(memory.ids('usageEvents')).toHaveLength(3)
+    const docs = memory.ids('usageEvents').map(id => memory.data(`usageEvents/${id}`)!)
+    expect(docs.map(d => ({ feature: d.feature, personaId: d.personaId, unit: d.unit }))).toEqual(
+      expect.arrayContaining([
+        { feature: 'companion_chat', personaId: 'aria', unit: 'tokens' },
+        { feature: 'companion_voice', personaId: 'aria', unit: 'tokens' },
+        { feature: 'companion_image', personaId: 'aria', unit: 'images' },
+      ]),
+    )
+    // 0.002*3.5e6 (7,000) + 0.003*3.5e6 (10,500) + 0.0346*3.5e6 (121,100) = 138,600 microUsd
+    expect(used()).toBe(138_600)
   })
 
   it('charges the account ceil(cost x 3.5 x 1,000,000) and tracks background use', async () => {

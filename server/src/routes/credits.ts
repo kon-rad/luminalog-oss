@@ -4,7 +4,7 @@ import { db, firebaseAuth } from '../middleware/firebaseAuth'
 import { resolveEntitlement, fetchRevenueCatEntitlement, type RevenueCatLookup } from '../middleware/requirePro'
 import { ensureCurrentPeriod } from '../services/credits/accounts'
 import {
-  TIER_ALLOWANCE_CREDITS, backgroundReserveMicroUsd, creditsFromMicroUsd,
+  CATALOG_VERSION, TIER_ALLOWANCE_CREDITS, backgroundReserveMicroUsd, creditsFromMicroUsd,
 } from '../services/credits/catalog'
 import { USAGE_COLLECTION, usageEventIdRange } from '../services/credits/metering'
 
@@ -43,7 +43,7 @@ export async function creditsHandler(req: Request, res: Response, deps: CreditsD
       res.json({
         tier: 'free', allowanceCredits: 0, usedCredits: 0, remainingCredits: 0,
         userUsedCredits: 0, backgroundUsedCredits: 0, backgroundReserveCredits: 0,
-        periodStartMs: null, resetsAtMs: null, catalog: CATALOG,
+        periodStartMs: null, resetsAtMs: null, catalogVersion: CATALOG_VERSION, catalog: CATALOG,
       })
       return
     }
@@ -59,6 +59,7 @@ export async function creditsHandler(req: Request, res: Response, deps: CreditsD
       backgroundReserveCredits: creditsFromMicroUsd(backgroundReserveMicroUsd(account.allowanceMicroUsd)),
       periodStartMs: account.periodStartMs,
       resetsAtMs: account.periodEndMs,
+      catalogVersion: CATALOG_VERSION,
       catalog: CATALOG,
     })
   } catch (e) {
@@ -98,6 +99,8 @@ export async function creditsUsageHandler(req: Request, res: Response, deps: Cre
         origin: data.origin === 'background' ? 'background' : 'user',
         credits: creditsFromMicroUsd(typeof data.chargedMicroUsd === 'number' ? data.chargedMicroUsd : 0),
         model: typeof data.model === 'string' ? data.model : null,
+        ...(typeof data.personaId === 'string' && data.personaId ? { personaId: data.personaId } : {}),
+        ...(typeof data.unit === 'string' && data.unit ? { unit: data.unit } : {}),
       }))
     const last = snap.docs.length === limit ? (snap.docs[snap.docs.length - 1].data() as any)?.atMs : undefined
     res.setHeader('Cache-Control', 'no-store')

@@ -58,7 +58,7 @@ describe('GET /v1/credits', () => {
     expect(res.body).toEqual({
       tier: 'free', allowanceCredits: 0, usedCredits: 0, remainingCredits: 0,
       userUsedCredits: 0, backgroundUsedCredits: 0, backgroundReserveCredits: 0,
-      periodStartMs: null, resetsAtMs: null,
+      periodStartMs: null, resetsAtMs: null, catalogVersion: '2026-12-22.1',
       catalog: { pro: { allowanceCredits: 2000 }, pro_plus: { allowanceCredits: 6000 } },
     })
     expect(res.body).not.toHaveProperty('mode')
@@ -75,7 +75,7 @@ describe('GET /v1/credits', () => {
     expect(res.body).toEqual({
       tier: 'pro', allowanceCredits: 2000, usedCredits: 412.5, remainingCredits: 1587.5,
       userUsedCredits: 300.25, backgroundUsedCredits: 112.25, backgroundReserveCredits: 300,
-      periodStartMs: NOW, resetsAtMs: addMonthMs(NOW),
+      periodStartMs: NOW, resetsAtMs: addMonthMs(NOW), catalogVersion: '2026-12-22.1',
       catalog: { pro: { allowanceCredits: 2000 }, pro_plus: { allowanceCredits: 6000 } },
     })
     expect(res.headers['Cache-Control']).toBe('no-store')
@@ -117,7 +117,7 @@ describe('GET /v1/credits/usage', () => {
     expect(res.body.items.map((i: any) => i.atMs)).toEqual([NOW - 1000, NOW - 2000, NOW - 3000])
     expect(res.body.items[0]).toEqual({
       id: expect.any(String), atMs: NOW - 1000, feature: 'summary', origin: 'background',
-      credits: 1.23, model: 'deepseek-v4-1-flash-uncensored',
+      credits: 1.23, model: 'deepseek-v4-1-flash-uncensored', unit: 'tokens',
     })
     expect(res.body.nextBefore).toBeNull()
   })

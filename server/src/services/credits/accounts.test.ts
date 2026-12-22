@@ -37,7 +37,7 @@ describe('ensureCurrentPeriod', () => {
     const a = await ensureCurrentPeriod('u', 'pro', T0, fs)
     expect(a).toMatchObject({
       tier: 'pro', periodStartMs: T0, periodEndMs: addMonthMs(T0),
-      allowanceMicroUsd: PRO, usedMicroUsd: 0, backgroundUsedMicroUsd: 0, catalogVersion: '2026-12-15.1',
+      allowanceMicroUsd: PRO, usedMicroUsd: 0, backgroundUsedMicroUsd: 0, catalogVersion: '2026-12-22.1',
     })
     expect(account()).toMatchObject({ tier: 'pro', allowanceMicroUsd: PRO, usedMicroUsd: 0 })
     expect(memory.data(`creditGrants/${periodGrantId('u', T0)}`)).toMatchObject({

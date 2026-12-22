@@ -94,11 +94,34 @@ final class AllowanceViewModel: ObservableObject {
         }
     }
 
-    /// "entry-ai" reads as "Entry ai": the server's feature name, made readable
-    /// without a compiled list that would go stale.
+    /// Human-readable label for a server feature key; unknown keys are tidied
+    /// so new credit usage items (image, music, video, etc.) show cleanly without
+    /// waiting for an app update.
     static func featureTitle(_ feature: String) -> String {
-        let words = feature.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-        guard let first = words.first else { return "AI" }
-        return first.uppercased() + words.dropFirst()
+        switch feature {
+        case "chat": return "Journal chat"
+        case "companion_chat": return "Companion chat"
+        case "companion_voice": return "Companion voice call"
+        case "companion_image": return "Companion image"
+        case "voice_turn", "voice": return "Voice call"
+        case "voice_speech", "speech": return "Hosted voice"
+        case "rag_index", "index": return "Search indexing"
+        case "rag_search", "search", "search_plan": return "Search"
+        case "entry_ai": return "Entry insights"
+        case "entry_map": return "Entry map"
+        case "user_facts", "facts": return "Memory"
+        case "daily_prompt": return "Daily prompts"
+        case "daily_report": return "Daily report"
+        case "daily_encouragements": return "Daily encouragements"
+        case "daily_mirror": return "Mirror echoes"
+        case "life_story": return "Life story"
+        case "image_generation": return "Image generation"
+        case "music_generation": return "Music generation"
+        case "video_generation": return "Video generation"
+        default:
+            let words = feature.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+            guard let first = words.first else { return "AI" }
+            return first.uppercased() + words.dropFirst()
+        }
     }
 }

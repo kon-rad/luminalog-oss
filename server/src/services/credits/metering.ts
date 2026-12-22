@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import type { UsageRecord } from '../usageLog'
 import { charge } from './accounts'
-import { chargeMicroUsdForCost, resolveProviderCost, type CostSource } from './catalog'
+import {
+  billableFeatureSpec, chargeMicroUsdForCost, resolveProviderCost, type CostSource, type UsageUnit,
+} from './catalog'
 
 // ---------------------------------------------------------------------------
 // Durable usage records. Each hosted provider call becomes one `usageEvents`
@@ -44,12 +46,19 @@ export interface UsageEventDoc {
   atMs: number
   route: string
   feature: string
+  unit: UsageUnit | null
+  personaId: string | null
   origin: 'user' | 'background'
   operationId: string | null
   provider: string
   model: string | null
   inputTokens: number | null
   outputTokens: number | null
+  imageCount: number | null
+  inputImageCount: number | null
+  musicTracks: number | null
+  musicSeconds: number | null
+  videoSeconds: number | null
   providerCostUsd: number | null
   costSource: CostSource
   payer: 'argo' | 'user_key'
@@ -60,6 +69,7 @@ export interface UsageEventDoc {
 export function usageEventFromRecord(record: UsageRecord): UsageEventDoc {
   const { context } = record
   const payer = context.payer ?? 'argo'
+  const feature = context.feature ?? 'other'
   const cost = record.failed
     ? { providerCostUsd: null, costSource: 'unknown' as CostSource }
     : resolveProviderCost(record)
@@ -70,13 +80,20 @@ export function usageEventFromRecord(record: UsageRecord): UsageEventDoc {
     uid: context.uid,
     atMs: record.atMs,
     route: context.route,
-    feature: context.feature ?? 'other',
+    feature,
+    unit: billableFeatureSpec(feature)?.unit ?? null,
+    personaId: typeof context.personaId === 'string' && context.personaId ? context.personaId : null,
     origin: context.origin ?? 'user',
     operationId: context.operationId ?? null,
     provider: record.provider,
     model: record.model,
     inputTokens: record.inputTokens,
     outputTokens: record.outputTokens,
+    imageCount: record.imageCount ?? null,
+    inputImageCount: record.inputImageCount ?? null,
+    musicTracks: record.musicTracks ?? null,
+    musicSeconds: record.musicSeconds ?? null,
+    videoSeconds: record.videoSeconds ?? null,
     providerCostUsd: cost.providerCostUsd,
     costSource: cost.costSource,
     payer,

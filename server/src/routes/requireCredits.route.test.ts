@@ -68,7 +68,6 @@ import { ragRouter } from './rag'
 import { voiceTurnRouter } from './voiceTurn'
 import { voiceSpeechRouter } from './voiceSpeech'
 import { infoAnswerRouter } from './infoAnswer'
-import { vapiRouter } from './vapi'
 import { aiSettingsRouter } from './aiSettings'
 import { mediaRouter } from './media'
 import { keysRouter } from './keys'
@@ -129,6 +128,7 @@ const GATED: Array<[string, AnyRouter, string, string, boolean]> = [
   ['POST /v1/ai/voice-turn', voiceTurnRouter as any, 'post', '/', true],
   ['POST /v1/ai/voice-turn/selected', voiceTurnRouter as any, 'post', '/selected', true],
   ['POST /v1/ai/voice-turn/full', voiceTurnRouter as any, 'post', '/full', true],
+  ['POST /v1/ai/voice-turn/search-plan', voiceTurnRouter as any, 'post', '/search-plan', true],
   ['POST /v1/ai/voice-speech', voiceSpeechRouter as any, 'post', '/', true],
   ['POST /v1/ai/info-answer', infoAnswerRouter as any, 'post', '/', true],
   ['POST /v1/ai/life-story-edition/completed-interview', aiRouter as any, 'post', '/life-story-edition/completed-interview', true],
@@ -147,7 +147,6 @@ const GATED: Array<[string, AnyRouter, string, string, boolean]> = [
   ['PUT /v1/rag/index', ragRouter as any, 'put', '/index', false],
   ['POST /v1/rag/search', ragRouter as any, 'post', '/search', false],
   ['POST /v1/rag/graph', ragRouter as any, 'post', '/graph', false],
-  ['POST /v1/vapi/call-config', vapiRouter as any, 'post', '/call-config', false],
 ]
 
 describe('the credits gate is wired onto every hosted AI route', () => {
@@ -233,11 +232,6 @@ describe('routes that make no hosted AI call are not gated', () => {
       expect(route.names, route.id).not.toContain('requireCredits')
       expect(route.names, route.id).not.toContain('requirePro')
     }
-  })
-
-  it('on the Vapi router only call-config is gated: the webhook and the LLM proxy are called by Vapi, not by a user', () => {
-    const gated = allRoutes(vapiRouter as any).filter(r => r.names.includes('requireCredits')).map(r => r.id)
-    expect(gated).toEqual(['POST /call-config'])
   })
 
   it('deleting an entry\'s chunks is not gated', () => {

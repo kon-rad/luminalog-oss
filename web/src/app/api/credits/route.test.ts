@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { GET as credits } from './route'
 import { GET as usage } from './usage/route'
-import { POST as ragIndex } from '@/app/api/rag/index/route'
-import { POST as ragSemantic } from '@/app/api/rag/search/semantic/route'
+import { PUT as ragIndex } from '@/app/api/rag/index/route'
+import { POST as ragSearch } from '@/app/api/rag/search/route'
 import { POST as ragGraph } from '@/app/api/rag/graph/route'
 import { POST as summary } from '@/app/api/ai/summary/route'
 import { POST as chat } from '@/app/api/ai/chat/route'
+import { POST as voiceTurn } from '@/app/api/ai/voice-turn/route'
 
 const ID = '3f2b8c1e-5d4a-4b6f-9a7c-0e1d2c3b4a59'
 const tags = { 'X-Argo-Capabilities': 'credits', 'X-Argo-AI-Origin': 'background', 'X-Argo-Operation-Id': ID }
@@ -67,15 +68,16 @@ describe('credits proxies', () => {
 
 describe('AI and RAG proxies carry the allowance headers', () => {
   it.each([
-    ['rag/index', ragIndex],
-    ['rag/search/semantic', ragSemantic],
-    ['rag/graph', ragGraph],
-    ['ai/summary', summary],
-    ['ai/chat', chat],
-  ] as const)('forwards capability, origin and operation id on %s', async (name, handler) => {
+    ['rag/index', 'PUT', ragIndex],
+    ['rag/search', 'POST', ragSearch],
+    ['rag/graph', 'POST', ragGraph],
+    ['ai/summary', 'POST', summary],
+    ['ai/chat', 'POST', chat],
+    ['ai/voice-turn', 'POST', voiceTurn],
+  ] as const)('forwards capability, origin and operation id on %s', async (name, method, handler) => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}')); vi.stubGlobal('fetch', fetchMock)
     await handler(new NextRequest(`http://localhost/api/${name}`, {
-      method: 'POST',
+      method,
       headers: { ...tags, authorization: 'Bearer token', 'x-unrelated-secret': 'do-not-forward' },
       body: '{}',
     }))

@@ -673,7 +673,6 @@ final class ProxyAIService: AIService {
     static func journalSearchError(from error: Error) -> JournalSearchError {
         if let known = error as? JournalSearchError { return known }
         if case AIModelSettingsError.accountChanged = error { return .accountChanged }
-        if case ProxyAPIError.allowanceRefused = error { return .planRequired }
         if case ProxyAPIError.httpError(let status, let body) = error {
             if status == 402 { return .planRequired }
             if status == 403 { return body.localizedCaseInsensitiveContains("consent") ? .consentRequired : .restricted }

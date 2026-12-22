@@ -8,6 +8,7 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { creditsGate } from '../middleware/requireCredits'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
+import { usageContext } from '../services/usageLog'
 import { hasAiSelection } from '../services/aiSelection'
 import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
 import { personaChatsCollection } from '../personas/schema'
@@ -159,6 +160,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       if (!persona) {
         res.status(404).json({ error: 'Persona not found' })
         return
+      }
+      const usage = usageContext.getStore()
+      if (usage) {
+        usage.feature = 'companion_voice'
+        usage.personaId = persona.id
       }
       const shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
