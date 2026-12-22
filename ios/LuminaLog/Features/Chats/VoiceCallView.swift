@@ -148,7 +148,7 @@ struct VoiceCallView: View {
 
     // MARK: - Active
 
-    private var activeContent: some View {
+    private var callHeader: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Spacing.s) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -164,6 +164,7 @@ struct VoiceCallView: View {
                         Text("·")
                         Text(viewModel.speakingState.caption)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
                 }
@@ -176,8 +177,19 @@ struct VoiceCallView: View {
                 Text(summary)
                     .font(.caption2)
                     .foregroundStyle(Color.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, Spacing.xs)
                     .accessibilityLabel(summary)
             }
+        }
+    }
+
+    private var activeContent: some View {
+        VStack(spacing: 0) {
+            callHeader
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
 
             if let unavailable = voicePreference.unavailableVoice {
                 VStack(spacing: Spacing.xs) {
@@ -237,6 +249,8 @@ struct VoiceCallView: View {
                 Spacer(minLength: Spacing.s)
             case .transcript:
                 UnderlineTabs(options: TranscriptTab.allCases, selection: $transcriptTab, title: \.rawValue)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .padding(.horizontal, -Spacing.m)
                 Group {
                     if transcriptTab == .details {

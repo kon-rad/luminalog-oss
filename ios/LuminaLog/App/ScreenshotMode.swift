@@ -153,6 +153,11 @@ struct ScreenshotHost: View {
             case "connecting": vm.setPreviewState(phase: .connecting)
             case "failed": vm.setPreviewState(phase: .failed(message: "Unable to connect. Please try again."))
             case "ended": vm.setPreviewState(phase: .ended(reason: nil), chat: vm.chat)
+            case "thinking", "listening":
+                CallVoicePreference.shared.reportEffective(.device)
+                CallVoicePreference.shared.reportRecognition(hosted: false)
+                vm.setPreviewState(phase: .active, speakingState: args[index + 1] == "thinking" ? .thinking : .listening,
+                                   transcript: messages, elapsedSeconds: 86, displayMode: .transcript, chat: vm.chat)
             case "muted": vm.toggleMute()
             default: break
             }
