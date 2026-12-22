@@ -186,7 +186,9 @@ struct VoiceCallView: View {
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
                         Button("Retry") { voicePreference.retryVoice() }
-                        Button("Use Device voice for this call") { voicePreference.useDeviceForCall() }
+                        if voicePreference.allowsDeviceVoice {
+                            Button("Use Device voice for this call") { voicePreference.useDeviceForCall() }
+                        }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -196,14 +198,16 @@ struct VoiceCallView: View {
                         ProgressView().tint(Color.callActionText)
                         Text("Preparing \(warming.title)…").font(.captionText).foregroundStyle(Color.textPrimary)
                     }
-                    Button {
-                        voicePreference.useDeviceForCall()
-                    } label: {
-                        Text("Use Device voice for this call")
-                            .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(Color.callActionText)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                    if voicePreference.allowsDeviceVoice {
+                        Button {
+                            voicePreference.useDeviceForCall()
+                        } label: {
+                            Text("Use Device voice for this call")
+                                .font(.uiBody.weight(.semibold))
+                                .foregroundStyle(Color.callActionText)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
                     }
                 }
             } else if voicePreference.deviceForCall {

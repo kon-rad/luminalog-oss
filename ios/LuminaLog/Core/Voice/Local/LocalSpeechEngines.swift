@@ -342,9 +342,6 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     private var kokoro = KokoroTextToSpeech()
     private var progress = SpeechLoadProgress()
     private var cachedRecognition: Task<ParakeetSpeechToText?, Never>?
-    /// The recognizer still loading behind a call that has already started.
-    private var backgroundRecognition: Task<any VoiceSpeechToText, Error>?
-
     /// Start only the expensive recognizer. Silero's normal loader can
     /// download, so leave it until the call or explicit Settings action.
     func startCachedRecognition() {
@@ -382,7 +379,10 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
 
     func sample(_ choice: CallVoiceChoice) async throws -> [Float] {
         let line = "Hello. I'm here to listen."
-        if choice == .device { return try await SystemTextToSpeech().synthesize(line) }
+        if choice == .device {
+            guard await CallVoicePreference.shared.allowsDeviceVoice else { throw CancellationError() }
+            return try await SystemTextToSpeech().synthesize(line)
+        }
         try await prepareVoice(choice)
         if choice == .personal {
             guard let owner = await PersonalCallVoice.owner else { throw PersonalCallVoice.VoiceError.locked }
@@ -408,41 +408,18 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
                     relay.send("Downloading speech detection…")
                 }
             })
-            // Recognition is the slow load. It continues in the background: the
-            // call starts as soon as detection is ready, and utterances go to the
-            // hosted recognizer (when the call provides one) until this finishes.
-            let recognitionLoad = Task<any VoiceSpeechToText, Error> {
-                let engine = try await Self.recognizeWithCache(cached, progress: relay)
-                let seconds = Date().timeIntervalSince(started)
-                Self.logger.log("recognition ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
-                relay.send("Speech recognition ready")
-                return engine
-            }
-            let recognition = WarmupSpeechToText(local: recognitionLoad) { hosted in
-                Task { @MainActor in CallVoicePreference.shared.reportRecognition(hosted: hosted) }
-            }
-            // Playback prepares Kokoro while waiting for the opening reply.
-            // Microphone readiness depends only on detection.
-            self.backgroundRecognition = recognitionLoad
-            let engines: LocalVoiceEngineSet
-            do {
-                engines = try await LocalVoiceEngineSet(
-                    classifier: classifier,
-                    speechToText: recognition,
-                    neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
-                    systemVoice: SystemTextToSpeech()
-                )
-            } catch {
-                recognitionLoad.cancel()
-                throw error
-            }
-            let seconds = Date().timeIntervalSince(started)
-            Self.logger.log("speech detection ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+            // Prepare both local engines before accepting the first utterance.
+            // A failed load follows the normal retry path instead of losing a turn.
+            async let recognition = Self.recognizeWithCache(cached, progress: relay)
+            let engines = try await LocalVoiceEngineSet(
+                classifier: classifier,
+                speechToText: recognition,
+                neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
+                systemVoice: SystemTextToSpeech()
+            )
             try Task.checkCancellation()
-            // A failed recognition load must not stay cached: the next call retries.
-            Task { [weak self] in
-                if (try? await recognitionLoad.value) == nil { await self?.forgetCaptureLoad() }
-            }
+            let seconds = Date().timeIntervalSince(started)
+            Self.logger.log("speech detection and recognition ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
             return engines
         }
         captureLoad = task
@@ -455,12 +432,6 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
             }
             throw error
         }
-    }
-
-    private func forgetCaptureLoad() {
-        captureLoad?.cancel()
-        captureLoad = nil
-        progress = SpeechLoadProgress()
     }
 
     static func recognitionStatus(_ progress: DownloadProgress) -> String {
@@ -482,8 +453,6 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         progress = SpeechLoadProgress()
         captureLoad?.cancel()
         captureLoad = nil
-        backgroundRecognition?.cancel()
-        backgroundRecognition = nil
         let oldVoice = kokoro
         kokoro = KokoroTextToSpeech()
         await oldVoice.cleanup()

@@ -63,7 +63,34 @@ enum CallVoicePreparationError: LocalizedError {
 final class CallVoicePreference: ObservableObject {
     static let shared = CallVoicePreference()
 
+    private static let allowDeviceKey = "callVoice.allowDevice.v1"
+    private static let previousVoiceKey = "callVoice.previousNeural.v1"
+    @Published private(set) var allowsDeviceVoice: Bool
     @Published private var stockChoice: CallVoiceChoice
+
+    private static func previousVoice(in defaults: UserDefaults) -> CallVoiceChoice {
+        guard let id = defaults.string(forKey: previousVoiceKey),
+              let choice = CallVoiceChoice(rawValue: id), choice != .device, choice != .personal else { return .heart }
+        return choice
+    }
+
+    func setAllowsDeviceVoice(_ allowed: Bool) {
+        defaults.set(allowed, forKey: Self.allowDeviceKey)
+        allowsDeviceVoice = allowed
+        guard !allowed else { return }
+        deviceForCall = false
+        if stockChoice == .device {
+            stockChoice = Self.previousVoice(in: defaults)
+            defaults.set(stockChoice.rawValue, forKey: CallVoiceChoice.storageKey)
+        }
+        if effective == .device {
+            effective = nil
+            speechHosted = nil
+            fallbackReason = nil
+        }
+        CallPreparation.shared.invalidate()
+    }
+
     var selected: CallVoiceChoice {
         if let key = PersonalCallVoice.selectionKey, defaults.bool(forKey: key),
            PersonalCallVoice.exists { return .personal }
@@ -122,7 +149,7 @@ final class CallVoicePreference: ObservableObject {
     }
 
     func useDeviceForCall() {
-        guard warming != nil || unavailableVoice != nil else { return }
+        guard allowsDeviceVoice, warming != nil || unavailableVoice != nil else { return }
         recovery?.yield(.device)
         cancelRecovery()
         deviceForCall = true
@@ -138,7 +165,8 @@ final class CallVoicePreference: ObservableObject {
             waitingReply = signal
             for await _ in stream {}
         }
-        return deviceForCall ? .device : choice
+        if !allowsDeviceVoice && choice == .device { return selected }
+        return deviceForCall && allowsDeviceVoice ? .device : choice
     }
 
     private let defaults: UserDefaults
@@ -147,11 +175,14 @@ final class CallVoicePreference: ObservableObject {
     init(defaults: UserDefaults = .standard, engines: LocalVoiceEngineProviding = LocalVoiceEngines.shared) {
         self.defaults = defaults
         self.engines = engines
-        self.stockChoice = CallVoiceChoice.saved(in: defaults)
+        let allowed = defaults.object(forKey: Self.allowDeviceKey) as? Bool ?? true
+        self.allowsDeviceVoice = allowed
+        let saved = CallVoiceChoice.saved(in: defaults)
+        self.stockChoice = !allowed && saved == .device ? Self.previousVoice(in: defaults) : saved
     }
 
     func select(_ choice: CallVoiceChoice) async {
-        guard preparing == nil else { return }
+        guard preparing == nil, choice != .device || allowsDeviceVoice else { return }
         let ownerKey = PersonalCallVoice.selectionKey
         errorMessage = nil
         failedChoice = nil
@@ -172,6 +203,9 @@ final class CallVoicePreference: ObservableObject {
         if choice != warming { finishWarmup() }
         if let ownerKey { defaults.set(choice == .personal, forKey: ownerKey) }
         if choice != .personal {
+            if choice == .device && stockChoice != .device {
+                defaults.set(stockChoice.rawValue, forKey: Self.previousVoiceKey)
+            }
             defaults.set(choice.rawValue, forKey: CallVoiceChoice.storageKey)
             stockChoice = choice
         }
