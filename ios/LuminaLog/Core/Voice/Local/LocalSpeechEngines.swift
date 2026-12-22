@@ -195,7 +195,13 @@ final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable
         guard !trimmed.isEmpty else { throw LocalSpeechError.synthesisFailed }
 
         let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+        let installed = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language == language && !$0.voiceTraits.contains(.isPersonalVoice)
+        }
+        utterance.voice = installed.first { $0.quality == .premium }
+            ?? installed.first { $0.quality == .enhanced }
+            ?? AVSpeechSynthesisVoice(language: language)
             ?? AVSpeechSynthesisVoice(language: "en-US")
         let target = self.target
         let synthesizer = AVSpeechSynthesizer()
