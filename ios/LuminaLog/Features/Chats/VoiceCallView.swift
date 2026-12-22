@@ -328,6 +328,9 @@ struct VoiceCallView: View {
                 }
                 .padding(.vertical, Spacing.s)
             }
+            .onAppear {
+                proxy.scrollTo("voice-bottom", anchor: .bottom)
+            }
             .onChange(of: viewModel.transcript.count) {
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo("voice-bottom", anchor: .bottom)
@@ -445,60 +448,13 @@ struct VoiceCallView: View {
                         .foregroundStyle(Color.textSecondary)
                 }
             }
-
-            VStack(spacing: Spacing.s) {
-                if VoiceCreditPolicy.isEnabled && viewModel.outOfCredits {
-                    Button {
-                        dismiss()
-                        onInsufficientCredits?()
-                    } label: {
-                        Text("Top up credits")
-                            .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(Color.onAccent)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(
-                                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                    .fill(Color.accentWarm)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if let chat = viewModel.chat {
-                    Button {
-                        onViewTranscript(chat)
-                    } label: {
-                        Text("View transcript")
-                            .font(.uiBody.weight(.semibold))
-                            .foregroundStyle(Color.onAccent)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(
-                                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                    .fill(Color.accentWarm)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    dismiss()
-                } label: {
-                    Text("Done")
-                        .font(.uiBody.weight(.semibold))
-                        .foregroundStyle(Color.textPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(
-                            RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                .fill(Color.cardBackground)
-                                .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
-                                    .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, Spacing.xl)
         }
         .padding(Spacing.l)
+        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+        .task {
+            try? await Task.sleep(for: .seconds(1.5))
+            dismiss()
+        }
     }
 
     // MARK: - Failed
