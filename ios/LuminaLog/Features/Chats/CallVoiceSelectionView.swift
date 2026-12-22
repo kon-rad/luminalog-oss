@@ -21,13 +21,35 @@ struct CallVoiceSelectionView: View {
         ProcessInfo.processInfo.physicalMemory >= LocalVoiceEngines.neuralVoiceMinimumMemory
     }
 
+    private var choices: [CallVoiceChoice] {
+        CallVoiceChoice.allCases.filter {
+            ($0 != .personal || hasProfile) && ($0 != .device || preference.allowsDeviceVoice)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ThemedScroll {
+                if !inCall {
+                    ThemedSection(footer: "Turn off to hide Apple’s voice during calls. You can still use My Voice and downloaded voices on supported iPhones.") {
+                        ThemedRow {
+                            Toggle("Allow Device voice", isOn: Binding(
+                                get: { preference.allowsDeviceVoice },
+                                set: { allowed in
+                                    if !allowed && previewing == .device {
+                                        previewTask?.cancel()
+                                        player.stop()
+                                    }
+                                    preference.setAllowsDeviceVoice(allowed)
+                                }
+                            ))
+                        }
+                    }
+                }
                 ThemedSection(footer: neuralAvailable
-                              ? "Voices speak on this iPhone. Another voice may need a one-time download."
-                              : "This iPhone has limited memory. Select Device voice to hear replies.") {
-                    ForEach(Array(CallVoiceChoice.allCases.filter { $0 != .personal || hasProfile }.enumerated()), id: \.element.id) { index, choice in
+                              ? "Speech is recognized and spoken on this iPhone. AI replies use Argo online. New voices may require a download."
+                              : "This iPhone needs Device voice for spoken replies. Enable it in Settings → Call voice.") {
+                    ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }
                         ThemedRow { row(choice) }
                     }

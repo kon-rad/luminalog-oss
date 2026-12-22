@@ -5,8 +5,7 @@ import UIKit
 
 /// A voice call whose speech runs on the iPhone.
 ///
-/// Speech recognition and playback run on device. The pinned conversation
-/// selects either hosted context and replies or entirely local MLX inference.
+/// Recognition and synthesis stay on the phone. Conversation text uses the AI API.
 @MainActor
 final class LocalVoiceCallService: VoiceCallService {
 
@@ -64,9 +63,6 @@ final class LocalVoiceCallService: VoiceCallService {
     private var tentativeSTT: (samples: [Float], task: Task<VoiceTranscript?, Never>)?
     /// Pause repeated local failures until an explicit retry.
     private var consecutiveNeuralFailures = 0
-    /// Hosted warm-up voice bookkeeping for the current call.
-    private var hostedVoiceFailures = 0
-    private var hostedVoiceSentences = 0
     private static let maxConsecutiveNeuralFailures = 3
     private var lastStatusLine = ""
     private var memoryObserver: NSObjectProtocol?
@@ -195,6 +191,11 @@ final class LocalVoiceCallService: VoiceCallService {
         // The user may have hung up while the models were loading.
         guard callGeneration == generation else { throw CancellationError() }
 
+        if engines.neuralVoice == nil && !CallVoicePreference.shared.allowsDeviceVoice {
+            let message = "This iPhone needs Device voice for calls. Enable it in Settings → Call voice."
+            broadcaster.send(.failed(message: message))
+            throw VoiceCallError.callConfigFailed(message)
+        }
         broadcaster.send(.preparing("Starting microphone…"))
         let audio = makeAudio()
         let recorder = VoiceCallRecorder(callId: chatId)
@@ -239,16 +240,7 @@ final class LocalVoiceCallService: VoiceCallService {
         self.recorder = recorder
         self.pipeline = pipeline
         self.engines = engines
-        // Until the recognizer is in memory, finished utterances are transcribed
-        // by the server. Detection stays on the phone either way.
-        if let warmup = engines.speechToText as? WarmupSpeechToText {
-            let api = self.api
-            warmup.setRemote { samples in
-                try await HostedWarmupSpeech.transcribe(samples, sampleRate: VoiceCapturePipeline.sampleRate) { audio in
-                    try await api.postRaw(path: HostedWarmupSpeech.path, body: audio, contentType: "audio/wav")
-                }
-            }
-        }
+        CallVoicePreference.shared.reportRecognition(hosted: false)
         if CallVoicePreference.shared.selected == .device {
             CallVoicePreference.shared.reportEffective(.device)
         } else if let neural = engines.neuralVoice as? KokoroTextToSpeech {
@@ -258,12 +250,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 // Recognition is resident now. Warm playback alongside retrieval
                 // and the opening reply; the first sentence joins this same load.
                 CallVoicePreference.shared.beginWarmup(choice)
-                let recognition = engines.speechToText as? WarmupSpeechToText
                 voiceWarmup = Task {
-                    // One large model at a time: loading the voice while the
-                    // recognizer is still loading doubles peak memory mid-call.
-                    // The hosted voice speaks until both are in memory.
-                    await recognition?.localSettled()
                     guard !Task.isCancelled else { return }
                     if choice == .personal {
                         _ = try? await PocketCallSpeaker.shared.prepare()
@@ -352,11 +339,8 @@ final class LocalVoiceCallService: VoiceCallService {
 
         case .tentativeEnd(let samples):
             discardTentativeSTT()
-            // Never speculate through the hosted warm-up path. Once ready,
-            // this wrapper always routes to the same local recognizer.
             guard sitting == nil, !assistantActive, carriedSamples.isEmpty,
-                  let local = engines?.speechToText as? WarmupSpeechToText,
-                  local.isLocalReady else { return }
+                  let local = engines?.speechToText else { return }
             tentativeSTT = (samples, Task {
                 guard !Task.isCancelled else { return nil }
                 return try? await local.recognize(samples)
@@ -553,7 +537,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await self?.play(sentences: sentences, generation: turnGeneration, timings: timings)
         }
 
-        var chunker = VoiceSentenceChunker(openingPhrase: CallVoicePreference.shared.selected == .personal)
+        var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil || CallVoicePreference.shared.selected == .personal)
         var receivedAny = false
         var pendingProgress: VoiceReplyChunk.InterviewProgress?
         var terminalReason: String?
@@ -714,14 +698,6 @@ final class LocalVoiceCallService: VoiceCallService {
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
-                // If hosted speech fails, wait for the selected voice or an explicit override.
-                if replyVoice == nil, CallVoicePreference.shared.warming == selected {
-                    if self.hostedVoiceAvailable(for: selected),
-                       let clip = await self.synthesizeHosted(sentence, voice: selected, generation: turnGeneration) {
-                        clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
-                        continue
-                    }
-                }
                 guard !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if replyVoice == nil {
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
@@ -743,7 +719,6 @@ final class LocalVoiceCallService: VoiceCallService {
                           !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
                     replyVoice = retry
                     self.consecutiveNeuralFailures = 0
-                    self.hostedVoiceFailures = 0
                 }
             }
         }
@@ -783,47 +758,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
     }
 
-    /// The hosted copy can stand in for a neural voice unless the user chose the
-    /// device voice for this call or the hosted voice has failed in this call.
-    private func hostedVoiceAvailable(for choice: CallVoiceChoice) -> Bool {
-        choice.hasHostedCopy && !CallVoicePreference.shared.deviceForCall
-            && hostedVoiceFailures < HostedWarmupVoice.maxFailures
-    }
-
-    /// One sentence through the hosted copy of the selected voice. Nil sends the
-    /// sentence down the normal path, which waits for the on-device voice.
-    private func synthesizeHosted(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
-        let speakable = VoiceTurnText.sanitizeForSpeech(text)
-        guard !speakable.isEmpty, speakable.count <= HostedWarmupVoice.maxCharacters else { return nil }
-        let api = self.api
-        let started = Date()
-        do {
-            let samples = try await HostedWarmupVoice.synthesize(
-                speakable, voice: choice,
-                timeoutSeconds: CallVoicePreference.shared.warming == choice ? 2 : HostedWarmupVoice.timeoutSeconds
-            ) { request in
-                try await api.postForData(path: HostedWarmupVoice.path, body: request)
-            }
-            guard isCurrent(turnGeneration) else { return nil }
-            guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
-            hostedVoiceFailures = 0
-            hostedVoiceSentences += 1
-            CallVoicePreference.shared.reportEffective(choice, hosted: true)
-            Self.logger.info(
-                "hosted voice sentence \(self.hostedVoiceSentences, privacy: .public) voice \(choice.rawValue, privacy: .public) chars \(speakable.count, privacy: .public) ms \(Self.milliseconds(since: started), privacy: .public)"
-            )
-            return (samples, HostedWarmupVoice.voiceID(for: choice))
-        } catch {
-            hostedVoiceFailures += 1
-            Self.logger.error(
-                "hosted voice failed (\(self.hostedVoiceFailures, privacy: .public)/\(HostedWarmupVoice.maxFailures, privacy: .public)): \(error.localizedDescription, privacy: .public)"
-            )
-            return nil
-        }
-    }
-
-    /// Kokoro when it is loaded and the phone is not hot. If it cannot speak the
-    /// sentence, try its hosted copy. Device speech requires an explicit choice.
+    /// Never substitute another speaker when the selected local voice fails.
     private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
         guard let engines else { return nil }
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
@@ -850,15 +785,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
         }
         guard isCurrent(turnGeneration) else { return nil }
-        // The selected voice could not speak this sentence on the phone (it failed
-        // to load, stopped working, or the phone is hot). Keep the same voice
-        // through its hosted copy when available.
-        if engines.neuralVoice != nil, hostedVoiceAvailable(for: choice),
-           let clip = await synthesizeHosted(text, voice: choice, generation: turnGeneration) {
-            return clip
-        }
-        guard isCurrent(turnGeneration) else { return nil }
-        guard choice == .device else { return nil }
+        guard choice == .device, CallVoicePreference.shared.allowsDeviceVoice else { return nil }
         CallVoicePreference.shared.reportEffective(.device)
         for attempt in 1...2 {
             guard isCurrent(turnGeneration) else { return nil }
@@ -1039,8 +966,6 @@ final class LocalVoiceCallService: VoiceCallService {
         spokenVoiceIDs = []
         carriedSamples = []
         consecutiveNeuralFailures = 0
-        hostedVoiceFailures = 0
-        hostedVoiceSentences = 0
         lastStatusLine = ""
     }
 
