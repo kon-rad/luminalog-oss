@@ -7,9 +7,20 @@ final class MockSubscriptionService: SubscriptionService {
     private var entitlement: Entitlement
     private var continuations: [UUID: AsyncStream<Entitlement>.Continuation] = [:]
 
-    init(entitlement: Entitlement = Entitlement()) {
+    /// Pro Plus products the mock store returns. Empty by default, like a store
+    /// where the products do not exist yet.
+    var proPlusProductsToReturn: [SubscriptionProduct]
+    /// Every purchased product id, in call order.
+    private(set) var purchasedProductIds: [String] = []
+    /// Zero in tests so a purchase resolves at once.
+    var purchaseDelayNanoseconds: UInt64 = 700_000_000
+
+    init(entitlement: Entitlement = Entitlement(), proPlusProducts: [SubscriptionProduct] = []) {
         self.entitlement = entitlement
+        self.proPlusProductsToReturn = proPlusProducts
     }
+
+    func proPlusProducts() async -> [SubscriptionProduct] { proPlusProductsToReturn }
 
     // MARK: - SubscriptionService
 
@@ -38,9 +49,11 @@ final class MockSubscriptionService: SubscriptionService {
     }
 
     func purchase(productId: String) async throws {
-        try? await Task.sleep(nanoseconds: 700_000_000)
+        if purchaseDelayNanoseconds > 0 { try? await Task.sleep(nanoseconds: purchaseDelayNanoseconds) }
+        purchasedProductIds.append(productId)
         entitlement = Entitlement(
             isPro: true,
+            tier: ProPlusCatalog.productIds.contains(productId) ? .proPlus : .pro,
             productId: productId,
             expiresAt: Calendar.current.date(byAdding: .month, value: 1, to: Date()),
             updatedAt: Date()

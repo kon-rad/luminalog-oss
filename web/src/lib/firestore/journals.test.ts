@@ -163,7 +163,7 @@ describe('createTextEntry', () => {
     expect(patch.graphSourceIncarnation).toBeUndefined()
     expect(patch.wordCount).toBe(3)
     expect(patch.updatedAt).toEqual({ __serverTimestamp: true })
-    // Server-owned fields (vector/summary/insights/prompts) must be absent —
+    // Server-owned fields (vector/summary/insights/prompts) must be absent:
     // this is a targeted patch, not a full-map overwrite.
     expect(patch.vector).toBeUndefined()
     expect(patch.summary).toBeUndefined()
@@ -186,7 +186,7 @@ describe('search index after a save', () => {
 
     expect(mocks.apiPut).toHaveBeenCalledWith('/api/rag/index', {
       entryId: id, type: 'text', dayIndex: 20644, wordCount: 4, chunks: ['four little words here'],
-    })
+    }, { origin: 'background' })
     // The old POST { journalId } request is gone.
     expect(mocks.apiPost).not.toHaveBeenCalled()
   })
@@ -210,7 +210,7 @@ describe('search index after a save', () => {
 
     expect(mocks.apiPut).toHaveBeenCalledWith('/api/rag/index', {
       entryId: 'journal-1', type: 'text', dayIndex: 20644, wordCount: 5, chunks: ['a longer new body here'],
-    })
+    }, { origin: 'background' })
   })
 
   it('a title-only edit does not reindex: the chunks come from content alone', async () => {

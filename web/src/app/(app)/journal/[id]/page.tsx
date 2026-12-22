@@ -1,6 +1,6 @@
 'use client'
 
-// Journal Detail (design B.9) — read one entry + its AI. M2 builds the
+// Journal Detail (design B.9), read one entry + its AI. M2 builds the
 // TEXT-relevant behavior in full (body, AI Summary/Insights/Prompts once the
 // server produces them, exclude-from-share); Related and Chat are later
 // milestones (placeholders below).
@@ -23,6 +23,9 @@ import { decodeEntry } from '@/lib/firestore/codec'
 import { createChat } from '@/lib/firestore/chats'
 import { deleteEntry, setExcludeFromShare } from '@/lib/firestore/journals'
 import { fetchRelated, fetchSummary, type RelatedEntry } from '@/lib/api/ai'
+import { aiRefusal, isAIRefused, type AIRefusal } from '@/lib/credits/refusal'
+import { BACKGROUND, type RequestTags } from '@/lib/credits/headers'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import EntryEditModal from '@/components/app/EntryEditModal'
 import TypePill from '@/components/app/TypePill'
 import HandTranscript from '@/components/app/HandTranscript'
@@ -48,7 +51,12 @@ const TABS: { key: DetailTab; label: string }[] = [
 
 /** On-demand/regenerate summary fetch state, keyed by entry id so switching
  * tabs (which unmounts/remounts `MainTab`) doesn't lose progress or re-fetch. */
-type SummaryFetchState = { status: 'loading' } | { status: 'loaded'; text: string } | { status: 'error' }
+type SummaryFetchState =
+  | { status: 'loading' }
+  | { status: 'loaded'; text: string }
+  | { status: 'error' }
+  // The server declined a summary the person asked for (HTTP 402).
+  | { status: 'refused'; refusal: AIRefusal }
 
 /** Live-Related fetch state, keyed by entry id (design §3 M3-T2: "cache the
  * result in component state keyed by entry id so switching tabs doesn't
@@ -56,7 +64,7 @@ type SummaryFetchState = { status: 'loading' } | { status: 'loaded'; text: strin
 type RelatedFetchState = { status: 'loading' } | { status: 'loaded'; items: RelatedEntry[] } | { status: 'error' }
 
 /** Stale iff the entry was content-edited after its stored summary (or a
- * content edit exists but no summary has ever been generated) — mirrors iOS
+ * content edit exists but no summary has ever been generated), mirrors iOS
  * "Regenerate only when stale" (design §3 M3-T2). */
 function isSummaryStale(entry: Pick<JournalEntry, 'contentEditedAt' | 'summary'>): boolean {
   if (!entry.contentEditedAt) return false
@@ -87,7 +95,7 @@ export default function JournalDetailPage({ params }: { params: Promise<{ id: st
           // Cheap defense-in-depth: this doc decrypted fine (so it's a
           // legitimate envelope for someone's DEK) but doesn't belong to the
           // signed-in user. Security rules + fail-closed decoding already
-          // protect against cross-tenant reads — this is just an explicit
+          // protect against cross-tenant reads, this is just an explicit
           // client-side assertion, treated the same as decrypt-fail/not-found.
           console.error('[journal-detail] owner mismatch: entry.userId does not match current user')
           setStatus('decryptFailed')
@@ -197,7 +205,7 @@ function DetailLoaded({
   }, [entryId])
 
   // Also clear the override as soon as an incoming snapshot confirms it (the
-  // value changed via this override OR elsewhere, e.g. another device) — an
+  // value changed via this override OR elsewhere, e.g. another device), an
   // override that only ever resets on entry-id change would otherwise shadow
   // a real, server-confirmed value indefinitely once set.
   const entryExcludeFromShare = entry.excludeFromShare
@@ -219,7 +227,7 @@ function DetailLoaded({
   }
 
   // Delete the entry, then leave the (now-gone) detail page. RAG/S3 cleanup is
-  // a later milestone — `deleteEntry` only removes the Firestore doc (design
+  // a later milestone, `deleteEntry` only removes the Firestore doc (design
   // §6, matches iOS web-scope). We navigate away on success; the list's live
   // stream drops the row on its own.
   const handleDelete = async () => {
@@ -237,7 +245,7 @@ function DetailLoaded({
   }
 
   // On-demand summary (lazy fetch + Regenerate) and live-Related state are
-  // both lifted up here — `MainTab`/`RelatedTab` unmount whenever `tab`
+  // both lifted up here, `MainTab`/`RelatedTab` unmount whenever `tab`
   // switches away from them (see the `{tab === 'x' && <XTab/>}` render below),
   // so any local `useState` inside those components would be lost on every
   // tab switch. Keying by entry id (rather than resetting wholesale) means
@@ -249,15 +257,33 @@ function DetailLoaded({
   const fetchedRelatedOnceRef = useRef<Set<string>>(new Set())
 
   // Fires an on-demand `fetchSummary` and records the guard, whether it's the
-  // very first lazy fetch, a Retry-after-error, or an explicit Regenerate —
+  // very first lazy fetch, a Retry-after-error, or an explicit Regenerate,
   // all three are the same operation: get a fresh plaintext summary and show
   // it (never persisted; the server owns `entry.summary`).
-  const runSummaryFetch = useCallback((id: string) => {
+  //
+  // `tags` says who started it. The lazy fetch on opening an entry passes
+  // BACKGROUND; Retry and Regenerate are user actions and pass nothing.
+  const runSummaryFetch = useCallback((id: string, tags?: RequestTags) => {
     fetchedSummaryOnceRef.current.add(id)
     setSummaryFetches((prev) => ({ ...prev, [id]: { status: 'loading' } }))
-    fetchSummary(id)
+    fetchSummary(id, tags)
       .then((res) => setSummaryFetches((prev) => ({ ...prev, [id]: { status: 'loaded', text: res.text } })))
       .catch((err) => {
+        const refusal = aiRefusal(err)
+        if (refusal) {
+          setSummaryFetches((prev) => ({ ...prev, [id]: { status: 'refused', refusal } }))
+          return
+        }
+        if (isAIRefused(err)) {
+          // A declined automatic summary stops quietly: drop the loading state
+          // and show nothing, as if no summary had been attempted.
+          setSummaryFetches((prev) => {
+            const next = { ...prev }
+            delete next[id]
+            return next
+          })
+          return
+        }
         console.error('[journal-detail] fetchSummary failed:', err)
         setSummaryFetches((prev) => ({ ...prev, [id]: { status: 'error' } }))
       })
@@ -268,7 +294,7 @@ function DetailLoaded({
   useEffect(() => {
     // Only auto-fetch while the Main tab is actually visible, there's no
     // stored summary yet (the server hasn't written one for this decode), the
-    // entry has finished RAG indexing (`vector.status === 'indexed'` — while
+    // entry has finished RAG indexing (`vector.status === 'indexed'`, while
     // still pending, the stored summary will arrive later via the live
     // subscription, so we keep showing "Analyzing…" instead of racing the
     // indexer), and we haven't already fetched once for this entry id.
@@ -276,7 +302,7 @@ function DetailLoaded({
     if (storedSummaryText) return
     if (!vectorIndexed) return
     if (fetchedSummaryOnceRef.current.has(entryId)) return
-    runSummaryFetch(entryId)
+    runSummaryFetch(entryId, BACKGROUND)
   }, [tab, entryId, storedSummaryText, vectorIndexed, runSummaryFetch])
 
   const runRelatedFetch = useCallback((id: string) => {
@@ -384,7 +410,7 @@ function DetailLoaded({
               onClick={() =>
                 setOptionsOpen((o) => {
                   if (o) {
-                    // Closing — reset any in-progress delete confirmation.
+                    // Closing, reset any in-progress delete confirmation.
                     setConfirmingDelete(false)
                     setDeleteError(null)
                   }
@@ -701,15 +727,15 @@ function MainTab({
   const [summaryOpen, setSummaryOpen] = useState(true)
   const storedSummaryText = entry.summary?.text
   // The on-demand/regenerated result (once loaded) always wins over the
-  // stored value — it's strictly fresher (Regenerate only ever runs against
+  // stored value, it's strictly fresher (Regenerate only ever runs against
   // a stale stored summary; the initial lazy fetch only ever runs when there
   // was no stored summary at all).
   const displayText = fetchState?.status === 'loaded' ? fetchState.text : storedSummaryText
   // A `loading` fetch alongside an existing stored summary can only be a
   // Regenerate in flight (the lazy auto-fetch never fires once a stored
-  // summary exists) — dim the old text and spin rather than blanking it.
+  // summary exists), dim the old text and spin rather than blanking it.
   const regenerating = fetchState?.status === 'loading' && Boolean(storedSummaryText)
-  const showSummaryCard = Boolean(displayText) || analyzing || fetchState?.status === 'loading' || fetchState?.status === 'error'
+  const showSummaryCard = Boolean(displayText) || analyzing || fetchState?.status === 'loading' || fetchState?.status === 'error' || fetchState?.status === 'refused'
   const showRegenerate = isSummaryStale(entry)
 
   return (
@@ -747,7 +773,16 @@ function MainTab({
           </div>
           {summaryOpen && (
             <div className="mt-3" style={regenerating ? { opacity: 0.5 } : undefined}>
-              {displayText ? (
+              {fetchState?.status === 'refused' ? (
+                <div className="flex flex-col gap-3">
+                  {displayText && (
+                    <p className="serif whitespace-pre-wrap text-[15px] leading-relaxed" style={{ color: 'var(--text)' }}>
+                      {displayText}
+                    </p>
+                  )}
+                  <AIRefusalNotice refusal={fetchState.refusal} feature="The AI summary" />
+                </div>
+              ) : displayText ? (
                 <p className="serif whitespace-pre-wrap text-[15px] leading-relaxed" style={{ color: 'var(--text)' }}>
                   {displayText}
                 </p>

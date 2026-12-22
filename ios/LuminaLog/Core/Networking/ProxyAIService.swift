@@ -15,7 +15,7 @@ final class ProxyAIService: AIService {
     private let audioPreparer: AudioTranscriptionPreparing
 
     /// Max seconds per transcription chunk. At 16 kHz mono 32 kbps this encodes to
-    /// ~2.4 MB — well under the server's 25 MB `/transcribe-clip` cap, with margin
+    /// ~2.4 MB, well under the server's 25 MB `/transcribe-clip` cap, with margin
     /// for container overhead. Longer recordings are split across several requests.
     private static let maxTranscriptionChunkSeconds: Double = 600
 
@@ -64,7 +64,7 @@ final class ProxyAIService: AIService {
     /// message and the streamed reply to Firestore (spec §5.4), so the client must
     /// not also persist them. On the MODEL-1 path (`DevFlags.aiModel1` ON) the
     /// server does NOT persist (it has no DEK), so the client owns persistence and
-    /// re-encryption via the existing chat repository — hence this flips to
+    /// re-encryption via the existing chat repository, hence this flips to
     /// `false`, which makes `ChatViewModel` write both messages itself.
     /// See `AIService.persistsChatReplies`.
     var persistsChatReplies: Bool { !DevFlags.aiModel1 }
@@ -161,7 +161,7 @@ final class ProxyAIService: AIService {
         /// The five area-anchored prompts (new server). Optional so an older
         /// server that returns only `text` still decodes.
         let prompts: [DailyPromptItem]?
-        /// First prompt's text — always present; the single-prompt fallback.
+        /// First prompt's text, always present; the single-prompt fallback.
         let text: String?
     }
 
@@ -208,7 +208,7 @@ final class ProxyAIService: AIService {
     // MARK: - AIService
 
     func generateSummary(journalId: String) async throws -> AIGeneration {
-        // ── Model 1 (zero-knowledge) branch — flag flips ON at the 1d cutover ──
+        // ── Model 1 (zero-knowledge) branch, flag flips ON at the 1d cutover ──
         // Send the entry's PLAINTEXT content + type; the server uses it verbatim
         // and never decrypts. Falls back to the legacy ID body when the flag is
         // off or the entry can't be read locally.
@@ -331,7 +331,7 @@ final class ProxyAIService: AIService {
         if let prompts = response.prompts, !prompts.isEmpty {
             return (response.story.map { [$0] } ?? []) + prompts
         }
-        // Older server: only a single `text` — wrap it so the carousel still renders.
+        // Older server: only a single `text`, wrap it so the carousel still renders.
         if let text = response.text, !text.isEmpty {
             return [DailyPromptItem(area: "Reflection", text: text)]
         }
@@ -416,7 +416,7 @@ final class ProxyAIService: AIService {
                     // Build every piece of context as PLAINTEXT on device (bio,
                     // profile, decrypted chat history, client-side RAG
                     // `journalContext`, focal entry) and POST it. The server never
-                    // decrypts and — critically — does NOT persist the messages on
+                    // decrypts and, critically, does NOT persist the messages on
                     // this path; `ChatViewModel` persists + re-encrypts both sides
                     // client-side because `persistsChatReplies` is false when the
                     // flag is on. Flag flips ON at the 1d cutover.
@@ -480,7 +480,9 @@ final class ProxyAIService: AIService {
         // legacy id-based index call is redundant. Skip it.
         if DevFlags.aiModel1 { return }
         // Fire-and-forget: indexing failures are reconciled server-side.
-        try? await api.post(path: "/v1/rag/index", body: JournalIdBody(journalId: journalId))
+        try? await AIRequestContext.$origin.withValue(.background) {
+            try await api.post(path: "/v1/rag/index", body: JournalIdBody(journalId: journalId))
+        }
     }
 
     func transcribeJournal(journalId: String) async throws {
@@ -509,7 +511,7 @@ final class ProxyAIService: AIService {
                 from: sourceURL, maxChunkSeconds: Self.maxTranscriptionChunkSeconds)
         } catch {
             // Preparation failed (unreadable/odd container). Fall back to a direct
-            // upload of the original — the server accepts it when it's under the
+            // upload of the original, the server accepts it when it's under the
             // limit, and rejects it with a terminal 413 (handled by the caller's
             // `.unsupported` marking) when it genuinely can't be sent.
             Self.logger.error("audio prepare failed, uploading original: \(error.localizedDescription, privacy: .public)")
@@ -666,7 +668,7 @@ final class ProxyAIService: AIService {
         )
     }
 
-    /// 402 is the plan gate and 403 the consent or access gate; anything else
+    /// 402 is the plan/allowance gate and 403 the consent or access gate; anything else
     /// (offline, timeout, server error) is an unavailable search.
     static func journalSearchError(from error: Error) -> JournalSearchError {
         if let known = error as? JournalSearchError { return known }
@@ -709,7 +711,7 @@ final class ProxyAIService: AIService {
         // ── Model 1 (zero-knowledge) branch ──────────────────────────────────
         // Send the day's writing as PLAINTEXT (`todayText`) plus the client-side
         // RAG `relatedContext` and source ids. The server never decrypts and does
-        // NOT persist the report (no DEK) — the client stores/ re-encrypts the
+        // NOT persist the report (no DEK), the client stores/ re-encrypts the
         // returned card via the existing mapping. Falls back to the legacy body
         // when off/unavailable.
         //
@@ -717,7 +719,7 @@ final class ProxyAIService: AIService {
         // server's `dayBounds` (dailyReport.ts) using the profile timezone, and
         // `relatedContext` uses keyword `EntryRetriever` rather than the server's
         // Chroma semantic search. Exact parity of the generated card requires
-        // live end-to-end verification against the real API — do not assume it.
+        // live end-to-end verification against the real API, do not assume it.
         // TODO(1c-D): swap the keyword retriever for on-device embedding search.
         var body: any Encodable = DailyReportBody(date: date, force: force)
         if DevFlags.aiModel1, let journals {
@@ -752,13 +754,13 @@ final class ProxyAIService: AIService {
         // `id` is the Firestore document id and is intentionally NOT part of the
         // wire body, so it decodes as "". A day can hold several reports, so mint a
         // unique `{date}_{millis}` id (mirrors the server's doc-id format) before
-        // persisting — otherwise `save` writes `document("")`, which Firestore
+        // persisting, otherwise `save` writes `document("")`, which Firestore
         // rejects and the card silently never lands in Home's feed.
         if report.id.isEmpty {
             report.id = "\(report.date)_\(Int(now().timeIntervalSince1970 * 1000))"
         }
         // Zero-knowledge path: the server returned the card but did NOT persist it
-        // (no DEK), so the client owns persistence — write it so Home's feed reads
+        // (no DEK), so the client owns persistence, write it so Home's feed reads
         // it back. Best-effort: a save failure must not surface as a generation
         // failure (the card still displays in the report view). Legacy path is
         // dead here (the server route requires `todayText`), but the flag guard

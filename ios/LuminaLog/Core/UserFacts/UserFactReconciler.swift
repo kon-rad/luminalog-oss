@@ -114,7 +114,10 @@ final class UserFactReconciler {
         )
         let response: UserFactsResponse
         do {
-            response = try await extractor.extractUserFacts(batch.request)
+            // Memory is automatic work: tagged so it draws on the automatic share.
+            response = try await AIRequestContext.$origin.withValue(.background) {
+                try await extractor.extractUserFacts(batch.request)
+            }
         } catch {
             if Self.isNotEntitled(error) {
                 notEntitledUntil = now().addingTimeInterval(Self.notEntitledBackoff)
@@ -268,7 +271,9 @@ final class UserFactReconciler {
             remaining -= 1
             let response: UserFactsResponse
             do {
-                response = try await extractor.extractUserFacts(batch.request)
+                response = try await AIRequestContext.$origin.withValue(.background) {
+                    try await extractor.extractUserFacts(batch.request)
+                }
             } catch {
                 // The server refuses a chat or call it will not send to hosted AI (403).
                 // That says nothing about the account, so skip those and read the rest;

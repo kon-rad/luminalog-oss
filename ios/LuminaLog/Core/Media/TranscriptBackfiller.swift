@@ -3,7 +3,7 @@ import OSLog
 
 /// On-launch backfill for voice/video entries whose transcript failed or came
 /// back degenerate (see `TranscriptRecoverer.needsTranscript`). Re-transcribes
-/// from the durable S3 audio — the source of truth — and refreshes everything
+/// from the durable S3 audio, the source of truth, and refreshes everything
 /// derived from the transcript.
 @MainActor
 struct TranscriptBackfiller {
@@ -19,8 +19,8 @@ struct TranscriptBackfiller {
     /// Best-effort and idempotent: an entry that can't be recovered is left
     /// `.failed` (Retry still available) and simply retried on the next launch.
     ///
-    /// `recover` already updates content/wordCount/status and — via its `save`
-    /// through the indexing repository — re-embeds the entry, rebuilds the
+    /// `recover` already updates content/wordCount/status and, via its `save`
+    /// through the indexing repository, re-embeds the entry, rebuilds the
     /// constellation, and feeds the daily-goal reconciler. Only the summary/
     /// insights/prompts, which nothing refreshes headlessly, are regenerated here.
     func backfill() async {
@@ -29,7 +29,9 @@ struct TranscriptBackfiller {
         guard !needing.isEmpty else { return }
         Self.logger.notice("Backfilling \(needing.count, privacy: .public) transcript(s)")
         for entry in needing {
-            guard let recovered = await recover(entry) else { continue }
+            // The launch backfill is automatic work, hosted transcription included.
+            let recoveredEntry = await AIRequestContext.$origin.withValue(.background) { await recover(entry) }
+            guard let recovered = recoveredEntry else { continue }
             await regenerateDerivedAI(for: recovered)
         }
     }
@@ -37,10 +39,12 @@ struct TranscriptBackfiller {
     /// Regenerate the summary/insights/prompts derived from the now-corrected
     /// transcript. Best-effort: on failure the entry keeps its corrected content
     /// and simply shows the normal stale/Regenerate affordance.
-    func regenerateDerivedAI(for entry: JournalEntry) async {
+    func regenerateDerivedAI(for entry: JournalEntry, origin: AIRequestOrigin = .background) async {
         guard DevFlags.aiModel1 else { return }
         do {
-            let bundle = try await ai.generateEntryAI(journalId: entry.id)
+            let bundle = try await AIRequestContext.$origin.withValue(origin) {
+                try await ai.generateEntryAI(journalId: entry.id)
+            }
             let resolvedTitle = EntryAIGenerator.resolvedGeneratedTitle(
                 currentTitle: entry.title,
                 createdAt: entry.createdAt,

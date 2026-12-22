@@ -433,6 +433,21 @@ service cloud.firestore {
         && request.resource.data.payload.tag is string;
     }
 
+    // Monthly AI allowance ledger. Server-only: the API reads and writes these with
+    // the Admin SDK, and clients get their numbers from GET /v1/credits. Unmatched
+    // paths are already denied; these rules state it, so a later broad rule cannot
+    // open them by accident. `users/{uid}.entitlement.tier` is covered by the
+    // server-owned `entitlement` rule on /users above.
+    match /creditAccounts/{uid} {
+      allow read, write: if false;
+    }
+    match /usageEvents/{eventId} {
+      allow read, write: if false;
+    }
+    match /creditGrants/{grantId} {
+      allow read, write: if false;
+    }
+
     // AI Personas (dev collection; drop the _dev suffix at go-live). Mirrors /chats.
     match /personaChats_dev/{chatId} {
       allow update: if request.auth != null
