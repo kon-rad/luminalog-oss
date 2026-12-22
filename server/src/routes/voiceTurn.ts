@@ -1,5 +1,5 @@
 import { requirePro } from '../middleware/requirePro'
-import { addWebEvidence, planPrivateSearch } from '../services/turnSearch'
+import { runTurnTools, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
 import { permitsHostedConversation, permitsTemporaryCompanion } from '../services/hostedConversation'
@@ -188,9 +188,20 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
-    messages[0].content += '\nFor a current web lookup, ask the user to say "search the web for" followed by their query. Claim a lookup only when results are supplied.'
-    if (!body.isOpening && body.webQuery !== undefined) {
-      await addWebEvidence(messages, body.message, body.webQuery, 'voice', provider)
+    const beginStream = () => {
+      if (res.headersSent) return
+      res.setHeader('X-Accel-Buffering', 'no')
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Connection', 'keep-alive')
+      res.flushHeaders()
+    }
+    if (!body.isOpening && !body.interview) {
+      await runTurnTools(messages, body.message, body.webQuery, body.personaId !== undefined,
+        'voice', (tool, active) => {
+          beginStream()
+          res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
+        }, () => res.destroyed, provider)
       if (res.destroyed) return
     }
     const started = Date.now()
@@ -204,6 +215,10 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       },
     })
     if (!aiRes.ok || !aiRes.body) {
+      if (res.headersSent) {
+        await aiRes.body?.cancel()
+        throw new Error('Answer unavailable after tool execution')
+      }
       const detail = await aiRes.text().catch(() => '<unreadable>')
       console.error(
         `[voice-turn] upstream FAILED provider=${provider.name} model=${provider.chatModel} ` +
@@ -217,10 +232,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       return
     }
 
-    res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Connection', 'keep-alive')
-    res.flushHeaders()
+    beginStream()
     const reportModel = body.personaId === undefined && body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,

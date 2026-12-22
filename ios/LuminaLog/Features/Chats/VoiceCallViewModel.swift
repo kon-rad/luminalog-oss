@@ -25,12 +25,14 @@ final class VoiceCallViewModel: ObservableObject {
     enum SpeakingState: Equatable {
         case listening
         case thinking
+        case searchingWeb
         case assistantSpeaking
         case userSpeaking
 
         var caption: String {
             switch self {
             case .listening: return "Listening…"
+            case .searchingWeb: return "Searching the web…"
             case .thinking: return "Thinking…"
             case .assistantSpeaking: return "Speaking…"
             case .userSpeaking: return "I hear you…"
@@ -268,6 +270,9 @@ final class VoiceCallViewModel: ObservableObject {
 
         case .userSpeaking:
             speakingState = .userSpeaking
+
+        case .webSearch(let active):
+            speakingState = active ? .searchingWeb : .thinking
 
         case .assistantSpeaking(let partial):
             speakingState = partial == nil ? .thinking : .assistantSpeaking

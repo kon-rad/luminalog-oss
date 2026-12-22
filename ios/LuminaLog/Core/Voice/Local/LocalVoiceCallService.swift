@@ -564,6 +564,9 @@ final class LocalVoiceCallService: VoiceCallService {
             }) { chunk in
                 guard isCurrent(turnGeneration) else { return }
                 if let details = chunk.promptDetails { turnPromptDetails = details }
+                if chunk.tool == "web", let active = chunk.active {
+                    broadcaster.send(.webSearch(active))
+                }
                 if let progress = chunk.interview {
                     pendingProgress = progress
                 }

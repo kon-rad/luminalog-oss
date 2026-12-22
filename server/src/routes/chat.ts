@@ -1,4 +1,4 @@
-import { addWebEvidence } from '../services/turnSearch'
+import { runTurnTools } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation, permitsTemporaryCompanion } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
@@ -99,13 +99,28 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
-    messages[0].content += '\nFor a current web lookup, ask the user to say "search the web for" followed by their query. Claim a lookup only when results are supplied.'
-    if (!opening && body.webQuery !== undefined) {
-      await addWebEvidence(messages, message, body.webQuery, 'chat')
+    const beginStream = () => {
+      if (res.headersSent) return
+      res.setHeader('X-Accel-Buffering', 'no')
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Connection', 'keep-alive')
+      res.flushHeaders()
+    }
+    if (!opening) {
+      await runTurnTools(messages, message, body.webQuery, body.personaId !== undefined,
+        'chat', (tool, active) => {
+          beginStream()
+          res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
+        }, () => res.destroyed)
       if (res.destroyed) return
     }
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
+      if (res.headersSent) {
+        await aiRes.body?.cancel()
+        throw new Error('Answer unavailable after tool execution')
+      }
       const detail = await aiRes.text().catch(() => '')
       if (aiRes.status === 413 || (aiRes.status === 400 && /context_length|context window|maximum context|too many tokens/i.test(detail))) {
         res.status(413).json({ error: 'Full conversation exceeds model capacity' })
@@ -114,12 +129,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       throw new Error(`Chat model unavailable: ${aiRes.status}`)
     }
 
-    // Headers flushed only once we know the upstream stream is good, so any
-    // failure above is still reportable as a JSON error (see catch).
-    res.setHeader('Content-Type', 'text/event-stream')
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Connection', 'keep-alive')
-    res.flushHeaders()
+    beginStream()
     const reportModel = body.personaId === undefined && body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
