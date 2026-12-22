@@ -7,7 +7,7 @@ const DATA_DIR = path.resolve(__dirname, path.basename(path.dirname(__dirname)) 
   ? '../data/personas' : '../../data/personas')
 
 export function loadPersonas(dir: string = DATA_DIR): Persona[] {
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()
+  const files = fs.readdirSync(dir).filter(f => !f.startsWith('.') && f.endsWith('.json')).sort()
   const personas: Persona[] = []
   const seen = new Set<string>()
   for (const f of files) {
