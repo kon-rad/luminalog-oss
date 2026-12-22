@@ -21071,7 +21071,128 @@ function SouthKoreaFreePublicAiAgentsContent() {
   )
 }
 
+/* ── Post: What OpenAI wants a new AI regulator to do ── */
+function OpenaiProposesNewAiRegulatorsContent() {
+  return (
+    <>
+      <P>
+        An AI company can release a more capable system before a government has decided which tests it should pass. That creates a practical question for everyone affected by the technology: who gets to inspect the system, require changes, and decide when development has crossed a line? On December 15, 2026, OpenAI executives took a proposal for a new US AI regulator to Washington. They also described an international body that could help countries develop common standards.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-1.jpg"
+        alt="United States Capitol seen from the front"
+        width={1880}
+        height={1253}
+        priority
+        caption="Photo: Guohua Song / Pexels"
+      />
+      <P>
+        <A href="https://www.axios.com/2026/12/15/exclusive-openai-pitches-new-federal-global-ai-agencies">Axios reported the proposal</A> after speaking with OpenAI chief global affairs officer Chris Lehane. The <A href="https://apnews.com/article/ai-regulation-trump-congress-openai-14e2ef3f802a02e266c9feddda746e7a">Associated Press</A> also reported the planned Washington meetings. The plan is a company pitch, not a law or an agency that exists today. Its significance lies in the specific powers OpenAI is asking lawmakers to consider.
+      </P>
+      <P>
+        The proposed US body would set limits for the most powerful AI systems, inspect development, and require companies that fail its standards to address risks before proceeding. The proposed international partner would work toward shared safety standards. Those are substantial choices about who can see inside an AI lab and who can slow a release. This article explains the proposed jobs, the policy choices behind them, and what a reader should watch as the idea moves from a speech to possible legislation.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-2.jpg"
+        alt="Desks facing a chamber podium"
+        width={1880}
+        height={1253}
+        caption="Photo: Christian Wasserfallen / Pexels"
+      />
+      <H2>What would the US agency do?</H2>
+      <P>
+        OpenAI described three functions to Axios. First, an agency could set clear capability limits and checkpoints before a developer advances beyond them. A capability limit would define a type of system behavior that requires closer scrutiny. A checkpoint would be a review point before more development or deployment. The proposal does not yet supply a public list of such limits, so there is no test that readers can apply to a particular model today.
+      </P>
+      <P>
+        Second, the agency could inspect AI development itself or hire independent experts to do it. That would be a different level of access from reading a public model card. A model card is a developer&apos;s account of a system&apos;s design, tests and limits. Inspection could, in principle, examine evidence that cannot safely be released in full, such as internal testing or security procedures. The scope of access, confidentiality rules and independence of the inspectors would all need to be specified in law.
+      </P>
+      <P>
+        Third, a company that did not meet the standards would have to address the risks before moving ahead. That is the enforcement step. A requirement without a way to pause or condition development would be difficult to apply. Axios reports OpenAI&apos;s proposed function, but does not describe a penalty schedule, appeal route or agency budget. Those details would determine whether the body&apos;s authority works in practice and whether it treats competing labs consistently.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-3.jpg"
+        alt="American flag beside the Capitol dome"
+        width={1880}
+        height={1253}
+        caption="Photo: Ramaz Bluashvili / Pexels"
+      />
+      <P>
+        OpenAI frames the idea as a dual mission: protect people from serious harm while ensuring they can benefit from AI. Lehane told Axios that development should advance only as fast as people can control it. That is a policy position from the company. Turning it into a public institution would require lawmakers to define harm, control and accountability in terms that officials and courts can use.
+      </P>
+      <H2>Why add an international body?</H2>
+      <P>
+        AI systems are built and used across borders. A company may train a model in one country, serve it from another and reach people in many more. Rules written by one government can therefore leave gaps, especially when a system can be accessed remotely. OpenAI&apos;s companion international body is meant to support common standards that countries can recognize and apply.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-4.jpg"
+        alt="Rows of national flags outside the United Nations"
+        width={1920}
+        height={1280}
+        caption="Photo: Mathias Reding / Unsplash"
+      />
+      <P>
+        According to Axios, Sam Altman discussed the idea with leaders around the G20 summit in Florida on December 14 before the December 15 Washington pitch. The Associated Press reported the same broad sequence. Talking to leaders does not mean they endorsed the proposal. There is no announced treaty, membership list or international inspection system. The next concrete document would be a written design showing how countries would participate and how disagreements would be resolved.
+      </P>
+      <P>
+        International standards can serve several purposes. They can tell developers what evidence a safety review needs. They can reduce conflicting requirements for products offered in multiple countries. They can also make it easier for governments to share information about dangerous capabilities. Each purpose needs a different arrangement. A forum that publishes guidance is far less powerful than one that can conduct inspections or bind members to a decision. OpenAI has introduced the direction, while the governing details remain open.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-5.jpg"
+        alt="Flags lining the approach to an international meeting venue"
+        width={1920}
+        height={1280}
+        caption="Photo: Salya T / Unsplash"
+      />
+      <H2>Why is OpenAI making the pitch now?</H2>
+      <P>
+        The proposal arrives amid a wider debate over the speed and shape of AI oversight in the United States. Axios reports that OpenAI&apos;s leaders intend to speak with Congress and the administration. The company has also said it will work with states while federal action remains uncertain. That matters because state legislatures can act on privacy, consumer protection and model safety even if Congress does not establish a new federal agency.
+      </P>
+      <P>
+        On December 14, OpenAI published a separate <A href="https://openai.com/index/preserving-human-understanding/">essay on preserving human understanding</A>. It explains the company&apos;s view that people should remain able to understand and direct advanced AI research. The essay helps explain the policy motivation, but the specific agency powers in this story come from OpenAI&apos;s on-record account to Axios. Keeping those sources separate prevents a broad corporate principle from being mistaken for the text of a proposed law.
+      </P>
+      <P>
+        There is also a basic institutional question: should a new AI regulator sit apart from existing agencies? Governments already regulate many applications of AI through rules for medicine, finance, employment and other areas. A dedicated body could focus on capabilities that cut across those sectors, while sector regulators still handle the consequences in their fields. Whether that division helps would depend on jurisdiction, staffing and the ability to share information. OpenAI&apos;s proposal has not yet settled that map.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-6.jpg"
+        alt="Washington Monument across the Tidal Basin"
+        width={1920}
+        height={1277}
+        caption="Photo: Andy He / Unsplash"
+      />
+      <H2>What has actually changed?</H2>
+      <P>
+        OpenAI has moved from broad calls for AI governance to a public description of an agency with three proposed powers and an international counterpart. That is a development in the policy debate. It is not a new government program, a binding standard or a pause on any model. No official has announced adoption of the plan. The distinction is useful when a company proposal makes headlines: the company can state what it wants, while elected officials decide whether and how public authority is created.
+      </P>
+      <P>
+        There is a second reason to read the proposal carefully. The company asking for regulation is itself a major developer that would be regulated. Its expertise can help identify technical problems, but it also has commercial interests. Axios discloses a content licensing and technology agreement with OpenAI. Independent coverage by AP confirms the pitch, and the eventual legislative text, if any, will be the best evidence of what government intends to do.
+      </P>
+      <Figure
+        src="/blog/openai-proposes-new-ai-regulators-7.jpg"
+        alt="A side view of the Capitol steps"
+        width={1920}
+        height={1280}
+        caption="Photo: Harold Mendoza / Unsplash"
+      />
+      <P>
+        For now, readers can watch for a published draft that names the triggering capabilities, inspection rights, enforcement tools and relationship to existing regulators. They can ask whether independent experts and affected members of the public have a role in setting the standards. Those details will show whether the proposal becomes an enforceable public system.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "openai-proposes-new-ai-regulators",
+    title: "What OpenAI wants a new AI regulator to do",
+    description: "OpenAI has proposed US and international AI oversight bodies. Here are the powers it described and the decisions still ahead.",
+    category: "ai-news",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T00:52",
+    readingTime: "6 min read",
+    image: "/blog/openai-proposes-new-ai-regulators-1.jpg",
+    Content: OpenaiProposesNewAiRegulatorsContent,
+  },
   {
     slug: "south-korea-free-public-ai-agents",
     title: "How South Korea is bringing free AI agents to the public",
