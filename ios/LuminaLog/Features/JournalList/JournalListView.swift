@@ -258,7 +258,6 @@ struct JournalListView: View {
             }
             .padding(.vertical, Spacing.xs)
         }
-        .scrollClipDisabled()
     }
 }
 
