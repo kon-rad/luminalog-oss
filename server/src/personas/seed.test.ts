@@ -83,11 +83,13 @@ describe('persona seed data', () => {
   it('restores full galleries and credits for legacy profiles without duplicating images', () => {
     const odysseus = withSeedGallery(personas.find(p => p.id === 'odysseus')!)
     expect(odysseus.images).toHaveLength(3)
-    const card = companionCard(odysseus)
-    expect(card.images).toHaveLength(3)
-    expect(card.voiceId).toBe('bm_fable')
-    expect(card.gender).toBe('male')
-    expect(card.credits?.length).toBeGreaterThanOrEqual(1)
+    const odysseusCard = companionCard(odysseus)
+    expect(odysseusCard.images).toHaveLength(3)
+    expect(odysseusCard.voiceId).toBe('bm_fable')
+    expect(odysseusCard.gender).toBe('male')
+    const saganCard = companionCard(withSeedGallery(personas.find(p => p.id === 'carl-sagan')!))
+    expect(saganCard.voiceId).toBe('am_michael')
+    expect(saganCard.credits?.length).toBeGreaterThanOrEqual(1)
   })
   it('cleans existing documents for clients and conversations without breaking references', () => {
     const original = personas.find(p => p.name === 'Aiko')!
