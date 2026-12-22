@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { companions, companionCard, directory, withSeedGallery } from './companions'
+import { companionCard, withSeedGallery } from './companions'
 import { loadPersonas } from '../scripts/seedPersonas'
 import { cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES } from './schema'
 
@@ -78,21 +78,17 @@ describe('published gallery inventory', () => {
       if (p.kind === 'historical') expect(card.credits, p.id).toHaveLength(p.images.length)
     }
   })
-  it('only ships distinct approved profiles and attributed galleries', () => {
-    const ids = [...personas.map(p => p.id), ...companions.keys(), ...directory.keys()]
-    expect(new Set(ids).size).toBe(ids.length)
-    expect(directory.size).toBe(305)
-    for (const p of directory.values()) {
-      expect(p.visible && !p.reviewRequired && !p.ageGate).toBe(true)
-      expect(new Set(p.images).size).toBe(p.images.length)
-      for (const url of [p.thumbnail, ...p.images]) {
-        expect(url.startsWith('https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/gallery-v1/' + p.id + '/')).toBe(true)
-      }
-      if (p.kind === 'historical') {
-        expect(p.images.length).toBeGreaterThan(1)
-        expect(p.credits).toHaveLength(p.images.length)
-        expect(p.systemPrompt).toContain('AI simulation')
-      }
+  it('resolves the complete catalog and keeps server prompts off directory cards', async () => {
+    const { storedProfiles } = await import('./registry.js')
+    const { loadAvailablePersona } = await import('./turn.js')
+    const profiles = storedProfiles()
+    expect(profiles.size).toBe(2242)
+    expect(profiles.get('actus-bold')?.name).toBe('Mara Bennett')
+    for (const p of profiles.values()) {
+      expect((await loadAvailablePersona(p.id))?.systemPrompt).toBe(p.systemPrompt)
+      expect(p.systemPrompt).toMatch(/^I[ ’']/)
+      expect(companionCard(p)).not.toHaveProperty('systemPrompt')
+      if (p.credits) expect(p.credits.length).toBe(p.images.length)
     }
   })
 })

@@ -1,4 +1,3 @@
-import { companions, directory } from './companions'
 import { storedProfiles } from './registry'
 import { cleanImportedPersona, type Persona } from './schema'
 import type { ProfileFields } from '../services/profileContext'
@@ -10,8 +9,7 @@ export async function loadAvailablePersona(personaId: unknown): Promise<Pick<Per
   if (persona) {
     return persona.visible && !persona.reviewRequired && !persona.ageGate ? cleanImportedPersona(persona) : undefined
   }
-  const original = companions.get(personaId) ?? directory.get(personaId)
-  return original?.visible && !original.reviewRequired && !original.ageGate ? original : undefined
+  return undefined
 }
 
 export interface PersonaShareFlags { shareMemories?: boolean; shareJournal?: boolean; shareBiography?: boolean }
