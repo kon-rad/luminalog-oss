@@ -27,20 +27,15 @@ export const recordPromptAnswered = (): Promise<void> => firestoreProfile.record
 
 export const streamProfile = (uid: string, onData: (p: UserProfile | null) => void): (() => void) => {
   const resolver = backendResolver()
-  // Known Firestore account: the untouched Firestore stream.
-  if (resolver.peek()?.kind === 'firestore') return firestoreProfile.streamProfile(uid, onData)
-
   let stopped = false
   let base: UserProfile | null | undefined
   let personal: vaultProfile.VaultPersonalProfile | null = null
-  let overlay = false
   let unsubscribeVault: (() => void) | null = null
   const emit = () => {
     if (stopped || base === undefined) return
     if (base === null) onData(null)
     // On a vault account the personal text must come from the vault. Until it
     // has been read, the profile is withheld instead of showing a frozen copy.
-    else if (!overlay) onData(base)
     else if (personal) onData(vaultProfile.mergeProfile(base, personal))
   }
   let decided = false
@@ -53,20 +48,18 @@ export const streamProfile = (uid: string, onData: (p: UserProfile | null) => vo
       const state = await resolver.resolve()
       if (stopped) return
       if (state.kind === 'vault') {
-        overlay = true
         const session = await resolver.session(state)
         if (stopped) return
         unsubscribeVault = vaultProfile.streamPersonalProfile(session, (next) => {
           personal = next
           emit()
         })
-      } else if (state.kind === 'unavailable') {
+      } else {
         // Identity and counters are still readable; the personal text is not.
-        overlay = true
         personal = { biography: '' }
       }
     } catch (err) {
-      console.warn('[profile] backend lookup failed:', String(err))
+      personal = { biography: '' }
     } finally {
       decided = true
       emit()

@@ -100,6 +100,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         if isUserClone { return "Your Clone" }
         switch kind {
         case "historical": return "Historical"
+        case "living", "public_figure": return "Public figures"
         case "public_domain": return "Literary"
         default: return "Fictional"
         }
@@ -109,7 +110,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         if isUserClone { return true }
         guard ageGate != true else { return false }
         switch kind {
-        case "original", "historical", "public_domain": return true
+        case "original", "historical", "public_domain", "public_figure", "living": return true
         default: return false
         }
     }
@@ -241,7 +242,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "Fictional", "Historical", "Literary"], id: \.self) { option in
+                        ForEach(["All", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
@@ -568,7 +569,11 @@ private struct PersonaProfile: View {
 
     private var roleLabel: String {
         if person.isUserClone { return "Your personal AI clone · System prompt built from your profile" }
-        return person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion"
+        switch person.group {
+        case "Historical": return "AI portrayal of a historical figure"
+        case "Public figures": return "Public figure portrayal"
+        default: return "Fictional AI companion"
+        }
     }
 
     private var predefinedVoiceCard: some View {

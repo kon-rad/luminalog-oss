@@ -73,7 +73,7 @@ extension EntryProcessor {
 // MARK: - Live implementation
 
 /// Default `EntryProcessor`. Held by `AppServices` so its work survives the
-/// Create screen dismissing. Writes `processingStatus` transitions to Firestore
+/// Create screen dismissing. Writes `processingStatus` transitions to the vault
 /// (the list/detail stream them live) and, for voice/video, hands off to the
 /// server transcription endpoint once the media exists on the saved entry.
 @MainActor
@@ -228,7 +228,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         Self.logger.error("retry \(draftId, privacy: .public): no job/record/draft, media unrecoverable; user must re-record")
     }
 
-    /// Flip a media entry back to `.uploading` in Firestore (mirrors the shape the
+    /// Flip a media entry back to `.uploading` in the vault (mirrors the shape the
     /// finalizer builds) so a cross-launch Retry shows progress instead of leaving
     /// the "Upload didn't finish" banner up while the restarted uploads run.
     private func markUploading(_ pending: PendingEntry) async {
@@ -247,7 +247,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// by `DraftMediaHydrator` (never referencing durable draft media in place).
     private func rebuildFromDraft(draftId: String, draft: DraftEntry) async {
         // The account-bound draft supplies identity when an offline save never
-        // reached Firestore; older drafts can use an existing saved entry.
+        // reached the vault; older drafts can use an existing saved entry.
         let savedEntry = await Self.firstEntry(deps.journals.entry(id: draftId), timeout: 3)
         // Legacy drafts without an owner can resume only if a saved entry proves
         // ownership. A current login alone cannot establish who created a draft.
@@ -747,7 +747,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         }
     }
 
-    /// Write a durable journal record to Firestore as `.failed` (mirrors the
+    /// Write a durable journal record to the vault as `.failed` (mirrors the
     /// `JournalEntry` shape `EntryFinalizer` builds) so a fail-fast resume
     /// surfaces a re-recordable failed entry instead of retrying forever.
     private func markPendingFailed(_ pending: PendingEntry) async {

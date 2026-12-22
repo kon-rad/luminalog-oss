@@ -86,6 +86,8 @@ export class FakeFirestore implements AdminFirestore {
     this.stored.get(path)!.set(id, copy(data))
   }
 
+  clearDocuments(): void { this.stored.clear() }
+
   remove(path: string, id: string): void {
     this.stored.get(path)?.delete(id)
   }

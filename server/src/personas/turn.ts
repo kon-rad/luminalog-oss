@@ -4,7 +4,7 @@ import type { ProfileFields } from '../services/profileContext'
 
 /** Unknown, hidden, age-gated or held-for-review personas look the same to callers. Stored in Postgres only. */
 export async function loadAvailablePersona(personaId: unknown): Promise<Persona | undefined> {
-  if (typeof personaId !== 'string' || !personaId) return undefined
+  if (typeof personaId !== 'string' || !personaId || personaId.includes('/')) return undefined
   const persona = await getAvailablePersonaFromDb(personaId)
   return persona && persona.visible && !persona.reviewRequired && !persona.ageGate ? persona : undefined
 }

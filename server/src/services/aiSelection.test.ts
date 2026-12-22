@@ -1,3 +1,5 @@
+import { _setVaultCatalogForTests } from './vault/accountBackend'
+import { vaultStoreWith } from './vault/vaultFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import { createServer, type Server } from 'node:http'
@@ -267,3 +269,9 @@ describe('mounted settings routes and streaming isolation', () => {
     expect(aiSelection.getStore()).toBeUndefined()
   })
 })
+
+beforeEach(async () => {
+  const store = await vaultStoreWith('user', [{ itemId: 'chat' }])
+  _setVaultCatalogForTests(() => store)
+})
+afterEach(() => _setVaultCatalogForTests())

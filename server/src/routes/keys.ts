@@ -46,7 +46,7 @@ export function isEnvelope(x: unknown): x is Envelope {
 // Body: { wraps: { icloud?: {v,iv,ct,tag}, recovery?: {v,iv,ct,tag} }, keyVersion?: number }
 export async function putWrappedKeysHandler(req: Request, res: Response): Promise<void> {
   const uid = (req as any).uid as string
-  const body = req.body as { wraps?: unknown; keyVersion?: unknown }
+  const body = req.body as { wraps?: unknown; keyVersion?: unknown; enrollmentCheck?: unknown }
   const wraps = body?.wraps
 
   if (typeof wraps !== 'object' || wraps === null || Array.isArray(wraps)) {
@@ -80,6 +80,21 @@ export async function putWrappedKeysHandler(req: Request, res: Response): Promis
       : 1
 
   try {
+    if (body.enrollmentCheck !== undefined) {
+      const check = body.enrollmentCheck
+      if (!clean.recovery || !isEnvelope(check) || check.v !== 1 ||
+          check.iv.length !== 16 || check.tag.length !== 24 || check.ct.length > 700) {
+        res.status(400).json({ error: 'Invalid enrollment check' })
+        return
+      }
+      const { journalPool } = await import('../db/journalDb.js')
+      const { SqlCatalogStore } = await import('../services/vault/catalogStore.js')
+      const pool = journalPool()
+      if (!pool) { res.status(503).json({ error: 'vault_unavailable' }); return }
+      await new SqlCatalogStore(pool).saveEnrollmentCheck(uid, {
+        v: 1, alg: 'A256GCM', iv: check.iv, ct: check.ct, tag: check.tag,
+      })
+    }
     // Merge so a caller can add/replace one slot without clobbering the other.
     await db
       .collection('users')
@@ -87,7 +102,7 @@ export async function putWrappedKeysHandler(req: Request, res: Response): Promis
       .set({ wrappedKeys: clean, zkKeyVersion: keyVersion }, { merge: true })
     res.json({ ok: true, methods: Object.keys(clean), zkKeyVersion: keyVersion })
   } catch (e) {
-    console.error('[keys/wrapped/put]', e)
+    console.error('[keys/wrapped/put]', e instanceof Error ? e.name : 'Error')
     res.status(500).json({ error: 'Store failed' })
   }
 }

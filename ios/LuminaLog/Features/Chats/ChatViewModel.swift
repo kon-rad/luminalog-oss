@@ -50,6 +50,7 @@ final class ChatViewModel: ObservableObject {
     /// Accumulated partial assistant reply while streaming; nil otherwise.
     @Published private(set) var streamingReply: String?
     /// True between sending and the first streamed token (typing dots).
+    @Published private(set) var isSearchingWeb = false
     @Published private(set) var isAwaitingFirstToken = false
     @Published private(set) var failedSend: FailedSend?
     /// Nav-bar title; updated locally after the first-message rename.
@@ -268,6 +269,7 @@ final class ChatViewModel: ObservableObject {
         guard let chat else { return }
         isAwaitingFirstToken = true
         defer {
+            isSearchingWeb = false
             isAwaitingFirstToken = false
             streamingReply = nil
         }
@@ -307,10 +309,15 @@ final class ChatViewModel: ObservableObject {
         do {
             var details: PromptDetails?
             let stream: AsyncThrowingStream<String, Error>
-            if chat.isTemporary {
-                guard let proxy = ai as? ProxyAIService else { throw AIServiceError.unavailable }
-                stream = proxy.temporaryTurn(chat: chat, history: messages, message: message)
+            if let proxy = ai as? ProxyAIService {
+                stream = proxy.streamChatTurn(
+                    chatId: chatId, message: message.text, messageId: message.id,
+                    temporary: chat.isTemporary ? (chat, messages) : nil,
+                    onSearch: { [weak self] in self?.isSearchingWeb = $0 },
+                    onPromptDetails: { details = $0 }
+                )
             } else {
+                guard !chat.isTemporary else { throw AIServiceError.unavailable }
                 stream = ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
             }
             for try await delta in stream {

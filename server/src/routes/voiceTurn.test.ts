@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { _setVaultCatalogForTests } from '../services/vault/accountBackend'
+import { vaultStoreWith } from '../services/vault/vaultFixture'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 
 const chatCompletion = vi.fn()
 
@@ -335,3 +337,9 @@ it('allows a fresh hosted vault call only while its ID is unused', async () => {
     expect(chatCompletion).toHaveBeenCalledTimes(1)
   } finally { _setVaultCatalogForTests(undefined) }
 })
+
+beforeEach(async () => {
+  const store = await vaultStoreWith('u', [{ itemId: 'chat-12345678' }])
+  _setVaultCatalogForTests(() => store)
+})
+afterEach(() => _setVaultCatalogForTests())

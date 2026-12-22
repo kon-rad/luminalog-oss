@@ -41,7 +41,6 @@ beforeAll(async () => {
     PORT: '0',
     // Set and empty, so a local dotenv file cannot fill them in.
     JOURNAL_DATABASE_URL: '',
-    VAULT_MIGRATION_UIDS: '',
   }
   for (const [key, value] of Object.entries(env)) {
     saved[key] = process.env[key]

@@ -38,6 +38,8 @@ struct VoiceCallConversation {
 
 struct VoiceReplyChunk: Decodable {
     let delta: String?
+    var tool: String? = nil
+    var active: Bool? = nil
     let interview: InterviewProgress?
     var promptDetails: PromptDetails? = nil
 

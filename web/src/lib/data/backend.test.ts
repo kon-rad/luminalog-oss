@@ -37,6 +37,17 @@ function setup(answer: () => Promise<AccountResponse>, known: Record<string, 'va
 }
 
 describe('backend resolver', () => {
+  it('rejects an account result from before a sign-out or account switch', async () => {
+    const { resolver, state } = setup(async () => VAULT)
+    const result = await resolver.resolve()
+    if (result.kind !== 'vault') throw new Error('Expected the fixture vault')
+    state.uid = 'bob'
+    await expect(resolver.session(result)).rejects.toThrow('unavailable')
+    resolver.forget()
+    state.uid = 'alice'
+    await expect(resolver.session(result)).rejects.toThrow('unavailable')
+  })
+
   it('asks once per session and account, however many callers', async () => {
     const { resolver, fetchAccount } = setup(async () => FIRESTORE)
     const [a, b] = await Promise.all([resolver.resolve(), resolver.resolve()])

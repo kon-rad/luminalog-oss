@@ -54,6 +54,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   const [draft, setDraft] = useState('')
   const [responding, setResponding] = useState(false)
   const [awaitingFirstToken, setAwaitingFirstToken] = useState(false)
+  const [searchingWeb, setSearchingWeb] = useState(false)
   const [streamingReply, setStreamingReply] = useState<string | null>(null)
   const [pendingUser, setPendingUser] = useState<PendingUser | null>(null)
   const [failedSend, setFailedSend] = useState<FailedSend | null>(null)
@@ -171,6 +172,10 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       checkSession()
       let reply = ''
       await streamChat(chatId, text, chat.journalId, {
+        onSearch: active => {
+          checkSession()
+          setSearchingWeb(active)
+        },
         onDelta: delta => {
           checkSession()
           reply += delta
@@ -202,6 +207,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         setResponding(false)
         setIsOpening(false)
         setAwaitingFirstToken(false)
+        setSearchingWeb(false)
         setStreamingReply(null)
         setPendingUser(null)
       }
@@ -361,7 +367,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
           </div>
         )}
 
-        {awaitingFirstToken && <TypingIndicator />}
+        {awaitingFirstToken && (searchingWeb
+          ? <span role="status" className="font-sans text-xs opacity-75">Searching the web…</span>
+          : <TypingIndicator />)}
 
         {!awaitingFirstToken && streamingReply !== null && (
           <div className="flex flex-col items-start">

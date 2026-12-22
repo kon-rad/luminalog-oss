@@ -24,7 +24,12 @@ final class ClientKeyEnrollerTests: XCTestCase {
         let dek = SymmetricKey(size: .bits256)
         let code = try await sut.enroll(userId: "u1", dek: dek)
         XCTAssertEqual(code, "AAAA-BBBB-CCCC-DDDD")
-        XCTAssertNotNil(transport.uploadedWraps)               // wraps uploaded
+        let wraps = try XCTUnwrap(transport.uploadedWraps)
+        let proof = try XCTUnwrap(wraps.enrollmentCheck)
+        let slot = wraps.recovery
+        let context = ["argo.enrollment.v1", "u1", slot.iv.base64EncodedString(),
+                       slot.ct.base64EncodedString(), slot.tag.base64EncodedString()].joined(separator: ":")
+        XCTAssertEqual(try FieldCipher(key: dek).decrypt(proof, context: context), "u1")
         XCTAssertNotNil(store.data(for: SyncedKeychainStore.account(forUserId: "u1"))) // iCloud KEK stored
         XCTAssertEqual(transport.finalizeMigrationCallCount, 0)        // NEVER finalizes in-app
     }

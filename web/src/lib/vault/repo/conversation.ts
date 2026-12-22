@@ -1,4 +1,4 @@
-import { contextFacts } from '@/lib/ai/aboutMe'
+import { compactProfile, contextFacts } from '@/lib/ai/aboutMe'
 // What a chat turn needs from the journal on a vault account: the context
 // handed to the model and the stored history. The counterpart of
 // `conversationContext` and `readHistory` in `lib/firestore/chatOpening.ts`,
@@ -250,7 +250,9 @@ export async function conversationContext(
           .join(' ')
           .slice(-2000)
   const queryTerms = tokenize(queryText)
-  const memories = contextFacts(facts, message === undefined ? undefined : fact =>
+  const available = facts
+  const aboutMe = compactProfile(available).map(f => f.statement)
+  const memories = contextFacts(available, message === undefined ? undefined : fact =>
     [...tokenize(fact.subject + ' ' + fact.statement)].filter(term => queryTerms.has(term)).length)
   checkOwner(chat, key)
   // The conversation must still exist and still be a hosted one before anything is sent.
@@ -270,6 +272,7 @@ export async function conversationContext(
     todayContext: formatConversationRecords(latestEntries, 'full'),
     journalContext,
     recentThreads: threads.join('\n'),
+    aboutMe: aboutMe.length ? aboutMe : undefined,
     memoryContext: memories.map(memory => memory.statement.slice(0, 240)).join('\n'),
     focalEntry: focal,
   }

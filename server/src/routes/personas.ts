@@ -9,15 +9,14 @@ import {
   isPersonaFavoriteInDb,
   listAvailablePersonasFromDb,
   listCompanionPersonasFromDb,
-  recordPersonaConversationInDb,
   setPersonaFavoriteInDb,
 } from '../personas/store'
 
 /**
- * Persona catalogue, favorites and conversation activity, backed exclusively by
- * Postgres (`personas`, `persona_favorites`, `persona_conversation_stats`).
- * No persona data is read from or written to Firebase. `systemPrompt` never
- * leaves the server; hidden and review-held personas look like they do not exist.
+ * Persona catalogue and per-user favorites, backed exclusively by Postgres
+ * (`personas`, `persona_favorites`). No persona data is read from or written
+ * to Firebase. `systemPrompt` never leaves the server; hidden and review-held
+ * personas look like they do not exist.
  */
 export const personasRouter = Router()
 
@@ -47,9 +46,15 @@ export async function listPersonasHandler(req: Request, res: Response): Promise<
 
 export async function listCompanionsHandler(req: Request, res: Response): Promise<void> {
   try {
+    // Only clients that render attribution should receive licensed galleries.
     const expanded = req.query.gallery === '1'
-    const personas = await listCompanionPersonasFromDb(expanded)
-    res.json(personas.map(p => companionCard(withSeedGallery(p))))
+    const personas = await listCompanionPersonasFromDb()
+    const cards = personas
+      .map(p => companionCard(withSeedGallery(p)))
+      .map(card => !expanded && card.credits?.length
+        ? { ...card, images: [], avatarURL: undefined, thumbnail: undefined, credits: undefined }
+        : card)
+    res.json(cards)
   } catch (err) {
     handleStoreError(res, err, 'Could not load companions')
   }
@@ -94,28 +99,9 @@ export async function deleteFavoriteHandler(req: Request, res: Response): Promis
   }
 }
 
-/** One receipt per conversation makes aggregate updates safe to retry. */
-export async function recordPersonaConversationHandler(req: Request, res: Response): Promise<void> {
-  const uid = (req as any).uid as string
-  const id = String(req.params.id), chatId = String(req.params.chatId)
-  if (!/^[a-z0-9-]+$/.test(id) || !/^[a-zA-Z0-9-]+$/.test(chatId)) {
-    res.status(400).json({ error: 'Invalid identifier' })
-    return
-  }
-  const score = req.body?.rating
-  if (score !== undefined && (!Number.isInteger(score) || score < 1 || score > 5)) {
-    res.status(400).json({ error: 'Rating must be 1 to 5' })
-    return
-  }
-  try {
-    const outcome = await recordPersonaConversationInDb(uid, id, chatId, score)
-    if (outcome === 'missing') { res.status(404).json({ error: 'Persona not found' }); return }
-    if (outcome === 'forbidden') { res.status(403).json({ error: 'Conversation unavailable' }); return }
-    if (outcome === 'rated') { res.status(409).json({ error: 'Call already rated' }); return }
-    res.json({ saved: true })
-  } catch (err) {
-    handleStoreError(res, err, 'Could not save persona activity')
-  }
+// The retired ratings protocol required a Firestore transcript.
+export async function recordPersonaConversationHandler(_req: Request, res: Response): Promise<void> {
+  res.status(410).json({ error: 'Legacy persona ratings are no longer available' })
 }
 
 personasRouter.get('/', firebaseAuth, listPersonasHandler)

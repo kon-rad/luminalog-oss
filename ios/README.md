@@ -40,7 +40,7 @@ Local context covers entries available in the device cache. Life Story Interview
 
 ## On-device conversation privacy and client versions
 
-On a supported client, local text and voice read cached journal context on the device. Encrypted conversations still sync to Firestore. Continuing a synced local conversation requires a compatible iPhone client and its selected model.
+On a supported client, local text and voice read cached journal context on the device. Encrypted conversations sync to the S3 vault. Continuing a synced local conversation requires a compatible iPhone client and its selected model.
 
 A mixed-version rollout needs special care. An older client can include an excerpt from a local transcript as context for a different hosted conversation, or send an unlabelled search query for embedding. The server cannot identify the source of that plaintext from these legacy requests. Coordinate client updates, the provenance-aware server routes and Firestore rules before enabling local creation for accounts using multiple clients.
 
@@ -113,18 +113,13 @@ Debug simulator screenshot mode supports running without Firebase:
 xcrun simctl launch booted com.konradgnat.luminalog -argo-shots -shot-route home
 ```
 
-### Firestore composite index
+## Journal storage
 
-The journals query (`userId ==` + `order by createdAt desc` on the `journals`
-collection) requires a Firestore **composite index**. Without it the snapshot
-listener fails (the error is logged under the `firestore` OSLog category) and
-the journal list stays empty. Create it in the Firebase console — Firestore
-logs a direct creation link on first failure — or add it to
-`firestore.indexes.json`:
+Use the encrypted S3 portable vault for entries, attachments, conversations, call recordings, reports and memories. PostgreSQL owns the catalog, revisions and migration state. Firebase Authentication identifies the account. A missing account, failed request or locked key must never select Firestore or create a replacement journal.
 
-| Collection | Fields                          |
-|------------|---------------------------------|
-| `journals` | `userId` ASC, `createdAt` DESC  |
+Treat Firestore journal content as a legacy source. Preserve originals and restrict migration to the authenticated owner after unlock. Require a verified key, matching counts, readable samples, complete media references and a final reconciliation before switching. Keep normal writes disabled until the catalog confirms the vault. Never introduce Firestore or Firebase Storage as a fallback. Existing account and operational dependencies still need retirement.
+
+Markdown is the export format for entries and conversations. Encrypted S3 segments and encrypted per-item files are distinct storage formats. Never infer file mode from vault membership.
 
 ## Authentication
 

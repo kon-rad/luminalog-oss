@@ -19,7 +19,7 @@ interface PersonaRow {
   category: Persona['category']
   tags: string[]
   kind: Persona['kind']
-  gender: Persona['gender']
+  gender: NonNullable<Persona['gender']>
   is_fictional: boolean
   age_gate: boolean
   system_prompt: string
@@ -35,9 +35,6 @@ interface PersonaRow {
   visible: boolean
   sort_order: number
   version: number
-  chat_count?: number
-  rating_count?: number
-  rating_sum?: number
 }
 
 function rowToPersona(row: PersonaRow): Persona {
@@ -55,7 +52,7 @@ function rowToPersona(row: PersonaRow): Persona {
     ageGate: row.age_gate,
     systemPrompt: row.system_prompt,
     openingLine: row.opening_line,
-    imagePrompt: row.image_prompt || '',
+    ...(row.image_prompt ? { imagePrompt: row.image_prompt } : {}),
     ...(row.avatar_url ? { avatarURL: row.avatar_url } : {}),
     ...(row.thumbnail ? { thumbnail: row.thumbnail } : {}),
     images: Array.isArray(row.images) ? row.images : [],
@@ -158,22 +155,14 @@ export async function listAvailablePersonasFromDb(
 }
 
 export async function listCompanionPersonasFromDb(
-  expanded = true,
   pool?: Pool | null,
 ): Promise<Persona[]> {
   const db = await requirePool(pool)
-  const { rows } = expanded
-    ? await db.query<PersonaRow>(
-        `SELECT * FROM personas
-         WHERE visible = true AND review_required = false AND age_gate = false AND kind <> 'living'
-         ORDER BY sort_order ASC, id ASC`,
-      )
-    : await db.query<PersonaRow>(
-        `SELECT * FROM personas
-         WHERE visible = true AND review_required = false AND age_gate = false
-           AND (id LIKE 'companion-%' OR kind = 'historical')
-         ORDER BY sort_order ASC, id ASC`,
-      )
+  const { rows } = await db.query<PersonaRow>(
+    `SELECT * FROM personas
+     WHERE visible = true AND review_required = false AND age_gate = false
+     ORDER BY sort_order ASC, id ASC`,
+  )
   return rows.map(rowToPersona)
 }
 
@@ -228,83 +217,10 @@ export async function deletePersonaFavoriteInDb(
   })
 }
 
-export type RecordConversationOutcome = 'ok' | 'missing' | 'forbidden' | 'rated'
-
 /**
- * Records a persona conversation and optional voice rating inside one Postgres
- * transaction. Chat ownership is checked against Postgres `vault_items` (never
- * Firestore). Idempotent on retry.
+ * Upserts the full persona catalog into Postgres in batches while preserving
+ * live counters. Runs in under a second for 2,242+ rows.
  */
-export async function recordPersonaConversationInDb(
-  uid: string,
-  personaId: string,
-  chatId: string,
-  rating?: number,
-  pool?: Pool | null,
-): Promise<RecordConversationOutcome> {
-  const db = await requirePool(pool)
-  return withUser(db, uid, async (client) => {
-    const personaRes = await client.query<{ id: string }>(
-      `SELECT id FROM personas WHERE id = $1 AND visible = true AND review_required = false FOR UPDATE`,
-      [personaId],
-    )
-    if (personaRes.rows.length === 0) return 'missing'
-
-    const itemRes = await client.query<{ entry_type: string | null; flags: Record<string, unknown> | null }>(
-      `SELECT entry_type, flags FROM vault_items
-       WHERE uid = $1 AND item_id = $2 AND item_type = 'chat' AND NOT deleted
-       LIMIT 1`,
-      [uid, chatId],
-    )
-    const item = itemRes.rows[0]
-    const itemPersonaId = typeof item?.flags?.personaId === 'string' ? item.flags.personaId : undefined
-    const itemKind = item?.entry_type ?? (typeof item?.flags?.kind === 'string' ? item.flags.kind : undefined)
-    if (!item || (itemPersonaId !== undefined && itemPersonaId !== personaId)) return 'forbidden'
-    if (rating !== undefined && itemKind !== 'voice') return 'forbidden'
-
-    const receiptRes = await client.query<{ persona_id: string; rating: number | null }>(
-      `SELECT persona_id, rating FROM persona_conversation_stats WHERE uid = $1 AND chat_id = $2 FOR UPDATE`,
-      [uid, chatId],
-    )
-    const receipt = receiptRes.rows[0]
-    if (receipt && receipt.persona_id !== personaId) return 'forbidden'
-    if (receipt && receipt.rating !== null && rating !== undefined && receipt.rating !== rating) {
-      return 'rated'
-    }
-
-    const addChat = !receipt ? 1 : 0
-    const addRating = rating !== undefined && (!receipt || receipt.rating === null) ? 1 : 0
-    const addRatingSum = addRating ? rating! : 0
-
-    if (!receipt) {
-      await client.query(
-        `INSERT INTO persona_conversation_stats (uid, chat_id, persona_id, rating)
-         VALUES ($1, $2, $3, $4)`,
-        [uid, chatId, personaId, rating ?? null],
-      )
-    } else if (addRating) {
-      await client.query(
-        `UPDATE persona_conversation_stats SET rating = $3 WHERE uid = $1 AND chat_id = $2`,
-        [uid, chatId, rating!],
-      )
-    }
-
-    if (addChat || addRating) {
-      await client.query(
-        `UPDATE personas
-         SET chat_count = chat_count + $2,
-             rating_count = rating_count + $3,
-             rating_sum = rating_sum + $4,
-             updated_at = now()
-         WHERE id = $1`,
-        [personaId, addChat, addRating, addRatingSum],
-      )
-    }
-    return 'ok'
-  })
-}
-
-/** Upserts the full persona catalog into Postgres while preserving live counters. */
 export async function upsertPersonasInDb(
   personas: readonly SeedablePersona[],
   pool?: Pool | null,
@@ -312,22 +228,40 @@ export async function upsertPersonasInDb(
   const db = await requirePool(pool)
   const client = await db.connect()
   let broken = false
+  const BATCH = 200
+  const COLS = 23
   try {
     await client.query('BEGIN')
-    for (const raw of personas) {
-      const normalized = withSeedGallery(cleanImportedPersona({ ...raw, imagePrompt: raw.imagePrompt ?? '' }))
+    for (let start = 0; start < personas.length; start += BATCH) {
+      const slice = personas.slice(start, start + BATCH)
+      const params: unknown[] = []
+      const tuples: string[] = []
+      for (let i = 0; i < slice.length; i++) {
+        const normalized = withSeedGallery(cleanImportedPersona({ ...slice[i], imagePrompt: slice[i].imagePrompt ?? '' }))
+        const base = i * COLS
+        tuples.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}::jsonb, $${base + 7}, $${base + 8}, ` +
+          `$${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, ` +
+          `$${base + 14}, $${base + 15}, $${base + 16}::jsonb, $${base + 17}::jsonb, $${base + 18}, $${base + 19}, ` +
+          `$${base + 20}, $${base + 21}, $${base + 22}, $${base + 23}, now())`,
+        )
+        params.push(
+          normalized.id, normalized.name, normalized.tagline, normalized.description, normalized.category,
+          JSON.stringify(normalized.tags), normalized.kind, normalized.gender ?? 'nonbinary',
+          normalized.isFictional, normalized.ageGate, normalized.systemPrompt, normalized.openingLine, normalized.imagePrompt ?? '',
+          normalized.avatarURL ?? null, normalized.thumbnail ?? null,
+          JSON.stringify(normalized.images), JSON.stringify(normalized.credits ?? []),
+          normalized.voiceId, normalized.voiceProvider,
+          normalized.reviewRequired, normalized.visible, normalized.sortOrder, normalized.version,
+        )
+      }
       await client.query(
         `INSERT INTO personas (
            id, name, tagline, description, category, tags, kind, gender,
            is_fictional, age_gate, system_prompt, opening_line, image_prompt,
            avatar_url, thumbnail, images, credits, voice_id, voice_provider,
            review_required, visible, sort_order, version, updated_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6::jsonb, $7, $8,
-           $9, $10, $11, $12, $13,
-           $14, $15, $16::jsonb, $17::jsonb, $18, $19,
-           $20, $21, $22, $23, now()
-         )
+         ) VALUES ${tuples.join(',\n')}
          ON CONFLICT (id) DO UPDATE SET
            name = EXCLUDED.name,
            tagline = EXCLUDED.tagline,
@@ -352,15 +286,7 @@ export async function upsertPersonasInDb(
            sort_order = EXCLUDED.sort_order,
            version = EXCLUDED.version,
            updated_at = now()`,
-        [
-          normalized.id, normalized.name, normalized.tagline, normalized.description, normalized.category,
-          JSON.stringify(normalized.tags), normalized.kind, normalized.gender,
-          normalized.isFictional, normalized.ageGate, normalized.systemPrompt, normalized.openingLine, normalized.imagePrompt,
-          normalized.avatarURL ?? null, normalized.thumbnail ?? null,
-          JSON.stringify(normalized.images), JSON.stringify(normalized.credits ?? []),
-          normalized.voiceId, normalized.voiceProvider,
-          normalized.reviewRequired, normalized.visible, normalized.sortOrder, normalized.version,
-        ],
+        params,
       )
     }
     await client.query('COMMIT')

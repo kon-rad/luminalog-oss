@@ -68,25 +68,16 @@ before(async () => {
 after(async () => { if (env) await env.cleanup() })
 
 for (const uid of Object.keys(openAccounts)) {
-  test(`${uid}: every fenced path keeps today's owner access`, async () => {
+  test(`${uid}: legacy journal paths reject writes even before migration`, async () => {
     const own = env.authenticatedContext(uid).firestore()
-    const foreign = env.authenticatedContext(other).firestore()
     for (const item of fencedPaths(uid)) {
       const ref = doc(own, item.path)
-      await assertSucceeds(setDoc(ref, item.data), `${item.name} create`)
-      await assertSucceeds(getDoc(ref), `${item.name} read`)
-      await assertSucceeds(updateDoc(ref, item.patch), `${item.name} update`)
-      await assertFails(getDoc(doc(foreign, item.path)))
-      await assertFails(updateDoc(doc(foreign, item.path), item.patch))
-      await assertFails(deleteDoc(doc(foreign, item.path)))
-      if (item.neverDeletable) await assertFails(deleteDoc(ref))
-      else await assertSucceeds(deleteDoc(ref), `${item.name} delete`)
+      await assertFails(setDoc(ref, item.data))
+      await admin(db => setDoc(doc(db, item.path), item.data))
+      await assertSucceeds(getDoc(ref))
+      await assertFails(updateDoc(ref, item.patch))
+      await assertFails(deleteDoc(ref))
     }
-    await assertSucceeds(getDocs(query(collection(own, 'journals'), where('userId', '==', uid))))
-    const batch = writeBatch(own)
-    batch.set(doc(own, `journals/${uid}-batch`), { userId: uid, content: 'v1' })
-    batch.set(doc(own, `userFacts/${uid}/graphSourceRegistry/journal_${uid}-batch`), { incarnation, generation: 1, deleted: false })
-    await assertSucceeds(batch.commit())
   })
 }
 
@@ -124,9 +115,9 @@ for (const uid of Object.keys(fencedAccounts)) {
     await assertSucceeds(setDoc(doc(own, `users/${uid}/quizAttempts/a1`), { score: 1 }))
     await assertSucceeds(setDoc(doc(own, `users/${uid}/infoArchive/r1`), { payload: envelope }))
     await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphCandidates/${'b'.repeat(64)}`), { sourceKey: 'a'.repeat(64), payload: envelope }))
-    await assertSucceeds(setDoc(doc(own, `personaMemories/${uid}/personas/curie/memories/m1`), { payload: envelope }))
-    await assertSucceeds(setDoc(doc(own, `personaChats_dev/${uid}-p1`), { userId: uid, kind: 'voice' }))
-    await assertSucceeds(setDoc(doc(own, `personaChats_dev/${uid}-p1/messages/m1`), { role: 'user' }))
+    await assertFails(setDoc(doc(own, `personaMemories/${uid}/personas/curie/memories/m1`), { payload: envelope }))
+    await assertFails(setDoc(doc(own, `personaChats_dev/${uid}-p1`), { userId: uid, kind: 'voice' }))
+    await assertFails(setDoc(doc(own, `personaChats_dev/${uid}-p1/messages/m1`), { role: 'user' }))
     // The rest of the collections the migration leaves on Firebase: graph
     // suggestions, owner records and decisions, and persona memory state.
     const uuid = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
@@ -141,8 +132,8 @@ for (const uid of Object.keys(fencedAccounts)) {
     await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphOwnerMentionDecisions/${'d'.repeat(64)}`), owned))
     await assertSucceeds(setDoc(doc(own, `userFacts/${uid}/graphOwnerRelationDecisions/${'e'.repeat(64)}`), { payload: envelope }))
     await assertSucceeds(deleteDoc(doc(own, `userFacts/${uid}/graphCandidates/${'b'.repeat(64)}`)))
-    await assertSucceeds(setDoc(doc(own, `personaMemories/${uid}/personas/curie/state/s1`), { payload: envelope }))
-    await assertSucceeds(updateDoc(doc(own, `personaChats_dev/${uid}-p1`), { kind: 'text' }))
+    await assertFails(setDoc(doc(own, `personaMemories/${uid}/personas/curie/state/s1`), { payload: envelope }))
+    await assertFails(updateDoc(doc(own, `personaChats_dev/${uid}-p1`), { kind: 'text' }))
     await assertSucceeds(updateDoc(doc(own, `users/${uid}/infoArchive/r1`), { payload: envelope }))
     // Another account still cannot touch any of it.
     const foreign = env.authenticatedContext(other).firestore()

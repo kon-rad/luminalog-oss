@@ -274,7 +274,29 @@ final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable
 
 // MARK: - Loading
 
-/// The loaded on-device models for a call.
+/// The microphone and voice can run while Parakeet loads. Only a turn
+/// with samples needs to join the load, including tentative transcription.
+struct PendingRecognition: VoiceSpeechToText {
+    let load: Task<ParakeetSpeechToText, Error>
+    var modelIdentifier: String? { "parakeet-tdt-0.6b-v3" }
+
+    func transcribe(_ samples: [Float]) async throws -> String {
+        try await recognize(samples).text
+    }
+
+    func recognize(_ samples: [Float]) async throws -> VoiceTranscript {
+        let recognizer = try await load.value
+        try Task.checkCancellation()
+        return try await recognizer.recognize(samples)
+    }
+}
+
+extension LocalVoiceEngineProviding {
+    func prepareForCall(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
+        try await prepare(status: status)
+    }
+}
+
 struct LocalVoiceEngineSet: Sendable {
     let classifier: VoiceFrameClassifying
     let speechToText: VoiceSpeechToText
@@ -284,6 +306,7 @@ struct LocalVoiceEngineSet: Sendable {
 }
 
 protocol LocalVoiceEngineProviding: Sendable {
+    func prepareForCall(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet
     /// Downloads (first use only) and loads the models. `status` receives short
     /// user-facing progress lines. Models stay loaded between calls.
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet
@@ -392,6 +415,19 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     }
 
     func prepare(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
+        let engines = try await prepareForCall(status: status)
+        if let pending = engines.speechToText as? PendingRecognition {
+            let relay = progress
+            let id = relay.subscribe(status)
+            defer { relay.remove(id) }
+            _ = try await pending.load.value
+        }
+        return engines
+    }
+
+    private var recognitionLoad: Task<ParakeetSpeechToText, Error>?
+
+    func prepareForCall(status: @escaping @Sendable (String) -> Void) async throws -> LocalVoiceEngineSet {
         let relay = progress
         let id = relay.subscribe(status)
         defer { relay.remove(id) }
@@ -401,32 +437,42 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         let voice = kokoro
         let cached = cachedRecognition
         cachedRecognition = nil
+        let recognition = Task { try await Self.recognizeWithCache(cached, progress: relay) }
+        recognitionLoad = recognition
         let task = Task {
             let started = Date()
-            async let classifier = SileroFrameClassifier(progress: { event in
+            let classifier = try await SileroFrameClassifier(progress: { event in
                 if case let .downloading(_, total) = event.phase, total > 0 {
                     relay.send("Downloading speech detection…")
                 }
             })
-            // Prepare both local engines before accepting the first utterance.
-            // A failed load follows the normal retry path instead of losing a turn.
-            async let recognition = Self.recognizeWithCache(cached, progress: relay)
-            let engines = try await LocalVoiceEngineSet(
+            let engines = LocalVoiceEngineSet(
                 classifier: classifier,
-                speechToText: recognition,
+                speechToText: PendingRecognition(load: recognition),
                 neuralVoice: ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? voice : nil,
                 systemVoice: SystemTextToSpeech()
             )
             try Task.checkCancellation()
             let seconds = Date().timeIntervalSince(started)
-            Self.logger.log("speech detection and recognition ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
+            Self.logger.log("speech detection ready in \(seconds, format: .fixed(precision: 1), privacy: .public)s")
             return engines
         }
         captureLoad = task
+        Task {
+            do { _ = try await recognition.value }
+            catch {
+                guard captureLoad == task else { return }
+                captureLoad = nil
+                recognitionLoad = nil
+                progress = SpeechLoadProgress()
+            }
+        }
         do {
             return try await task.value
         } catch {
+            recognition.cancel()
             if captureLoad == task {
+                recognitionLoad = nil
                 captureLoad = nil
                 progress = SpeechLoadProgress()
             }
@@ -451,6 +497,8 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
         cachedRecognition?.cancel()
         cachedRecognition = nil
         progress = SpeechLoadProgress()
+        recognitionLoad?.cancel()
+        recognitionLoad = nil
         captureLoad?.cancel()
         captureLoad = nil
         let oldVoice = kokoro

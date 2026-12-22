@@ -10,10 +10,11 @@ import { ProRequiredError, textAIHeaders } from '@/lib/api/client'
 
 export interface StreamChatOptions {
   companion?: { id: string; voice: boolean }
+  onSearch?: (active: boolean) => void
   onDelta: (delta: string) => void
   signal?: AbortSignal
   history?: { role: string; content: string }[]
-  context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; memoryContext?: string; focalEntry?: string }
+  context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; aboutMe?: string[]; memoryContext?: string; focalEntry?: string }
   messageId?: string
 }
 
@@ -52,6 +53,7 @@ function doPost(
         personaId: opts.companion.id, shareBiography: false, shareJournal: false, shareMemories: false,
         ...(voice ? { useConversationModel: true, savedCompanionCall: true } : {}),
       } : opts.context),
+      ...(webQuery ? { aboutMe: undefined } : {}),
       ...(opts.messageId ? { messageId: opts.messageId } : {}),
       ...(journalId && !opts.companion ? { journalId } : {}),
     }),
@@ -66,30 +68,28 @@ function doPost(
 class StreamError extends Error {}
 
 /** Returns `true` once the `[DONE]` sentinel is seen (caller should stop reading). */
-function handleLine(line: string, onDelta: (delta: string) => void): boolean {
+function handleLine(line: string, { onDelta, onSearch }: StreamChatOptions): boolean {
   if (!line.startsWith('data: ') && !line.startsWith('data:')) return false
   const payload = (line.startsWith('data: ') ? line.slice(6) : line.slice(5)).trim()
   if (!payload) return false
   if (payload === '[DONE]') return true
 
+  let parsed: unknown
   try {
-    const parsed: unknown = JSON.parse(payload)
-    if (parsed && typeof parsed === 'object') {
-      const j = parsed as { delta?: unknown; error?: unknown }
-      if (typeof j.error === 'string') throw new StreamError(j.error)
-      if (typeof j.delta === 'string' && j.delta) onDelta(j.delta)
-      return false
-    }
-    // Valid JSON but not an object (e.g. a bare number/string) — treat the
-    // raw payload as a delta, same as the non-JSON fallback below.
-    onDelta(payload)
-    return false
-  } catch (e) {
-    if (e instanceof StreamError) throw e
-    // Not valid JSON at all — tolerate it as a raw delta chunk.
+    parsed = JSON.parse(payload)
+  } catch {
     onDelta(payload)
     return false
   }
+  if (parsed && typeof parsed === 'object') {
+    const frame = parsed as { delta?: unknown; error?: unknown; tool?: unknown; active?: unknown }
+    if (typeof frame.error === 'string') throw new StreamError(frame.error)
+    if (frame.tool === 'web' && typeof frame.active === 'boolean') onSearch?.(frame.active)
+    else if (typeof frame.delta === 'string' && frame.delta) onDelta(frame.delta)
+  } else {
+    onDelta(payload)
+  }
+  return false
 }
 
 /**
@@ -105,7 +105,7 @@ export async function streamChat(
   journalId: string | undefined,
   opts: StreamChatOptions,
 ): Promise<void> {
-  const { onDelta } = opts
+
 
   const uid = auth.currentUser?.uid
   let token = await getIdToken(false)
@@ -141,7 +141,7 @@ export async function streamChat(
       for (const rawLine of lines) {
         const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
         if (line.trim() === '') continue
-        if (handleLine(line, onDelta)) return
+        if (handleLine(line, opts)) return
       }
     }
   } finally {

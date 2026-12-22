@@ -12,7 +12,7 @@ import SocialLinks from '@/components/SocialLinks'
  * ────────────────────────────────────────────────────────────────────────── */
 
 export const LEGAL_UPDATED = 'November 23, 2026'
-export const PRIVACY_UPDATED = 'December 6, 2026'
+export const PRIVACY_UPDATED = 'December 23, 2026'
 
 export function LegalLayout({
   title,
@@ -266,6 +266,7 @@ export function PrivacyContent() {
       </P>
       <UL items={[
         'Cloud hosting and database / authentication providers (for example, Google Firebase / Firestore) to store accounts and encrypted data.',
+        'In hosted persona chats and calls, a question about public information can automatically send keywords from your current message to Brave Search through Venice AI. Explicit searches send the query you provide. Argo does not add your journal, profile, saved memories or conversation history to the search query.',
         'AI model providers (for example, Morpheus or Venice AI) to generate insights, summaries, prompts, and conversation, and to run the conversational model during live voice calls.',
         'Speech-to-text providers (for example, Deepgram) to transcribe your voice and video journal entries into text.',
         'AI inference processors for chat, insights, summaries, and daily prompts: depending on which is active for a given feature, our models run either inside a hardware secure enclave (Morpheus, a trusted execution environment) or, currently the default, through Venice AI\'s anonymized, encrypted-in-transit pipeline. Live voice calls currently default to Venice AI, since no enclave model is yet fast enough for real-time speech, so the journal context your device sends during a call (see Section 5) goes to that provider rather than to an enclave. Moving live voice into the enclave is on our roadmap.',

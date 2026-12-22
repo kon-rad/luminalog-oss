@@ -4,8 +4,8 @@ import { config } from '../config'
 // Postgres pool for the portable journal vault catalog.
 //
 // JOURNAL_DATABASE_URL is optional. With it absent journalPool() returns null and
-// nothing connects, so the vault routes can answer "unavailable" and clients stay
-// on Firestore. The pool is created lazily on first use and never at import time.
+// nothing connects, so the vault routes can answer "unavailable" and clients
+// can retry without switching stores. The pool is created lazily on first use and never at import time.
 // Creating a Pool opens no socket: the first query does. A refused or dropped
 // connection rejects that query; it never stops the process.
 

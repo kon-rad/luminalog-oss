@@ -61,14 +61,6 @@ export function setBackendResolver(resolver: BackendResolver | null): void {
   active = resolver
 }
 
-/** Older callers still supply a legacy callback. It must never run. */
-export async function route<T>(
-  _legacy: () => Promise<T> | T,
-  vault: (session: VaultSession) => Promise<T> | T,
-): Promise<T> {
-  return vaultRoute(vault)
-}
-
 export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T> | T): Promise<T> {
   const resolver = backendResolver()
   const state: BackendState = resolver.peek() ?? (await resolver.resolve())
@@ -80,14 +72,6 @@ export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T>
 /**
  * Only open a subscription once the vault is confirmed.
  */
-export function routeStream(
-  _legacy: () => () => void,
-  vault: (session: VaultSession) => () => void,
-  onError?: (e: unknown) => void,
-): () => void {
-  return vaultStream(vault, onError)
-}
-
 export function vaultStream(
   vault: (session: VaultSession) => () => void,
   onError?: (e: unknown) => void,

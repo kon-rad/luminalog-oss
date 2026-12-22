@@ -1,13 +1,13 @@
-// Seeds the full persona catalogue (data/personas/*.json + companions.json + directory.json)
-// into Postgres. No persona data is written to Firebase.
+// Seeds the unified master persona catalogue (server/src/personas/master.json, 2,242 personas)
+// into Postgres `personas`. No persona data is written to Firebase.
 // Usage:
-//   npx tsx src/scripts/seedPersonas.ts            (dry run, writes nothing)
-//   npx tsx src/scripts/seedPersonas.ts --write    (upserts into Postgres `personas`)
+//   npx tsx src/scripts/seedPersonas.ts            (dry run, validates and writes nothing)
+//   npx tsx src/scripts/seedPersonas.ts --write    (upserts all master personas into Postgres)
 import fs from 'node:fs'
 import path from 'node:path'
-import { companions, directory, withSeedGallery } from '../personas/companions'
+import { storedProfiles } from '../personas/registry'
+import { withSeedGallery } from '../personas/companions'
 import { personaSchema, type Persona } from '../personas/schema'
-import type { SeedablePersona } from '../personas/store'
 
 const DATA_DIR = path.resolve(__dirname, path.basename(path.dirname(__dirname)) === 'dist'
   ? '../data/personas' : '../../data/personas')
@@ -28,36 +28,18 @@ export function loadPersonas(dir: string = DATA_DIR): Persona[] {
   return personas.sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
-export function loadAllSeedPersonas(dir: string = DATA_DIR): SeedablePersona[] {
-  const fromDir = loadPersonas(dir)
-  const seen = new Set(fromDir.map(p => p.id))
-  const all: SeedablePersona[] = [...fromDir]
-  for (const companion of companions.values()) {
-    if (seen.has(companion.id)) throw new Error(`duplicate persona id across companions and data: ${companion.id}`)
-    seen.add(companion.id)
-    all.push(companion)
-  }
-  for (const profile of directory.values()) {
-    if (seen.has(profile.id)) throw new Error(`duplicate persona id across directory and data: ${profile.id}`)
-    seen.add(profile.id)
-    all.push(profile)
-  }
-  return all.sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+export function loadAllSeedPersonas(): Persona[] {
+  return [...storedProfiles().values()]
+    .map(p => withSeedGallery(p))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
 }
 
 async function main() {
   await import('dotenv/config')
   const write = process.argv.includes('--write')
   const personas = loadAllSeedPersonas()
-  console.log('order  id                            gender     voice        kind          visible  review  prompt')
-  for (const p of personas) {
-    console.log(
-      [String(p.sortOrder).padEnd(5), p.id.padEnd(29), p.gender.padEnd(10), p.voiceId.padEnd(12),
-        p.kind.padEnd(13), String(p.visible).padEnd(8), String(p.reviewRequired).padEnd(7), p.systemPrompt.length].join(' '),
-    )
-  }
   const visible = personas.filter(p => p.visible).length
-  console.log(`\n${personas.length} personas, ${visible} visible, ${personas.length - visible} held for review`)
+  console.log(`Validated ${personas.length} master personas (${visible} visible, ${personas.length - visible} held for review)`)
   console.log('target store: Postgres table `personas` (JOURNAL_DATABASE_URL)')
 
   if (!write) {

@@ -36,7 +36,7 @@ export const PERSONA_CATEGORIES = [
   'Celebrities and Creators',
 ] as const
 
-export const PERSONA_KINDS = ['historical', 'original', 'public_domain', 'living'] as const
+export const PERSONA_KINDS = ['historical', 'original', 'public_domain', 'living', 'public_figure'] as const
 
 const femaleVoiceSet = new Set<string>(KOKORO_FEMALE_VOICES)
 const maleVoiceSet = new Set<string>(KOKORO_MALE_VOICES)
@@ -59,12 +59,12 @@ export const personaFields = z.object({
   category: z.enum(PERSONA_CATEGORIES),
   tags: z.array(z.string().max(40)).max(8),
   kind: z.enum(PERSONA_KINDS),
-  gender: z.enum(['female', 'male', 'nonbinary']),
+  gender: z.enum(['female', 'male', 'nonbinary']).optional(),
   isFictional: z.boolean(),
   ageGate: z.boolean(),
   systemPrompt: z.string().min(200).max(6000),
   openingLine: z.string().min(1).max(300),
-  imagePrompt: z.string().min(40).max(1200),
+  imagePrompt: z.string().min(40).max(1200).optional(),
   avatarURL: z.string().url().optional(),
   thumbnail: z.string().url().optional(),
   /** Profile photos, shown as a gallery on the detail page. The first is the avatar when avatarURL is unset. */
@@ -79,7 +79,7 @@ export const personaFields = z.object({
 })
 
 export function validatePersonaVoice(
-  p: { gender: 'female' | 'male' | 'nonbinary'; voiceId: string; voiceProvider: string },
+  p: { gender?: 'female' | 'male' | 'nonbinary'; voiceId: string; voiceProvider: string },
   ctx: z.RefinementCtx,
 ): void {
   if (p.voiceProvider !== 'kokoro') return

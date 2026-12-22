@@ -738,6 +738,24 @@ export class SqlCatalogStore implements CatalogStore {
     }
   }
 
+  // The existing account deletion and row policies cover the enrollment check.
+  async saveEnrollmentCheck(uid: string, envelope: unknown): Promise<void> {
+    await this.withUid(uid, async db => {
+      await db.query(
+        `INSERT INTO journal_accounts (uid, enrollment_check) VALUES ($1, $2::jsonb)
+         ON CONFLICT (uid) DO UPDATE SET enrollment_check = EXCLUDED.enrollment_check
+         WHERE journal_accounts.backend = 'firestore' AND journal_accounts.migration_state = 'none'`,
+        [uid, JSON.stringify(envelope)])
+    })
+  }
+
+  async enrollmentCheck(uid: string): Promise<unknown> {
+    return this.withUid(uid, async db => {
+      const result = await db.query('SELECT enrollment_check FROM journal_accounts WHERE uid = $1', [uid])
+      return result.rows[0]?.enrollment_check
+    })
+  }
+
   private async account(db: PoolClient, uid: string, lock: boolean): Promise<AccountState | null> {
     const { rows } = await db.query(
       `SELECT ${ACCOUNT_COLUMNS} FROM journal_accounts WHERE uid = $1${lock ? ' FOR UPDATE' : ''}`,

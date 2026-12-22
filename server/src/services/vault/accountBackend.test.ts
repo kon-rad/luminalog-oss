@@ -17,18 +17,18 @@ afterEach(() => {
 })
 
 describe('accountBackend without a catalog database', () => {
-  it("answers 'firestore' and never loads the pool or the configuration", async () => {
+  it("rejects and never loads the pool or the configuration", async () => {
     vi.stubEnv('JOURNAL_DATABASE_URL', '')
     expect(vaultCatalogConfigured()).toBe(false)
     // Importing the configuration without its required variables would end the
     // test process, so reaching this assertion proves nothing was loaded.
-    await expect(accountBackend('alice')).resolves.toBe('firestore')
+    await expect(accountBackend('alice')).rejects.toThrow('vault catalog is not configured')
   })
 
-  it("answers 'firestore' when the accessor reports no catalog", async () => {
+  it("rejects when the accessor reports no catalog", async () => {
     const getStore = vi.fn(() => null)
     _setVaultCatalogForTests(getStore)
-    await expect(accountBackend('alice')).resolves.toBe('firestore')
+    await expect(accountBackend('alice')).rejects.toThrow('vault catalog is not configured')
   })
 })
 

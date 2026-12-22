@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { apiGet } from '@/lib/api/client'
-import { route } from '@/lib/data/runtime'
+import { vaultRoute } from '@/lib/data/runtime'
 import { useSession } from '@/lib/session/session-context'
 import { createChat, streamChats, loadMoreChats, deleteChat } from '@/lib/vault/repo/chats'
 import type { Chat, ChatKind } from '@/lib/firestore/models'
@@ -23,6 +23,12 @@ interface Profile {
   images: string[]
 }
 
+function profileGroup(kind: string) {
+  if (kind === 'historical') return 'Historical'
+  if (kind === 'living' || kind === 'public_figure') return 'Public figures'
+  return 'Fictional'
+}
+
 export default function Page() {
   const { uid } = useSession()
   return uid ? <Directory uid={uid} key={uid} /> : null
@@ -33,6 +39,7 @@ function Directory({ uid }: { uid: string }) {
   const [people, setPeople] = useState<Profile[]>()
   const [history, setHistory] = useState<Chat[]>([])
   const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(60)
   const [filter, setFilter] = useState('All')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -40,7 +47,7 @@ function Directory({ uid }: { uid: string }) {
   const [more, setMore] = useState(true)
   const [remove, setRemove] = useState('')
   async function vault() {
-    const session = await route(() => null, s => s)
+    const session = await vaultRoute(s => s)
     if (!session || session.disposed || session.uid !== uid) throw new Error('Vault unavailable')
     return session
   }
@@ -49,7 +56,7 @@ function Directory({ uid }: { uid: string }) {
     let active = true
     let unsubscribe: (() => void) | undefined
     setError('')
-    void route(() => null, s => s).then(async session => {
+    void vaultRoute(s => s).then(async session => {
       if (!active) return
       if (!session || session.uid !== uid) {
         setError('Companions require a portable vault account.')
@@ -80,13 +87,13 @@ function Directory({ uid }: { uid: string }) {
   }
 
   const matches = people?.filter(p =>
-    (filter === 'All' || (filter === 'Historical' ? p.kind === 'historical' : p.kind === 'original' || p.kind === 'public_domain')) &&
+    (filter === 'All' || filter === profileGroup(p.kind)) &&
     [p.name, p.tagline, p.description, ...p.tags].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
   return <main className="flex flex-col gap-4 pb-24">
     <Link href="/chats" className="text-sm text-[var(--accentDeep)]">← Chats</Link>
     <h1 className="serif text-[26px] font-semibold">Companions</h1>
-    <p className="text-sm text-[var(--text2)]">Meet fictional companions and AI portrayals of historical figures. Each conversation starts without your journal, biography or memories.</p>
+    <p className="text-sm text-[var(--text2)]">Browse original companions and portrayals of public figures. Each conversation starts without your journal, biography or memories.</p>
     {error && <div role="alert">{error} <button className="underline" onClick={() => setRetry(r => r + 1)}>Retry</button></div>}
     <details className="card p-4">
       <summary className="cursor-pointer font-medium">Your conversations</summary>
@@ -106,17 +113,17 @@ function Directory({ uid }: { uid: string }) {
     </details>
     <input type="search" aria-label="Search companions" placeholder="Name, place or interest" value={query}
       onChange={e => setQuery(e.target.value)} className="card min-h-11 p-3" />
-    <div className="flex flex-wrap gap-2">{['All', 'Fictional', 'Historical'].map(label =>
+    <div className="flex flex-wrap gap-2">{['All', 'Fictional', 'Historical', 'Public figures'].map(label =>
       <button className="min-h-11 rounded-full border border-[var(--hairline)] px-4 aria-pressed:bg-[var(--accentSoft)]"
         key={label} aria-pressed={label === filter} onClick={() => setFilter(label)}>{label}</button>)}</div>
     {!people && !error && <p role="status">Loading companions…</p>}
     {matches?.length === 0 && <p>No companions found. Try a different place or interest.</p>}
-    {matches?.map(p => <details className="card p-4" key={p.id}>
+    {matches?.slice(0, limit).map(p => <details className="card p-4" key={p.id}>
       <summary className="cursor-pointer">
         {p.thumbnail && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={p.thumbnail}
           className="mr-3 inline-block h-14 w-14 rounded-lg object-cover" />}
         <span className="serif text-lg font-semibold">{p.name}</span>
-        <span className="ml-2 text-xs text-[var(--text2)]">{p.kind === 'historical' ? 'Historical portrayal' : 'Fictional'}</span>
+        <span className="ml-2 text-xs text-[var(--text2)]">{profileGroup(p.kind)}</span>
         <span className="mt-1 block text-sm text-[var(--text2)]">{p.tagline}</span>
       </summary>
       <div className="mt-4 flex flex-col gap-3">
@@ -147,5 +154,6 @@ function Directory({ uid }: { uid: string }) {
         </div>
       </div>
     </details>)}
+    {matches && matches.length > limit && <button className="min-h-11 underline" onClick={() => setLimit(n => n + 60)}>Show more personas</button>}
   </main>
 }

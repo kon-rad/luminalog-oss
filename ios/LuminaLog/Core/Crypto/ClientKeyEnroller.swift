@@ -61,7 +61,11 @@ final class ClientKeyEnroller {
         let recoveryCode = code ?? recoveryCodeFactory()
 
         // 3. Wrap the dek under both, upload.
-        let wraps = local.wrap(dek: dek, iCloudKEK: iCloudKEK, recoveryCode: recoveryCode)
+        var wraps = local.wrap(dek: dek, iCloudKEK: iCloudKEK, recoveryCode: recoveryCode)
+        let slot = wraps.recovery
+        let context = ["argo.enrollment.v1", userId, slot.iv.base64EncodedString(),
+                       slot.ct.base64EncodedString(), slot.tag.base64EncodedString()].joined(separator: ":")
+        wraps.enrollmentCheck = try FieldCipher(key: dek).encrypt(userId, context: context)
         try await transport.uploadWraps(wraps)
 
         // 4. VERIFY GATE — re-fetch and prove BOTH unwrap back to the same DEK,

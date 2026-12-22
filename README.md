@@ -30,7 +30,7 @@ marketing landing page.
 
 | Path        | What it is |
 |-------------|------------|
-| `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth/Firestore, RevenueCat, on-device voice via FluidAudio). |
+| `ios/`      | SwiftUI iOS app (XcodeGen project; Firebase Auth, S3 vault, RevenueCat, on-device voice via FluidAudio). |
 | `server/`   | Node + TypeScript proxy API (AI, RAG/Chroma, S3 media, transcription, per-user key service). |
 | `web/`      | Next.js web app. Imports `packages/` by path (see "Building the web app"). |
 | `packages/` | Shared TypeScript packages: the vault format codec and reader (`argo-vault`), the vault migrator (`argo-vault-migrate`). |
@@ -40,18 +40,13 @@ marketing landing page.
 
 ## Architecture
 
-```
- iOS app  ──HTTPS──>  proxy API (server/)  ──>  Together AI (LLM, Whisper, embeddings)
-   │                       │                  ──>  Chroma (vector store, RAG)
-   │                       │                  ──>  S3 (encrypted media bytes)
-   │                       └──>  per-user key service (envelope encryption)
-   └──>  Firebase Auth + Firestore (encrypted documents)
-```
+Use the encrypted S3 portable vault for entries, attachments, conversations, call recordings, reports and memories. PostgreSQL owns the catalog, revisions and migration state. Firebase Authentication identifies the account. A missing account, failed request or locked key must never select Firestore or create a replacement journal.
 
-Clients hold the per-user data key and encrypt content before it is written to Firestore or S3.
-The server can decrypt to run AI features (the trust model is **"server can decrypt to run AI"**,
-**not** zero-knowledge). See
-`ios/docs/superpowers/specs/2026-06-15-per-user-data-encryption-design.md` for the design.
+Treat Firestore journal content as a legacy source. Preserve originals and restrict migration to the authenticated owner after unlock. Require a verified key, matching counts, readable samples, complete media references and a final reconciliation before switching. Keep normal writes disabled until the catalog confirms the vault. Never introduce Firestore or Firebase Storage as a fallback. Existing account and operational dependencies still need retirement.
+
+Markdown is the export format for entries and conversations. Encrypted S3 segments and encrypted per-item files are distinct storage formats. Never infer file mode from vault membership.
+
+The iOS and web clients encrypt records before upload. The API authenticates the owner, issues scoped object URLs and coordinates commits. Hosted AI receives selected context. During migration the authenticated runner temporarily uses the unlocked key to verify and transfer records. Account bootstrap, recovery wraps and some operational features still depend on Firestore.
 
 ## Voice calls: speech runs on the phone, no speech provider
 

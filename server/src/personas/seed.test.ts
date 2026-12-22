@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { loadPersonas, loadAllSeedPersonas } from '../scripts/seedPersonas'
-import { directory, companionCard, withSeedGallery } from './companions'
+import { companionCard, withSeedGallery } from './companions'
 import {
   cleanImportedPersona,
   toPublicPersona,
@@ -18,12 +18,11 @@ const maleVoices = new Set<string>(KOKORO_MALE_VOICES)
 const allVoices = new Set<string>(KOKORO_VOICE_IDS)
 
 describe('persona seed data', () => {
-  it('has 45 directory personas, 305 published profiles and 400 total seed personas with unique ids', () => {
+  it('has 45 legacy data personas and 2,242 unified master personas with unique ids', () => {
     expect(personas).toHaveLength(45)
     expect(new Set(personas.map(p => p.id)).size).toBe(45)
-    expect(directory.size).toBe(305)
-    expect(allSeed).toHaveLength(400)
-    expect(new Set(allSeed.map(p => p.id)).size).toBe(400)
+    expect(allSeed).toHaveLength(2242)
+    expect(new Set(allSeed.map(p => p.id)).size).toBe(2242)
   })
   it('uses all 7 categories', () => {
     expect(new Set(personas.map(p => p.category))).toEqual(new Set(PERSONA_CATEGORIES))
@@ -53,10 +52,11 @@ describe('persona seed data', () => {
     }
     expect(personas.filter(p => p.kind === 'living').map(p => p.id).sort()).toEqual(['oprah-winfrey', 'taylor-swift'])
   })
-  it('matches every single persona (all 400) to a gender-appropriate supported Kokoro voice', () => {
+  it('matches every single persona (all 2,242) to a gender-appropriate supported Kokoro voice', () => {
     for (const p of allSeed) {
       expect(p.voiceProvider, p.id).toBe('kokoro')
       expect(allVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
+      expect(p.gender, p.id).toBeDefined()
       if (p.gender === 'female') expect(femaleVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
       if (p.gender === 'male') expect(maleVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
     }
@@ -64,11 +64,12 @@ describe('persona seed data', () => {
     const usedMale = new Set(allSeed.filter(p => p.gender === 'male').map(p => p.voiceId))
     expect(usedFemale.size).toBe(6)
     expect(usedMale.size).toBe(5)
-    // Spot-check previously mismatched historical figures.
-    expect(maleVoices.has(directory.get('abraham-lincoln')!.voiceId)).toBe(true)
-    expect(maleVoices.has(directory.get('alan-turing')!.voiceId)).toBe(true)
-    expect(femaleVoices.has(directory.get('florence-nightingale')!.voiceId)).toBe(true)
-    expect(femaleVoices.has(directory.get('catherine-the-great')!.voiceId)).toBe(true)
+    const byId = new Map(allSeed.map(p => [p.id, p]))
+    expect(maleVoices.has(byId.get('abraham-lincoln')!.voiceId)).toBe(true)
+    expect(maleVoices.has(byId.get('alan-turing')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('florence-nightingale')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('catherine-the-great')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('actus-bold')!.voiceId)).toBe(true) // Mara Bennett
   })
   it('contains no em dash', () => {
     for (const p of personas) expect(JSON.stringify(p), p.id).not.toContain(String.fromCharCode(0x2014))

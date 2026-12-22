@@ -36,6 +36,7 @@ final class ProxyKeyMigrationTransport: KeyMigrationTransport {
     private struct PutBody: Encodable {
         let wraps: [String: EnvelopeDTO]
         let keyVersion: Int
+        let enrollmentCheck: EnvelopeDTO?
     }
 
     private struct WrappedKeysResponse: Decodable {
@@ -54,7 +55,11 @@ final class ProxyKeyMigrationTransport: KeyMigrationTransport {
                 "icloud": Self.envelope(from: wraps.icloud),
                 "recovery": Self.envelope(from: wraps.recovery),
             ],
-            keyVersion: WrappedKey.version
+            keyVersion: WrappedKey.version,
+            enrollmentCheck: wraps.enrollmentCheck.map {
+                EnvelopeDTO(v: 1, iv: $0.iv.base64EncodedString(),
+                            ct: $0.ciphertext.base64EncodedString(), tag: $0.tag.base64EncodedString())
+            }
         )
         try await api.put(path: "/v1/keys/wrapped", body: body)
     }
