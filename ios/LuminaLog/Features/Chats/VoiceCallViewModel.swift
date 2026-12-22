@@ -174,6 +174,14 @@ final class VoiceCallViewModel: ObservableObject {
             connectingDetail = "Setting up conversation…"
             if usesOnDeviceSpeech, AVAudioApplication.shared.recordPermission == .granted {
                 Task { await LocalVoiceEngines.shared.startCachedRecognition() }
+                // A downloaded voice needs no chat, journal or mic samples. The
+                // service joins this same cached load once the chat is authorized.
+                let choice = CallVoicePreference.shared.selected
+                let thermal = ProcessInfo.processInfo.thermalState
+                if interview == nil, choice.isNeural, choice != .personal,
+                   thermal != .serious, thermal != .critical {
+                    Task { try? await LocalVoiceEngines.shared.prepareVoice(choice) }
+                }
             }
             let chat: Chat
             if let interview {

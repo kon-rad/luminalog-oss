@@ -164,7 +164,9 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         // Starting the stream does not require an audio session. On exit,
         // release any waiter. Failed setup also invalidates the generation.
-        let (audioReady, release) = AsyncStream<Void>.makeStream()
+        let (connection, release) = AsyncStream<Void>.makeStream()
+        // Multiple waiters must observe the same connection or teardown.
+        let audioReady = Task { for await _ in connection {} }
         defer { release.finish() }
         if interview == nil {
             turnTask = Task { [weak self] in
@@ -175,10 +177,13 @@ final class LocalVoiceCallService: VoiceCallService {
         let thermal = ProcessInfo.processInfo.thermalState
         if choice.isNeural && thermal != .serious && thermal != .critical {
             CallVoicePreference.shared.beginWarmup(choice)
+            let warmStart = Date()
             voiceWarmup = Task { [engineProvider] in
                 guard !Task.isCancelled else { return }
-                try? await engineProvider.prepareVoice(choice)
+                let prepared = (try? await engineProvider.prepareVoice(choice)) != nil
                 guard !Task.isCancelled else { return }
+                let elapsed = Self.milliseconds(since: warmStart)
+                Self.logger.log("voice warmup ms=\(elapsed, privacy: .public) prepared=\(prepared, privacy: .public)")
                 CallVoicePreference.shared.finishWarmup()
             }
         }
@@ -410,14 +415,14 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     /// Buffer opening sentences during setup. Only a connected call may play or report errors.
-    private func runOpeningTurn(generation turnGeneration: Int, audioReady: AsyncStream<Void>) async {
+    private func runOpeningTurn(generation turnGeneration: Int, audioReady: Task<Void, Never>) async {
         guard let conversation else { return }
         let turnStart = Date()
         let context: VoiceCallContext?
         do {
             context = try await initialContext?.value
         } catch {
-            for await _ in audioReady {}
+            await audioReady.value
             if isCurrent(turnGeneration) { endGenerationFailure(reason: error.localizedDescription) }
             return
         }
@@ -436,9 +441,8 @@ final class LocalVoiceCallService: VoiceCallService {
         let (sentences, sentenceFeed) = AsyncStream<String>.makeStream()
         let timings = TurnTimings(turnStart: turnStart)
         let playback = Task { [weak self] in
-            for await _ in audioReady {}
             guard let self, isCurrent(turnGeneration) else { return }
-            await play(sentences: sentences, generation: turnGeneration, timings: timings)
+            await play(sentences: sentences, generation: turnGeneration, timings: timings, audioReady: audioReady)
         }
 
         var chunker = VoiceSentenceChunker(openingPhrase: true)
@@ -704,8 +708,8 @@ final class LocalVoiceCallService: VoiceCallService {
 
     /// Synthesizes sentences one ahead of playback, so the gap between sentences
     /// is the audio hand-off and not the synthesis time.
-    private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings) async {
-        guard let audio else { return }
+    private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings,
+                      audioReady: Task<Void, Never>? = nil) async {
         // A voice change made in the sheet waits for the next reply.
         let selected = CallVoicePreference.shared.selected
         let (clips, clipFeed) = AsyncStream<SpeechClip>.makeStream()
@@ -713,18 +717,40 @@ final class LocalVoiceCallService: VoiceCallService {
         let synthesis = Task { [weak self] in
             defer { clipFeed.finish() }
             var replyVoice: CallVoiceChoice?
+            var firstClip = true
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
                 guard !Task.isCancelled, self.isCurrent(turnGeneration) else { break }
                 if replyVoice == nil {
+                    if audioReady != nil {
+                        let elapsed = Self.milliseconds(since: timings.turnStart)
+                        Self.logger.log("opening phrase ready ms=\(elapsed, privacy: .public)")
+                    }
                     replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
                 }
                 while let voice = replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) {
+                    // Only Kokoro can render before the audio session starts.
+                    // Keep other routes and any manual override behind setup.
+                    var earlyVoice: KokoroTextToSpeech?
+                    if self.engines == nil, let audioReady {
+                        if voice.isNeural, voice != .personal, let local = self.engineProvider as? LocalVoiceEngines {
+                            earlyVoice = await local.openingSynthesizer()
+                        }
+                        if earlyVoice == nil { await audioReady.value }
+                        guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
+                    }
                     if voice == .personal {
                         if await self.streamPersonal(sentence, generation: turnGeneration, into: clipFeed) { break }
-                    } else if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration) {
+                    } else if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration, earlyVoice: earlyVoice) {
                         clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
+                        // Bound preconnection buffering to one spoken phrase.
+                        if firstClip, let audioReady {
+                            firstClip = false
+                            let elapsed = Self.milliseconds(since: timings.turnStart)
+                            Self.logger.log("opening audio ready ms=\(elapsed, privacy: .public)")
+                            await audioReady.value
+                        }
                         break
                     }
                     guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
@@ -746,6 +772,8 @@ final class LocalVoiceCallService: VoiceCallService {
             synthesis.cancel()
             if generation == turnGeneration { activeSynthesis = nil }
         }
+        if let audioReady { await audioReady.value }
+        guard isCurrent(turnGeneration), let audio else { return }
         for await clip in clips {
             guard isCurrent(turnGeneration) else { break }
             if timings.firstAudioMs < 0 { timings.firstAudioMs = Self.milliseconds(since: timings.turnStart) }
@@ -777,8 +805,8 @@ final class LocalVoiceCallService: VoiceCallService {
     }
 
     /// Never substitute another speaker when the selected local voice fails.
-    private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int) async -> (samples: [Float], voiceID: String?)? {
-        guard let engines else { return nil }
+    private func synthesize(_ text: String, voice choice: CallVoiceChoice, generation turnGeneration: Int,
+                            earlyVoice: KokoroTextToSpeech? = nil) async -> (samples: [Float], voiceID: String?)? {
         let speakable = VoiceTurnText.sanitizeForSpeech(text)
         guard !speakable.isEmpty else { return nil }
 
@@ -786,7 +814,7 @@ final class LocalVoiceCallService: VoiceCallService {
         let cool = thermal != .serious && thermal != .critical
         guard choice != .personal else { return nil }
         let neuralVoiceFailed = consecutiveNeuralFailures >= Self.maxConsecutiveNeuralFailures
-        if choice.isNeural, let neural = engines.neuralVoice as? KokoroTextToSpeech, !neuralVoiceFailed, cool {
+        if choice.isNeural, let neural = earlyVoice ?? (engines?.neuralVoice as? KokoroTextToSpeech), !neuralVoiceFailed, cool {
             do {
                 let samples = try await neural.synthesize(speakable, voice: choice)
                 guard isCurrent(turnGeneration) else { return nil }
@@ -803,7 +831,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
         }
         guard isCurrent(turnGeneration) else { return nil }
-        guard choice == .device, CallVoicePreference.shared.allowsDeviceVoice else { return nil }
+        guard let engines, choice == .device, CallVoicePreference.shared.allowsDeviceVoice else { return nil }
         CallVoicePreference.shared.reportEffective(.device)
         for attempt in 1...2 {
             guard isCurrent(turnGeneration) else { return nil }
