@@ -69,8 +69,6 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 }
 
-struct CompanionDirectory: Hashable {}
-
 // Keep the Menu navigation stack intact when returning from a chat or transcript.
 struct MenuPersonas: View {
     @EnvironmentObject private var services: AppServices

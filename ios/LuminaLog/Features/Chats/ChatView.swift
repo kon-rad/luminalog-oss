@@ -75,9 +75,7 @@ struct ChatView: View {
                     }
                 }
             }
-            ThemedPillSegmented(options: Tab.allCases, selection: $tab, title: { $0.rawValue },
-                                accessibilityLabel: "Chat tab", minimumSegmentHeight: 44)
-                .padding(.horizontal, Spacing.m)
+            UnderlineTabs(options: Tab.allCases, selection: $tab, title: \.rawValue)
             if tab == .details {
                 ConversationPromptDetailsView(messages: viewModel.messages)
             } else {

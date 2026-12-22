@@ -434,7 +434,7 @@ struct ScreenshotHost: View {
             case .chats:
                 ChatListView(
                     chats: services.chats, ai: services.ai, speech: services.speech,
-                    voice: services.voice, credits: services.credits, api: services.api,
+                    voice: services.voice, credits: services.credits,
                     journals: services.journals, profiles: services.profiles, media: services.media)
             case .settings:
                 SettingsView(
