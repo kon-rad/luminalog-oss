@@ -972,16 +972,19 @@ final class ProxyAIService: AIService {
         try checkConsent()
         // Race the profile independently so a slow journal or biography cannot
         // discard an already available portrait at the greeting deadline.
+        // Give local personalization a brief head start. Both reads share
+        // the same budget and run concurrently with voice preparation.
+        let openingBudget = 0.25
         let provider = chat.personaId == nil && DevFlags.aiModel1 ? regularMemoryProvider : nil
         let timestamp = now()
-        async let portrait = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: RegularMemory()) {
+        async let portrait = Self.withBudget(seconds: openingBudget, fallback: RegularMemory()) {
             guard let provider else { return RegularMemory() }
             return await provider(nil, timestamp)
         }
         let minimal = VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
                                        focalEntry: nil, personaId: chat.personaId, companionSharing: chat.sharesContext)
         let result: Result<VoiceCallContext?, Error> = await Self.withBudget(
-            seconds: Self.voiceRagBudgetSeconds, fallback: .success(minimal)
+            seconds: openingBudget, fallback: .success(minimal)
         ) {
             do {
                 return .success(try await self.loadConversationContext(for: chat, message: nil, history: history, interview: false, separatePortrait: provider != nil))
