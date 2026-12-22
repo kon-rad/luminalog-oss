@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { openFieldSafe } from '@/lib/crypto/envelope'
 import { useSession } from '@/lib/session/session-context'
-import { contextFacts, headings, portrait, type ProfileFact } from '@/lib/ai/aboutMe'
+import { compactProfile, headings, portrait, type ProfileFact } from '@/lib/ai/aboutMe'
 import { correctFact, watchFacts } from '@/lib/data/aboutMe'
 
 export default function AboutMe() {
@@ -59,12 +59,12 @@ function Portrait({ uid, biography, details }: { uid: string; biography: string;
   }
 
   const selected = portrait(facts ?? [])
-  const openings = new Set(contextFacts(facts ?? []).map(f => f.id))
+  const openings = new Set(compactProfile(facts ?? []).map(f => f.id))
   return (
     <main className="flex flex-col gap-5">
       <Link href="/settings">‹ Settings</Link>
       <h1 className="serif text-3xl font-semibold">About me</h1>
-      <p>Based on saved Memory. Open a statement to see sources or correct it everywhere in Memory. Stars mark possible conversation openers.</p>
+      <p>Based on saved Memory. Open a statement to see sources or correct it everywhere in Memory. Starred facts go into regular chats and calls.</p>
       {biography && <section className="card p-4"><h2 className="font-semibold">My biography</h2><p>{biography}</p></section>}
       {fields.length > 0 && <section className="card p-4">
         <h2 className="font-semibold">From my profile</h2>
@@ -79,7 +79,7 @@ function Portrait({ uid, biography, details }: { uid: string; biography: string;
         return <section key={category} className="card flex flex-col gap-3 p-4">
           <h2 className="serif text-xl font-semibold">{title}</h2>
           {rows.map(f => <details key={f.id}>
-            <summary className="cursor-pointer break-words">{f.statement} {openings.has(f.id) && <span aria-label="Possible conversation opener">★</span>}</summary>
+            <summary className="cursor-pointer break-words">{f.statement} {openings.has(f.id) && <span aria-label="Included in regular chats and calls">★</span>}</summary>
             <div className="flex flex-col gap-3 py-3">
               {f.evidence.map((ref, i) => {
                 const [, kind, id] = /^(?:(journal|chat|call|lifeStory):)?(.+)$/.exec(ref) ?? []

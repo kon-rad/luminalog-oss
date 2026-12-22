@@ -13,7 +13,7 @@ export interface StreamChatOptions {
   onDelta: (delta: string) => void
   signal?: AbortSignal
   history?: { role: string; content: string }[]
-  context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; memoryContext?: string; focalEntry?: string }
+  context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; aboutMe?: string[]; memoryContext?: string; focalEntry?: string }
   messageId?: string
 }
 
@@ -52,6 +52,7 @@ function doPost(
         personaId: opts.companion.id, shareBiography: false, shareJournal: false, shareMemories: false,
         ...(voice ? { useConversationModel: true, savedCompanionCall: true } : {}),
       } : opts.context),
+      ...(webQuery ? { aboutMe: undefined } : {}),
       ...(opts.messageId ? { messageId: opts.messageId } : {}),
       ...(journalId && !opts.companion ? { journalId } : {}),
     }),

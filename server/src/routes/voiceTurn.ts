@@ -75,6 +75,7 @@ const BODY_SCHEMA = z.object({
   profile: z.record(z.string(), z.string()).optional().default({}),
   todayContext: z.string().optional().default(''),
   ragContext: z.string().optional().default(''),
+  aboutMe: z.array(z.string()).optional(),
   memoryContext: z.string().optional().default(''),
   recentThreads: z.string().optional().default(''),
   focalEntry: z.string().optional().default(''),
@@ -182,7 +183,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         body.todayContext || undefined,
         body.memoryContext || undefined,
         body.recentThreads || undefined,
-        'voice',
+        'voice', body.webQuery ? undefined : body.aboutMe,
       )
     }
     // Current clients use the same managed model as text. Released clients

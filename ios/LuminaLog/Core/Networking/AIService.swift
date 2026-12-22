@@ -36,6 +36,7 @@ struct VoiceCallContext: Sendable {
     let focalEntry: String?
     /// Client memory context (for example, current user facts from "Memory").
     /// Defaulted so existing memberwise call sites keep compiling.
+    var aboutMe: [String]? = nil
     var memoryContext: String? = nil
     /// Compact summary of recent open threads (spine/intent/feeling beats from the last 7 days).
     var recentThreads: String? = nil

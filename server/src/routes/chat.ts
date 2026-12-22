@@ -34,7 +34,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       webQuery?: unknown
       history?: Array<{ role?: string; content?: string }>
       journalContext?: string; focalEntry?: string
-      now?: string; todayContext?: string; memoryContext?: string; recentThreads?: string
+      now?: string; todayContext?: string; aboutMe?: string[]; memoryContext?: string; recentThreads?: string
       personaId?: unknown; shareMemories?: unknown; shareJournal?: unknown; shareBiography?: unknown
     }
 
@@ -75,6 +75,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     if (body.personaId === undefined) {
       messages = conversationMessages(history, opening ? undefined : message,
         name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
+        'chat', body.webQuery ? undefined : body.aboutMe,
       )
     } else {
       // Persona turn. Unknown, hidden or held-for-review personas look the same: 404.

@@ -275,6 +275,14 @@ final class AppServices: ObservableObject {
                     facts: try await facts.all(), query: query, now: now, requireMatch: true
                 )
             }
+            proxy.regularMemoryProvider = { [facts] query, now in
+                guard DevFlags.userFacts, let current = try? await facts.all() else { return .init() }
+                let lines = UserFactsMemory.aboutMe(current, now: now).map(\.statement)
+                let related = query.flatMap {
+                    UserFactsMemory.conversationBlock(facts: current, query: $0, now: now, requireMatch: true)
+                }
+                return .init(aboutMe: lines.isEmpty ? nil : lines, related: related)
+            }
             proxy.memoryContextProvider = { [facts] query, now in
                 guard DevFlags.userFacts else { return nil }
                 let current = (try? await facts.all()) ?? []

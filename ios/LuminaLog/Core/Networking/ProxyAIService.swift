@@ -48,6 +48,11 @@ final class ProxyAIService: AIService {
     /// query as journal retrieval to include active memories about this topic.
 
     var memorySearch: (@MainActor @Sendable (String, Date) async throws -> String?)?
+    struct RegularMemory: Sendable {
+        var aboutMe: [String]? = nil
+        var related: String? = nil
+    }
+    var regularMemoryProvider: (@MainActor @Sendable (String?, Date) async -> RegularMemory)?
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
@@ -795,7 +800,7 @@ final class ProxyAIService: AIService {
             profile: context.profile, history: Model1Requests.historyTurns(from: history, excluding: nil),
             journalContext: context.ragContext, focalEntry: context.focalEntry,
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
-            memoryContext: context.memoryContext, recentThreads: context.recentThreads,
+            aboutMe: context.aboutMe, memoryContext: context.memoryContext, recentThreads: context.recentThreads,
             opening: message == nil ? true : nil, personaId: context.personaId,
             shareMemories: context.personaId == nil ? nil : chat.sharesContext,
             shareJournal: context.personaId == nil ? nil : chat.sharesContext,
@@ -960,24 +965,35 @@ final class ProxyAIService: AIService {
         let revision = try conversationAccountGuard?(chat.userId)
         try checkAccount(for: chat)
         try checkConsent()
+        // Race the profile independently so a slow journal or biography cannot
+        // discard an already available portrait at the greeting deadline.
+        let provider = chat.personaId == nil && DevFlags.aiModel1 ? regularMemoryProvider : nil
+        let timestamp = now()
+        async let portrait = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: RegularMemory()) {
+            guard let provider else { return RegularMemory() }
+            return await provider(nil, timestamp)
+        }
         let minimal = VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
                                        focalEntry: nil, personaId: chat.personaId, companionSharing: chat.sharesContext)
         let result: Result<VoiceCallContext?, Error> = await Self.withBudget(
             seconds: Self.voiceRagBudgetSeconds, fallback: .success(minimal)
         ) {
             do {
-                return .success(try await self.loadConversationContext(for: chat, message: nil, history: history, interview: false))
+                return .success(try await self.loadConversationContext(for: chat, message: nil, history: history, interview: false, separatePortrait: provider != nil))
             } catch { return .failure(error) }
         }
+        var context = try result.get()
+        let ready = await portrait
         try Task.checkCancellation()
         try revision?()
         try checkAccount(for: chat)
         try checkConsent()
-        return try result.get()
+        context?.aboutMe = ready.aboutMe
+        return context
     }
 
     private func loadConversationContext(
-        for chat: Chat, message: String?, history: [ChatMessage], interview: Bool
+        for chat: Chat, message: String?, history: [ChatMessage], interview: Bool, separatePortrait: Bool = false
     ) async throws -> VoiceCallContext? {
         let guardRevision = try conversationAccountGuard?(chat.userId)
         let validate: AccountGuard = {
@@ -1009,6 +1025,15 @@ final class ProxyAIService: AIService {
         if stored.personaId == nil, !interview, stored.interviewId == nil, let tool = await chooseSearch(message, chat: stored) {
             try Task.checkCancellation()
             try validate()
+            // A normal recall question can be routed to search automatically.
+            // Only an explicit command restricts that turn to a single source.
+            let automatic = message.flatMap { TurnSearch($0) } == nil && tool.source != .web
+            let provider = automatic ? regularMemoryProvider : nil
+            async let background = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: RegularMemory()) {
+                guard let provider else { return RegularMemory() }
+                guard !Task.isCancelled, (try? await validate()) != nil else { return RegularMemory() }
+                return await provider(tool.source == .memories ? tool.query : nil, timestamp)
+            }
             let evidence = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: "Search unavailable.") {
                 do {
                     try await validate()
@@ -1016,6 +1041,7 @@ final class ProxyAIService: AIService {
                     case .web:
                         return ""
                     case .memories:
+                        if provider != nil { return "No matching saved memories available." }
                         guard let lookup = await self.memorySearch else { return "Memory search unavailable." }
                         let matches = try await lookup(tool.query, timestamp)
                         return matches ?? "No matching saved memories available."
@@ -1025,12 +1051,14 @@ final class ProxyAIService: AIService {
                     }
                 } catch { return "Search unavailable." }
             }
+            let snapshot = await background
             try Task.checkCancellation()
             try validate()
             return VoiceCallContext(
                 name: "", bio: "", profile: [:], todayContext: "",
                 ragContext: tool.source == .memories ? "" : evidence, focalEntry: nil,
-                memoryContext: tool.source == .memories ? evidence : nil,
+                aboutMe: snapshot.aboutMe,
+                memoryContext: tool.source == .memories ? (snapshot.related ?? evidence) : nil,
                 webQuery: tool.source == .web ? tool.query : nil
             )
         }
@@ -1048,11 +1076,11 @@ final class ProxyAIService: AIService {
 
         let followUpQuery = message.map { Model1Requests.conversationQuery(message: $0, history: history) }
         let memoryProvider = memoryContextProvider
-        async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: Optional<String>.none) {
-            guard shareMemories, (try? await validate()) != nil else { return nil }
-            let value = await memoryProvider?(followUpQuery, timestamp)
-            guard (try? await validate()) != nil else { return nil }
-            return value
+        let regular = chat.personaId == nil ? regularMemoryProvider : nil
+        async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: RegularMemory()) {
+            guard !separatePortrait, shareMemories, (try? await validate()) != nil else { return RegularMemory() }
+            if let regular { return await regular(followUpQuery, timestamp) }
+            return RegularMemory(related: await memoryProvider?(followUpQuery, timestamp))
         }
         async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: PriorSessions()) {
             guard shareJournal else { return PriorSessions() }
@@ -1131,7 +1159,7 @@ final class ProxyAIService: AIService {
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             // Keep the wire key compatible with existing chat and voice routes.
             todayContext: Model1Requests.fullJournalContext(from: Array(recent)),
-            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil,
+            ragContext: rag, focalEntry: focalEntry, aboutMe: memoryContext.aboutMe, memoryContext: memoryContext.related, recentThreads: shareMemories ? recentThreads : nil,
             personaId: chat.personaId, companionSharing: chat.sharesContext
         )
     }
