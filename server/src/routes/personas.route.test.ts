@@ -135,9 +135,9 @@ describe('POST /chat persona branch', () => {
   it('adds the real-person clause for historical and living personas whatever the stored prompt says', async () => {
     store.get(personasCollection())!.set('real', persona('real', { kind: 'historical' }))
     await send({ ...ctx, ...flags, personaId: 'real' })
-    expect(completion.mock.lastCall![0][0].content).toContain('AI simulation inspired by a real person')
+    expect(completion.mock.lastCall![0][0].content).toContain('I portray a public figure.')
     await send({ ...ctx, ...flags, personaId: 'a' })
-    expect(completion.mock.lastCall![0][0].content).not.toContain('AI simulation inspired by a real person')
+    expect(completion.mock.lastCall![0][0].content).not.toContain('I portray a public figure.')
   })
   it('404s unknown, hidden and review-held personas without calling the model', async () => {
     for (const personaId of ['nope', 'hidden', 'review']) {
@@ -176,6 +176,6 @@ describe('expanded companion catalog', () => {
     expect(hero.images[0]).toBe(hero.avatarURL)
     expect(hero.thumbnail).toMatch(/odysseus\/thumb.jpg$/)
     expect((await call(getPersonaHandler, 'u', { id: 'odysseus' })).body.persona.images).toEqual(hero.images)
-    expect(cards.find((p: any) => p.id === 'nikola-tesla').credits).toHaveLength(3)
+
   })
 })

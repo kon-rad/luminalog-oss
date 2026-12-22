@@ -1,5 +1,5 @@
 import { storedProfiles } from '../personas/registry'
-import { companions, companionCard, directory, withSeedGallery } from '../personas/companions'
+import { companionCard, withSeedGallery } from '../personas/companions'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import {
@@ -92,15 +92,12 @@ export async function listCompanionsHandler(req: Request, res: Response): Promis
   try {
     // Only clients that render attribution should receive licensed galleries.
     const expanded = req.query.gallery === '1'
-    const stored = [...storedProfiles().values()].filter(p => expanded || p.kind === 'historical')
-    const reserved = storedProfiles()
-    const bundled = expanded ? [...companions.values(), ...directory.values()] : [...companions.values()]
-    const cards = bundled.filter(p => !reserved.has(p.id) && p.visible && !p.reviewRequired && !p.ageGate).map(companionCard)
-    for (const p of stored) {
-      if (available(p) && !p.ageGate && p.kind !== 'living') {
-        cards.push(companionCard(withSeedGallery(cleanImportedPersona(p))))
-      }
-    }
+    const cards = [...storedProfiles().values()]
+      .filter(p => available(p) && !p.ageGate)
+      .map(p => companionCard(withSeedGallery(p)))
+      .map(card => !expanded && card.credits?.length
+        ? { ...card, images: [], avatarURL: undefined, thumbnail: undefined, credits: undefined }
+        : card)
     res.json(cards)
   } catch {
     res.status(500).json({ error: 'Could not load companions' })

@@ -54,6 +54,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var group: String {
         switch kind {
         case "historical": return "Historical"
+        case "living", "public_figure": return "Public figures"
         case "public_domain": return "Literary"
         default: return "Fictional"
         }
@@ -63,7 +64,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         guard ageGate != true else { return false }
         switch kind {
         case "original": return true
-        case "historical", "public_domain": return true
+        case "historical", "public_domain", "public_figure", "living": return true
         default: return false
         }
     }
@@ -132,7 +133,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "With photos", "Fictional", "Historical", "Literary"], id: \.self) { option in
+                        ForEach(["All", "With photos", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
@@ -280,7 +281,7 @@ private struct PersonaProfile: View {
                         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
                 }
                 Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
-                Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
+                Text(person.group == "Public figures" ? "Public figure portrayal" : person.group)
                     .font(.captionText).foregroundStyle(Color.accentText)
                 Text(person.description).font(.journalBody)
                 Group {
