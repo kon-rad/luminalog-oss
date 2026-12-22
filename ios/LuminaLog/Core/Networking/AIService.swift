@@ -40,6 +40,7 @@ struct VoiceCallContext: Sendable {
     /// Compact summary of recent open threads (spine/intent/feeling beats from the last 7 days).
     var recentThreads: String? = nil
     var personaId: String? = nil
+    var companionSharing = false
     var webQuery: String? = nil
 }
 

@@ -95,8 +95,10 @@ final class ChatViewModel: ObservableObject {
         title: String,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber
+        speech: SpeechTranscriber,
+        temporaryChat: Chat? = nil
     ) {
+        if let temporaryChat, temporaryChat.isTemporary { self.chat = temporaryChat }
         self.chatId = chatId
         self.isReadOnly = kind == .voice
         self.title = title
@@ -131,6 +133,11 @@ final class ChatViewModel: ObservableObject {
     func start(generateOpening: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
+        if chat?.isTemporary == true {
+            hasLoaded = true
+            if generateOpening { await openConversation() }
+            return
+        }
         await resolveChat()
 
         for await first in repository.messages(chatId: chatId) {
@@ -163,7 +170,12 @@ final class ChatViewModel: ObservableObject {
                 var details: PromptDetails?
                 let capture: @MainActor @Sendable (PromptDetails) -> Void = { details = $0 }
                 let stream: AsyncThrowingStream<String, Error>
-                stream = ai.streamChatOpening(chatId: chat.id, onPromptDetails: capture)
+                if chat.isTemporary {
+                    guard let proxy = ai as? ProxyAIService else { throw AIServiceError.unavailable }
+                    stream = proxy.temporaryTurn(chat: chat, history: [], message: nil)
+                } else {
+                    stream = ai.streamChatOpening(chatId: chat.id, onPromptDetails: capture)
+                }
                 var reply = ""
                 for try await delta in stream {
                     try Task.checkCancellation()
@@ -178,7 +190,8 @@ final class ChatViewModel: ObservableObject {
                 guard !question.isEmpty else { throw AIServiceError.unavailable }
                 let opener = ChatMessage(id: "opening", role: .assistant, text: question,
                                          createdAt: chat.createdAt, promptDetails: details)
-                try await repository.appendMessage(opener, to: chat.id)
+                if chat.isTemporary { messages.append(opener) }
+                else { try await repository.appendMessage(opener, to: chat.id) }
             } catch {
                 if !Task.isCancelled && messages.isEmpty {
                     openingFailed = true
@@ -219,7 +232,7 @@ final class ChatViewModel: ObservableObject {
         // failed request is still an attempt to use the feature. Carries no
         // properties at all, because the only thing to say about a chat message
         // is its content.
-        Analytics.capture(.chatMessageSent)
+        if chat?.isTemporary != true { Analytics.capture(.chatMessageSent) }
         stopDictation()
         draft = ""
         await deliver(ChatMessage(role: .user, text: text), alreadyPersisted: false)
@@ -264,12 +277,14 @@ final class ChatViewModel: ObservableObject {
         // client must not write them too or every message would be stored —
         // and shown — twice. It instead shows the user message optimistically
         // until the server's copy streams back.
-        let serverPersists = ai.persistsChatReplies
+        let serverPersists = !chat.isTemporary && ai.persistsChatReplies
         var persisted = alreadyPersisted
 
         if !persisted {
             let isFirstUserMessage = !messages.contains { $0.role == .user }
-            if serverPersists {
+            if chat.isTemporary {
+                messages.append(message)
+            } else if serverPersists {
                 pendingUserMessage = message
                 pendingBaselineCount = messages.count
             } else {
@@ -291,7 +306,13 @@ final class ChatViewModel: ObservableObject {
         var reply = ""
         do {
             var details: PromptDetails?
-            let stream = ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
+            let stream: AsyncThrowingStream<String, Error>
+            if chat.isTemporary {
+                guard let proxy = ai as? ProxyAIService else { throw AIServiceError.unavailable }
+                stream = proxy.temporaryTurn(chat: chat, history: messages, message: message)
+            } else {
+                stream = ai.streamChatReply(chatId: chatId, message: message.text, messageId: message.id) { details = $0 }
+            }
             for try await delta in stream {
                 try checkAccount?()
                 isAwaitingFirstToken = false
@@ -302,7 +323,9 @@ final class ChatViewModel: ObservableObject {
             streamingReply = nil
             // Demo mode persists the reply itself; the proxy already has.
             try checkAccount?()
-            if !reply.isEmpty && !serverPersists {
+            if chat.isTemporary {
+                if !reply.isEmpty { messages.append(ChatMessage(role: .assistant, text: reply)) }
+            } else if !reply.isEmpty && !serverPersists {
                 try await repository.appendMessage(
                     ChatMessage(role: .assistant, text: reply, promptDetails: details),
                     to: chatId
@@ -316,7 +339,9 @@ final class ChatViewModel: ObservableObject {
             pendingUserMessage = nil
             var explanation: String?
             if case ProxyAPIError.httpError(413, _) = error {
-                explanation = "This conversation exceeds the model’s limit. Your message is saved. Start a new chat to continue."
+                explanation = chat.isTemporary
+                    ? "This temporary conversation exceeds the model’s limit. Close it to start another."
+                    : "This conversation exceeds the model’s limit. Your message is saved. Start a new chat to continue."
             } else if error is ConversationHistoryError {
                 explanation = error.localizedDescription
             }

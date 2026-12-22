@@ -91,7 +91,7 @@ async function retrievePassages(chat: Chat, key: CryptoKey, queryText: string, e
       const ref = doc(db, 'chats', id)
       const snapshot = await getDoc(ref).catch(() => null)
       const data = snapshot?.data()
-      if (!data || data.userId !== chat.userId || 'localModelID' in data) continue
+      if (!data || data.userId !== chat.userId || 'personaId' in data || 'localModelID' in data) continue
       const prior = await decodeChat(id, data, key)
       checkOwner(chat, key)
       const messages = await getDocs(query(collection(ref, 'messages'), orderBy('createdAt'))).catch(() => null)
@@ -145,7 +145,7 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
   const latestEntries = entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 3)
   for (const document of chats.docs) {
     const prior = await decodeChat(document.id, document.data(), key)
-    if (prior.id === chat.id || prior.userId !== chat.userId || prior.localModelID !== undefined) continue
+    if (prior.personaId || prior.id === chat.id || prior.userId !== chat.userId || prior.localModelID !== undefined) continue
     checkOwner(chat, key)
     const messages = await getDocs(query(collection(document.ref, 'messages'), orderBy('createdAt', 'desc'), limit(8)))
     const turns = await Promise.all(messages.docs.map(m => decodeMessage(m.id, m.data(), key)))

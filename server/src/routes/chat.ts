@@ -1,6 +1,6 @@
 import { addWebEvidence } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
-import { permitsHostedConversation } from '../services/hostedConversation'
+import { permitsHostedConversation, permitsTemporaryCompanion } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
@@ -50,7 +50,10 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: 'Missing companion' })
       return
     }
-    if (!(await permitsHostedConversation(uid, chatId, body.personaId === undefined ? 'chats' : personaChatsCollection()))) {
+    const allowed = chatId.startsWith('temporary-companion-')
+      ? await permitsTemporaryCompanion(uid, chatId, body.personaId)
+      : await permitsHostedConversation(uid, chatId, body.personaId === undefined || chatId.startsWith('companion-') ? 'chats' : personaChatsCollection())
+    if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }

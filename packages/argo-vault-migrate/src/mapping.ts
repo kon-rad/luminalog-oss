@@ -312,7 +312,7 @@ export async function mapJournal(doc: SourceDoc, ctx: MapContext): Promise<Entry
 
 const CHAT_FIELDS = new Set([
   'userId', 'kind', 'title', 'rawTranscript', 'createdAt', 'lastMessageAt', 'vapiCallId', 'journalId',
-  'journalTitle', 'mirrorId', 'interviewId', 'interviewSection', 'interviewItem', 'interviewSectionDone',
+  'journalTitle', 'personaId', 'companionSharing', 'mirrorId', 'interviewId', 'interviewSection', 'interviewItem', 'interviewSectionDone',
   'recordingPath', 'recordingDurationSeconds', 'pendingRecordingKey', 'uploadingRecordingKeys',
   'localModelID', 'graphSourceIncarnation', 'graphSourceGeneration',
 ])
@@ -386,6 +386,8 @@ export async function mapChat(doc: SourceDoc, ctx: MapContext): Promise<MappedCh
     fields,
     journalId: str(d.journalId),
     mirrorId: str(d.mirrorId),
+    ...(typeof d.personaId === 'string' ? { personaId: d.personaId } : {}),
+    ...(typeof d.companionSharing === 'boolean' ? { companionSharing: d.companionSharing } : {}),
     interview,
     // An empty string is a real value here: it marks a conversation that used a local model.
     localModelId: Object.prototype.hasOwnProperty.call(d, 'localModelID') ? (str(d.localModelID) ?? '') : null,

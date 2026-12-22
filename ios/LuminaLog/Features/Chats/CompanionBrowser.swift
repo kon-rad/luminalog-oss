@@ -12,6 +12,12 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     let thumbnail: URL?
     let images: [URL]
     let ageGate: Bool?
+    // Session choices belong to this profile visit, never to catalog data.
+    var sharing = true
+    var saveHistory = true
+    enum CodingKeys: String, CodingKey {
+        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, images, ageGate
+    }
 
     var gallery: [URL] {
         var seen = Set<URL>()
@@ -86,7 +92,6 @@ struct CompanionBrowser: View {
     @State private var people: [JournalCompanion]?
     @State private var query = ""
     @State private var filter = "All"
-    @State private var requiresVault = false
     @State private var failed = false
     @State private var loading = false
 
@@ -117,9 +122,6 @@ struct CompanionBrowser: View {
                         Task { await load() }
                     }
                 }
-                if requiresVault {
-                    Text("A portable vault account is required to chat or call.")
-                }
                 if people != nil {
                     let rows = matches
                     Text("\(rows.count) personas").font(.captionText).foregroundStyle(Color.textSecondary)
@@ -133,7 +135,7 @@ struct CompanionBrowser: View {
                                 VStack(alignment: .leading, spacing: Spacing.xs) {
                                     Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
                                     Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
-                                    Text(person.group).font(.captionText).foregroundStyle(Color.accentWarm)
+                                    Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentWarm)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
@@ -152,7 +154,7 @@ struct CompanionBrowser: View {
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, chats: chats, requiresVault: requiresVault, open: open, call: call)
+            PersonaProfile(person: person, chats: chats, open: open, call: call)
         }
         .task { if people == nil { await load() } }
         .refreshable { await load() }
@@ -162,7 +164,6 @@ struct CompanionBrowser: View {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        requiresVault = (try? await services.vaultRouter?.vault()) == nil
         async let current: [JournalCompanion]? = try? api.get(path: "/v1/personas/companions")
         async let earlier: EarlierCatalog? = try? api.get(path: "/v1/personas")
         let (pilot, archive) = await (current, earlier)
@@ -205,7 +206,10 @@ private struct PersonaPhoto: View {
 private struct PersonaProfile: View {
     let person: JournalCompanion
     let chats: ChatRepository
-    let requiresVault: Bool
+    @EnvironmentObject private var services: AppServices
+    @State private var sharing = true
+    @State private var saveHistory = true
+    @State private var temporaryChat: Chat?
     let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
     @State private var page = 0
@@ -215,32 +219,37 @@ private struct PersonaProfile: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.m) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.m) { actions }
+                    VStack(spacing: Spacing.s) { actions }
+                }
+                .disabled(starting)
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    Toggle("Share my journal context", isOn: $sharing)
+                        .font(.uiBody.bold()).frame(minHeight: 44)
+                    Text(sharing ? "Allow access to your profile, memories and relevant journal entries."
+                                 : "Only messages in this conversation go to the companion. You’re still signed in.")
+                    Divider()
+                    Toggle("Save this conversation", isOn: $saveHistory)
+                        .font(.uiBody.bold()).frame(minHeight: 44)
+                    Text(saveHistory ? "Keep chat history and call recordings. Your words can update your memories."
+                                     : "Temporary. No saved chat, recording or new memories. Closing discards the conversation.")
+                }
+                .font(.captionText)
+                .foregroundStyle(Color.textPrimary)
+                .tint(Color.accentWarm)
+                .padding(Spacing.m)
+                .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+                .disabled(starting)
                 if !person.gallery.isEmpty { gallery }
-                Text(person.name).font(.journalTitle)
                 Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
                 Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
                     .font(.captionText).foregroundStyle(Color.accentWarm)
-                if requiresVault {
-                    Text("A portable vault account is required to chat or call.")
-                } else {
-                    HStack(spacing: Spacing.m) {
-                        Button(action: startChat) {
-                            Label("Chat", systemImage: "message.fill").frame(maxWidth: .infinity, minHeight: 44)
-                        }.buttonStyle(.borderedProminent)
-                        Button { call(person) } label: {
-                            Label("Call", systemImage: "phone.fill").frame(maxWidth: .infinity, minHeight: 44)
-                        }.buttonStyle(.bordered)
-                    }
-                    .tint(Color.accentWarm)
-                    .disabled(starting)
-                }
                 Text(person.description).font(.uiBody)
                 Text("“\(person.openingLine)”").italic()
                     .padding(Spacing.m).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                 Text(person.tags.joined(separator: " · ")).foregroundStyle(Color.textSecondary)
-                Text("Only this conversation is shared with the AI. Your journal, biography and memories stay separate.")
-                    .font(.captionText).foregroundStyle(Color.textSecondary)
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
@@ -248,7 +257,18 @@ private struct PersonaProfile: View {
         .background(Color.appBackground)
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Couldn’t start this chat. Unlock your vault and try again.", isPresented: $chatFailed) {
+        .fullScreenCover(item: $temporaryChat) { chat in
+            NavigationStack {
+                ChatView(chatId: chat.id, kind: .text, title: chat.title, isNew: true,
+                         chats: chats, ai: services.ai, speech: services.speech, temporaryChat: chat)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { temporaryChat = nil }
+                        }
+                    }
+            }
+        }
+        .alert("Couldn’t start this chat. Check your connection and try again.", isPresented: $chatFailed) {
             Button("OK") {}
         }
     }
@@ -290,14 +310,33 @@ private struct PersonaProfile: View {
             }
     }
 
+    @ViewBuilder private var actions: some View {
+        Button(action: startChat) {
+            Label("Start chat", systemImage: "message.fill")
+                .fixedSize().frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.borderedProminent)
+        Button {
+            var selected = person
+            selected.sharing = sharing
+            selected.saveHistory = saveHistory
+            call(selected)
+        } label: {
+            Label("Start call", systemImage: "phone.fill")
+                .fixedSize().frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.bordered)
+    }
+
     private func startChat() {
         guard !starting else { return }
         starting = true
-        Task {
+        Task { [sharing, saveHistory] in
             defer { starting = false }
             do {
-                let chat = try await chats.createCompanionChat(kind: .text, name: person.name, personaId: person.id)
-                open(chat)
+                let chat = try await chats.createCompanionChat(kind: .text, name: person.name, personaId: person.id,
+                                                               sharing: sharing, save: saveHistory)
+                if chat.isTemporary { temporaryChat = chat } else { open(chat) }
             } catch { chatFailed = true }
         }
     }

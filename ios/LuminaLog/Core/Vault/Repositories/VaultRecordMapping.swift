@@ -272,6 +272,7 @@ enum VaultRecordMapping {
             fields: [("title", try key.seal(chat.title, aad: chatTitleAAD))], batchCount: 0)
         draft.json["journalId"] = VaultJSON(optional: chat.journalId)
         if let id = chat.personaId { draft.json["personaId"] = .string(id) }
+        if let sharing = chat.companionSharing { draft.json["companionSharing"] = .bool(sharing) }
         draft.json["mirrorId"] = VaultJSON(optional: chat.mirrorId)
         if chat.interviewId != nil || chat.interviewSection != nil || chat.interviewItem != nil || chat.interviewSectionDone != nil {
             draft.json["interview"] = interview(
@@ -304,6 +305,7 @@ enum VaultRecordMapping {
         if fields?["rawTranscript"] != nil { chat.rawTranscript = openSafe(key, fields?["rawTranscript"]) }
         chat.journalId = record["journalId"]?.stringValue
         chat.journalTitle = journalTitle
+        chat.companionSharing = record["companionSharing"]?.boolValue
         chat.personaId = record["personaId"]?.stringValue
         chat.mirrorId = record["mirrorId"]?.stringValue
         if let interview = record["interview"]?.objectValue {

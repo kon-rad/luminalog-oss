@@ -10,6 +10,10 @@ enum ChatKind: String, Codable, CaseIterable, Sendable {
 struct Chat: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var personaId: String?
+    // Missing on older companion threads, which never opted in.
+    var companionSharing: Bool?
+    var isTemporary: Bool { id.hasPrefix("temporary-companion-") }
+    var sharesContext: Bool { personaId != nil && companionSharing == true }
     var userId: String
     var kind: ChatKind
     var title: String

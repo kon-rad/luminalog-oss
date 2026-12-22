@@ -118,6 +118,17 @@ final class FirestoreChatRepository: ChatRepository {
         }
     }
 
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+        guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
+        let prefix = save ? "companion-" : "temporary-companion-"
+        var chat = Chat(id: prefix + UUID().uuidString.lowercased(), userId: uid, kind: kind, title: name)
+        chat.personaId = personaId
+        chat.companionSharing = sharing
+        guard save else { return chat }
+        try await chatsRef.document(chat.id).setData(try chat.firestoreData(cipher: cipher(for: uid)))
+        return chat
+    }
+
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
         guard let uid = auth.currentUserId else { throw AuthServiceError.notSignedIn }
         let cipher = try cipher(for: uid)

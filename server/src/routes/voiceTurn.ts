@@ -2,7 +2,7 @@ import { requirePro } from '../middleware/requirePro'
 import { addWebEvidence, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
-import { permitsHostedConversation } from '../services/hostedConversation'
+import { permitsHostedConversation, permitsTemporaryCompanion } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
@@ -115,9 +115,15 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     // A saved iOS call retains its live UUID. Resuming it requires an owned
     // hosted record, even when the original device created it as a draft.
     const resume = body.savedCompanionCall === true && body.personaId !== undefined
-    const allowed = body.chatId.startsWith('live-') && !resume
-      ? await permitsLiveCall(uid, body.chatId)
-      : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined ? 'chats' : personaChatsCollection())
+    if ((body.chatId.startsWith('companion-') && !body.personaId) || (body.personaId && body.interview)) {
+      res.status(400).json({ error: 'Invalid companion call' })
+      return
+    }
+    const allowed = body.chatId.startsWith('temporary-companion-')
+      ? await permitsTemporaryCompanion(uid, body.chatId, body.personaId)
+      : body.chatId.startsWith('live-') && !resume
+        ? await permitsLiveCall(uid, body.chatId)
+        : await permitsHostedConversation(uid, body.chatId, body.personaId === undefined || body.chatId.startsWith('companion-') ? 'chats' : personaChatsCollection())
     if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return

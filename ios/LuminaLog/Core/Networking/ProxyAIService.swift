@@ -394,8 +394,14 @@ final class ProxyAIService: AIService {
         streamChatTurn(chatId: chatId, message: nil, messageId: nil, onPromptDetails: onPromptDetails)
     }
 
+    func temporaryTurn(chat: Chat, history: [ChatMessage], message: ChatMessage?) -> AsyncThrowingStream<String, Error> {
+        streamChatTurn(chatId: chat.id, message: message?.text, messageId: message?.id,
+                       temporary: (chat, history), onPromptDetails: { _ in })
+    }
+
     private func streamChatTurn(
         chatId: String, message: String?, messageId: String?,
+        temporary: (Chat, [ChatMessage])? = nil,
         onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
     ) -> AsyncThrowingStream<String, Error> {
         let startingAccount = api.modelSettings?.accountID
@@ -415,15 +421,23 @@ final class ProxyAIService: AIService {
                     // client-side because `persistsChatReplies` is false when the
                     // flag is on. Flag flips ON at the 1d cutover.
                     guard let chats else { throw AIServiceError.unavailable }
-                    guard let chat = try await chats.fetchAllChatsWithSource().chats.first(where: { $0.id == chatId }) else {
-                        throw AIServiceError.unavailable
+                    let chat: Chat
+                    if let (session, _) = temporary {
+                        guard session.isTemporary, session.personaId != nil, session.id == chatId else {
+                            throw AIServiceError.unavailable
+                        }
+                        chat = session
+                    } else {
+                        guard let saved = try await chats.fetchAllChatsWithSource().chats.first(where: { $0.id == chatId }),
+                              !saved.isTemporary else { throw AIServiceError.unavailable }
+                        chat = saved
                     }
                     try validateSession?()
                     try self.checkAccount(for: chat)
                     let body: any Encodable
                     if chat.personaId != nil || (DevFlags.aiModel1 && journals != nil && profiles != nil) {
                         body = try await self.buildModel1ChatBody(
-                            chat: chat, message: message, messageId: messageId, chats: chats
+                            chat: chat, message: message, messageId: messageId, chats: chats, temporaryHistory: temporary?.1
                         )
                     } else if let message {
                         body = ChatBody(chatId: chatId, message: message)
@@ -760,9 +774,17 @@ final class ProxyAIService: AIService {
     // MARK: - Model 1 helpers
 
     func buildModel1ChatBody(
-        chat: Chat, message: String?, messageId: String?, chats: ChatRepository
+        chat: Chat, message: String?, messageId: String?, chats: ChatRepository,
+        temporaryHistory: [ChatMessage]? = nil
     ) async throws -> Model1Requests.ChatBody {
-        let saved = try await chats.conversationHistory(chatId: chat.id, interviewId: nil)
+        let saved: [ChatMessage]
+        if let temporaryHistory {
+            guard chat.isTemporary else { throw AIServiceError.unavailable }
+            saved = temporaryHistory
+        } else {
+            guard !chat.isTemporary else { throw AIServiceError.unavailable }
+            saved = try await chats.conversationHistory(chatId: chat.id, interviewId: nil)
+        }
         guard message != nil || saved.isEmpty else { throw CancellationError() }
         let history = saved.filter { $0.id != messageId }
         guard let context = try await hostedConversationContext(
@@ -775,9 +797,9 @@ final class ProxyAIService: AIService {
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             memoryContext: context.memoryContext, recentThreads: context.recentThreads,
             opening: message == nil ? true : nil, personaId: context.personaId,
-            shareMemories: context.personaId == nil ? nil : false,
-            shareJournal: context.personaId == nil ? nil : false,
-            shareBiography: context.personaId == nil ? nil : false,
+            shareMemories: context.personaId == nil ? nil : chat.sharesContext,
+            shareJournal: context.personaId == nil ? nil : chat.sharesContext,
+            shareBiography: context.personaId == nil ? nil : chat.sharesContext,
             webQuery: context.webQuery
         )
     }
@@ -937,18 +959,21 @@ final class ProxyAIService: AIService {
         }
         try validate()
         guard let chats else { throw AIServiceError.unavailable }
-        guard !chat.id.hasPrefix("companion-") || chat.personaId != nil else {
+        guard !(chat.id.hasPrefix("companion-") || chat.isTemporary) || chat.personaId != nil else {
             throw AIServiceError.unavailable
         }
-        if let id = chat.personaId {
+        if let id = chat.personaId, !chat.sharesContext {
             return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
                                     focalEntry: nil, personaId: id)
         }
         let stored = chat
-        guard DevFlags.aiModel1, let journals, let profiles else { return nil }
+        guard DevFlags.aiModel1, let journals, let profiles else {
+            if chat.personaId != nil { throw AIServiceError.unavailable }
+            return nil
+        }
         let timestamp = now()
         // Explicit requests use only the requested source, without recent entries or biography.
-        if !interview, stored.interviewId == nil, let tool = await chooseSearch(message, chat: stored) {
+        if stored.personaId == nil, !interview, stored.interviewId == nil, let tool = await chooseSearch(message, chat: stored) {
             try Task.checkCancellation()
             try validate()
             let evidence = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: "Search unavailable.") {
@@ -1073,7 +1098,8 @@ final class ProxyAIService: AIService {
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             // Keep the wire key compatible with existing chat and voice routes.
             todayContext: Model1Requests.fullJournalContext(from: Array(recent)),
-            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil
+            ragContext: rag, focalEntry: focalEntry, memoryContext: memoryContext, recentThreads: shareMemories ? recentThreads : nil,
+            personaId: chat.personaId, companionSharing: chat.sharesContext
         )
     }
 

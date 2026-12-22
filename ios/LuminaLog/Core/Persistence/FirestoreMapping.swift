@@ -491,6 +491,8 @@ extension Chat {
             interviewItem: data["interviewItem"] as? String,
             interviewSectionDone: data["interviewSectionDone"] as? Bool
         )
+        personaId = data["personaId"] as? String
+        companionSharing = data["companionSharing"] as? Bool
     }
 
     func firestoreData(cipher: FieldCipher) throws -> [String: Any] {
@@ -504,6 +506,8 @@ extension Chat {
         if let vapiCallId { data["vapiCallId"] = vapiCallId }
         if let journalId { data["journalId"] = journalId }
         if let journalTitle { data["journalTitle"] = journalTitle }
+        if let personaId { data["personaId"] = personaId }
+        if let companionSharing { data["companionSharing"] = companionSharing }
         if let mirrorId { data["mirrorId"] = mirrorId }
         // Structure only (ids and question keys): nothing the user said.
         if let interviewId { data["interviewId"] = interviewId }
