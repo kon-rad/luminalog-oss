@@ -5,6 +5,7 @@
 
 export const CATEGORIES = [
   'product-updates',
+  'private-journal',
   'news',
   'ai-news',
   'consumer-ai',
@@ -24,6 +25,7 @@ export const ARTICLES_SUBLINE =
 
 export const CATEGORY_META: Record<Category, { label: string; subline: string }> = {
   'product-updates': { label: 'Product updates', subline: 'What changed in Argo this week, from the build log.' },
+  'private-journal': { label: 'Private Journal', subline: 'How Argo Journal works, from recording a memory to finding it again.' },
   news: { label: 'Argo news', subline: 'Events, partnerships and announcements from Argo.' },
   'ai-news': { label: 'AI news', subline: 'What happened in AI, and what it means for people who use it.' },
   'consumer-ai': { label: 'Consumer AI', subline: 'AI for everyday life, with clear choices about privacy and control.' },

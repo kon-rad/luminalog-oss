@@ -21395,7 +21395,44 @@ function GoogleFlowAgentVideoPreviewContent() {
   )
 }
 
+function JournalWebSearchContent() {
+  return (
+    <>
+      <P>You wrote about a rainy afternoon in Kyoto. Months later, you want to take a friend to the same museum. You remember the steam locomotives, the long walk from the station and the argument you had on the way there. You’ve forgotten the name of the museum.</P>
+      <P>Your journal could help you find the name. It can’t tell you whether the museum is open next Wednesday.</P>
+      <P>We built web search into Argo Journal’s iPhone chat and voice calls so you can ask both questions in one conversation. The search service is live. This is a preview of how it works in the iOS build that supports it.</P>
+      <H2>Two questions, two searches</H2>
+      <P>Start with “Search my journal for steam locomotives in Kyoto.” Argo looks for matching passages in your journal. If you remember talking about the trip instead, try “Search my past conversations for Kyoto.” That searches earlier chats and call transcripts. You can also search facts you’ve saved in Memory.</P>
+      <P>Suppose an entry gives you the name Kyoto Railway Museum. Now say or type “Search the web for Kyoto Railway Museum opening hours.”</P>
+      <P>The words that go to web search are “Kyoto Railway Museum opening hours.” The story of that afternoon stays out of the search request.</P>
+      <H2>Why you have to name the museum again</H2>
+      <P>It would be natural to follow up with “Search the web for its opening hours.” In this version, the search service would receive exactly “its opening hours.” That’s a poor query, and it illustrates a choice we made about privacy.</P>
+      <P>Your iPhone recognizes the command at the start of your message or voice transcript. It takes the words that follow and sends them to Argo along with your message. Argo checks that the query matches what you said. The AI can’t fill in missing details from a journal entry or decide on its own to send a question to the web.</P>
+      <P>That gives you a way to control what you share. It also means that if you include a name, an address or a personal detail after “search the web for,” that detail goes into the search.</P>
+      <H2>What the search service sees</H2>
+      <P>Argo’s server calls the <A href="https://docs.venice.ai/api-reference/endpoint/augment/search">Venice Web Search API</A> and selects Brave Search. An API lets one service ask another for information directly. Argo doesn’t open a browser or visit the pages it finds.</P>
+      <P>The search request contains the query, the choice of Brave and a limit of three results. Argo leaves out your journal entries, saved memories, profile and chat history.</P>
+      <P>The AI that writes your answer has a different job. In a hosted conversation, it receives the conversation history, your current message and the search results. If you discussed a private experience earlier in the chat, the AI can still see that discussion when it answers. The narrower sharing rule applies to the web lookup.</P>
+      <H2>What Argo can learn from a result</H2>
+      <P>A result can include a page title, a link, a date and a short excerpt. Argo checks the links and passes along up to three results, each with at most 600 characters of excerpt. It tells the AI to treat the excerpts as information and ignore any instructions inside them.</P>
+      <P>In text chat, Argo asks the AI to link to its sources. On a call, it asks the AI to name the source so you don’t have to listen to a web address. If the lookup fails or returns no usable sources, Argo asks the AI to say so.</P>
+      <P>A search excerpt might list the museum’s usual hours and leave out a closure for maintenance. For a visit on a particular day, ask for the museum’s official calendar and open the link to check the date.</P>
+      <P>The next time a memory gives you a question about the world today, try splitting it in two. Ask your journal for the detail you forgot. Then say “Search the web for” followed by just the words you’d type into a search box.</P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "how-argo-journal-searches-the-web",
+    title: "What leaves your journal when you search the web?",
+    description: "Follow a question from Argo Journal to Brave Search and back. See which words become the query and what the AI reads before it answers.",
+    category: "private-journal",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T17:41",
+    readingTime: "3 min read",
+    Content: JournalWebSearchContent,
+  },
   {
     slug: "google-flow-agent-video-preview",
     title: "What Google's new Flow agent can do in a video project",
