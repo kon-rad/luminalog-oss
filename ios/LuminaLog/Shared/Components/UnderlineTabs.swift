@@ -12,30 +12,40 @@ struct UnderlineTabs<Option: Hashable>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.m) {
-                        ForEach(options, id: \.self) { tab in
-                            tabButton(tab)
-                        }
-                    }
-                    .padding(.horizontal, Spacing.screenMargin)
-                }
-                // A horizontal ScrollView is vertically greedy and fixedSize did not
-                // constrain it on device (a ~120pt empty band showed above the list),
-                // so the strip gets an explicit, Dynamic Type scaled height.
-                .frame(height: max(44, stripHeight))
-                .onAppear { proxy.scrollTo(selection, anchor: .center) }
-                .onChange(of: selection) { _, newValue in
-                    withAnimation(animation) {
-                        proxy.scrollTo(newValue, anchor: .center)
-                    }
-                }
+            // A short strip needs no scroll offset. In particular, a call can
+            // change header height while the transcript is being presented.
+            ViewThatFits(in: .horizontal) {
+                tabRow.fixedSize(horizontal: true, vertical: false)
+                scrollingRow
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: max(44, stripHeight))
+            .clipped()
             Divider()
                 .overlay(Color.line)
         }
         .background(Color.appBackground)
+    }
+
+    private var tabRow: some View {
+        HStack(spacing: Spacing.m) {
+            ForEach(options, id: \.self) { tab in
+                tabButton(tab)
+            }
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+    }
+
+    private var scrollingRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                tabRow
+            }
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+            .onChange(of: selection) { _, value in
+                withAnimation(animation) { proxy.scrollTo(value, anchor: .center) }
+            }
+        }
     }
 
     private func tabButton(_ tab: Option) -> some View {
