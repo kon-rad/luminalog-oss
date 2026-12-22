@@ -35,6 +35,22 @@ enum UserFactsMemory {
         }
     }
 
+    // Keep one high-ranked statement per category before filling the remaining
+    // space. Match the web client. 1600 UTF-8 bytes approximates 400 English tokens.
+    static func aboutMe(_ facts: [UserFact], now: Date) -> [UserFact] {
+        let ranked = portrait(facts, now: now)
+        var seen = Set<UserFactCategory>()
+        let first = ranked.filter { seen.insert($0.category).inserted }
+        let ids = Set(first.map(\.id))
+        var remaining = 1600
+        return (first + ranked.filter { !ids.contains($0.id) }).filter { fact in
+            let cost = fact.statement.utf8.count + 1
+            guard cost <= remaining else { return false }
+            remaining -= cost
+            return true
+        }
+    }
+
     /// Only remove whole lines from the previous selection. Never add a prompt or truncate a claim.
     static func compact(_ candidates: [UserFact], facts: [UserFact], now: Date) -> [UserFact] {
         let ids = Set(portrait(facts, now: now).map(\.id))

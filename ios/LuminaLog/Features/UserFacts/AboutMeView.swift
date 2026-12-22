@@ -11,9 +11,9 @@ struct AboutMeView: View {
 
     var body: some View {
         let facts = UserFactsMemory.portrait(viewModel.facts, now: now)
-        let openings = Set(UserFactsMemory.openingFacts(viewModel.facts, limit: 3, now: now).map(\.id))
+        let openings = Set(UserFactsMemory.aboutMe(viewModel.facts, now: now).map(\.id))
         ThemedScroll {
-            Text("Based on saved Memory. Tap a statement to see sources or correct it everywhere in Memory. Stars mark possible conversation openers.")
+            Text("Based on saved Memory. Tap a statement to see sources or correct it everywhere in Memory. Starred facts go into regular chats and calls.")
                 .font(.subheadline).foregroundStyle(Color.textSecondary)
             if let biography = profile?.biography, !biography.isEmpty {
                 ThemedSection(header: "My biography") {
@@ -54,7 +54,7 @@ struct AboutMeView: View {
                                             Spacer()
                                             if openings.contains(fact.id) {
                                                 Image(systemName: "star.fill").foregroundStyle(Color.accentWarm)
-                                                    .accessibilityLabel("Possible conversation opener")
+                                                    .accessibilityLabel("Included in regular chats and calls")
                                             }
                                             Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
                                         }

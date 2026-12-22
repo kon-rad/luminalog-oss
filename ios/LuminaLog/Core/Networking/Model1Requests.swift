@@ -69,6 +69,7 @@ enum Model1Requests {
         let focalEntry: String?
         var now: String? = nil
         var todayContext: String? = nil
+        var aboutMe: [String]? = nil
         var memoryContext: String? = nil
         var recentThreads: String? = nil
         var opening: Bool? = nil

@@ -1,4 +1,4 @@
-import { contextFacts } from '@/lib/ai/aboutMe'
+import { compactProfile, contextFacts } from '@/lib/ai/aboutMe'
 import { decodeProfileFact } from './profileFact'
 import { collection, getDoc, getDocFromServer, getDocs, where, orderBy, limit, query, doc, Timestamp, getDocsFromServer, runTransaction, increment } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
@@ -165,7 +165,9 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
   const queryTerms = tokenize(queryText)
   const decoded = await Promise.all(facts.docs.map(document =>
     decodeProfileFact(key, document.id, document.data()).catch(() => null)))
-  const memories = contextFacts(decoded.filter(f => f !== null), message === undefined ? undefined : fact =>
+  const available = decoded.filter(f => f !== null)
+  const aboutMe = compactProfile(available).map(f => f.statement)
+  const memories = contextFacts(available, message === undefined ? undefined : fact =>
     [...tokenize(fact.subject + ' ' + fact.statement)].filter(term => queryTerms.has(term)).length)
   checkOwner(chat, key)
   const parent = await getDocFromServer(doc(db, 'chats', chat.id))
@@ -178,6 +180,7 @@ export async function conversationContext(chat: Chat, key: CryptoKey | null, mes
     now: now.toString(), name: typeof data?.displayName === 'string' ? data.displayName : '', bio, profile,
     todayContext: formatConversationRecords(latestEntries, 'full'), journalContext,
     recentThreads: threads.join('\n'),
+    aboutMe: aboutMe.length ? aboutMe : undefined,
     memoryContext: memories.map(memory => memory.statement.slice(0, 240)).join('\n'),
     focalEntry: focal,
   }

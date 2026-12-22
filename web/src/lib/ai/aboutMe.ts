@@ -38,6 +38,28 @@ export function portrait(facts: ProfileFact[], now = Date.now()) {
     })
 }
 
+// Same order and whole-statement budget as UserFactsMemory.aboutMe on iOS.
+// The first pass keeps one statement per category before filling spare space.
+export function compactProfile(facts: ProfileFact[], now = Date.now()) {
+  const ranked = portrait(facts, now)
+  const categories = new Set<string>()
+  const first: ProfileFact[] = []
+  const rest: ProfileFact[] = []
+  for (const fact of ranked) {
+    if (categories.has(fact.category)) rest.push(fact)
+    else first.push(fact)
+    categories.add(fact.category)
+  }
+  const encoder = new TextEncoder()
+  let remaining = 1600
+  return [...first, ...rest].filter(fact => {
+    const cost = encoder.encode(fact.statement).length + 1
+    if (cost > remaining) return false
+    remaining -= cost
+    return true
+  })
+}
+
 // Retain query matches even when they fall outside the one-page summary.
 export function contextFacts(facts: ProfileFact[], matches?: (f: ProfileFact) => number) {
   const now = Date.now()
