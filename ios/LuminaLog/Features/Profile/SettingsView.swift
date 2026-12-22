@@ -9,6 +9,7 @@ import UIKit
 /// the boolean destination stacked back on top of the detail screen.
 enum SettingsRoute: Hashable {
     case profile
+    case personas
     case leaderboard
     case inbox
     case aboutMe
@@ -190,6 +191,23 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
+                    if services.api != nil {
+                        Button { navigationPath.append(SettingsRoute.personas) } label: {
+                            ThemedRow {
+                                HStack(spacing: Spacing.m) {
+                                    Image(systemName: "person.2.fill").foregroundStyle(Color.accentWarm)
+                                    VStack(alignment: .leading) {
+                                        Text("Personas").font(.uiBody).foregroundStyle(Color.textPrimary)
+                                        Text("Browse companions, chat or call").font(.captionText).foregroundStyle(Color.textSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
+                                }
+                            }
+                            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+                        }
+                        .buttonStyle(.plain)
+                    }
                     AnyView(leaderboardRow)
                     if DevFlags.userFacts {
                         AnyView(memoryRow(about: true))
@@ -336,6 +354,10 @@ struct SettingsView: View {
         switch route {
         case .profile:
             ProfileDetailView(viewModel: viewModel)
+        case .personas:
+            if let api = services.api {
+                MenuPersonas(api: api, path: $navigationPath)
+            }
         case .leaderboard:
             LeaderboardView(service: leaderboard, currentUserId: currentUserId)
         case .inbox:
