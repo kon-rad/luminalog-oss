@@ -14,12 +14,14 @@
 //      conversations): at least one existing field envelope must open under its
 //      own context string.
 //
-// A key that opens nothing is refused. So is an account with no ciphertext to
-// test against: sealing a vault header with an unproven key could lock the
-// owner out of it.
+//   3. An empty source must open the enrollment check bound to its current
+//      recovery envelope and UID. Without proof the account stays closed.
 
 import {
   HEADER_KEY,
+  COPY_ORDER,
+  isFieldEnvelope,
+  openField,
   Unmappable,
   collectionFor,
   mapChat,
@@ -59,6 +61,7 @@ export async function verifyDataKey(input: {
   dek: CryptoKey
   reader: FirestoreReader
   store: Pick<MigrationObjectStore, 'get'>
+  enrollmentCheck?: (uid: string) => Promise<unknown>
 }): Promise<KeyVerdict> {
   const { uid, dek, reader, store } = input
 
@@ -106,5 +109,20 @@ export async function verifyDataKey(input: {
   }
 
   if (ctx.stats.decryptionsChecked > 0) return 'ok'
-  return failures > 0 ? 'wrong' : 'unverifiable'
+  if (failures) return 'wrong'
+  // Only a new, empty source can use enrollment proof. An old journal must
+  // still prove its own ciphertext, even if a later device re-enrolled.
+  if (!input.enrollmentCheck || !user) return 'unverifiable'
+  const check = await input.enrollmentCheck(uid)
+  if (!isFieldEnvelope(check)) return 'unverifiable'
+  for (const key of COPY_ORDER) {
+    if (key !== 'user' && await reader.count(collectionFor(key, uid)) !== 0) return 'unverifiable'
+  }
+  try {
+    const mapped = await mapUser(user, ctx)
+    const slot = mapped.keySlots.recovery
+    if (!slot) return 'unverifiable'
+    const aad = ['argo.enrollment.v1', uid, slot.iv, slot.ct, slot.tag].join(':')
+    return await openField(dek, check, aad) === uid ? 'ok' : 'wrong'
+  } catch { return 'wrong' }
 }

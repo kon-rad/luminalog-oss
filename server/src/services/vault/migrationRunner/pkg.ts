@@ -8,6 +8,8 @@
 
 export {
   HEADER_KEY,
+  isFieldEnvelope,
+  openField,
   POINTER_KEY,
   PreconditionFailedError,
   importDek,
@@ -20,6 +22,7 @@ export {
 
 export {
   DOCUMENT_ID,
+  COPY_ORDER,
   MigrationApiError,
   MigrationNotAllowed,
   MigrationRunFinished,

@@ -21,7 +21,7 @@ vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatM
 vi.mock('../services/hostedConversation', () => ({ permitsHostedConversation: permits }))
 
 import { applyShareFlags, loadAvailablePersona } from './turn'
-import { personasCollection, personaChatsCollection } from './schema'
+import { personasCollection } from './schema'
 import { chatHandler } from '../routes/chat'
 
 const ctx = {
@@ -54,22 +54,22 @@ describe('persona chat ownership and prompt', () => {
     await chatHandler({ uid: 'u', body } as any, r)
     return r
   }
-  it('checks ownership in the persona chats collection, not chats', async () => {
+  it('checks vault ownership for a persona chat', async () => {
     completion.mockResolvedValue({ ok: false, status: 500, text: async () => '' })
     await run({ chatId: 'c1', personaId: 'p1', message: 'hi', history: [], shareMemories: true, shareJournal: true, shareBiography: true })
-    expect(permits).toHaveBeenCalledWith('u', 'c1', personaChatsCollection())
+    expect(permits).toHaveBeenCalledWith('u', 'c1')
   })
-  it('checks the chats collection for a normal chat', async () => {
+  it('checks vault ownership for a normal chat', async () => {
     completion.mockResolvedValue({ ok: false, status: 500, text: async () => '' })
     await run({ chatId: 'c1', message: 'hi', history: [] })
-    expect(permits).toHaveBeenCalledWith('u', 'c1', 'chats')
+    expect(permits).toHaveBeenCalledWith('u', 'c1')
   })
   it('does not send today journal text when journal sharing is off', async () => {
     completion.mockResolvedValue({ ok: false, status: 500, text: async () => '' })
     await run({ chatId: 'c1', personaId: 'p1', message: 'hi', history: [], todayContext: 'TODAY_SECRET', shareMemories: true, shareJournal: false, shareBiography: true })
     expect(JSON.stringify(completion.mock.calls[0][0])).not.toContain('TODAY_SECRET')
   })
-  it('a persona chat id owned only in chats is refused', async () => {
+  it('a persona chat without a confirmed vault record is refused', async () => {
     permits.mockResolvedValue(false)
     const r = await run({ chatId: 'c1', personaId: 'p1', message: 'hi', history: [], shareMemories: true, shareJournal: true, shareBiography: true })
     expect(r.code).toBe(403)

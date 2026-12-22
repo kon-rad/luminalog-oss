@@ -56,11 +56,6 @@ export function createFirestoreFence(db: FenceFirestore): JournalStoreFence {
   }
 }
 
-/** Parses VAULT_MIGRATION_UIDS: comma separated uids. Unset or empty means nobody. */
-export function parseMigrationAllowList(raw: string | undefined): Set<string> {
-  return new Set((raw ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0))
-}
-
 export const MIGRATION_ACTIONS = [
   'start', 'checkpoint', 'counts', 'fence', 'switch', 'rollback', 'fail',
 ] as const

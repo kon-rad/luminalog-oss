@@ -1,5 +1,17 @@
 # LuminaLog iOS — Architecture Spec & Implementation Plan
 
+## Journal storage
+
+Use the encrypted S3 portable vault for entries, attachments, conversations, call recordings, reports and memories. PostgreSQL owns the catalog, revisions and migration state. Firebase Authentication identifies the account. A missing account, failed request or locked key must never select Firestore or create a replacement journal.
+
+Treat Firestore journal content as a legacy source. Preserve originals and restrict migration to the authenticated owner after unlock. Require a verified key, matching counts, readable samples, complete media references and a final reconciliation before switching. Keep normal writes disabled until the catalog confirms the vault. Never introduce Firestore or Firebase Storage as a fallback. Existing account and operational dependencies still need retirement.
+
+Markdown is the export format for entries and conversations. Encrypted S3 segments and encrypted per-item files are distinct storage formats. Never infer file mode from vault membership.
+
+## Historical implementation notes
+
+Earlier Firestore examples below describe the previous design. Use the storage policy above for new work.
+
 Companion to `ios-swift-app-design.md` (screen designs). This document specifies the full system
 architecture for the LuminaLog iOS app and the phased implementation plan.
 

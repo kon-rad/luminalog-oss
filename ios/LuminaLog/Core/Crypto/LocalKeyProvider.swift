@@ -23,6 +23,7 @@ enum LocalKeyProviderError: LocalizedError {
 struct MultiWrappedDEK: Equatable {
     let icloud: WrappedKey
     let recovery: WrappedKey
+    var enrollmentCheck: EncryptedField? = nil
 
     var firestoreData: [String: Any] {
         [

@@ -50,6 +50,11 @@ let defaultRunner: MigrationRunner | null = null
 function productionRunner(): MigrationRunner {
   defaultRunner ??= new MigrationRunner({
     getStore: defaultStore,
+    enrollmentCheck: async uid => {
+      const store = defaultStore()
+      if (!(store instanceof SqlCatalogStore)) throw new VaultHttpError(503, 'vault_unavailable')
+      return store.enrollmentCheck(uid)
+    },
     fence: createFirestoreFence(db),
     allowList: null, // Runner is bound to the authenticated owner.
     firestore: db as unknown as AdminFirestore,

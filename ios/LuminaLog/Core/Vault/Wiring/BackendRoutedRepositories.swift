@@ -8,10 +8,7 @@ final class RoutedJournalRepository: JournalRepository {
     init(router: VaultBackendRouter) { self.router = router }
 
     private func journals() async throws -> JournalRepository {
-        guard let stack = try await router.vault() else {
-            throw JournalUnavailableError(reason: .accountMissing)
-        }
-        return stack.journals
+        try await router.vault().journals
     }
 
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
@@ -80,112 +77,97 @@ final class RoutedJournalRepository: JournalRepository {
 @MainActor
 final class RoutedChatRepository: ChatRepository {
 
-    private let firestore: ChatRepository
     private let router: VaultBackendRouter
 
-    init(firestore: ChatRepository, router: VaultBackendRouter) {
-        self.firestore = firestore
+    init(router: VaultBackendRouter) {
         self.router = router
     }
 
     func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
-        router.stream(firestore: { [firestore] in firestore.window(scope) }, vault: { $0.chats.window(scope) })
+        router.stream(vault: { $0.chats.window(scope) })
     }
 
     func chats() -> AsyncStream<[Chat]> {
-        router.stream(firestore: { [firestore] in firestore.chats() }, vault: { $0.chats.chats() })
+        router.stream(vault: { $0.chats.chats() })
     }
 
     func messages(chatId: String) -> AsyncStream<[ChatMessage]> {
-        router.stream(firestore: { [firestore] in firestore.messages(chatId: chatId) },
-                      vault: { $0.chats.messages(chatId: chatId) })
+        router.stream(vault: { $0.chats.messages(chatId: chatId) })
     }
 
     func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
-        guard let vault = try await router.vault() else {
-            return try await firestore.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
-        }
+        let vault = try await router.vault()
         return try await vault.chats.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
-        if let vault = try await router.vault() {
-            return try await vault.chats.createChat(
+        let vault = try await router.vault()
+        return try await vault.chats.createChat(
                 kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
-        }
-        return try await firestore.createChat(
-            kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
     }
 
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
-        if let vault = try await router.vault() { return try await vault.chats.appendMessage(message, to: chatId) }
-        try await firestore.appendMessage(message, to: chatId)
+        let vault = try await router.vault()
+        return try await vault.chats.appendMessage(message, to: chatId)
     }
 
     func updateChatTitle(id: String, title: String) async throws {
-        if let vault = try await router.vault() { return try await vault.chats.updateChatTitle(id: id, title: title) }
-        try await firestore.updateChatTitle(id: id, title: title)
+        let vault = try await router.vault()
+        return try await vault.chats.updateChatTitle(id: id, title: title)
     }
 
     func deleteChat(id: String) async throws {
-        if let vault = try await router.vault() { return try await vault.chats.deleteChat(id: id) }
-        try await firestore.deleteChat(id: id)
+        let vault = try await router.vault()
+        return try await vault.chats.deleteChat(id: id)
     }
 
     func createInterviewChat(title: String, interviewId: String, section: String, item: String) async throws -> Chat {
-        if let vault = try await router.vault() {
-            return try await vault.chats.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
-        }
-        return try await firestore.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
+        let vault = try await router.vault()
+        return try await vault.chats.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.chats.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
-        }
-        try await firestore.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
+        let vault = try await router.vault()
+        return try await vault.chats.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
     }
 
     func reserveRecordingKey(chatId: String, key: String) async throws {
-        if let vault = try await router.vault() { return try await vault.chats.reserveRecordingKey(chatId: chatId, key: key) }
-        try await firestore.reserveRecordingKey(chatId: chatId, key: key)
+        let vault = try await router.vault()
+        return try await vault.chats.reserveRecordingKey(chatId: chatId, key: key)
     }
 
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.chats.updateRecording(chatId: chatId, recordingPath: recordingPath, durationSeconds: durationSeconds)
-        }
-        try await firestore.updateRecording(chatId: chatId, recordingPath: recordingPath, durationSeconds: durationSeconds)
+        let vault = try await router.vault()
+        return try await vault.chats.updateRecording(chatId: chatId, recordingPath: recordingPath, durationSeconds: durationSeconds)
     }
 
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
-        if let vault = try await router.vault() { return try await vault.chats.fetchAllChatsWithSource() }
-        return try await firestore.fetchAllChatsWithSource()
+        let vault = try await router.vault()
+        return try await vault.chats.fetchAllChatsWithSource()
     }
 
     /// Save the completed vault call with all turns and optional audio.
     func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
-        guard let vault = try router.vaultNow(), vault.uid == chat.userId else { throw VaultCatalogError.accountChanged }
+        let vault = try router.vaultNow()
+        guard vault.uid == chat.userId else { throw VaultCatalogError.accountChanged }
         try await vault.chats.finishLiveCall(chat.id, recording: recording)
     }
 
     /// Synchronous in the protocol. On the vault the turn is written to a file
     /// on this device before this returns, then staged; see `VaultChatRepository`.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
-        if let vault = try router.vaultNow() { return try vault.chats.stageVoiceTurn(message, chatId: chatId) }
-        try firestore.stageVoiceTurn(message, chatId: chatId)
+        let vault = try router.vaultNow()
+        return try vault.chats.stageVoiceTurn(message, chatId: chatId)
     }
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
-        if let vault = try await router.vault() {
-            return try await vault.chats.conversationHistory(chatId: chatId, interviewId: interviewId)
-        }
-        return try await firestore.conversationHistory(chatId: chatId, interviewId: interviewId)
+        let vault = try await router.vault()
+        return try await vault.chats.conversationHistory(chatId: chatId, interviewId: interviewId)
     }
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
-        if let vault = try await router.vault() { return try await vault.chats.fetchMessages(chatId: chatId) }
-        return try await firestore.fetchMessages(chatId: chatId)
+        let vault = try await router.vault()
+        return try await vault.chats.fetchMessages(chatId: chatId)
     }
 }
 
@@ -205,7 +187,6 @@ final class RoutedProfileRepository: ProfileRepository {
 
     func profile() -> AsyncStream<UserProfile?> {
         router.stream(
-            firestore: { [firestore] in firestore.profile() },
             vault: { $0.profiles.profile() },
             unavailable: { [firestore] in
                 // Identity and counters are still readable; the personal text is not.
@@ -227,15 +208,13 @@ final class RoutedProfileRepository: ProfileRepository {
     }
 
     func update(_ profile: UserProfile) async throws {
-        if let vault = try await router.vault() { return try await vault.profiles.update(profile) }
-        try await firestore.update(profile)
+        let vault = try await router.vault()
+        return try await vault.profiles.update(profile)
     }
 
     func mergeOnboardingDraft(_ draft: [String: String], overwriteExisting: Bool) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.profiles.mergeOnboardingDraft(draft, overwriteExisting: overwriteExisting)
-        }
-        try await firestore.mergeOnboardingDraft(draft, overwriteExisting: overwriteExisting)
+        let vault = try await router.vault()
+        return try await vault.profiles.mergeOnboardingDraft(draft, overwriteExisting: overwriteExisting)
     }
 
     func ensureUserDocument(displayName: String?, email: String?, photoURL: URL?) async throws -> Bool {
@@ -262,137 +241,129 @@ final class RoutedProfileRepository: ProfileRepository {
 @MainActor
 final class RoutedDailyReportRepository: DailyReportRepository {
 
-    private let firestore: DailyReportRepository
     private let router: VaultBackendRouter
 
-    init(firestore: DailyReportRepository, router: VaultBackendRouter) {
-        self.firestore = firestore
+    init(router: VaultBackendRouter) {
         self.router = router
     }
 
     func report(for date: String) async throws -> DailyInsightsReport? {
-        if let vault = try await router.vault() { return try await vault.dailyReports.report(for: date) }
-        return try await firestore.report(for: date)
+        let vault = try await router.vault()
+        return try await vault.dailyReports.report(for: date)
     }
 
     func recentReports(limit: Int, after lastId: String?) async throws -> [DailyInsightsReport] {
-        if let vault = try await router.vault() { return try await vault.dailyReports.recentReports(limit: limit, after: lastId) }
-        return try await firestore.recentReports(limit: limit, after: lastId)
+        let vault = try await router.vault()
+        return try await vault.dailyReports.recentReports(limit: limit, after: lastId)
     }
 
     func save(_ report: DailyInsightsReport) async throws {
-        if let vault = try await router.vault() { return try await vault.dailyReports.save(report) }
-        try await firestore.save(report)
+        let vault = try await router.vault()
+        return try await vault.dailyReports.save(report)
     }
 
     func deleteReport(id: String) async throws {
-        if let vault = try await router.vault() { return try await vault.dailyReports.deleteReport(id: id) }
-        try await firestore.deleteReport(id: id)
+        let vault = try await router.vault()
+        return try await vault.dailyReports.deleteReport(id: id)
     }
 }
 
 @MainActor
 final class RoutedEncouragementRepository: EncouragementRepository {
 
-    private let firestore: EncouragementRepository
     private let router: VaultBackendRouter
 
-    init(firestore: EncouragementRepository, router: VaultBackendRouter) {
-        self.firestore = firestore
+    init(router: VaultBackendRouter) {
         self.router = router
     }
 
     func hasBatch(forDateKey dateKey: String) async throws -> Bool {
-        if let vault = try await router.vault() { return try await vault.encouragements.hasBatch(forDateKey: dateKey) }
-        return try await firestore.hasBatch(forDateKey: dateKey)
+        let vault = try await router.vault()
+        return try await vault.encouragements.hasBatch(forDateKey: dateKey)
     }
 
     func save(_ messages: [EncouragementMessage], inputs: MirrorInputs?) async throws {
-        if let vault = try await router.vault() { return try await vault.encouragements.save(messages, inputs: inputs) }
-        try await firestore.save(messages, inputs: inputs)
+        let vault = try await router.vault()
+        return try await vault.encouragements.save(messages, inputs: inputs)
     }
 
     func message(id: String) async throws -> EncouragementMessage? {
-        if let vault = try await router.vault() { return try await vault.encouragements.message(id: id) }
-        return try await firestore.message(id: id)
+        let vault = try await router.vault()
+        return try await vault.encouragements.message(id: id)
     }
 
     func inputs(forDateKey dateKey: String) async throws -> MirrorInputs? {
-        if let vault = try await router.vault() { return try await vault.encouragements.inputs(forDateKey: dateKey) }
-        return try await firestore.inputs(forDateKey: dateKey)
+        let vault = try await router.vault()
+        return try await vault.encouragements.inputs(forDateKey: dateKey)
     }
 
     func messages(forDateKey dateKey: String) async throws -> [EncouragementMessage] {
-        if let vault = try await router.vault() { return try await vault.encouragements.messages(forDateKey: dateKey) }
-        return try await firestore.messages(forDateKey: dateKey)
+        let vault = try await router.vault()
+        return try await vault.encouragements.messages(forDateKey: dateKey)
     }
 
     func markDelivered(id: String, at date: Date) async throws {
-        if let vault = try await router.vault() { return try await vault.encouragements.markDelivered(id: id, at: date) }
-        try await firestore.markDelivered(id: id, at: date)
+        let vault = try await router.vault()
+        return try await vault.encouragements.markDelivered(id: id, at: date)
     }
 
     func recentDelivered(limit: Int, before now: Date, after lastDeliveredAt: Date?) async throws -> [EncouragementMessage] {
-        if let vault = try await router.vault() {
-            return try await vault.encouragements.recentDelivered(limit: limit, before: now, after: lastDeliveredAt)
-        }
-        return try await firestore.recentDelivered(limit: limit, before: now, after: lastDeliveredAt)
+        let vault = try await router.vault()
+        return try await vault.encouragements.recentDelivered(limit: limit, before: now, after: lastDeliveredAt)
     }
 }
 
 @MainActor
 final class RoutedUserFactRepository: UserFactRepository {
 
-    private let firestore: UserFactRepository
     private let router: VaultBackendRouter
 
-    init(firestore: UserFactRepository, router: VaultBackendRouter) {
-        self.firestore = firestore
+    init(router: VaultBackendRouter) {
         self.router = router
     }
 
     func all() async throws -> [UserFact] {
-        if let vault = try await router.vault() { return try await vault.userFacts.all() }
-        return try await firestore.all()
+        let vault = try await router.vault()
+        return try await vault.userFacts.all()
     }
 
     func cached(accountID: String) async throws -> [UserFact] {
-        if let vault = try router.vaultNow() { return try await vault.userFacts.cached(accountID: accountID) }
-        return try await firestore.cached(accountID: accountID)
+        let vault = try router.vaultNow()
+        return try await vault.userFacts.cached(accountID: accountID)
     }
 
     func save(_ fact: UserFact) async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.save(fact) }
-        try await firestore.save(fact)
+        let vault = try await router.vault()
+        return try await vault.userFacts.save(fact)
     }
 
     func delete(id: String) async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.delete(id: id) }
-        try await firestore.delete(id: id)
+        let vault = try await router.vault()
+        return try await vault.userFacts.delete(id: id)
     }
 
     func deleteAll() async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.deleteAll() }
-        try await firestore.deleteAll()
+        let vault = try await router.vault()
+        return try await vault.userFacts.deleteAll()
     }
 
     func state() async throws -> UserFactExtractionState {
-        if let vault = try await router.vault() { return try await vault.userFacts.state() }
-        return try await firestore.state()
+        let vault = try await router.vault()
+        return try await vault.userFacts.state()
     }
 
     func saveState(_ state: UserFactExtractionState) async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.saveState(state) }
-        try await firestore.saveState(state)
+        let vault = try await router.vault()
+        return try await vault.userFacts.saveState(state)
     }
 
     func saveBatch(_ facts: [UserFact], progress: UserFactExtractionState?) async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.saveBatch(facts, progress: progress) }
-        try await firestore.saveBatch(facts, progress: progress)
+        let vault = try await router.vault()
+        return try await vault.userFacts.saveBatch(facts, progress: progress)
     }
 
     func saveExtractionProgress(_ state: UserFactExtractionState) async throws {
-        if let vault = try await router.vault() { return try await vault.userFacts.saveExtractionProgress(state) }
-        try await firestore.saveExtractionProgress(state)
+        let vault = try await router.vault()
+        return try await vault.userFacts.saveExtractionProgress(state)
     }
 }

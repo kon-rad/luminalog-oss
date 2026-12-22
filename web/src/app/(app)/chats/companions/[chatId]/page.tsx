@@ -1,7 +1,7 @@
 'use client'
 
 import { useParams } from 'next/navigation'
-import { route } from '@/lib/data/runtime'
+import { vaultRoute } from '@/lib/data/runtime'
 import { streamMessages, takeFreshTextChat } from '@/lib/data/chats'
 import * as vaultChats from '@/lib/vault/repo/chats'
 import { saveMessage, readHistory } from '@/lib/data/conversation'
@@ -9,7 +9,7 @@ import { useSession } from '@/lib/session/session-context'
 import ChatConversation from '../../ChatConversation'
 
 const store = {
-  getChat: (id: string) => route(() => null, session => vaultChats.getChat(session, id)),
+  getChat: (id: string) => vaultRoute(session => vaultChats.getChat(session, id)),
   streamMessages, takeFreshTextChat, saveMessage, readHistory,
 }
 

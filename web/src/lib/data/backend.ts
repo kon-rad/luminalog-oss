@@ -136,10 +136,14 @@ export class BackendResolver {
   }
 
   /** The vault session for a resolved vault state. */
-  session(state: Extract<BackendState, { kind: 'vault' }>): Promise<VaultSession> {
+  async session(state: Extract<BackendState, { kind: 'vault' }>): Promise<VaultSession> {
     const uid = this.deps.currentUid()
-    if (!uid) return Promise.reject(new JournalUnavailableError('unreachable'))
-    return this.deps.openSession(uid, state.account)
+    if (!uid || this.cache.get(uid)?.settled !== state) throw new JournalUnavailableError('unreachable')
+    const session = await this.deps.openSession(uid, state.account)
+    if (this.deps.currentUid() !== uid || this.cache.get(uid)?.settled !== state || session.uid !== uid || session.disposed) {
+      throw new JournalUnavailableError('unreachable')
+    }
+    return session
   }
 
   /** Forget what was determined, for one account or all. Called when the signed-in account changes. */

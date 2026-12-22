@@ -5,7 +5,7 @@ vi.mock('../middleware/firebaseAuth', () => ({
   db: { collection: (name: string) => ({ doc: (id: string) => ({ id, path: `${name}/${id}` }) }), getAll: (...a: any[]) => getAll(...a) },
 }))
 
-import { hostedConversationBinding, permitsHostedConversation } from './hostedConversation'
+import { hostedConversationBinding, permitsHostedConversation, permitsTemporaryCompanion } from './hostedConversation'
 import { _setVaultCatalogForTests } from './vault/accountBackend'
 import { MemoryCatalogStore } from './vault/catalogStore.memory'
 import { countingCatalog, unreachableCatalog, vaultStoreWith } from './vault/vaultFixture'
@@ -26,31 +26,13 @@ describe('hosted conversation check, Firestore account', () => {
   it.each([
     ['no catalog database', () => null],
     ['a catalog without an account for the user', () => new MemoryCatalogStore()],
-  ])('reads the chat document exactly once with %s', async (_, getStore) => {
+  ])('denies hosted access without consulting old documents with %s', async (_, getStore) => {
     _setVaultCatalogForTests(getStore)
     getAll.mockResolvedValue([snapshot({ userId: 'alice' })])
-    expect(await permitsHostedConversation('alice', 'chat-1')).toBe(true)
-    expect(await hostedConversationBinding('alice', 'chat-1')).toBe('7:3')
-    expect(getAll).toHaveBeenCalledTimes(2)
-    expect(getAll.mock.calls[0][0].path).toBe('chats/chat-1')
-    expect(getAll.mock.calls[0][1]).toEqual({ fieldMask: ['userId', 'localModelID'] })
-  })
-
-  it.each([
-    ['missing', undefined],
-    ['owned by another account', { userId: 'bob' }],
-    ['marked for a local model', { userId: 'alice', localModelID: null }],
-  ])('refuses a document that is %s', async (_, data) => {
-    _setVaultCatalogForTests(() => null)
-    getAll.mockResolvedValue([snapshot(data)])
     expect(await permitsHostedConversation('alice', 'chat-1')).toBe(false)
-  })
-
-  it('reads the named persona collection', async () => {
-    _setVaultCatalogForTests(() => null)
-    getAll.mockResolvedValue([snapshot({ userId: 'alice' })])
-    expect(await permitsHostedConversation('alice', 'chat-1', 'personaChats_dev')).toBe(true)
-    expect(getAll.mock.calls[0][0].path).toBe('personaChats_dev/chat-1')
+    expect(await hostedConversationBinding('alice', 'chat-1')).toBeUndefined()
+    expect(await permitsTemporaryCompanion('alice', 'temporary-companion-00000000-0000-4000-8000-000000000001', 'curie')).toBe(false)
+    expect(getAll).not.toHaveBeenCalled()
   })
 
   it('refuses a malformed ID without any read', async () => {
@@ -67,11 +49,10 @@ describe('hosted conversation check, vault account', () => {
     _setVaultCatalogForTests(() => counted.store)
     expect(await permitsHostedConversation('alice', 'chat-1')).toBe(true)
     expect(await hostedConversationBinding('alice', 'chat-1')).toBe('vault:1234')
-    expect(await permitsHostedConversation('alice', 'chat-1', 'personaChats_dev')).toBe(true)
     expect(getAll).not.toHaveBeenCalled()
     // One account read for the interval, one item read per check.
     expect(counted.getAccount()).toBe(1)
-    expect(counted.getItems()).toBe(3)
+    expect(counted.getItems()).toBe(2)
   })
 
   it.each([

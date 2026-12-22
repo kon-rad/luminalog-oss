@@ -45,13 +45,13 @@ final class VaultBackendRouter {
         resolver.resolveInBackground()
     }
 
-    func vault() async throws -> VaultStack? {
+    func vault() async throws -> VaultStack {
         guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
         let backend = await resolver.resolve()
         return try await stack(uid, backend)
     }
 
-    private func stack(_ uid: String, _ backend: JournalBackend) async throws -> VaultStack? {
+    private func stack(_ uid: String, _ backend: JournalBackend) async throws -> VaultStack {
         switch backend {
         case .firestore:
             throw JournalUnavailableError(reason: .accountMissing)
@@ -64,7 +64,7 @@ final class VaultBackendRouter {
     }
 
     /// The same decision for synchronous code. A vault account whose session is not open yet throws.
-    func vaultNow() throws -> VaultStack? {
+    func vaultNow() throws -> VaultStack {
         guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
         switch resolver.peek() {
         case .firestore:
@@ -79,8 +79,7 @@ final class VaultBackendRouter {
         }
     }
 
-    func stream<T>(firestore _: (@MainActor () -> AsyncStream<T>)? = nil,
-                   vault: @escaping @MainActor (VaultStack) -> AsyncStream<T>,
+    func stream<T>(vault: @escaping @MainActor (VaultStack) -> AsyncStream<T>,
                    unavailable: (@MainActor () -> AsyncStream<T>)? = nil) -> AsyncStream<T> {
         guard let uid = currentUid() else { return AsyncStream { $0.finish() } }
         return AsyncStream { continuation in
@@ -94,7 +93,7 @@ final class VaultBackendRouter {
                 while !Task.isCancelled && self.currentUid() == uid {
                     let settled: JournalBackend
                     if let backend { settled = backend } else { settled = await self.resolver.resolve() }
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, self.currentUid() == uid else { return }
                     switch settled {
                     case .firestore:
                         if let unavailable { await forward(unavailable()) }
