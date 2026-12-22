@@ -156,11 +156,12 @@ struct VoiceTurnRequest: Encodable, Equatable {
         self.isOpening = isOpening ? true : nil
         if let id = context?.personaId {
             personaId = id
-            shareJournal = false
-            shareBiography = false
-            shareMemories = false
+            let share = context?.companionSharing == true
+            shareJournal = share
+            shareBiography = share
+            shareMemories = share
             self.now = now
-            return
+            guard share else { return }
         }
         self.name = context?.name
         self.now = now

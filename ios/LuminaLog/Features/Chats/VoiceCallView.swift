@@ -447,7 +447,7 @@ struct VoiceCallView: View {
                 Text(viewModel.interview == nil ? "Call ended" : (viewModel.interviewSectionComplete ? "Section complete" : "Saved"))
                     .font(.journalTitle)
                     .foregroundStyle(Color.textPrimary)
-                Text(reason ?? (viewModel.interview == nil
+                Text(viewModel.chat?.isTemporary == true ? "Temporary call ended. No transcript or recording saved." : reason ?? (viewModel.interview == nil
                     ? "Your conversation was saved to Chats."
                     : (viewModel.interviewSectionComplete
                         ? "This part of your life story is saved."
@@ -480,7 +480,7 @@ struct VoiceCallView: View {
                     .buttonStyle(.plain)
                 }
 
-                if let chat = viewModel.chat {
+                if let chat = viewModel.chat, !chat.isTemporary {
                     Button {
                         onViewTranscript(chat)
                     } label: {

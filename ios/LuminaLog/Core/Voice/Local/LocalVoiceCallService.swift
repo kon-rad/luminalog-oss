@@ -198,7 +198,7 @@ final class LocalVoiceCallService: VoiceCallService {
         }
         broadcaster.send(.preparing("Starting microphone…"))
         let audio = makeAudio()
-        let recorder = VoiceCallRecorder(callId: chatId)
+        let recorder = conversation.chat.isTemporary ? nil : VoiceCallRecorder(callId: chatId)
         let smartTurn: SmartTurn? = interview == nil ? .shared : nil
         if let smartTurn { Task { await smartTurn.prepare() } }
         let pipeline = VoiceCapturePipeline(
@@ -217,21 +217,21 @@ final class LocalVoiceCallService: VoiceCallService {
             }
         }
         audio.onUserAudio = { samples in
-            recorder.appendUser(samples)
+            recorder?.appendUser(samples)
         }
         audio.onAssistantAudio = { samples in
-            recorder.appendAssistant(samples)
+            recorder?.appendAssistant(samples)
         }
         audio.onAudioLevels = { [levelBroadcaster] levels in
             levelBroadcaster.send(levels)
         }
-        recorder.start()
+        recorder?.start()
         do {
             try audio.start()
         } catch {
             Self.logger.error("audio start failed: \(error.localizedDescription, privacy: .public)")
             audio.stop()
-            recorder.discard()
+            recorder?.discard()
             let message = "The microphone couldn't be started. Close other apps using it and try again."
             broadcaster.send(.failed(message: message))
             throw VoiceCallError.callConfigFailed(message)
@@ -828,7 +828,7 @@ final class LocalVoiceCallService: VoiceCallService {
         do {
             var message = message
             message.voiceSequence = history.count
-            try chats?.stageVoiceTurn(message, chatId: chatId)
+            if !conversation.chat.isTemporary { try chats?.stageVoiceTurn(message, chatId: chatId) }
             history.append(message)
             broadcaster.send(.transcriptUpdated(message))
             return true
@@ -901,6 +901,7 @@ final class LocalVoiceCallService: VoiceCallService {
     /// encrypts and uploads it via `MediaUploader`, seeds the local cache, and
     /// stores `recordingPath` + `recordingDurationSeconds` on the chat.
     private func persistRecording(recorder: VoiceCallRecorder?, conversation: VoiceCallConversation) {
+        guard !conversation.chat.isTemporary else { recorder?.discard(); return }
         let chatId = conversation.chat.id
         let media = self.media
         let chats = self.chats

@@ -32,7 +32,7 @@ protocol ChatRepository {
 
     /// Create a new chat owned by the current user. Pass `journalId`/`journalTitle`
     /// to anchor the chat to a specific entry, or `mirrorId` for a Mirror reflection.
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat
 
     /// Append a message and advance the chat's `lastMessageAt`.
@@ -81,7 +81,7 @@ enum ConversationHistoryError: LocalizedError {
 }
 
 extension ChatRepository {
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat {
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
         throw AIServiceError.unavailable
     }
 

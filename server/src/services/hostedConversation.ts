@@ -1,5 +1,20 @@
 import { db } from '../middleware/firebaseAuth'
-import { accountBackend, isLocalModelConversation, vaultConversation } from './vault/accountBackend'
+import { vaultCatalog, accountBackend, isLocalModelConversation, vaultConversation } from './vault/accountBackend'
+
+/** Temporary turns have no parent record. Reserve a separate UUID namespace
+ * and reject collisions, deleted vault records and any unresolved backend. */
+export async function permitsTemporaryCompanion(uid: string, id: string, persona: unknown): Promise<boolean> {
+  if (!uid || typeof persona !== 'string' || !/^[a-z0-9-]{1,80}$/.test(persona) ||
+      !/^temporary-companion-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return false
+  try {
+    if (await accountBackend(uid) === 'vault') {
+      const catalog = await vaultCatalog()
+      return !!catalog && (await catalog.getItems(uid, [id])).length === 0
+    }
+    const [existing] = await db.getAll(db.collection('chats').doc(id), { fieldMask: ['userId'] })
+    return !existing.exists
+  } catch { return false }
+}
 
 /** Route provenance is determined by the authenticated chat record, including for older clients. */
 export async function hostedConversationSnapshot(uid: string, chatId: string, collection = 'chats') {

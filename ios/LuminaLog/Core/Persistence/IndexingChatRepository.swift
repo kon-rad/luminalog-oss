@@ -86,8 +86,8 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Writes
 
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String) async throws -> Chat {
-        try await base.createCompanionChat(kind: kind, name: name, personaId: personaId)
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+        try await base.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {

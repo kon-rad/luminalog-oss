@@ -103,8 +103,10 @@ enum UserFactPlanner {
         now: Date = Date(),
         requireSettled: Bool = true
     ) -> MemoryEpisode? {
-        guard chat.personaId == nil else { return nil }
-        let sortedMessages = messages.sorted { $0.createdAt < $1.createdAt }
+        guard !chat.isTemporary, chat.personaId == nil || chat.companionSharing != nil else { return nil }
+        // Only the user's own words provide evidence, never a character's fictional backstory.
+        let evidence = chat.personaId == nil ? messages : messages.filter { $0.role == .user }
+        let sortedMessages = evidence.sorted { $0.createdAt < $1.createdAt }
         let userTurns = sortedMessages.filter {
             $0.role == .user && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -121,7 +123,7 @@ enum UserFactPlanner {
             let formatted: String
             if !userTurns.isEmpty {
                 formatted = formatConversation(sortedMessages, maxChars: maxChars, takeTail: false)
-            } else if let raw = chat.rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            } else if chat.personaId == nil, let raw = chat.rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
                 formatted = String(raw.prefix(maxChars))
             } else {
                 return nil

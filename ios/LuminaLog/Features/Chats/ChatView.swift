@@ -29,7 +29,8 @@ struct ChatView: View {
         isNew: Bool = false,
         chats: ChatRepository,
         ai: AIService,
-        speech: SpeechTranscriber
+        speech: SpeechTranscriber,
+        temporaryChat: Chat? = nil
     ) {
         _viewModel = StateObject(
             wrappedValue: ChatViewModel(
@@ -38,7 +39,7 @@ struct ChatView: View {
                 title: title,
                 chats: chats,
                 ai: ai,
-                speech: speech
+                speech: speech, temporaryChat: temporaryChat
             )
         )
         self.isNew = isNew
@@ -57,6 +58,11 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let chat = viewModel.chat, chat.personaId != nil {
+                Text((chat.sharesContext ? "Journal context on" : "Journal context off") +
+                     (chat.isTemporary ? " · Temporary, close to discard" : " · Saved to Chats"))
+                    .font(.captionText).foregroundStyle(Color.textSecondary)
+            }
             if viewModel.isReadOnly {
                 transcriptBanner
             }

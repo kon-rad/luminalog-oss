@@ -182,7 +182,7 @@ final class VoiceCallViewModel: ObservableObject {
                     item: interview.startItem
                 )
             } else if let companion {
-                chat = try await chats.createCompanionChat(kind: .voice, name: companion.name, personaId: companion.id)
+                chat = try await chats.createCompanionChat(kind: .voice, name: companion.name, personaId: companion.id, sharing: companion.sharing, save: companion.saveHistory)
             } else {
                 chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
             }
@@ -281,7 +281,7 @@ final class VoiceCallViewModel: ObservableObject {
             // A live vault call already stages each turn locally and publishes the
             // combined call at hang-up. Legacy chats still need their individual
             // encrypted message writes, including Firestore accounts.
-            if !conversation.chat.id.hasPrefix("live-") {
+            if !conversation.chat.isTemporary && !conversation.chat.id.hasPrefix("live-") {
                 Task { [chats] in
                     do {
                         try conversation.checkAccount()
@@ -315,7 +315,7 @@ final class VoiceCallViewModel: ObservableObject {
             setScreenAwake(false)
             setProximityMonitoring(false)
             deductCreditsForCall()
-            if var endedChat = chat, !transcript.isEmpty {
+            if var endedChat = chat, !endedChat.isTemporary, !transcript.isEmpty {
                 endedChat.endedReason = reason
                 endedChat.lastMessageAt = transcript.last?.createdAt ?? Date()
                 onCallEnded?(endedChat, transcript)

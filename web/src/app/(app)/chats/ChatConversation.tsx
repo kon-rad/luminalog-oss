@@ -84,7 +84,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         if (!dek) throw new Error('no encryption key loaded')
         const decoded = store ? await store.getChat(chatId) : await legacyChat(chatId, dek)
         if (cancelled) return
-        if (!decoded || (store && !decoded.personaId) || (!store && decoded.personaId)) {
+        if (!decoded || (store && !decoded.personaId)) {
           setChatLoaded(true)
           return
         }
@@ -151,8 +151,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   const hasUserMessage = useMemo(() => messages.some((m) => m.role === 'user'), [messages])
 
   const hostedChatReady = useCallback(() => (
-    chatLoaded && chat?.id === chatId && chat.userId === auth.currentUser?.uid && chat.localModelID === undefined
-  ), [chat, chatId, chatLoaded])
+    chatLoaded && chat?.id === chatId && chat.userId === auth.currentUser?.uid && chat.localModelID === undefined &&
+    (!!store || !chat.personaId)
+  ), [chat, chatId, chatLoaded, store])
 
   const runStream = useCallback(async (text: string | undefined, messageId: string) => {
     if (!chat || !hostedChatReady() || abortControllerRef.current) return
@@ -389,7 +390,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
           borderTop: '0.5px solid var(--hairline)',
         }}
       >
-        {chat?.localModelID !== undefined ? (
+        {!store && chat?.personaId ? (
+          <p>Continue this companion conversation in Argo on your iPhone.</p>
+        ) : chat?.localModelID !== undefined ? (
           <p>Continue this on-device conversation in Argo on your iPhone.</p>
         ) : chatLoaded && !chat ? (
           <p>This conversation could not be opened. Reload to try again.</p>
