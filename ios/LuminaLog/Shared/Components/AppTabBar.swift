@@ -62,7 +62,7 @@ struct AppTabBar: View {
             tabButton(.chats)
             tabButton(.settings)
         }
-        .frame(height: Self.barHeight)
+        .frame(maxWidth: 600, minHeight: Self.barHeight, maxHeight: Self.barHeight)
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             barBackground

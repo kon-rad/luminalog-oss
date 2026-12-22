@@ -69,6 +69,7 @@ struct CreateEntryView: View {
                 }
                 editor
             }
+            .frame(maxWidth: 640)
 
             // Bottom recording panel, slides up over the lower third when recording.
             if isRecorderPresented {
@@ -83,7 +84,7 @@ struct CreateEntryView: View {
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isRecorderPresented)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar
+            bottomBar.frame(maxWidth: 640)
         }
         .task {
             viewModel.configureRecording(recorder)

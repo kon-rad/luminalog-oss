@@ -195,22 +195,28 @@ struct JournalListView: View {
         .accessibilityHidden(true)
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var entrySections: some View {
         ForEach(viewModel.sections(including: pendingDrafts.compactMap(\.savedEntry))) { section in
             SectionHeader(title: section.title)
                 .padding(.top, Spacing.s)
 
-            ForEach(section.entries) { entry in
-                if let draft = pendingDrafts.first(where: { $0.draftId == entry.id }) {
-                    LocalSavedEntryRow(draft: draft, store: localDrafts, showsTime: true)
-                } else {
-                    NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
-                        EntryRow(entry: entry, showsTime: true, media: media)
-                    }
-                    .buttonStyle(.plain)
-                    .onAppear {
-                        guard isActiveTab else { return }
-                        Task { await viewModel.loadNextPageIfNeeded(after: entry) }
+            let minimum: CGFloat = typeSize.isAccessibilitySize ? 600 : 290
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: Spacing.cardGap, alignment: .top)],
+                      spacing: Spacing.cardGap) {
+                ForEach(section.entries) { entry in
+                    if let draft = pendingDrafts.first(where: { $0.draftId == entry.id }) {
+                        LocalSavedEntryRow(draft: draft, store: localDrafts, showsTime: true)
+                    } else {
+                        NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
+                            EntryRow(entry: entry, showsTime: true, media: media)
+                        }
+                        .buttonStyle(.plain)
+                        .onAppear {
+                            guard isActiveTab else { return }
+                            Task { await viewModel.loadNextPageIfNeeded(after: entry) }
+                        }
                     }
                 }
             }

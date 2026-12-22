@@ -241,10 +241,12 @@ struct SettingsView: View {
                     #endif
                     AnyView(versionFooter)
                 }
+                .frame(maxWidth: 640)
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, AppTabBar.scrollBottomPadding)
             }
+            .frame(maxWidth: .infinity)
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
             .scrollDismissesKeyboard(.interactively)

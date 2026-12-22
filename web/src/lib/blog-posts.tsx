@@ -21422,7 +21422,101 @@ function JournalWebSearchContent() {
   )
 }
 
+function JournalDuoContent() {
+  return (
+    <>
+      <P>
+        You sit down to write after dinner. The prompt asks what surprised you today. You know
+        there was something on the walk to work, but the detail escapes you. Then you see the
+        title of the voice note you made at the crossing. It was the sound of someone practising
+        trumpet with the window open.
+      </P>
+      <P>
+        That small trip from writing to remembering shaped our first version of Argo Journal
+        for <A href="https://www.apple.com/newsroom/2026/09/apple-unveils-iphone-duo/">iPhone Duo</A>.
+        When the window has room, you can see the invitation to write and the things you’ve
+        already saved together.
+      </P>
+      <Note>
+        This is a development preview. The pictures come from the iPhone Duo simulator with
+        fictional entries. We haven’t verified a physical phone or released this build on the App Store.
+      </Note>
+      <H2>Two ways into the same day</H2>
+      <P>
+        On the outside screen, Home has a natural order. Scroll past your constellation to the
+        prompt and your writing stats, then keep going to reflections and recent entries.
+        It’s a good fit when you have one hand free and a thought you want to get down.
+      </P>
+      <P>
+        Open a wider window and the page divides under the greeting. The constellation,
+        prompt and stats stay together on the left. Reflections and recent entries start
+        alongside them on the right. You can scan a title before deciding whether to start
+        fresh or revisit something you already wrote.
+      </P>
+      <Figure src="/blog/argo-iphone-duo-journal.png" width={2853} height={2007} alt="Journal cards grouped under Today, This Week and December, with filters across the top" caption="Journal on the inner display. The system controls sit along the right edge." priority />
+      <H2>Look through a day at a glance</H2>
+      <P>
+        Imagine a Saturday with a photo from the market, a voice memo from the train and
+        a paragraph written at home. Each has its own shape. In the Journal tab we let
+        those cards sit next to one another when they fit, keeping the date above the group.
+        If the last card sits alone, the next day still starts on a fresh row.
+      </P>
+      <P>
+        The order matters. Read across a row, then move down. The grid doesn’t sort by
+        media type or use a short card from another day to fill a gap. A saved entry waiting
+        to sync gets a place in the same sequence.
+      </P>
+      <Figure src="/blog/argo-iphone-duo-entry.png" width={2853} height={2007} alt="A fictional journal entry titled Morning pages before the rush, open on the Main tab" caption="Opening one entry brings its text into a single column." />
+      <H2>Give a paragraph a comfortable width</H2>
+      <P>
+        Open a long entry and try following the end of a sentence back to the start of the
+        next line. On a wide display, that’s a surprisingly long trip. We limit the space
+        used by the reading column and the draft editor to 640 points. The editing controls
+        follow that column. The map still has room to spread out when you want to explore
+        links between entries.
+      </P>
+      <P>
+        The bottom bar follows a similar rule. Its background runs across the screen,
+        while the buttons stay together around the central plus. That keeps the path
+        to a new entry easy to spot from either Home or Journal.
+      </P>
+      <Figure src="/blog/argo-iphone-duo-create.png" width={2853} height={2007} alt="A new journal entry with the keyboard open and recording, drawing and attachment tools above it" caption="The keyboard spans the display while the writing tools stay close to the draft." />
+      <H2>What happens when the window gets smaller?</H2>
+      <P>
+        Argo measures the space the app actually gets. Home uses two columns at 640 points
+        and above, and returns to a single stack at accessibility text sizes. Journal
+        makes its own decision based on the space left after margins and gaps. A person
+        reading larger text can have a wide screen and still benefit from one card per row.
+      </P>
+      <P>
+        The layout uses the same journal records and the same save path. Opening a wider
+        window doesn’t make a second copy of an entry or send its contents to an AI service.
+        One practical consequence of seeing more at once is that someone beside you can
+        also see more titles. We used invented entries for every picture here.
+      </P>
+      <H2>What we still want to try on the phone</H2>
+      <P>
+        Our next check is a walk with a real device. Start a voice note outside, open the
+        phone to add a sentence, close it again, then save with no connection. Once the
+        network returns, there should be one entry, with the recording and the sentence
+        together. That’s the everyday experience we want to confirm before release.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "argo-journal-iphone-duo",
+    title: "Argo Journal on iPhone Duo: a first look",
+    description: "See how Argo Journal puts prompts beside recent entries, groups cards by date and keeps a comfortable writing width on iPhone Duo.",
+    category: "private-journal",
+    date: "December 22, 2026",
+    isoDate: "2026-12-22T23:20",
+    readingTime: "3 min read",
+    image: "/blog/argo-iphone-duo-journal.png",
+    Content: JournalDuoContent,
+  },
   {
     slug: "how-argo-journal-searches-the-web",
     title: "What leaves your journal when you search the web?",

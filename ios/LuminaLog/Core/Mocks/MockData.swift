@@ -59,7 +59,7 @@ enum MockData {
         #endif
         return UserProfile(
             id: userId,
-            displayName: "Demo User",
+            displayName: "Mara Voss",
             email: "demo@luminalog.app",
             biography: "Product designer learning to slow down. I journal to notice the small things, morning light, good conversations, the gap between what I planned and what actually happened. Working on being less hard on myself.",
             createdAt: daysAgo(120),
