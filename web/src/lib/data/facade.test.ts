@@ -97,107 +97,17 @@ beforeEach(() => {
 })
 afterEach(() => setBackendResolver(null))
 
-describe('a firestore account', () => {
-  it('passes every journal call to the Firestore module with the same arguments and result', async () => {
-    const { fetchAccount, openSession } = install({ answer: () => 'firestore' })
-    const when = new Date(1_765_900_000_000)
-    const generation = { status: 'ready' } as never
-    mocks.journals.createTextEntry.mockResolvedValue('entry-1')
-    mocks.journals.getEntry.mockResolvedValue({ id: 'entry-1' })
-
-    expect(await journals.createTextEntry({ title: 'T', content: 'C' }, 'entry-1')).toBe('entry-1')
-    expect(await journals.getEntry('entry-1')).toEqual({ id: 'entry-1' })
-    await journals.updateContent('entry-1', 'new', when)
-    await journals.updateCognitiveMap('entry-1', generation)
-    await journals.applyEntryEdit('entry-1', 'T2', 'C2', ['title'], when)
-    await journals.setExcludeFromShare('entry-1', true)
-    await journals.deleteEntry('entry-1')
-
-    expect(mocks.journals.createTextEntry).toHaveBeenCalledWith({ title: 'T', content: 'C' }, 'entry-1')
-    expect(mocks.journals.getEntry).toHaveBeenCalledWith('entry-1')
-    expect(mocks.journals.updateContent).toHaveBeenCalledWith('entry-1', 'new', when)
-    expect(mocks.journals.updateCognitiveMap).toHaveBeenCalledWith('entry-1', generation)
-    expect(mocks.journals.applyEntryEdit).toHaveBeenCalledWith('entry-1', 'T2', 'C2', ['title'], when)
-    expect(mocks.journals.setExcludeFromShare).toHaveBeenCalledWith('entry-1', true)
-    expect(mocks.journals.deleteEntry).toHaveBeenCalledWith('entry-1')
-    expect(await journals.loadMoreEntries()).toBe(false)
-    // One lookup for all of it, and no vault session was ever opened.
-    expect(fetchAccount).toHaveBeenCalledTimes(1)
-    expect(openSession).not.toHaveBeenCalled()
-  })
-
-  it('passes chat, conversation and profile calls through unchanged', async () => {
-    const { openSession } = install({ answer: () => 'firestore' })
-    const chat = { id: 'c-1', userId: 'alice' } as never
-    const key = {} as CryptoKey
-    mocks.chats.createChat.mockResolvedValue('c-1')
-    mocks.chats.takeFreshTextChat.mockReturnValue(true)
-    mocks.opening.conversationContext.mockResolvedValue({ name: 'A' })
-    mocks.opening.readHistory.mockResolvedValue([])
-    mocks.profile.ensureUserDocument.mockResolvedValue(true)
-
-    expect(await chats.createChat({ title: 'Talk' })).toBe('c-1')
-    expect(chats.takeFreshTextChat('c-1', 'alice')).toBe(true)
-    await chats.updateChatTitle('c-1', 'Renamed')
-    await chats.deleteChat('c-1')
-    expect(await conversation.conversationContext(chat, key, 'hi', [])).toEqual({ name: 'A' })
-    expect(await conversation.readHistory(chat, key)).toEqual([])
-    await conversation.saveMessage(chat, key, 'm1', 'user', 'hello')
-    expect(await profile.ensureUserDocument()).toBe(true)
-    await profile.recordEntrySaved(12, new Date(5))
-    await profile.recordPromptAnswered()
-
-    expect(mocks.chats.createChat).toHaveBeenCalledWith({ title: 'Talk' })
-    expect(mocks.chats.updateChatTitle).toHaveBeenCalledWith('c-1', 'Renamed')
-    expect(mocks.chats.deleteChat).toHaveBeenCalledWith('c-1')
-    expect(mocks.opening.conversationContext).toHaveBeenCalledWith(chat, key, 'hi', [])
-    expect(mocks.opening.readHistory).toHaveBeenCalledWith(chat, key)
-    expect(mocks.opening.saveMessage).toHaveBeenCalledWith(chat, key, 'm1', 'user', 'hello')
-    expect(mocks.profile.recordEntrySaved).toHaveBeenCalledWith(12, new Date(5))
-    expect(mocks.profile.recordPromptAnswered).toHaveBeenCalledTimes(1)
-    expect(openSession).not.toHaveBeenCalled()
-  })
-
-  it('streams attach to Firestore with the caller\'s own callbacks, and unsubscribe', async () => {
-    install({ answer: () => 'firestore' })
-    const stop = vi.fn()
-    mocks.journals.streamEntries.mockReturnValue(stop)
-    mocks.chats.streamChats.mockReturnValue(stop)
-    mocks.chats.streamMessages.mockReturnValue(stop)
-    mocks.profile.streamProfile.mockReturnValue(stop)
-    const onData = vi.fn()
+describe('vault-only journal access', () => {
+  it.each(['firestore', 'network', '503'] as const)('blocks reads, writes and listeners on %s', async answer => {
+    const { openSession } = install({ answer: () => answer })
+    await expect(journals.createTextEntry({ title: 'T', content: 'C' })).rejects.toMatchObject({ name: 'JournalUnavailableError' })
+    await expect(journals.getEntry('entry-1')).rejects.toMatchObject({ name: 'JournalUnavailableError' })
     const onError = vi.fn()
-
-    // First use: the backend is not known yet, so the stream attaches after the lookup.
-    const unsubscribe = journals.streamEntries('alice', onData, onError)
-    await vi.waitFor(() => expect(mocks.journals.streamEntries).toHaveBeenCalledWith('alice', onData, onError))
-    unsubscribe()
-    expect(stop).toHaveBeenCalledTimes(1)
-
-    // Known backend: attached in the same tick, like a direct call.
-    chats.streamChats('alice', onData, onError)
-    expect(mocks.chats.streamChats).toHaveBeenCalledWith('alice', onData, onError)
-    chats.streamMessages('c-1', onData, onError)
-    expect(mocks.chats.streamMessages).toHaveBeenCalledWith('c-1', onData, onError)
-    profile.streamProfile('alice', onData)
-    expect(mocks.profile.streamProfile).toHaveBeenCalledWith('alice', onData)
-    expect(onError).not.toHaveBeenCalled()
-  })
-
-  it('a stream cancelled before the lookup finishes never attaches', async () => {
-    install({ answer: () => 'firestore' })
-    const unsubscribe = journals.streamEntries('alice', vi.fn())
-    unsubscribe()
-    await journalBackend()
-    await Promise.resolve()
-    expect(mocks.journals.streamEntries).not.toHaveBeenCalled()
-  })
-
-  it('an account never seen on the vault keeps working on Firestore when the account route fails', async () => {
-    install({ answer: () => 'network' })
-    mocks.journals.createTextEntry.mockResolvedValue('entry-1')
-    expect(await journals.createTextEntry({ title: 'T', content: 'C' })).toBe('entry-1')
-    expect(await journalBackend()).toEqual({ kind: 'firestore' })
+    const stop = journals.streamEntries('alice', vi.fn(), onError)
+    await vi.waitFor(() => expect(onError).toHaveBeenCalled())
+    stop()
+    expect(openSession).not.toHaveBeenCalled()
+    for (const spy of firestoreSpies()) expect(spy).not.toHaveBeenCalled()
   })
 })
 

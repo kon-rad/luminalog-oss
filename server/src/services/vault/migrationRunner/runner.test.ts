@@ -15,7 +15,7 @@ import { conversationMessages, isMessages, liveRecords, openEntry, openMessage, 
 import { countVault, type MigrationCheckpoint, type ProgressEvent } from './vendor/argo-vault-migrate/src/index.ts'
 
 const UID = 'synthetic-user-1'
-// One missing media object blocks a run here; the runner itself tolerates a few.
+// Match production by refusing incomplete media.
 const SMALL = { pageSize: 5, recordsPerCommit: 8, maxMissingMedia: 0 }
 
 interface World {
@@ -108,7 +108,7 @@ describe('server-side vault migration runner', () => {
     quiet()
     const w = await world()
     const seen: RunView[] = []
-    const tracked = w.runner({ onProgress: (_e, view) => void seen.push(view) })
+    const tracked = w.runner({ allowList: null, onProgress: (_e, view) => void seen.push(view) })
     // What a client polling GET would see, sampled at every Firestore read.
     w.db.beforeRead = () => void tracked.status(UID).then((view) => seen.push(view), () => {})
     expect(await tracked.status(UID)).toMatchObject({ runId: null, state: 'idle', dryRun: false })
@@ -371,7 +371,7 @@ describe('server-side vault migration runner', () => {
     const w = await world()
     // A media file the entries name is gone: the verification must refuse the copy.
     w.s3.objects.delete(`users/${UID}/${w.seeded.media[0]}`)
-    const runner = w.runner()
+    const runner = w.runner({ tuning: undefined, allowList: null })
     await runner.start(UID, TEST_KEY_BYTES(), false)
     await runner.settled()
     const view = await runner.status(UID)

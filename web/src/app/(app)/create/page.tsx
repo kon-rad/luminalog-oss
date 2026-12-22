@@ -27,7 +27,7 @@ import {
   saveOrPruneDraft,
   type DraftEntry,
 } from '@/lib/drafts/draftStore'
-import { createTextEntry } from '@/lib/firestore/journals'
+import { createTextEntry } from '@/lib/data/journals'
 import { recordEntrySaved } from '@/lib/firestore/profile'
 import { wordCount } from '@/lib/wordCount'
 import { deriveEntryTitle } from '@/lib/entryTitle'

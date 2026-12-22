@@ -20,6 +20,7 @@ const { store, completion, col } = vi.hoisted(() => {
   return { store, completion: vi.fn(), col }
 })
 vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: { collection: col } }))
+vi.mock('../personas/registry', () => ({ storedProfiles: () => store.get(personasCollection()) }))
 vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm' }))

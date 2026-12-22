@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Lock, X } from 'lucide-react'
-import { applyEntryEdit } from '@/lib/firestore/journals'
+import { applyEntryEdit } from '@/lib/data/journals'
 import { recordEntrySaved } from '@/lib/firestore/profile'
 import { planEntryEdit } from '@/lib/firestore/entryEdit'
 import type { JournalEntry } from '@/lib/firestore/models'

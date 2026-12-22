@@ -19,7 +19,6 @@ import {
   type JournalStoreFence,
 } from '../services/vault/migrationState'
 import {
-  FIRESTORE_ACCOUNT,
   VAULT_UNAVAILABLE,
   accountResponse,
   authorizeObjectUrls,
@@ -39,7 +38,7 @@ import { createVaultObjectUrlsHandler } from './vaultObjects'
 /**
  * The portable journal vault API, mounted at /v1/vault.
  *
- *   GET  /account      account state (answers "firestore" when no database is configured)
+ *   GET  /account      account state (503 without a configured catalog)
  *   POST /object-urls  signed URLs for the caller's vault objects
  *   POST /revisions    commit one revision and its catalog delta
  *   GET  /changes      catalog rows changed after a cursor
@@ -48,9 +47,7 @@ import { createVaultObjectUrlsHandler } from './vaultObjects'
  *   POST /migration    migration state machine
  *
  * Every route runs behind firebaseAuth and the owner is always the uid of the
- * token. With JOURNAL_DATABASE_URL unset there is no catalog: /account answers
- * {"backend":"firestore","migrationState":"none"} and every other route answers
- * 503 {"error":"vault_unavailable"}, so clients stay on Firestore.
+ * token. With JOURNAL_DATABASE_URL unset, every route returns 503.
  */
 
 export interface VaultRouterDeps {
@@ -139,20 +136,19 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
   router.get('/account', async (req: Request, res: Response) => {
     const store = getStore()
     if (!store) {
-      // No database: nothing can migrate, and a client reads the absent flag as false.
-      res.json({ ...FIRESTORE_ACCOUNT })
+      res.status(503).json({ error: 'vault_unavailable' })
       return
     }
     const uid = (req as any).uid as string
     try {
-      // `migrationAllowed` is additive: true only for an account still on Firestore
-      // that the allow list lets migrate. A client that predates it ignores it.
+      // Any signed-in owner may run the checked server migration. The legacy
+      // low-level migration endpoints retain their separate allow list.
       const body = accountResponse(uid, await store.getAccount(uid))
       if (body.backend === 'vault' && body.storageKind === 'argo_s3') {
         body.supportsSave = true
         body.supportsCallSave = true
       }
-      res.json({ ...body, migrationAllowed: body.backend === 'firestore' && allowList.has(uid) })
+      res.json({ ...body, migrationAllowed: body.backend === 'firestore' && (deps.migrationAllowList === undefined || allowList.has(uid)) })
     } catch (err) {
       fail(res, 'account', err)
     }

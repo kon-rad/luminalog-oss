@@ -1,22 +1,7 @@
 import Foundation
 
-// Which store holds an account's journal: Firestore or the vault.
-//
-// The answer comes from `GET /v1/vault/account`, asked once per account and
-// session. The rules are the ones the web client follows (web/src/lib/data/backend.ts):
-//
-//   firestore    The account was never moved. Every repository call goes to the
-//                existing Firestore repository, unchanged.
-//   vault        The account was switched. Repositories use the vault. The
-//                device remembers this.
-//   unavailable  The account is known to be on the vault, but the route failed,
-//                answered 503, or no longer lists the account. A switched
-//                account is fenced in Firestore, so falling back would show
-//                stale entries and lose new ones. Nothing is read or written.
-//
-// An account this device has never seen on the vault uses Firestore at once,
-// without waiting for the route: for those accounts the route is only a
-// question, and the app must work exactly as before when no answer arrives.
+// The legacy backend value only signals that an account must migrate.
+// A failed lookup must never authorize reads or writes to the old store.
 
 enum JournalBackend: Equatable {
     case firestore
@@ -108,14 +93,11 @@ final class VaultBackendResolver {
 
     /// A vault uses per-entry processing and explicit history tools. Never
     /// start a legacy corpus scan while the account is unknown or offline.
-    func allowsLegacyScan(uid: String) async -> Bool {
-        guard currentUid() == uid, await resolve() == .firestore else { return false }
-        return !Task.isCancelled && currentUid() == uid && !isKnownVault(uid) && cache[uid]?.expiresAt == nil
-    }
+    func allowsLegacyScan(uid: String) async -> Bool { false }
 
     /// The backend of the signed-in account, if already determined in this session.
     func peek() -> JournalBackend? {
-        guard let uid = currentUid() else { return .firestore }
+        guard let uid = currentUid() else { return .unavailable(.unreachable) }
         guard let entry = cache[uid], let settled = entry.settled else { return nil }
         if let expiresAt = entry.expiresAt, expiresAt <= now() { return nil }
         return settled
@@ -123,14 +105,13 @@ final class VaultBackendResolver {
 
     /// The backend of the signed-in account. Asks the API on first use per account.
     func resolve() async -> JournalBackend {
-        // Signed out: the Firestore repositories report that themselves.
-        guard let uid = currentUid() else { return .firestore }
+        guard let uid = currentUid() else { return .unavailable(.unreachable) }
         if let entry = cache[uid] {
             if entry.settled == nil { return await entry.task.value }
             if let settled = entry.settled, entry.expiresAt.map({ $0 > now() }) ?? true { return settled }
         }
         let task = Task { @MainActor [weak self] () -> JournalBackend in
-            guard let self else { return .firestore }
+            guard let self else { return .unavailable(.unreachable) }
             let (state, transient) = await self.load(uid)
             // A newer lookup, or a sign-out, replaced this one.
             guard self.cache[uid] != nil else { return state }
@@ -157,11 +138,6 @@ final class VaultBackendResolver {
         do {
             account = try await fetchAccount(uid)
         } catch {
-            if !wasVault {
-                // An API without the route (404) will not grow one during this session.
-                if case VaultCatalogError.http(status: 404, _) = error { return (.firestore, false) }
-                return (.firestore, true)
-            }
             if case VaultCatalogError.unavailable = error { return (.unavailable(.vaultUnavailable), true) }
             return (.unavailable(.unreachable), true)
         }

@@ -61,37 +61,45 @@ export function setBackendResolver(resolver: BackendResolver | null): void {
   active = resolver
 }
 
-/** Run the Firestore function for a Firestore account, the vault one for a vault account. */
+/** Older callers still supply a legacy callback. It must never run. */
 export async function route<T>(
-  firestore: () => Promise<T> | T,
+  _legacy: () => Promise<T> | T,
   vault: (session: VaultSession) => Promise<T> | T,
 ): Promise<T> {
+  return vaultRoute(vault)
+}
+
+export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T> | T): Promise<T> {
   const resolver = backendResolver()
   const state: BackendState = resolver.peek() ?? (await resolver.resolve())
-  if (state.kind === 'firestore') return firestore()
+  if (state.kind === 'firestore') throw new JournalUnavailableError('account_missing')
   if (state.kind === 'unavailable') throw new JournalUnavailableError(state.reason)
   return vault(await resolver.session(state))
 }
 
 /**
- * The same for a live stream. Returns the unsubscribe function at once. A
- * Firestore account whose backend is already known attaches in the same tick,
- * exactly as a direct call to the Firestore module would.
+ * Only open a subscription once the vault is confirmed.
  */
 export function routeStream(
-  firestore: () => () => void,
+  _legacy: () => () => void,
+  vault: (session: VaultSession) => () => void,
+  onError?: (e: unknown) => void,
+): () => void {
+  return vaultStream(vault, onError)
+}
+
+export function vaultStream(
   vault: (session: VaultSession) => () => void,
   onError?: (e: unknown) => void,
 ): () => void {
   const resolver = backendResolver()
-  if (resolver.peek()?.kind === 'firestore') return firestore()
   let stopped = false
   let unsubscribe: (() => void) | null = null
   void (async () => {
     try {
       const state = await resolver.resolve()
       if (stopped) return
-      if (state.kind === 'firestore') unsubscribe = firestore()
+      if (state.kind === 'firestore') onError?.(new JournalUnavailableError('account_missing'))
       else if (state.kind === 'unavailable') onError?.(new JournalUnavailableError(state.reason))
       else {
         const session = await resolver.session(state)

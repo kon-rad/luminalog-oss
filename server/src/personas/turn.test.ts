@@ -12,6 +12,9 @@ vi.mock('../middleware/firebaseAuth', () => ({
     getAll: async (ref: any) => [ref],
   },
 }))
+vi.mock('./registry', () => ({
+  storedProfiles: () => new Map([...store].map(([path, row]) => [path.split('/')[1], row])),
+}))
 vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm', hasAiSelection: () => false, resolveProviders: () => ({ primary: { name: 'p', chatModel: 'm' } }), resolveVoiceProvider: () => ({ name: 'p', chatModel: 'm' }) }))

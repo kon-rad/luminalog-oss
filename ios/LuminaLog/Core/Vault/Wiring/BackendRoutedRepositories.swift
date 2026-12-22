@@ -1,104 +1,79 @@
 import Foundation
 
-// One routed repository per protocol. Each call asks the router where the
-// signed-in account's journal is and passes the call on unchanged: to the
-// existing Firestore repository, or to the vault repository of the account.
-// The routed repositories sit under the indexing decorators, so search
-// indexing works the same on both backends.
-
+/// Entry access is vault-only, including on first launch and during outages.
 @MainActor
 final class RoutedJournalRepository: JournalRepository {
-
-    private let firestore: JournalRepository
     private let router: VaultBackendRouter
 
-    init(firestore: JournalRepository, router: VaultBackendRouter) {
-        self.firestore = firestore
-        self.router = router
+    init(router: VaultBackendRouter) { self.router = router }
+
+    private func journals() async throws -> JournalRepository {
+        guard let stack = try await router.vault() else {
+            throw JournalUnavailableError(reason: .accountMissing)
+        }
+        return stack.journals
     }
 
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
-        router.stream(firestore: { [firestore] in firestore.recentEntries(limit: limit) },
-                      vault: { $0.journals.recentEntries(limit: limit) })
+        router.stream(vault: { $0.journals.recentEntries(limit: limit) })
     }
 
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry] {
-        if let vault = try await router.vault() { return try await vault.journals.entries(after: after, limit: limit) }
-        return try await firestore.entries(after: after, limit: limit)
+        return try await journals().entries(after: after, limit: limit)
     }
 
     func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> {
-        router.stream(firestore: { [firestore] in firestore.entriesToday(timezone: timezone) },
-                      vault: { $0.journals.entriesToday(timezone: timezone) })
+        router.stream(vault: { $0.journals.entriesToday(timezone: timezone) })
     }
 
     func fetchAllEntries() async throws -> [JournalEntry] {
-        if let vault = try await router.vault() { return try await vault.journals.fetchAllEntries() }
-        return try await firestore.fetchAllEntries()
+        return try await journals().fetchAllEntries()
     }
 
     func fetchAllEntriesWithSource() async throws -> (entries: [JournalEntry], isFromServer: Bool) {
-        if let vault = try await router.vault() { return try await vault.journals.fetchAllEntriesWithSource() }
-        return try await firestore.fetchAllEntriesWithSource()
+        return try await journals().fetchAllEntriesWithSource()
     }
 
     func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
-        if let vault = try await router.vault() { return try await vault.journals.fetchEntries(ids: ids) }
-        return try await firestore.fetchEntries(ids: ids)
+        return try await journals().fetchEntries(ids: ids)
     }
 
     func entry(id: String) -> AsyncStream<JournalEntry?> {
-        router.stream(firestore: { [firestore] in firestore.entry(id: id) }, vault: { $0.journals.entry(id: id) })
+        router.stream(vault: { $0.journals.entry(id: id) })
     }
 
     func save(_ entry: JournalEntry) async throws {
-        if let vault = try await router.vault() { return try await vault.journals.save(entry) }
-        try await firestore.save(entry)
+        return try await journals().save(entry)
     }
 
     func updateAIFields(id: String, title: String?, summary: AIGeneration?, insights: AIGeneration?, prompts: AIPrompts?) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.journals.updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
-        }
-        try await firestore.updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
+        return try await journals().updateAIFields(id: id, title: title, summary: summary, insights: insights, prompts: prompts)
     }
 
     func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws {
-        if let vault = try await router.vault() { return try await vault.journals.updateCognitiveMap(id: id, map: map) }
-        try await firestore.updateCognitiveMap(id: id, map: map)
+        return try await journals().updateCognitiveMap(id: id, map: map)
     }
 
     func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.journals.updateContent(
+        return try await journals().updateContent(
                 id: id, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, appendedMedia: appendedMedia)
-        }
-        try await firestore.updateContent(
-            id: id, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, appendedMedia: appendedMedia)
     }
 
     func applyEntryEdit(id: String, title: String, content: String, wordCount: Int, contentEditedAt: Date?, edit: EditRecord) async throws {
-        if let vault = try await router.vault() {
-            return try await vault.journals.applyEntryEdit(
+        return try await journals().applyEntryEdit(
                 id: id, title: title, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, edit: edit)
-        }
-        try await firestore.applyEntryEdit(
-            id: id, title: title, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, edit: edit)
     }
 
     func delete(id: String) async throws {
-        if let vault = try await router.vault() { return try await vault.journals.delete(id: id) }
-        try await firestore.delete(id: id)
+        return try await journals().delete(id: id)
     }
 
     func setExcludeFromShare(entryId: String, value: Bool) async throws {
-        if let vault = try await router.vault() { return try await vault.journals.setExcludeFromShare(entryId: entryId, value: value) }
-        try await firestore.setExcludeFromShare(entryId: entryId, value: value)
+        return try await journals().setExcludeFromShare(entryId: entryId, value: value)
     }
 
     func countEntries(on date: Date, excluding draftId: String) async throws -> Int {
-        if let vault = try await router.vault() { return try await vault.journals.countEntries(on: date, excluding: draftId) }
-        return try await firestore.countEntries(on: date, excluding: draftId)
+        return try await journals().countEntries(on: date, excluding: draftId)
     }
 }
 

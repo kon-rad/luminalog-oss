@@ -30,7 +30,7 @@ final class VaultBackendResolverTests: XCTestCase {
         let repeatCheck = await resolver.allowsLegacyScan(uid: "alice")
         XCTAssertFalse(allowed)
         XCTAssertFalse(repeatCheck)
-        XCTAssertEqual(resolver.lookups, 1)
+        XCTAssertEqual(resolver.lookups, 0)
         let differentAccount = await resolver.allowsLegacyScan(uid: "bob")
         XCTAssertFalse(differentAccount)
     }
@@ -50,28 +50,16 @@ final class VaultBackendResolverTests: XCTestCase {
         XCTAssertNil(lastKnown.stored["alice"])
     }
 
-    func testAnOlderAPIAnswering404MeansFirestoreForGood() async {
-        answers = [.failure(VaultCatalogError.http(status: 404, code: "not_found"))]
+    func testFirstLookupFailureDoesNotAuthorizeLegacyAccess() async {
+        answers = [.failure(VaultCatalogError.http(status: 404, code: "not_found")),
+                   .failure(VaultCatalogError.unavailable(status: 503)),
+                   .failure(VaultCatalogError.network("offline"))]
         let resolver = makeResolver()
-        let backend = await resolver.resolve()
-        XCTAssertEqual(backend, .firestore)
-        clock.addTimeInterval(3600)
-        _ = await resolver.resolve()
-        XCTAssertEqual(resolver.lookups, 1, "a 404 is an answer, not an outage")
-    }
-
-    func testAnAccountNeverSeenOnTheVaultUsesFirestoreWhenTheRouteFails() async {
-        answers = [.failure(VaultCatalogError.unavailable(status: 503)), .failure(VaultCatalogError.network("offline")), .success(firestore)]
-        let resolver = makeResolver()
-        let first = await resolver.resolve()
-        XCTAssertEqual(first, .firestore)
-        // The failure is not final: the route is asked again after 30 seconds.
-        _ = await resolver.resolve()
-        XCTAssertEqual(resolver.lookups, 1)
-        clock.addTimeInterval(31)
-        let second = await resolver.resolve()
-        XCTAssertEqual(second, .firestore)
-        XCTAssertEqual(resolver.lookups, 2)
+        for expected in [JournalUnavailableReason.unreachable, .vaultUnavailable, .unreachable] {
+            let answer = await resolver.resolve()
+            XCTAssertEqual(answer, .unavailable(expected))
+            clock.addTimeInterval(31)
+        }
     }
 
     func testAVaultAnswerIsRememberedOnTheDevice() async {
@@ -147,62 +135,19 @@ final class VaultWiringTests: XCTestCase {
 
     // MARK: Firestore accounts
 
-    func testAFirestoreAccountRunsNoVaultCode() async throws {
+    func testLegacyAccountCannotReadOrWriteBeforeMigration() async throws {
         let fixture = try await WiringFixture()
         await fixture.router.accountChanged(to: fixture.uid)
-
-        // Launch, timeline, entry open, a write and a chat turn.
-        _ = await firstValue(fixture.journals.recentEntries(limit: 20))
-        _ = await firstValue(fixture.chats.chats())
-        _ = await firstValue(fixture.profiles.profile())
-        try await fixture.journals.save(entry("e1", "On Firestore."))
-        _ = try await fixture.journals.entries(after: nil, limit: 20)
-        _ = await firstValue(fixture.journals.entry(id: "e1"))
-        let chat = try await fixture.chats.createChat(kind: .text, title: "Talk", journalId: nil, journalTitle: nil, mirrorId: nil)
-        try await fixture.chats.appendMessage(message("m1", .user, "Hello", 1), to: chat.id)
-        try fixture.chats.stageVoiceTurn(message("m2", .user, "Spoken", 2), chatId: chat.id)
-        _ = try await fixture.reports.recentReports(limit: 5, after: nil)
-        _ = try await fixture.facts.all()
-        _ = try await fixture.encouragements.hasBatch(forDateKey: "2026-12-15")
-
-        XCTAssertEqual(fixture.factory.opens, 0, "no vault session is opened for a Firestore account")
-        XCTAssertEqual(fixture.runtime.sessionsOpened, 0)
-        XCTAssertNil(fixture.status.display, "the Storage screen shows no sync row")
-        let pending = await fixture.runtime.pendingCount(uid: fixture.uid)
-        XCTAssertEqual(pending, 0)
-        XCTAssertEqual(fixture.resolver.lookups, 1, "the account route is asked once")
-        for call in ["journal.recentEntries", "journal.save", "journal.entries", "journal.entry", "chat.chats",
-                     "chat.createChat", "chat.appendMessage", "chat.stageVoiceTurn", "report.recent", "fact.all",
-                     "encouragement.hasBatch"] {
-            XCTAssertEqual(fixture.log.count(call), 1, "\(call) reaches Firestore exactly once")
-        }
-        let saved = try await fixture.firestoreJournals.inner.fetchEntries(ids: ["e1"])
-        XCTAssertEqual(saved.first?.content, "On Firestore.")
-    }
-
-    func testAFirstLaunchStartsOnFirestoreWithoutWaitingForTheRoute() async throws {
-        let gate = TestBox<CheckedContinuation<Void, Never>?>(nil)
-        let fixture = try await WiringFixture()
-        fixture.answer = {
-            await withCheckedContinuation { gate.value = $0 }
-            return VaultAccount(backend: "firestore", migrationState: "none")
-        }
-        try await fixture.firestoreJournals.inner.save(entry("e1", "Already here."))
-
-        // The route has not answered, and both kinds of read are served from Firestore.
-        let timeline = try await fixture.journals.entries(after: nil, limit: 20)
-        XCTAssertEqual(timeline.map(\.id), ["e1"])
-        let live = await firstValue(fixture.journals.recentEntries(limit: 20))
-        XCTAssertEqual(live?.map(\.id), ["e1"])
-        XCTAssertNil(fixture.resolver.peek(), "still unanswered")
+        do {
+            try await fixture.journals.save(entry("e1", "Must stay local"))
+            XCTFail("Unexpected legacy write")
+        } catch is JournalUnavailableError {}
+        do {
+            _ = try await fixture.journals.entries(after: nil, limit: 20)
+            XCTFail("Unexpected legacy read")
+        } catch is JournalUnavailableError {}
+        XCTAssertEqual(fixture.log.calls, [])
         XCTAssertEqual(fixture.factory.opens, 0)
-
-        let asked = await eventually { gate.value != nil }
-        XCTAssertTrue(asked)
-        gate.value?.resume()
-        let settled = await eventually { fixture.resolver.peek() == .firestore }
-        XCTAssertTrue(settled)
-        XCTAssertEqual(fixture.resolver.lookups, 1)
     }
 
     func testAnAccountFoundToBeOnTheVaultMovesItsLiveStreamThere() async throws {
@@ -222,11 +167,9 @@ final class VaultWiringTests: XCTestCase {
                 if entries.isEmpty { break }
             }
         }
-        let first = await eventually { !seen.isEmpty }
-        XCTAssertTrue(first)
-        XCTAssertEqual(seen.first, ["old"], "Firestore is shown until the route answers")
         let asked = await eventually { gate.value != nil }
         XCTAssertTrue(asked)
+        XCTAssertTrue(seen.isEmpty)
         gate.value?.resume()
         // The vault of this account is empty: the stream now reports the vault's contents.
         let moved = await eventually { seen.last == [] }
@@ -545,16 +488,18 @@ final class VaultWiringTests: XCTestCase {
         XCTAssertEqual(WiringURLProtocol.requests, ["/v1/media/upload-urls"])
     }
 
-    func testMediaOfAFirestoreAccountUsesTheMediaRoutesAsBefore() async throws {
+    func testLegacyMediaUploadWaitsForMigration() async throws {
         let fixture = try await WiringFixture()
         await fixture.router.accountChanged(to: fixture.uid)
         let media = makeUploader()
         media.vaultRoute = { [router = fixture.router] in try await router.vault()?.opened.media }
         WiringURLProtocol.requests = []
 
-        let target = try await media.presignUpload(s3Key: nil, kind: .audio, ext: "m4a", bytes: 10, journalId: "e1")
-        XCTAssertEqual(target.s3Key, "users/u/journals/e1/a.m4a")
-        XCTAssertEqual(WiringURLProtocol.requests, ["/v1/media/upload-urls"])
+        do {
+            _ = try await media.presignUpload(s3Key: nil, kind: .audio, ext: "m4a", bytes: 10, journalId: "e1")
+            XCTFail("Legacy media upload should be rejected")
+        } catch {}
+        XCTAssertTrue(WiringURLProtocol.requests.isEmpty)
         XCTAssertEqual(fixture.factory.opens, 0)
         XCTAssertEqual(fixture.factory.uploadRefs, [])
     }

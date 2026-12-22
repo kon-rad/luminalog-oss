@@ -4,13 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { doc, getDoc } from 'firebase/firestore'
 import { ArrowLeft, ChevronDown, Loader2, Send } from 'lucide-react'
-import { auth, db } from '@/lib/firebase'
+import { auth } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
-import { decodeChat } from '@/lib/firestore/codec'
-import * as legacyChats from '@/lib/firestore/chats'
-import * as legacyTurns from '@/lib/firestore/chatOpening'
+import * as journalChats from '@/lib/data/chats'
+import * as journalTurns from '@/lib/data/conversation'
 import { streamChat } from '@/lib/api/chat'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
 import { CallControls, speakReply } from './CallControls'
@@ -40,16 +38,11 @@ function deriveChatTitle(text: string): string {
 type CompanionStore = Pick<typeof import('@/lib/data/chats'), 'streamMessages' | 'takeFreshTextChat' | 'getChat'>
   & Pick<typeof import('@/lib/data/conversation'), 'readHistory' | 'saveMessage'>
 
-async function legacyChat(id: string, key: CryptoKey) {
-  const snap = await getDoc(doc(db, 'chats', id))
-  return snap.exists() ? decodeChat(id, snap.data(), key) : null
-}
-
 export default function ChatConversation({ chatId, store }: { chatId: string; store?: CompanionStore }) {
-  const { streamMessages, takeFreshTextChat } = store ?? legacyChats
-  const { readHistory, saveMessage } = store ?? legacyTurns
-  const { conversationContext } = legacyTurns
-  const { updateChatTitle } = legacyChats
+  const { streamMessages, takeFreshTextChat } = store ?? journalChats
+  const { readHistory, saveMessage } = store ?? journalTurns
+  const { conversationContext } = journalTurns
+  const { updateChatTitle } = journalChats
   const router = useRouter()
 
   const [chat, setChat] = useState<Chat | null>(null)
@@ -82,7 +75,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         // authenticated route renders. Fail closed if that ever changes.
         const dek = getCachedDEK()
         if (!dek) throw new Error('no encryption key loaded')
-        const decoded = store ? await store.getChat(chatId) : await legacyChat(chatId, dek)
+        const decoded = await (store ?? journalChats).getChat(chatId)
         if (cancelled) return
         if (!decoded || (store && !decoded.personaId)) {
           setChatLoaded(true)
@@ -162,7 +155,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
     abortControllerRef.current = controller
     const checkSession = () => {
       controller.signal.throwIfAborted()
-      legacyTurns.checkOwner(chat, key)
+      journalTurns.checkOwner(chat, key)
     }
     setOpeningFailed(false)
     setResponding(true)

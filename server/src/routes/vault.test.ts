@@ -197,11 +197,11 @@ describe('authentication', () => {
 })
 
 describe('no database configured', () => {
-  it('answers firestore on /account and 503 on every other route', async () => {
+  it('fails closed on /account and every other route', async () => {
     const h = await harness({ store: null })
     const account = await h.call('GET', '/account', 'u1')
-    expect(account.status).toBe(200)
-    expect(account.body).toEqual({ backend: 'firestore', migrationState: 'none' })
+    expect(account.status).toBe(503)
+    expect(account.body).toEqual({ error: 'vault_unavailable' })
 
     for (const [method, path, body] of [
       ['POST', '/object-urls', { objects: [{ key: 'vault/current', op: 'get' }] }],

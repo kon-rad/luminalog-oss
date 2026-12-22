@@ -8,7 +8,7 @@ import { auth } from '@/lib/firebase'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { apiErrorStatus, isProRequired } from '@/lib/api/client'
 import { searchChunks, type ChunkHit } from '@/lib/api/ai'
-import { getEntriesByIds } from '@/lib/firestore/journals'
+import { getEntriesByIds } from '@/lib/data/journals'
 import { passages } from '@/lib/ai/passages'
 import type { JournalEntry } from '@/lib/firestore/models'
 

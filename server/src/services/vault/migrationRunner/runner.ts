@@ -80,7 +80,7 @@ export interface RunnerDeps {
   /** The catalog, or null when no database is configured. Read on every call. */
   getStore: () => CatalogStore | null
   fence: JournalStoreFence
-  allowList: ReadonlySet<string>
+  allowList: ReadonlySet<string> | null
   firestore: AdminFirestore
   sdk: AdminSdk
   s3: S3Client
@@ -201,7 +201,7 @@ function stageOfRun(run: MigrationRun): { stage: RunStage; done: number } {
 // ---------------------------------------------------------------- runner
 
 /** Referenced media objects that may be absent from storage without stopping a run. */
-const MAX_MISSING_MEDIA = 10
+const MAX_MISSING_MEDIA = 0
 
 const tally = (keys: string[]): Record<string, number> => {
   const out: Record<string, number> = {}
@@ -261,7 +261,7 @@ export class MigrationRunner {
   check(uid: string): CatalogStore {
     const store = this.deps.getStore()
     if (!store) throw new VaultHttpError(503, 'vault_unavailable')
-    if (!this.deps.allowList.has(uid)) throw new VaultHttpError(403, 'migration_not_allowed')
+    if (!uid || (this.deps.allowList && !this.deps.allowList.has(uid))) throw new VaultHttpError(403, 'migration_not_allowed')
     return store
   }
 
@@ -331,7 +331,7 @@ export class MigrationRunner {
 
     // Before anything is written: the key must open ciphertext this account already has.
     const catalog = createCatalogApi({
-      store, fence: this.deps.fence, allowList: this.deps.allowList, uid, runId,
+      store, fence: this.deps.fence, allowList: this.deps.allowList ?? new Set([uid]), uid, runId,
       onAction: (action, checkpoint) => this.onAction(job, action, checkpoint),
     })
     const objects = createS3VaultStore({
@@ -476,7 +476,7 @@ export class MigrationRunner {
         // A late call recording is written to the vault by the client after the
         // switch, and a few entries name audio that was never uploaded: neither
         // stops the run. Both are still counted in the findings line.
-        options: { allowPendingRecordings: true, maxMissingMedia: MAX_MISSING_MEDIA, ...tuning },
+        options: { allowPendingRecordings: false, maxMissingMedia: MAX_MISSING_MEDIA, ...tuning },
         onProgress: async (event) => {
           if (event.phase === 'delta' && event.step === 'delta-committed') this.enter(job, 'verifying')
           if (view.dryRun && event.phase === 'copy' && event.collection === 'factState') this.enter(job, 'verifying')
