@@ -4,10 +4,10 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
     let tagline: String
-    let description: String
+    var description: String
     let openingLine: String
     let kind: String
-    let tags: [String]
+    var tags: [String]
     let avatarURL: URL?
     let thumbnail: URL?
     let images: [URL]
@@ -17,6 +17,22 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var saveHistory = true
     enum CodingKeys: String, CodingKey {
         case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, images, ageGate
+    }
+
+    // Older catalog responses contain an import label in prose and tags.
+    // Keep the original document key for saved chats and favorites.
+    private var imported: Bool { id.hasPrefix("wengf-") }
+    var portraitAsset: String {
+        "Persona-" + (imported ? "imported-" + id.dropFirst(6) : id)
+    }
+
+    var displayCard: Self {
+        guard imported else { return self }
+        var card = self
+        card.tags.removeAll { $0.lowercased() == "wengf" }
+        card.description = description.replacingOccurrences(
+            of: " A fictional AI companion character from the WenGF app.", with: "", options: .caseInsensitive)
+        return card
     }
 
     var gallery: [URL] {
@@ -112,7 +128,7 @@ struct CompanionBrowser: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
                         ForEach(["All", "With photos", "Fictional", "Historical", "Literary"], id: \.self) { option in
-                            FilterChip(title: option, isSelected: filter == option) { filter = option }
+                            FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
                     }
@@ -129,13 +145,13 @@ struct CompanionBrowser: View {
                     ForEach(rows) { person in
                         NavigationLink(value: person) {
                             HStack(spacing: Spacing.m) {
-                                PersonaPhoto(person: person, url: person.thumbnail ?? person.gallery.first)
+                                PersonaPhoto(person: person, fullSize: nil)
                                     .frame(width: 64, height: 76)
                                     .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
                                 VStack(alignment: .leading, spacing: Spacing.xs) {
                                     Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
                                     Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
-                                    Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentWarm)
+                                    Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentText)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
@@ -143,7 +159,7 @@ struct CompanionBrowser: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        Divider()
+                        Divider().overlay(Color.line)
                     }
                 } else if loading { ProgressView() }
             }
@@ -151,6 +167,8 @@ struct CompanionBrowser: View {
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
         .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(Color.textPrimary)
+        .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
@@ -173,7 +191,7 @@ struct CompanionBrowser: View {
         var seen = Set<String>()
         let catalog = (archive?.personas ?? []) + (pilot ?? [])
         let unique = catalog.filter { $0.included && seen.insert($0.id).inserted }
-        people = unique.sorted {
+        people = unique.map(\.displayCard).sorted {
             if $0.gallery.isEmpty != $1.gallery.isEmpty { return !$0.gallery.isEmpty }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
@@ -182,31 +200,45 @@ struct CompanionBrowser: View {
 
 private struct PersonaPhoto: View {
     let person: JournalCompanion
-    let url: URL?
+    // A nil fullSize is a directory cell. Only the first slide uses the avatar.
+    let fullSize: URL?
+    @State private var loaded: UIImage?
 
     var body: some View {
-        Color.accentWarm.opacity(0.12)
+        let avatar = fullSize == nil || fullSize == person.gallery.first
+        let preview = avatar ? UIImage(named: person.portraitAsset) : nil
+        Color.accentTint
             .overlay {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else if url != nil && phase.error == nil {
-                        ProgressView()
-                    } else {
-                        Text(person.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
-                            .font(.title2.bold()).foregroundStyle(Color.accentWarm)
-                    }
+                if let image = loaded ?? preview {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Text(person.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
+                        .font(.sectionHeader).foregroundStyle(Color.accentText)
                 }
             }
             .clipped()
             .accessibilityHidden(true)
+            .task(id: self.request) {
+                loaded = nil
+                if avatar && preview == nil, let thumb = await CardImageLoader.load(person.thumbnail) {
+                    guard !Task.isCancelled else { return }
+                    loaded = thumb
+                }
+                let original = fullSize ?? (loaded == nil && preview == nil ? person.gallery.first : nil)
+                if let original, let image = await CardImageLoader.load(original), !Task.isCancelled {
+                    loaded = image
+                }
+            }
     }
+
+    private var request: [URL?] { [fullSize, person.thumbnail, person.gallery.first] }
 }
 
 private struct PersonaProfile: View {
     let person: JournalCompanion
     let chats: ChatRepository
     @EnvironmentObject private var services: AppServices
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sharing = true
     @State private var saveHistory = true
     @State private var temporaryChat: Chat?
@@ -219,41 +251,50 @@ private struct PersonaProfile: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.m) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.m) { actions }
-                    VStack(spacing: Spacing.s) { actions }
+                if !person.gallery.isEmpty {
+                    gallery
+                    if let photoCredit { Text(photoCredit).font(.captionText).tint(Color.accentText) }
                 }
+                Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
+                Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
+                    .font(.captionText).foregroundStyle(Color.accentText)
+                Text(person.description).font(.journalBody)
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        VStack(spacing: Spacing.s) { actions }
+                    } else {
+                        HStack(spacing: Spacing.s) { actions }
+                    }
+                }
+                .font(.uiBody.weight(.semibold))
                 .disabled(starting)
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     Toggle("Share my journal context", isOn: $sharing)
-                        .font(.uiBody.bold()).frame(minHeight: 44)
+                        .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
                     Text(sharing ? "Allow access to your profile, memories and relevant journal entries."
                                  : "Only messages in this conversation go to the companion. You’re still signed in.")
-                    Divider()
+                    Divider().overlay(Color.line)
                     Toggle("Save this conversation", isOn: $saveHistory)
-                        .font(.uiBody.bold()).frame(minHeight: 44)
+                        .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
                     Text(saveHistory ? "Keep chat history and call recordings. Your words can update your memories."
                                      : "Temporary. No saved chat, recording or new memories. Closing discards the conversation.")
                 }
                 .font(.captionText)
-                .foregroundStyle(Color.textPrimary)
+                .foregroundStyle(Color.textSecondary)
                 .tint(Color.accentWarm)
                 .padding(Spacing.m)
                 .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                 .disabled(starting)
-                if !person.gallery.isEmpty { gallery }
-                Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
-                Text(person.group == "Historical" ? "AI portrayal of a historical figure" : "Fictional AI companion")
-                    .font(.captionText).foregroundStyle(Color.accentWarm)
-                Text(person.description).font(.uiBody)
-                Text("“\(person.openingLine)”").italic()
+                Text("“\(person.openingLine)”").font(.promptQuote)
                     .padding(Spacing.m).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
-                Text(person.tags.joined(separator: " · ")).foregroundStyle(Color.textSecondary)
+                Text(person.tags.joined(separator: " · ")).font(.captionText).foregroundStyle(Color.textSecondary)
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        .foregroundStyle(Color.textPrimary)
+        .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle(person.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -273,29 +314,42 @@ private struct PersonaProfile: View {
         }
     }
 
+    private var photoCredit: LocalizedStringKey? {
+        switch (person.id, page + 1) {
+        case ("carl-sagan", 1): return "[Kenneth C. Zirkel](https://commons.wikimedia.org/wiki/File:Astronomer_Carl_Sagan_in_1987.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · Resized"
+        case ("carl-sagan", 2): return "[University of Mount Union](https://commons.wikimedia.org/wiki/File:Carl_Sagan_(5547442771).jpg) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · Resized"
+        case ("marcus-aurelius", 2): return "[Livioandronico2013](https://commons.wikimedia.org/wiki/File:Portrait_of_Marcus_Aurelius_in_the_Baths_of_Diocletian_(Rome).jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · Resized"
+        case ("marcus-aurelius", 3): return "[Rosemania](https://commons.wikimedia.org/wiki/File:Bust_marcus_aurelius.jpg) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · Resized"
+        case ("marcus-aurelius", 4): return "[Allan Gluck](https://commons.wikimedia.org/wiki/File:Marcus_Aurelius_bust_gold_AD_161-180_from_Aventicum_03.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · Resized"
+        case ("steve-jobs", 1): return "[Matthew Yohe (talk)](https://commons.wikimedia.org/wiki/File:Steve_Jobs_Headshot_2010-CROP.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · Resized"
+        case ("steve-jobs", 5): return "[mylerdude](https://commons.wikimedia.org/wiki/File:Stevejobs_Macworld2005.jpg) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · Resized"
+        default: return nil
+        }
+    }
+
     private var gallery: some View {
         let photos = person.gallery
         return Color.clear.aspectRatio(0.85, contentMode: .fit)
             .overlay {
                 TabView(selection: $page) {
                     ForEach(photos.indices, id: \.self) { index in
-                        PersonaPhoto(person: person, url: photos[index]).tag(index)
+                        PersonaPhoto(person: person, fullSize: photos[index]).tag(index)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
             .overlay(alignment: .top) {
-                HStack(spacing: 4) {
+                HStack(spacing: Spacing.xs) {
                     ForEach(photos.indices, id: \.self) { index in
-                        Capsule().fill(.white.opacity(index == page ? 1 : 0.4)).frame(height: 4)
+                        Capsule().fill(index == page ? Color.accentWarm : Color.cardBackground.opacity(0.7)).frame(height: 4)
                     }
                 }
-                .padding(12).shadow(radius: 2).allowsHitTesting(false)
+                .padding(Spacing.m).shadow(radius: 2).allowsHitTesting(false)
             }
             .overlay(alignment: .bottomTrailing) {
-                Text("\(page + 1) / \(photos.count)").font(.caption.bold())
-                    .foregroundStyle(.white).padding(8).background(.black.opacity(0.55), in: Capsule())
-                    .padding(12).allowsHitTesting(false)
+                Text("\(page + 1) / \(photos.count)").font(.captionText.bold())
+                    .foregroundStyle(Color.textPrimary).padding(Spacing.s).background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+                    .padding(Spacing.m).allowsHitTesting(false)
             }
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
             .accessibilityElement(children: .ignore)
@@ -313,9 +367,11 @@ private struct PersonaProfile: View {
     @ViewBuilder private var actions: some View {
         Button(action: startChat) {
             Label("Start chat", systemImage: "message.fill")
-                .fixedSize().frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.borderedProminent)
+        .foregroundStyle(Color.onAccent)
+        .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+        .buttonStyle(.plain)
         Button {
             var selected = person
             selected.sharing = sharing
@@ -323,9 +379,11 @@ private struct PersonaProfile: View {
             call(selected)
         } label: {
             Label("Start call", systemImage: "phone.fill")
-                .fixedSize().frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
+        .foregroundStyle(Color.accentText)
+        .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+        .buttonStyle(.plain)
     }
 
     private func startChat() {

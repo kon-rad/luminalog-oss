@@ -21,5 +21,13 @@
   "reviewRequired": false,
   "visible": true,
   "sortOrder": 3,
-  "version": 2
+  "version": 2,
+  "avatarURL": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/1.jpg",
+  "thumbnail": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/thumb.jpg",
+  "images": [
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/1.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/2.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/3.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/carl-sagan/4.jpg"
+  ]
 }

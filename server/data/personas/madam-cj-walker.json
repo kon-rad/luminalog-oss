@@ -21,5 +21,11 @@
   "reviewRequired": false,
   "visible": true,
   "sortOrder": 7,
-  "version": 2
+  "version": 2,
+  "avatarURL": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/madam-cj-walker/1.jpg",
+  "thumbnail": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/madam-cj-walker/thumb.jpg",
+  "images": [
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/madam-cj-walker/1.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/madam-cj-walker/2.jpg"
+  ]
 }

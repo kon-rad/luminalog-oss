@@ -1,6 +1,6 @@
 import { companions } from './companions'
 import { db } from '../middleware/firebaseAuth'
-import { personasCollection, type Persona } from './schema'
+import { cleanImportedPersona, personasCollection, type Persona } from './schema'
 import type { ProfileFields } from '../services/profileContext'
 
 /** Unknown, hidden or held-for-review personas look the same to callers. */
@@ -10,7 +10,7 @@ export async function loadAvailablePersona(personaId: unknown): Promise<Persona 
   if (original) return original.visible && !original.reviewRequired ? original : undefined
   const snap = await db.collection(personasCollection()).doc(personaId).get()
   const persona = snap.exists ? (snap.data() as Persona) : undefined
-  return persona && persona.visible && !persona.reviewRequired ? persona : undefined
+  return persona && persona.visible && !persona.reviewRequired ? cleanImportedPersona(persona) : undefined
 }
 
 export interface PersonaShareFlags { shareMemories?: boolean; shareJournal?: boolean; shareBiography?: boolean }

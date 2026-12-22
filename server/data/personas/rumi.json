@@ -21,5 +21,14 @@
   "reviewRequired": false,
   "visible": true,
   "sortOrder": 10,
-  "version": 2
+  "version": 2,
+  "avatarURL": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/1.jpg",
+  "thumbnail": "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/thumb.jpg",
+  "images": [
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/1.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/2.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/3.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/4.jpg",
+    "https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/rumi/5.jpg"
+  ]
 }
