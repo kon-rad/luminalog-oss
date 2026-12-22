@@ -17,6 +17,8 @@ interface Profile {
   description: string
   openingLine: string
   tags: string[]
+  thumbnail?: string
+  credits?: { source: string; author: string; license: string; licenseURL?: string }[]
   avatarURL?: string
   images: string[]
 }
@@ -78,7 +80,7 @@ function Directory({ uid }: { uid: string }) {
   }
 
   const matches = people?.filter(p =>
-    (filter === 'All' || (filter === 'Historical' ? p.kind === 'historical' : p.kind === 'original')) &&
+    (filter === 'All' || (filter === 'Historical' ? p.kind === 'historical' : p.kind === 'original' || p.kind === 'public_domain')) &&
     [p.name, p.tagline, p.description, ...p.tags].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
 
   return <main className="flex flex-col gap-4 pb-24">
@@ -111,14 +113,28 @@ function Directory({ uid }: { uid: string }) {
     {matches?.length === 0 && <p>No companions found. Try a different place or interest.</p>}
     {matches?.map(p => <details className="card p-4" key={p.id}>
       <summary className="cursor-pointer">
+        {p.thumbnail && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={p.thumbnail}
+          className="mr-3 inline-block h-14 w-14 rounded-lg object-cover" />}
         <span className="serif text-lg font-semibold">{p.name}</span>
         <span className="ml-2 text-xs text-[var(--text2)]">{p.kind === 'historical' ? 'Historical portrayal' : 'Fictional'}</span>
         <span className="mt-1 block text-sm text-[var(--text2)]">{p.tagline}</span>
       </summary>
       <div className="mt-4 flex flex-col gap-3">
-        <div className="flex gap-2 overflow-x-auto">
-          {[...new Set([p.avatarURL, ...p.images])].map(url => url && <img key={url} alt={p.name}
-            className="h-32 w-32 rounded-lg object-cover" loading="lazy" referrerPolicy="no-referrer" src={url} />)}
+        <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto">
+          {[...new Set([p.avatarURL, ...p.images])].map((url, index) => {
+            const credit = p.credits?.[index]
+            return url && <figure key={url} className="w-full max-w-md shrink-0 snap-start">
+              <a href={url} target="_blank" rel="noreferrer">
+                <img alt={`${p.name}, image ${index + 1}`} className="h-80 w-full rounded-lg object-contain"
+                  loading="lazy" referrerPolicy="no-referrer" src={url} />
+              </a>
+              {credit && <figcaption className="mt-1 text-xs text-[var(--text2)]">
+                <a href={credit.source} target="_blank" rel="noreferrer">{credit.author}</a> · {' '}
+                {credit.licenseURL ? <a href={credit.licenseURL} target="_blank" rel="noreferrer">{credit.license}</a>
+                  : credit.license} · Resized
+              </figcaption>}
+            </figure>
+          })}
         </div>
         <p>{p.description}</p>
         <p className="serif italic">“{p.openingLine}”</p>

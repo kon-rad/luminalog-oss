@@ -74,6 +74,16 @@ describe('persona chat ownership and prompt', () => {
 })
 
 describe('loadAvailablePersona', () => {
+  it('honors a review hold on a bundled profile even for an existing chat', async () => {
+    const key = personasCollection() + '/alan-turing'
+    store.set(key, { id: 'alan-turing', visible: true, reviewRequired: true })
+    try { expect(await loadAvailablePersona('alan-turing')).toBeUndefined() }
+    finally { store.delete(key) }
+  })
+  it('resolves published gallery IDs for voice and text without reseeding', async () => {
+    expect(await loadAvailablePersona('nikola-tesla')).toMatchObject({ kind: 'historical', name: 'Nikola Tesla' })
+    expect(await loadAvailablePersona('actus-bold')).toMatchObject({ kind: 'original', name: 'Actus Bold' })
+  })
   it('hides held or hidden personas', async () => {
     store.set(`${personasCollection()}/h`, { visible: false, reviewRequired: false })
     store.set(`${personasCollection()}/r`, { visible: true, reviewRequired: true })

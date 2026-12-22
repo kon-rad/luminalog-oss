@@ -4,7 +4,7 @@ export async function GET(request: Request) {
   const authorization = request.headers.get('authorization')
   if (!authorization) return Response.json({ error: 'unauthenticated' }, { status: 401 })
   const base = process.env.API_URL ?? 'https://api.luminalog.com'
-  const upstream = await fetch(base + '/v1/personas/companions', {
+  const upstream = await fetch(base + '/v1/personas/companions?gallery=1', {
     headers: { authorization }, cache: 'no-store', signal: request.signal,
   })
   return new Response(upstream.body, {

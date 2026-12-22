@@ -1,8 +1,8 @@
-import { companions, companionCard } from '../personas/companions'
+import { companions, companionCard, directory, withSeedGallery } from '../personas/companions'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import {
-  personasCollection, personaFavoritesCollection, personaChatsCollection, PERSONA_COLLECTION_SUFFIX, toPublicPersona, PERSONA_CATEGORIES, type Persona,
+  personasCollection, personaFavoritesCollection, personaChatsCollection, PERSONA_COLLECTION_SUFFIX, cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES, type Persona,
 } from '../personas/schema'
 
 /**
@@ -36,7 +36,7 @@ export async function listPersonasHandler(req: Request, res: Response): Promise<
       .sort((a, b) => a.sortOrder - b.sortOrder)
     const favs = await db.collection(personaFavoritesCollection()).where('uid', '==', uid).get()
     const favIds = new Set(favs.docs.map(d => d.data().personaId as string))
-    res.json({ personas: personas.map(p => toPublicPersona(p, favIds.has(p.id))) })
+    res.json({ personas: personas.map(p => toPublicPersona(withSeedGallery(p), favIds.has(p.id))) })
   } catch (err) {
     console.error('[personas]', err)
     res.status(500).json({ error: 'Could not load personas' })
@@ -49,7 +49,7 @@ export async function getPersonaHandler(req: Request, res: Response): Promise<vo
     const persona = await loadAvailable(String(req.params.id))
     if (!persona) { res.status(404).json({ error: 'Persona not found' }); return }
     const fav = await db.collection(personaFavoritesCollection()).doc(favoriteId(uid, persona.id)).get()
-    res.json({ persona: toPublicPersona(persona, !!fav.exists) })
+    res.json({ persona: toPublicPersona(withSeedGallery(persona), !!fav.exists) })
   } catch (err) {
     console.error('[personas]', err)
     res.status(500).json({ error: 'Could not load persona' })
@@ -127,16 +127,27 @@ export async function recordPersonaConversationHandler(req: Request, res: Respon
 
 personasRouter.get('/', firebaseAuth, listPersonasHandler)
 // A separate selection keeps existing favorites and archived conversations intact.
-personasRouter.get('/companions', firebaseAuth, async (_req, res) => {
+export async function listCompanionsHandler(req: Request, res: Response): Promise<void> {
   try {
-    const snapshot = await db.collection(personasCollection()).where('kind', '==', 'historical').get()
-    const historical = snapshot.docs.map(d => d.data() as Persona).filter(available)
-    const cards = [...companions.values(), ...historical].filter(available).map(companionCard)
+    // Only clients that render attribution should receive licensed galleries.
+    const expanded = req.query.gallery === '1'
+    const collection = db.collection(personasCollection())
+    const snapshot = await (expanded ? collection : collection.where('kind', '==', 'historical')).get()
+    const stored = snapshot.docs.map(d => d.data() as Persona)
+    const reserved = new Set(stored.map(p => p.id))
+    const bundled = expanded ? [...companions.values(), ...directory.values()] : [...companions.values()]
+    const cards = bundled.filter(p => !reserved.has(p.id) && p.visible && !p.reviewRequired && !p.ageGate).map(companionCard)
+    for (const p of stored) {
+      if (available(p) && !p.ageGate && p.kind !== 'living') {
+        cards.push(companionCard(withSeedGallery(cleanImportedPersona(p))))
+      }
+    }
     res.json(cards)
   } catch {
     res.status(500).json({ error: 'Could not load companions' })
   }
-})
+}
+personasRouter.get('/companions', firebaseAuth, listCompanionsHandler)
 personasRouter.get('/:id', firebaseAuth, getPersonaHandler)
 personasRouter.put('/:id/favorite', firebaseAuth, putFavoriteHandler)
 personasRouter.delete('/:id/favorite', firebaseAuth, deleteFavoriteHandler)
