@@ -38,6 +38,7 @@ final class LocalVoiceCallService: VoiceCallService {
     private var conversation: VoiceCallConversation?
     private var chatId: String { conversation?.chat.id ?? "" }
     private var initialContext: Task<VoiceCallContext?, Error>?
+    private var recognitionMonitor: Task<Void, Never>?
     private var voiceWarmup: Task<Void, Never>?
     /// What both sides actually said and heard, in order. Sent as history.
     private var history: [ChatMessage] = []
@@ -170,14 +171,31 @@ final class LocalVoiceCallService: VoiceCallService {
                 await self?.runOpeningTurn(generation: callGeneration, audioReady: audioReady)
             }
         }
+        let choice = CallVoicePreference.shared.selected
+        let thermal = ProcessInfo.processInfo.thermalState
+        if choice.isNeural && thermal != .serious && thermal != .critical {
+            CallVoicePreference.shared.beginWarmup(choice)
+            voiceWarmup = Task { [engineProvider] in
+                guard !Task.isCancelled else { return }
+                try? await engineProvider.prepareVoice(choice)
+                guard !Task.isCancelled else { return }
+                CallVoicePreference.shared.finishWarmup()
+            }
+        }
         let engines: LocalVoiceEngineSet
         do {
-            engines = try await engineProvider.prepare { [weak self] line in
+            let status: @Sendable (String) -> Void = { [weak self] line in
                 Task { @MainActor [weak self] in
-                    guard let self, self.isCurrent(callGeneration), line != self.lastStatusLine else { return }
+                    guard let self, self.audio == nil, self.isCurrent(callGeneration),
+                          line != self.lastStatusLine else { return }
                     self.lastStatusLine = line
                     self.broadcaster.send(.preparing(line))
                 }
+            }
+            if interview == nil {
+                engines = try await engineProvider.prepareForCall(status: status)
+            } else {
+                engines = try await engineProvider.prepare(status: status)
             }
         } catch {
             try conversation.checkAccount()
@@ -243,22 +261,13 @@ final class LocalVoiceCallService: VoiceCallService {
         CallVoicePreference.shared.reportRecognition(hosted: false)
         if CallVoicePreference.shared.selected == .device {
             CallVoicePreference.shared.reportEffective(.device)
-        } else if let neural = engines.neuralVoice as? KokoroTextToSpeech {
-            let choice = CallVoicePreference.shared.selected
-            let thermal = ProcessInfo.processInfo.thermalState
-            if thermal != .serious && thermal != .critical {
-                // Recognition is resident now. Warm playback alongside retrieval
-                // and the opening reply; the first sentence joins this same load.
-                CallVoicePreference.shared.beginWarmup(choice)
-                voiceWarmup = Task {
+        }
+        if let pending = engines.speechToText as? PendingRecognition {
+            recognitionMonitor = Task { [weak self] in
+                do { _ = try await pending.load.value }
+                catch {
                     guard !Task.isCancelled else { return }
-                    if choice == .personal {
-                        _ = try? await PocketCallSpeaker.shared.prepare()
-                    } else {
-                        _ = try? await neural.prepareVoice(choice)
-                    }
-                    guard !Task.isCancelled else { return }
-                    CallVoicePreference.shared.finishWarmup()
+                    self?.endGenerationFailure(reason: "Speech recognition couldn't load. Check your connection and reconnect the call.")
                 }
             }
         }
@@ -413,6 +422,8 @@ final class LocalVoiceCallService: VoiceCallService {
             return
         }
         guard isCurrent(turnGeneration) else { return }
+        let contextMs = Self.milliseconds(since: turnStart)
+        Self.logger.log("opening context ready ms=\(contextMs, privacy: .public)")
         let request = VoiceTurnRequest(
             chatId: chatId,
             message: "",
@@ -440,6 +451,10 @@ final class LocalVoiceCallService: VoiceCallService {
                 guard isCurrent(turnGeneration) else { return }
                 if let details = chunk.promptDetails { turnPromptDetails = details }
                 guard let delta = chunk.delta, !delta.isEmpty else { return }
+                if !receivedAny {
+                    let elapsed = Self.milliseconds(since: turnStart)
+                    Self.logger.log("opening first text ms=\(elapsed, privacy: .public)")
+                }
                 receivedAny = true
                 for sentence in chunker.feed(delta) { sentenceFeed.yield(sentence) }
             }
@@ -880,6 +895,8 @@ final class LocalVoiceCallService: VoiceCallService {
         history = []
         initialContext?.cancel()
         initialContext = nil
+        recognitionMonitor?.cancel()
+        recognitionMonitor = nil
         voiceWarmup?.cancel()
         voiceWarmup = nil
         spokenText = ""
