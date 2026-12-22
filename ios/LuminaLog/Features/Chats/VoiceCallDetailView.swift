@@ -110,6 +110,13 @@ struct VoiceCallDetailView: View {
     private var homeTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.m) {
+                if viewModel.messages.contains(where: {
+                    $0.modelUsage?.textToSpeechVoiceIDs.contains("pocket-tts:personal") == true
+                }) {
+                    Label("Some replies use a synthetic copy of your voice.", systemImage: "waveform")
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
                 playerCard
                 metadataGrid
             }

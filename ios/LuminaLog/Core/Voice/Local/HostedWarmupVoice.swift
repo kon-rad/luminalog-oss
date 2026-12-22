@@ -22,6 +22,7 @@ enum HostedWarmupVoice {
     }
 
     enum Failure: Error {
+        case localOnly
         case empty
         case timedOut
     }
@@ -51,6 +52,7 @@ enum HostedWarmupVoice {
         timeoutSeconds: Double = HostedWarmupVoice.timeoutSeconds,
         fetch: @escaping @Sendable (Request) async throws -> Data
     ) async throws -> [Float] {
+        guard voice.hasHostedCopy else { throw Failure.localOnly }
         let request = Request(text: text, voice: voice.rawValue)
         let data = try await withThrowingTaskGroup(of: Data.self) { group in
             group.addTask { try await fetch(request) }

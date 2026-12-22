@@ -6,6 +6,14 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
     case bella = "af_bella"
     case adam = "am_adam"
     case emma = "bf_emma"
+    case nicole = "af_nicole"
+    case sarah = "af_sarah"
+    case michael = "am_michael"
+    case puck = "am_puck"
+    case isabella = "bf_isabella"
+    case george = "bm_george"
+    case fable = "bm_fable"
+    case personal = "pocket-personal"
     case device = "device"
 
     static let storageKey = "callVoiceChoice.v1"
@@ -17,11 +25,22 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
         case .bella: return "Bella"
         case .adam: return "Adam"
         case .emma: return "Emma"
+        case .nicole: return "Nicole"
+        case .sarah: return "Sarah"
+        case .michael: return "Michael"
+        case .puck: return "Puck"
+        case .isabella: return "Isabella"
+        case .george: return "George"
+        case .fable: return "Fable"
+        case .personal: return "My Voice"
         case .device: return "Device voice"
         }
     }
 
     var isNeural: Bool { self != .device }
+
+    // Only the four voices supported by the speech API have a hosted copy.
+    var hasHostedCopy: Bool { [.heart, .bella, .adam, .emma].contains(self) }
 
     static func saved(in defaults: UserDefaults) -> Self {
         Self(rawValue: defaults.string(forKey: storageKey) ?? "") ?? .heart
@@ -44,7 +63,18 @@ enum CallVoicePreparationError: LocalizedError {
 final class CallVoicePreference: ObservableObject {
     static let shared = CallVoicePreference()
 
-    @Published private(set) var selected: CallVoiceChoice
+    @Published private var stockChoice: CallVoiceChoice
+    var selected: CallVoiceChoice {
+        if let key = PersonalCallVoice.selectionKey, defaults.bool(forKey: key),
+           PersonalCallVoice.exists { return .personal }
+        return stockChoice
+    }
+
+    func personalVoiceDeleted() {
+        if effective == .personal { effective = nil }
+        CallPreparation.shared.invalidate()
+        objectWillChange.send()
+    }
     @Published private(set) var effective: CallVoiceChoice?
     @Published private(set) var preparing: CallVoiceChoice?
     @Published private(set) var errorMessage: String?
@@ -117,11 +147,12 @@ final class CallVoicePreference: ObservableObject {
     init(defaults: UserDefaults = .standard, engines: LocalVoiceEngineProviding = LocalVoiceEngines.shared) {
         self.defaults = defaults
         self.engines = engines
-        self.selected = CallVoiceChoice.saved(in: defaults)
+        self.stockChoice = CallVoiceChoice.saved(in: defaults)
     }
 
     func select(_ choice: CallVoiceChoice) async {
         guard preparing == nil else { return }
+        let ownerKey = PersonalCallVoice.selectionKey
         errorMessage = nil
         failedChoice = nil
         if choice.isNeural {
@@ -135,10 +166,16 @@ final class CallVoicePreference: ObservableObject {
                 return
             }
         }
+        guard ownerKey == PersonalCallVoice.selectionKey else { return }
+        if choice == .personal && !PersonalCallVoice.exists { return }
         deviceForCall = false
         if choice != warming { finishWarmup() }
-        defaults.set(choice.rawValue, forKey: CallVoiceChoice.storageKey)
-        selected = choice
+        if let ownerKey { defaults.set(choice == .personal, forKey: ownerKey) }
+        if choice != .personal {
+            defaults.set(choice.rawValue, forKey: CallVoiceChoice.storageKey)
+            stockChoice = choice
+        }
+        objectWillChange.send()
         if unavailableVoice != nil { retryVoice() }
     }
 
@@ -200,6 +237,7 @@ final class CallPreparation: ObservableObject {
         defer { if run == id { run = nil } }
         state = .loading("Checking speech files…")
         do {
+            Task { await SmartTurn.shared.prepare() }
             let capture = try await engines.prepare { [weak self] line in
                 Task { @MainActor in
                     guard let self, self.run == id, !self.preparingPlayback else { return }

@@ -356,6 +356,7 @@ final class ProfileViewModel: ObservableObject {
 @MainActor
 enum AccountDeletionLocalCleanup {
     static func run(uid: String, services: AppServices) async {
+        try? PersonalCallVoice.delete(for: uid)
         do {
             try SyncedKeychainStore().removeChecked(for: SyncedKeychainStore.account(forUserId: uid))
             services.keys.signOut(userId: uid)

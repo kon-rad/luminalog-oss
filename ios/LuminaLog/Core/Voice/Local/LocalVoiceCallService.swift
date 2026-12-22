@@ -197,9 +197,12 @@ final class LocalVoiceCallService: VoiceCallService {
         broadcaster.send(.preparing("Starting microphone…"))
         let audio = makeAudio()
         let recorder = VoiceCallRecorder(callId: chatId)
+        let smartTurn: SmartTurn? = interview == nil ? .shared : nil
+        if let smartTurn { Task { await smartTurn.prepare() } }
         let pipeline = VoiceCapturePipeline(
             classifier: engines.classifier,
-            config: interview == nil ? .default : Self.interviewTurnConfig
+            config: interview == nil ? .default : Self.interviewTurnConfig,
+            smartTurn: smartTurn
         )
         await pipeline.reset()
         try conversation.checkAccount()
@@ -261,7 +264,11 @@ final class LocalVoiceCallService: VoiceCallService {
                     // The hosted voice speaks until both are in memory.
                     await recognition?.localSettled()
                     guard !Task.isCancelled else { return }
-                    _ = try? await neural.prepareVoice(choice)
+                    if choice == .personal {
+                        _ = try? await PocketCallSpeaker.shared.prepare()
+                    } else {
+                        _ = try? await neural.prepareVoice(choice)
+                    }
                     guard !Task.isCancelled else { return }
                     CallVoicePreference.shared.finishWarmup()
                 }
@@ -715,7 +722,7 @@ final class LocalVoiceCallService: VoiceCallService {
     /// The hosted copy can stand in for a neural voice unless the user chose the
     /// device voice for this call or the hosted voice has failed in this call.
     private func hostedVoiceAvailable(for choice: CallVoiceChoice) -> Bool {
-        choice.isNeural && !CallVoicePreference.shared.deviceForCall
+        choice.hasHostedCopy && !CallVoicePreference.shared.deviceForCall
             && hostedVoiceFailures < HostedWarmupVoice.maxFailures
     }
 
@@ -760,6 +767,13 @@ final class LocalVoiceCallService: VoiceCallService {
 
         let thermal = ProcessInfo.processInfo.thermalState
         let cool = thermal != .serious && thermal != .critical
+        if choice == .personal {
+            guard cool, engines.neuralVoice != nil, let owner = conversation?.chat.userId,
+                  let samples = try? await PocketCallSpeaker.shared.speak(speakable, owner: owner),
+                  isCurrent(turnGeneration) else { return nil }
+            CallVoicePreference.shared.reportEffective(.personal)
+            return (samples, "pocket-tts:personal")
+        }
         let neuralVoiceFailed = consecutiveNeuralFailures >= Self.maxConsecutiveNeuralFailures
         if choice.isNeural, let neural = engines.neuralVoice as? KokoroTextToSpeech, !neuralVoiceFailed, cool {
             do {
