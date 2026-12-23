@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
-import { journalPool } from '../db/journalDb'
+
+async function configuredPool() {
+  if (!process.env.JOURNAL_DATABASE_URL) return null
+  const { journalPool } = await import('../db/journalDb.js')
+  return journalPool()
+}
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
 function words(text: string) {
@@ -12,7 +17,7 @@ function words(text: string) {
 export async function recordExchange(id: unknown, uid: string, chat: string, message: string, reply: string) {
   if (typeof id !== 'string' || !message?.trim() || !reply.trim() || chat.startsWith('temporary-companion-')) return
   try {
-    const pool = journalPool()
+    const pool = await configuredPool()
     if (!pool) return
     const digest = createHash('sha256').update(JSON.stringify([uid, id, chat])).digest()
     await pool.query(`INSERT INTO persona_popularity (persona_id, conversation_digest, words)
@@ -23,7 +28,7 @@ export async function recordExchange(id: unknown, uid: string, chat: string, mes
 }
 
 export async function popularity() {
-  const pool = journalPool()
+  const pool = await configuredPool()
   if (!pool) return new Map<string, number>()
   const { rows } = await pool.query<{ persona_id: string; score: string }>(
     'SELECT persona_id, count(*) * sum(words) AS score FROM persona_popularity GROUP BY persona_id')
