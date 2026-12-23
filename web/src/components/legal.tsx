@@ -255,6 +255,13 @@ export function PrivacyContent() {
         different numbers.
       </P>
 
+      <P>
+        To rank personas, Argo counts conversations and words exchanged in saved hosted chats and calls.
+        We store the persona ID, a one-way identifier for the conversation and a word count.
+        These statistics exclude message text, greetings and temporary conversations.
+        Directory searches, filters and the IDs used to show favorites are processed to return matching profiles.
+      </P>
+
       <H2>6. Third-party service providers</H2>
       <P>
         We share only what is necessary with a limited set of processors who help us run the

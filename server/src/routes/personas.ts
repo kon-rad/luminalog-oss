@@ -1,3 +1,4 @@
+import { directoryPage, directoryRequest } from '../personas/directoryPage'
 import { storedProfiles } from '../personas/registry'
 import { companionCard, withSeedGallery } from '../personas/companions'
 import { Router, Request, Response } from 'express'
@@ -103,6 +104,13 @@ export async function listCompanionsHandler(req: Request, res: Response): Promis
     res.status(500).json({ error: 'Could not load companions' })
   }
 }
+personasRouter.post('/directory', firebaseAuth, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  const input = directoryRequest.safeParse(req.body)
+  if (!input.success) { res.status(400).json({ error: 'Invalid directory request' }); return }
+  try { res.json(await directoryPage(input.data)) }
+  catch { res.status(503).json({ error: 'Directory temporarily unavailable' }) }
+})
 personasRouter.get('/companions', firebaseAuth, listCompanionsHandler)
 personasRouter.get('/:id', firebaseAuth, getPersonaHandler)
 personasRouter.put('/:id/favorite', firebaseAuth, putFavoriteHandler)

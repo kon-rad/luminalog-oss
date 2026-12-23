@@ -1,3 +1,4 @@
+import { recordExchange } from '../personas/popularity'
 import { runTurnTools } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { permitsHostedConversation, permitsTemporaryCompanion } from '../services/hostedConversation'
@@ -171,6 +172,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     reportModel?.()
     res.write('data: [DONE]\n\n')
     res.end()
+    if (!opening) void recordExchange(body.personaId, uid, chatId, message, fullReply)
   } catch (err) {
     console.error('[chat]', err)
     // If streaming already started, surface the error in-band; otherwise the
