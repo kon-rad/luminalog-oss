@@ -2,8 +2,10 @@
 export function promptDetails(
   messages: Array<{ role: string; content: string }>,
   context?: { retrieved?: string; memory?: string; focal?: string; today?: string; threads?: string },
+  toolCalls: { name: string; query: string; result: string }[] = [],
 ) {
   return {
+    toolCalls,
     systemPrompt: messages[0].content,
     messages: messages.slice(1),
     context: [

@@ -189,6 +189,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     // Current clients use the same managed model as text. Released clients
     // without an explicit choice retain their latency-tuned voice default.
     const provider = body.useConversationModel || hasAiSelection() ? resolveProviders().primary : resolveVoiceProvider()
+    let toolCalls
     const beginStream = () => {
       if (res.headersSent) return
       res.setHeader('X-Accel-Buffering', 'no')
@@ -198,7 +199,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       res.flushHeaders()
     }
     if (!body.isOpening && !body.interview) {
-      await runTurnTools(messages, body.message, body.webQuery, body.personaId !== undefined,
+      toolCalls = await runTurnTools(messages, body.message, body.webQuery, body.personaId !== undefined,
         'voice', (tool, active) => {
           beginStream()
           res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
@@ -238,7 +239,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
-      }), provider.chatModel)
+      }, toolCalls), provider.chatModel)
       : undefined
 
     // SSE lines can split across read() chunks: buffer until a full line arrives.
