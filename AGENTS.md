@@ -6,7 +6,7 @@ Use the encrypted S3 portable vault for entries, attachments, conversations, cal
 
 Treat Firestore journal content as a legacy source. Preserve originals and restrict migration to the authenticated owner after unlock. Require a verified key, matching counts, readable samples, complete media references and a final reconciliation before switching. Keep normal writes disabled until the catalog confirms the vault. Never introduce Firestore or Firebase Storage as a fallback. Existing account and operational dependencies still need retirement.
 
-Markdown is the export format for entries and conversations. Encrypted S3 segments and encrypted per-item files are distinct storage formats. Never infer file mode from vault membership.
+The active clients export Markdown. The new reference protocol in `packages/argo-vault/spec/markdown-v1.md` specifies one encrypted Markdown document per entry and per whole conversation, with linked encrypted binary assets. Keep activation separate until clients negotiate the protocol and recovery is verified. Encrypted S3 segments and encrypted per-item files are distinct storage formats. Never infer file mode from vault membership.
 
 This repository, `kon-rad/luminalog-oss`, contains the Argo Private AI Journal iOS app, the https://myargoquest.com website and their API.
 
