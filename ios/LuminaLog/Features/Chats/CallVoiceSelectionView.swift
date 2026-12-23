@@ -47,7 +47,7 @@ struct CallVoiceSelectionView: View {
                     }
                 }
                 ThemedSection(footer: neuralAvailable
-                              ? "Speech is recognized and spoken on this iPhone. AI replies use Argo online. New voices may require a download."
+                              ? "Sets the voice for Argo, your journaling companion. Other personas use their predefined voice. Speech is recognized and spoken on this iPhone; AI replies use Argo online."
                               : "This iPhone needs Device voice for spoken replies. Enable it in Settings → Call voice.") {
                     ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }

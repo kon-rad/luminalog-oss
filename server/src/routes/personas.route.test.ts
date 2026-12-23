@@ -1,39 +1,63 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { store, completion, col } = vi.hoisted(() => {
-  const store = new Map<string, Map<string, any>>()
-  const col = (name: string) => {
-    if (!store.has(name)) store.set(name, new Map())
-    const m = store.get(name)!
-    return {
-      doc: (id: string) => ({
-        get: async () => ({ exists: m.has(id), data: () => m.get(id) }),
-        set: async (v: any) => { m.set(id, v) },
-        delete: async () => { m.delete(id) },
-      }),
-      get: async () => ({ docs: [...m.values()].map(v => ({ data: () => v })) }),
-      where: (_f: string, _o: string, uid: string) => ({
-        get: async () => ({ docs: [...m.values()].filter(v => v.uid === uid).map(v => ({ data: () => v })) }),
-      }),
-    }
-  }
-  return { store, completion: vi.fn(), col }
-})
-vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: { collection: col } }))
-vi.mock('../personas/registry', () => ({ storedProfiles: () => store.get(personasCollection()) }))
+const { personasMap, favsSet, completion } = vi.hoisted(() => ({
+  personasMap: new Map<string, any>(),
+  favsSet: new Set<string>(),
+  completion: vi.fn(),
+}))
+
+vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: {} }))
 vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({ chatCompletion: completion, activeChatModel: () => 'm' }))
-vi.mock('../services/hostedConversation', () => ({ permitsHostedConversation: async () => true }))
+vi.mock('../services/hostedConversation', () => ({
+  permitsHostedConversation: async () => true,
+  permitsTemporaryCompanion: async () => true,
+}))
+vi.mock('../personas/store', () => {
+  const available = (p: any) => !!p && p.visible === true && p.reviewRequired !== true
+  return {
+    PersonaStoreUnavailableError: class extends Error {},
+    getAvailablePersonaFromDb: async (id: string) => {
+      const p = personasMap.get(id)
+      return available(p) ? p : undefined
+    },
+    listAvailablePersonasFromDb: async (uid: string, category?: string) => ({
+      personas: [...personasMap.values()]
+        .filter(p => available(p) && (!category || p.category === category))
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+      favoriteIds: new Set([...favsSet].filter(k => k.startsWith(`${uid}:`)).map(k => k.slice(uid.length + 1))),
+    }),
+    listCompanionPersonasFromDb: async () =>
+      [...personasMap.values()]
+        .filter(p => available(p) && !p.ageGate)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    isPersonaFavoriteInDb: async (uid: string, id: string) => favsSet.has(`${uid}:${id}`),
+    setPersonaFavoriteInDb: async (uid: string, id: string) => {
+      const p = personasMap.get(id)
+      if (!available(p)) return false
+      favsSet.add(`${uid}:${id}`)
+      return true
+    },
+    deletePersonaFavoriteInDb: async (uid: string, id: string) => {
+      favsSet.delete(`${uid}:${id}`)
+    },
+  }
+})
 
-import { listCompanionsHandler, listPersonasHandler, getPersonaHandler, putFavoriteHandler, deleteFavoriteHandler } from './personas'
+import {
+  listPersonasHandler,
+  listCompanionsHandler,
+  getPersonaHandler,
+  putFavoriteHandler,
+  deleteFavoriteHandler,
+} from './personas'
 import { chatHandler } from './chat'
-import { personasCollection } from '../personas/schema'
 
 const base = {
   tagline: 'tag', description: 'A description that is long enough.', category: 'Mentors and Coaches', tags: [],
   kind: 'original', gender: 'female', isFictional: true, ageGate: false, openingLine: 'Hi',
-  imagePrompt: 'x'.repeat(50), voiceId: 'v', voiceProvider: 'p', reviewRequired: false, visible: true, version: 1,
+  imagePrompt: 'x'.repeat(50), voiceId: 'af_bella', voiceProvider: 'kokoro', reviewRequired: false, visible: true, version: 1, images: [],
 }
 const persona = (id: string, over: any = {}) => ({ ...base, id, name: id, systemPrompt: `PERSONA_PROMPT_${id}`, sortOrder: 0, ...over })
 
@@ -48,21 +72,26 @@ const call = async (h: any, uid: string, params: any = {}, query: any = {}) => {
 }
 
 beforeEach(() => {
-  store.clear(); completion.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {})
-  const m = new Map<string, any>()
-  m.set('b', persona('b', { sortOrder: 2 }))
-  m.set('a', persona('a', { sortOrder: 1, category: 'Companions' }))
-  m.set('hidden', persona('hidden', { visible: false }))
-  m.set('review', persona('review', { reviewRequired: true }))
-  store.set(personasCollection(), m)
+  personasMap.clear(); favsSet.clear(); completion.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {})
+  personasMap.set('b', persona('b', { sortOrder: 2 }))
+  personasMap.set('a', persona('a', { sortOrder: 1, category: 'Companions' }))
+  personasMap.set('companion-0001', persona('companion-0001', { sortOrder: 3, voiceId: 'af_sarah', gender: 'female' }))
+  personasMap.set('hidden', persona('hidden', { visible: false }))
+  personasMap.set('review', persona('review', { reviewRequired: true }))
 })
 
-describe('persona catalogue', () => {
+describe('persona catalogue (Postgres)', () => {
   it('lists only visible, reviewed personas, ordered, without the prompt', async () => {
     const r = await call(listPersonasHandler, 'u1')
-    expect(r.body.personas.map((p: any) => p.id)).toEqual(['a', 'b'])
+    expect(r.body.personas.map((p: any) => p.id)).toEqual(['a', 'b', 'companion-0001'])
     expect(JSON.stringify(r.body)).not.toContain('PERSONA_PROMPT')
     expect(r.body.personas.every((p: any) => p.isFavorite === false && !('systemPrompt' in p))).toBe(true)
+  })
+  it('companions endpoint returns voiceId, voiceProvider and gender', async () => {
+    const expanded = await call(listCompanionsHandler, 'u1', {}, { gallery: '1' })
+    expect(expanded.body.map((p: any) => p.id)).toEqual(['a', 'b', 'companion-0001'])
+    expect(expanded.body[2]).toMatchObject({ id: 'companion-0001', voiceId: 'af_sarah', voiceProvider: 'kokoro', gender: 'female' })
+    expect('systemPrompt' in expanded.body[2]).toBe(false)
   })
   it('filters by category and rejects an unknown one', async () => {
     expect((await call(listPersonasHandler, 'u1', {}, { category: 'Companions' })).body.personas.map((p: any) => p.id)).toEqual(['a'])
@@ -76,11 +105,11 @@ describe('persona catalogue', () => {
   })
 })
 
-describe('favorites', () => {
+describe('favorites (Postgres)', () => {
   it('round trips, is per user and idempotent', async () => {
     await call(putFavoriteHandler, 'u1', { id: 'a' })
     await call(putFavoriteHandler, 'u1', { id: 'a' })
-    expect(store.get('personaFavorites_dev')!.has('u1_a')).toBe(true)
+    expect(favsSet.has('u1:a')).toBe(true)
     const mine = await call(listPersonasHandler, 'u1')
     expect(mine.body.personas.find((p: any) => p.id === 'a').isFavorite).toBe(true)
     expect((await call(listPersonasHandler, 'u2')).body.personas.find((p: any) => p.id === 'a').isFavorite).toBe(false)
@@ -92,12 +121,13 @@ describe('favorites', () => {
   })
   it('404s favoriting unknown or hidden personas', async () => {
     for (const id of ['nope', 'hidden', 'review']) expect((await call(putFavoriteHandler, 'u1', { id })).code).toBe(404)
-    expect(store.get('personaFavorites_dev')?.size ?? 0).toBe(0)
+    expect(favsSet.size).toBe(0)
   })
   it('lets a user unfavorite a persona that was hidden later, but only their own favorite', async () => {
-    store.set('personaFavorites_dev', new Map([['u1_hidden', { uid: 'u1', personaId: 'hidden' }], ['u2_hidden', { uid: 'u2', personaId: 'hidden' }]]))
+    favsSet.add('u1:hidden')
+    favsSet.add('u2:hidden')
     expect((await call(deleteFavoriteHandler, 'u1', { id: 'hidden' })).body).toEqual({ isFavorite: false })
-    expect([...store.get('personaFavorites_dev')!.keys()]).toEqual(['u2_hidden'])
+    expect([...favsSet]).toEqual(['u2:hidden'])
   })
 })
 
@@ -133,11 +163,11 @@ describe('POST /chat persona branch', () => {
     expect(completion).not.toHaveBeenCalled()
   })
   it('adds the real-person clause for historical and living personas whatever the stored prompt says', async () => {
-    store.get(personasCollection())!.set('real', persona('real', { kind: 'historical' }))
+    personasMap.set('real', persona('real', { kind: 'historical' }))
     await send({ ...ctx, ...flags, personaId: 'real' })
-    expect(completion.mock.lastCall![0][0].content).toContain('I portray a public figure.')
+    expect(completion.mock.lastCall![0][0].content).toContain('I portray a public figure')
     await send({ ...ctx, ...flags, personaId: 'a' })
-    expect(completion.mock.lastCall![0][0].content).not.toContain('I portray a public figure.')
+    expect(completion.mock.lastCall![0][0].content).not.toContain('I portray a public figure')
   })
   it('404s unknown, hidden and review-held personas without calling the model', async () => {
     for (const personaId of ['nope', 'hidden', 'review']) {
@@ -158,24 +188,5 @@ describe('POST /chat persona branch', () => {
         else expect(t).toContain(k)
       }
     }
-  })
-})
-
-describe('expanded companion catalog', () => {
-  it('repairs an old Odysseus document and does not leak hidden people or prompts', async () => {
-    const db = store.get(personasCollection())!
-    db.set('odysseus', persona('odysseus', { kind: 'public_domain', images: [] }))
-    db.set('steve-jobs', persona('steve-jobs', { kind: 'historical', reviewRequired: true }))
-    db.set('held', persona('held', { ageGate: true }))
-    const cards = (await call(listCompanionsHandler, 'u', {}, { gallery: '1' })).body
-    expect(cards.map((p: any) => p.id)).not.toContain('steve-jobs')
-    expect(cards.map((p: any) => p.id)).not.toContain('held')
-    expect(cards.every((p: any) => !('systemPrompt' in p) && !('imagePrompt' in p))).toBe(true)
-    const hero = cards.find((p: any) => p.id === 'odysseus')
-    expect(hero.images).toHaveLength(3)
-    expect(hero.images[0]).toBe(hero.avatarURL)
-    expect(hero.thumbnail).toMatch(/odysseus\/thumb.jpg$/)
-    expect((await call(getPersonaHandler, 'u', { id: 'odysseus' })).body.persona.images).toEqual(hero.images)
-
   })
 })

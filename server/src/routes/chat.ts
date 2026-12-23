@@ -7,7 +7,8 @@ import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { requirePro } from '../middleware/requirePro'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { conversationMessages, personaConversationMessages } from '../services/prompts'
+import { aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
+import { AI_CLONE_PERSONA_ID } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import type { ProfileFields } from '../services/profileContext'
 
@@ -77,6 +78,23 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads,
         'chat', body.webQuery ? undefined : body.aboutMe,
       )
+    } else if (body.personaId === AI_CLONE_PERSONA_ID) {
+      if (![body.shareMemories, body.shareJournal, body.shareBiography].every(f => typeof f === 'boolean')) {
+        res.status(400).json({ error: 'Persona turns must state every sharing choice' })
+        return
+      }
+      // The AI clone's system prompt is built directly from the user's profile;
+      // journal entries and prior threads still obey shareJournal / shareMemories.
+      const shared = applyShareFlags({ name, bio, profile, journalContext, focalEntry, todayContext, memoryContext, recentThreads }, {
+        shareMemories: body.shareMemories as boolean | undefined,
+        shareJournal: body.shareJournal as boolean | undefined,
+        shareBiography: true,
+      })
+      messages = aiCloneConversationMessages(
+        history, opening ? undefined : message,
+        shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
+        now, shared.todayContext, shared.memoryContext, shared.recentThreads, 'chat',
+      )
     } else {
       // Persona turn. Unknown, hidden or held-for-review personas look the same: 404.
       if (![body.shareMemories, body.shareJournal, body.shareBiography].every(f => typeof f === 'boolean')) {
@@ -96,7 +114,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       ;({ name, bio, profile, journalContext, focalEntry, memoryContext, recentThreads } = shared)
       todayContext = shared.todayContext
       messages = personaConversationMessages(persona.systemPrompt, history, opening ? undefined : message,
-        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind,
+        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind, 'chat',
       )
     }
 

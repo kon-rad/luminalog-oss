@@ -140,9 +140,11 @@ struct VoiceCallView: View {
                 .padding(Spacing.m)
         }
         .overlay(alignment: .topLeading) {
-            voiceButton
-                .disabled(true)
-                .padding(Spacing.m)
+            if viewModel.canChangeVoice {
+                voiceButton
+                    .disabled(true)
+                    .padding(Spacing.m)
+            }
         }
     }
 
@@ -377,8 +379,10 @@ struct VoiceCallView: View {
             } label: {
                 Label("Prompt details", systemImage: "list.bullet")
             }
-            Button { showVoicePicker = true } label: {
-                Label("Call voice", systemImage: "waveform")
+            if viewModel.canChangeVoice {
+                Button { showVoicePicker = true } label: {
+                    Label("Call voice", systemImage: "waveform")
+                }
             }
         } label: {
             Image(systemName: "ellipsis")

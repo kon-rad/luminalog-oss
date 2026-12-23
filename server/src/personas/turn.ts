@@ -1,15 +1,12 @@
-import { storedProfiles } from './registry'
-import { cleanImportedPersona, type Persona } from './schema'
+import { getAvailablePersonaFromDb } from './store'
+import type { Persona } from './schema'
 import type { ProfileFields } from '../services/profileContext'
 
-/** Unknown, hidden or held-for-review personas look the same to callers. */
-export async function loadAvailablePersona(personaId: unknown): Promise<Pick<Persona, 'id' | 'name' | 'kind' | 'systemPrompt'> | undefined> {
+/** Unknown, hidden, age-gated or held-for-review personas look the same to callers. Stored in Postgres only. */
+export async function loadAvailablePersona(personaId: unknown): Promise<Persona | undefined> {
   if (typeof personaId !== 'string' || !personaId || personaId.includes('/')) return undefined
-  const persona = storedProfiles().get(personaId)
-  if (persona) {
-    return persona.visible && !persona.reviewRequired && !persona.ageGate ? cleanImportedPersona(persona) : undefined
-  }
-  return undefined
+  const persona = await getAvailablePersonaFromDb(personaId)
+  return persona && persona.visible && !persona.reviewRequired && !persona.ageGate ? persona : undefined
 }
 
 export interface PersonaShareFlags { shareMemories?: boolean; shareJournal?: boolean; shareBiography?: boolean }

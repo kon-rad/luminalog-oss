@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { companionCard, withSeedGallery } from './companions'
-import { storedProfiles } from './registry'
+import type { Persona } from './schema'
+import { listCompanionPersonasFromDb } from './store'
 import { popularity } from './popularity'
 
 const ids = z.array(z.string().max(100)).max(5000)
@@ -14,8 +15,8 @@ export const directoryRequest = z.object({
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const alphabet = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
-function buildCatalog() {
-  return [...storedProfiles().values()].filter(p => p.visible && !p.reviewRequired && !p.ageGate)
+function buildCatalog(personas: readonly Persona[]) {
+  return personas.filter(p => p.visible && !p.reviewRequired && !p.ageGate)
     .map(p => {
       const group = p.kind === 'original' ? 'Fictional' : p.kind === 'public_domain' ? 'Literary'
         : p.kind === 'historical' ? 'Historical' : 'Public figures'
@@ -23,12 +24,17 @@ function buildCatalog() {
     }).sort((a, b) => alphabet.compare(a.p.name, b.p.name) || a.p.id.localeCompare(b.p.id))
 }
 
+let cachedSource: readonly Persona[] | undefined
 let catalog: ReturnType<typeof buildCatalog> | undefined
 export async function directoryPage(input: z.infer<typeof directoryRequest>) {
   const needle = fold(input.query.trim())
   const favorites = new Set(input.favorites)
   const seen = new Set(input.seen)
-  catalog ??= buildCatalog()
+  const source = await listCompanionPersonasFromDb()
+  if (!catalog || cachedSource !== source) {
+    cachedSource = source
+    catalog = buildCatalog(source)
+  }
   const matches = catalog.filter(({ p, group, search }) =>
     (input.filter === 'All' || input.filter === group || (input.filter === 'Favorites' && favorites.has(p.id)))
     && search.includes(needle))

@@ -144,7 +144,7 @@ final class CallVoicePreference: ObservableObject {
     }
 
     func retryVoice() {
-        recovery?.yield(selected)
+        recovery?.yield(unavailableVoice ?? selected)
         cancelRecovery()
     }
 

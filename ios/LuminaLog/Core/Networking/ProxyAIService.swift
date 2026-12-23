@@ -54,6 +54,27 @@ final class ProxyAIService: AIService {
     }
     var regularMemoryProvider: (@MainActor @Sendable (String?, Date) async -> RegularMemory)?
     var memoryContextProvider: (@MainActor @Sendable (String?, Date) async -> String?)?
+    /// Builds the full About me portrait for the user's AI clone persona.
+    var clonePortraitProvider: (@MainActor @Sendable (Date) async -> String?)?
+    /// Per-call static context snapshot so live voice turns avoid re-decrypting
+    /// profile, recent entries and 25 prior chats on every single turn.
+    private struct VoiceCallStaticSnapshot: Sendable {
+        let chatId: String
+        let userId: String
+        let profile: UserProfile?
+        let entries: [JournalEntry]
+        let recentText: String
+        let todayContext: String
+        let focalEntry: String?
+        let priorSessions: PriorSessions
+        let recentThreads: String?
+        let baseMemory: RegularMemory
+    }
+    private var voiceStaticSnapshot: VoiceCallStaticSnapshot?
+
+    func clearVoiceCallContextCache() {
+        voiceStaticSnapshot = nil
+    }
     /// Builds a Mirror chat's focal context from its message id
     /// (`MirrorChatContext.focalText`). Set by `AppServices`; nil in mocks.
     var mirrorFocalProvider: (@MainActor @Sendable (String) async -> String?)?
@@ -807,9 +828,9 @@ final class ProxyAIService: AIService {
             now: VoiceCallClock.localNowStamp(now()), todayContext: context.todayContext,
             aboutMe: context.aboutMe, memoryContext: context.memoryContext, recentThreads: context.recentThreads,
             opening: message == nil ? true : nil, personaId: context.personaId,
-            shareMemories: context.personaId == nil ? nil : chat.sharesContext,
+            shareMemories: context.personaId == nil ? nil : (context.personaId == JournalCompanion.aiCloneId ? true : chat.sharesContext),
             shareJournal: context.personaId == nil ? nil : chat.sharesContext,
-            shareBiography: context.personaId == nil ? nil : chat.sharesContext,
+            shareBiography: context.personaId == nil ? nil : (context.personaId == JournalCompanion.aiCloneId ? true : chat.sharesContext),
             webQuery: context.webQuery
         )
     }
@@ -851,8 +872,17 @@ final class ProxyAIService: AIService {
     }
 
     private static let voiceRagBudgetSeconds: Double = 1.5
+    /// Tighter per-turn voice RAG budget once static call context is cached.
+    private static let voiceTurnRagBudgetSeconds: Double = 0.65
     /// Entries read for recent journal context and recent threads. One bounded page.
     private static let recentContextEntryLimit = 30
+
+    private static func isShortConversationalTurn(_ message: String?) -> Bool {
+        guard let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return false }
+        if trimmed.contains("?") { return false }
+        let words = trimmed.split(whereSeparator: \.isWhitespace)
+        return words.count <= 3 && trimmed.count <= 24
+    }
 
     /// Resolve only what the hits reference: journal entries in one batch read,
     /// and prior conversations from the bounded recent set or by their own id.
@@ -1019,7 +1049,8 @@ final class ProxyAIService: AIService {
                                     focalEntry: nil, personaId: chat.personaId,
                                     companionSharing: chat.sharesContext, webQuery: command.query)
         }
-        if let id = chat.personaId, !chat.sharesContext {
+        let isAiClone = chat.personaId == JournalCompanion.aiCloneId
+        if let id = chat.personaId, !chat.sharesContext, !isAiClone {
             return VoiceCallContext(name: "", bio: "", profile: [:], todayContext: "", ragContext: "",
                                     focalEntry: nil, personaId: id)
         }
@@ -1072,102 +1103,169 @@ final class ProxyAIService: AIService {
         }
         try Task.checkCancellation()
         try validate()
-        let shareMemories = true
-        let shareJournal = true
-        let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
-        try validate()
-        let profile = profileValue?.id == chat.userId ? profileValue : nil
+        let shareMemories = isAiClone ? true : true
+        let shareJournal = isAiClone ? chat.sharesContext : true
+
+        // Reuse the static per-call snapshot on follow-up voice turns so we do not
+        // re-decrypt profile, 30 journal entries and 25 prior chats on every turn.
+        let cachedSnapshot: VoiceCallStaticSnapshot? = (
+            chat.kind == .voice && !interview && stored.interviewId == nil && message != nil &&
+            voiceStaticSnapshot?.chatId == chat.id && voiceStaticSnapshot?.userId == chat.userId
+        ) ? voiceStaticSnapshot : nil
+
+        let profile: UserProfile?
+        if let cachedSnapshot {
+            profile = cachedSnapshot.profile
+        } else {
+            let profileValue = await firstEmission(profiles.profile()).flatMap { $0 }
+            try validate()
+            profile = profileValue?.id == chat.userId ? profileValue : nil
+        }
         let name = profile?.displayName ?? ""
         if interview || stored.interviewId != nil {
             return VoiceCallContext(name: name, bio: "", profile: [:], todayContext: "", ragContext: "", focalEntry: nil)
         }
 
         let followUpQuery = message.map { Model1Requests.conversationQuery(message: $0, history: history) }
+        let skipDynamicRag = cachedSnapshot != nil && Self.isShortConversationalTurn(message)
+        let turnRagBudget = cachedSnapshot != nil ? Self.voiceTurnRagBudgetSeconds : Self.voiceRagBudgetSeconds
+
         let memoryProvider = memoryContextProvider
+        let portraitProvider = clonePortraitProvider
         let regular = chat.personaId == nil ? regularMemoryProvider : nil
-        async let memory = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: RegularMemory()) {
-            guard !separatePortrait, shareMemories, (try? await validate()) != nil else { return RegularMemory() }
-            if let regular { return await regular(followUpQuery, timestamp) }
-            return RegularMemory(related: await memoryProvider?(followUpQuery, timestamp))
-        }
-        async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: PriorSessions()) {
-            guard shareJournal else { return PriorSessions() }
-            return await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
-        }
-        // Bounded recent context: one page of the newest entries, never the library.
-        let entries = shareJournal
-            ? ((try? await journals.entries(after: nil, limit: Self.recentContextEntryLimit)) ?? [])
-                .filter { $0.userId == chat.userId }
-            : []
-        try validate()
-        let focalEntry: String?
-        if !shareJournal {
-            focalEntry = nil
-        } else if let mirrorId = stored.mirrorId {
-            focalEntry = await mirrorFocalProvider?(mirrorId)
-        } else if let journalId = stored.journalId {
-            if let recent = entries.first(where: { $0.id == journalId }) {
-                focalEntry = recent.content
-            } else {
-                focalEntry = ((try? await journals.fetchEntries(ids: [journalId])) ?? [])
-                    .first { $0.id == journalId && $0.userId == chat.userId }?.content
+        async let memory: RegularMemory = {
+            if isAiClone {
+                if let cached = cachedSnapshot?.baseMemory { return cached }
+                return await Self.withBudget(seconds: turnRagBudget, fallback: RegularMemory()) {
+                    guard (try? await validate()) != nil else { return RegularMemory() }
+                    let portrait = await portraitProvider?(timestamp)
+                    if let portrait, !portrait.isEmpty { return RegularMemory(related: portrait) }
+                    return RegularMemory(related: await memoryProvider?(followUpQuery, timestamp))
+                }
             }
+            if skipDynamicRag, let cached = cachedSnapshot?.baseMemory { return cached }
+            return await Self.withBudget(seconds: turnRagBudget, fallback: cachedSnapshot?.baseMemory ?? RegularMemory()) {
+                guard !separatePortrait, shareMemories, (try? await validate()) != nil else { return RegularMemory() }
+                if let regular { return await regular(followUpQuery, timestamp) }
+                let value = await memoryProvider?(followUpQuery, timestamp)
+                guard (try? await validate()) != nil else { return RegularMemory() }
+                return RegularMemory(related: value)
+            }
+        }()
+
+        let entries: [JournalEntry]
+        let focalEntry: String?
+        let recentText: String
+        let todayContext: String
+        let sessions: PriorSessions
+        let recentThreads: String?
+
+        if let cachedSnapshot {
+            entries = cachedSnapshot.entries
+            focalEntry = cachedSnapshot.focalEntry
+            recentText = cachedSnapshot.recentText
+            todayContext = cachedSnapshot.todayContext
+            sessions = cachedSnapshot.priorSessions
+            recentThreads = cachedSnapshot.recentThreads
         } else {
-            focalEntry = nil
+            async let priorSessions = Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: PriorSessions()) {
+                guard shareJournal else { return PriorSessions() }
+                return await self.loadPriorSessions(chats: chats, excluding: stored, validate: validate)
+            }
+            // Bounded recent context: one page of the newest entries, never the library.
+            entries = shareJournal
+                ? ((try? await journals.entries(after: nil, limit: Self.recentContextEntryLimit)) ?? [])
+                    .filter { $0.userId == chat.userId }
+                : []
+            try validate()
+            if !shareJournal {
+                focalEntry = nil
+            } else if let mirrorId = stored.mirrorId {
+                focalEntry = await mirrorFocalProvider?(mirrorId)
+            } else if let journalId = stored.journalId {
+                if let recent = entries.first(where: { $0.id == journalId }) {
+                    focalEntry = recent.content
+                } else {
+                    focalEntry = ((try? await journals.fetchEntries(ids: [journalId])) ?? [])
+                        .first { $0.id == journalId && $0.userId == chat.userId }?.content
+                }
+            } else {
+                focalEntry = nil
+            }
+            try validate()
+            let recent = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3)
+            recentText = recent.map(\.content).joined(separator: "\n")
+            todayContext = shareJournal ? Model1Requests.fullJournalContext(from: Array(recent)) : ""
+            sessions = await priorSessions
+            recentThreads = shareJournal
+                ? Model1Requests.recentThreads(
+                    from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
+                )
+                : nil
         }
-        try validate()
-        let recent = entries.sorted { $0.createdAt > $1.createdAt }.prefix(3)
-        let recentText = recent.map(\.content).joined(separator: "\n")
+
         let query = followUpQuery ?? Model1Requests.conversationQuery(message: nil, history: [], openingContext: focalEntry ?? recentText)
         try validate()
         // Retrieved passages come only from the server chunk search, resolved by
         // reference. A slow, failed or refused search leaves them out: there is no
         // local text matching and no whole-library read to stand in for it.
-        // Search needs the query, not the prior chat bodies. Start the network
-        // round trip now and keep the original deadline for resolving hits.
-        let search = Task<[ChunkRef], Never> {
-            guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let searcher = self.coordinator,
-                  (try? validate()) != nil else { return [] }
-            let request = RagSearchRequest(
-                query: query, topK: Self.conversationRetrievalTopK,
-                scope: .conversation, excludeThreadId: stored.id
-            )
-            let response = try? await ProxyAPIClient.$retrievalAccount.withValue(stored.userId) {
-                try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
-                    try await searcher.searchChunks(request)
+        let retrieved: String?
+        if !shareJournal || skipDynamicRag || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator == nil {
+            retrieved = nil
+        } else {
+            let search = Task<[ChunkRef], Never> {
+                guard let searcher = self.coordinator, (try? validate()) != nil else { return [] }
+                let request = RagSearchRequest(
+                    query: query, topK: Self.conversationRetrievalTopK,
+                    scope: .conversation, excludeThreadId: stored.id
+                )
+                let response = try? await ProxyAPIClient.$retrievalAccount.withValue(stored.userId) {
+                    try await ProxyAPIClient.$suppressConsentRecovery.withValue(true) {
+                        try await searcher.searchChunks(request)
+                    }
                 }
+                guard let response, response.available != false else { return [] }
+                let currentThread = IndexingChatRepository.vectorId(for: stored.id)
+                return response.hits.filter { $0.entryId != currentThread }
             }
-            guard let response, response.available != false else { return [] }
-            let currentThread = IndexingChatRepository.vectorId(for: stored.id)
-            return response.hits.filter { $0.entryId != currentThread }
-        }
-        defer { search.cancel() }
-        let sessions = await priorSessions
-        let recentThreads = Model1Requests.recentThreads(
-            from: entries + Model1Requests.chatSearchEntries(from: sessions.recent, recentUserTurnOnly: true), now: timestamp
-        )
-        try validate()
-        let retrieved: String? = await Self.withBudget(seconds: Self.voiceRagBudgetSeconds, fallback: nil) {
-            let refs = await search.value
-            guard !refs.isEmpty, (try? await validate()) != nil else { return nil }
-            let corpus = await self.resolveConversationHits(
-                refs, chat: stored, known: entries, sessions: sessions, journals: journals, chats: chats
-            )
-            guard (try? await validate()) != nil else { return nil }
-            let matched = Model1Requests.chunkContext(from: corpus, refs: refs)
-            return matched.isEmpty ? nil : matched
+            defer { search.cancel() }
+            retrieved = await Self.withBudget(seconds: turnRagBudget, fallback: nil) {
+                let refs = await search.value
+                guard !refs.isEmpty, (try? await validate()) != nil else { return nil }
+                let corpus = await self.resolveConversationHits(
+                    refs, chat: stored, known: entries, sessions: sessions, journals: journals, chats: chats
+                )
+                guard (try? await validate()) != nil else { return nil }
+                let matched = Model1Requests.chunkContext(from: corpus, refs: refs)
+                return matched.isEmpty ? nil : matched
+            }
         }
         try validate()
         let rag = retrieved ?? ""
         let memoryContext = await memory
         try validate()
+        if chat.kind == .voice && cachedSnapshot == nil {
+            voiceStaticSnapshot = VoiceCallStaticSnapshot(
+                chatId: chat.id,
+                userId: chat.userId,
+                profile: profile,
+                entries: entries,
+                recentText: recentText,
+                todayContext: todayContext,
+                focalEntry: focalEntry,
+                priorSessions: sessions,
+                recentThreads: recentThreads,
+                baseMemory: memoryContext
+            )
+        }
         return VoiceCallContext(
             name: name, bio: profile?.biography ?? "",
             profile: profile.map { Model1Requests.profileFields(from: $0.details) } ?? [:],
             // Keep the wire key compatible with existing chat and voice routes.
-            todayContext: Model1Requests.fullJournalContext(from: Array(recent)),
-            ragContext: rag, focalEntry: focalEntry, aboutMe: memoryContext.aboutMe, memoryContext: memoryContext.related, recentThreads: shareMemories ? recentThreads : nil,
+            todayContext: todayContext,
+            ragContext: rag, focalEntry: focalEntry,
+            aboutMe: memoryContext.aboutMe, memoryContext: memoryContext.related,
+            recentThreads: (shareMemories && shareJournal) ? recentThreads : nil,
             personaId: chat.personaId, companionSharing: chat.sharesContext
         )
     }

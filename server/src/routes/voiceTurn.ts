@@ -10,7 +10,8 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
-import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
+import { aiCloneConversationMessages, conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
+import { AI_CLONE_PERSONA_ID } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import {
   CHALLENGE_PROBES,
@@ -120,11 +121,16 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       res.status(400).json({ error: 'Invalid companion call' })
       return
     }
-    const allowed = body.chatId.startsWith('temporary-companion-')
-      ? await permitsTemporaryCompanion(uid, body.chatId, body.personaId)
+    const isAiClone = body.personaId === AI_CLONE_PERSONA_ID
+    const allowedPromise = body.chatId.startsWith('temporary-companion-')
+      ? permitsTemporaryCompanion(uid, body.chatId, body.personaId)
       : body.chatId.startsWith('live-') && !resume
-        ? await permitsLiveCall(uid, body.chatId)
-        : await permitsHostedConversation(uid, body.chatId)
+        ? permitsLiveCall(uid, body.chatId)
+        : permitsHostedConversation(uid, body.chatId)
+    const personaPromise = body.personaId !== undefined && !isAiClone
+      ? loadAvailablePersona(body.personaId)
+      : Promise.resolve(undefined)
+    const [allowed, loadedPersona] = await Promise.all([allowedPromise, personaPromise])
     if (!allowed) {
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
@@ -155,8 +161,19 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.interviewOpening : body.message },
       ]
       markerParser = new InterviewMarkerParser()
+    } else if (isAiClone) {
+      const shared = applyShareFlags({
+        name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
+        focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
+        memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
+      }, { ...body, shareBiography: true })
+      messages = aiCloneConversationMessages(
+        body.history, body.isOpening ? undefined : body.message,
+        shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
+        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, 'voice',
+      )
     } else if (body.personaId !== undefined) {
-      const persona = await loadAvailablePersona(body.personaId)
+      const persona = loadedPersona
       if (!persona) {
         res.status(404).json({ error: 'Persona not found' })
         return
@@ -169,7 +186,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       messages = personaConversationMessages(
         persona.systemPrompt, body.history, body.isOpening ? undefined : body.message,
         shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
-        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, persona.kind,
+        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, persona.kind, 'voice',
       )
     } else {
       messages = conversationMessages(
@@ -209,6 +226,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     const started = Date.now()
     const aiRes = await chatCompletion(messages, {
       stream: true,
+      fastVoice: true,
       provider,
       retry: {
         attempts: VOICE_FETCH_ATTEMPTS,

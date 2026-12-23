@@ -4,10 +4,13 @@ import Foundation
 @MainActor
 struct VoiceCallConversation {
     let chat: Chat
+    /// Predefined, non-editable voice for a persona call (nil for Argo, where the user chooses).
+    let lockedVoice: CallVoiceChoice?
     let checkAccount: @MainActor () throws -> Void
 
-    init(chat: Chat) {
+    init(chat: Chat, lockedVoice: CallVoiceChoice? = nil) {
         self.chat = chat
+        self.lockedVoice = lockedVoice
         checkAccount = { try Task.checkCancellation() }
     }
 

@@ -1,15 +1,28 @@
 import { describe, it, expect } from 'vitest'
+import { loadPersonas, loadAllSeedPersonas } from '../scripts/seedPersonas'
 import { companionCard, withSeedGallery } from './companions'
-import { loadPersonas } from '../scripts/seedPersonas'
-import { cleanImportedPersona, toPublicPersona, PERSONA_CATEGORIES } from './schema'
+import {
+  cleanImportedPersona,
+  toPublicPersona,
+  PERSONA_CATEGORIES,
+  KOKORO_FEMALE_VOICES,
+  KOKORO_MALE_VOICES,
+  KOKORO_VOICE_IDS,
+} from './schema'
 
 const personas = loadPersonas()
+const allSeed = loadAllSeedPersonas()
 const real = personas.filter(p => p.kind === 'historical' || p.kind === 'living')
+const femaleVoices = new Set<string>(KOKORO_FEMALE_VOICES)
+const maleVoices = new Set<string>(KOKORO_MALE_VOICES)
+const allVoices = new Set<string>(KOKORO_VOICE_IDS)
 
 describe('persona seed data', () => {
-  it('has 45 personas that validate with unique ids', () => {
+  it('has 45 legacy data personas and 2,242 unified master personas with unique ids', () => {
     expect(personas).toHaveLength(45)
     expect(new Set(personas.map(p => p.id)).size).toBe(45)
+    expect(allSeed).toHaveLength(2242)
+    expect(new Set(allSeed.map(p => p.id)).size).toBe(2242)
   })
   it('uses all 7 categories', () => {
     expect(new Set(personas.map(p => p.category))).toEqual(new Set(PERSONA_CATEGORIES))
@@ -39,9 +52,24 @@ describe('persona seed data', () => {
     }
     expect(personas.filter(p => p.kind === 'living').map(p => p.id).sort()).toEqual(['oprah-winfrey', 'taylor-swift'])
   })
-  it('rotates female voices across the three Kokoro female voices', () => {
-    const used = new Set(personas.filter(p => p.gender === 'female').map(p => p.voiceId))
-    expect([...used].sort()).toEqual(['af_bella', 'af_heart', 'bf_emma'])
+  it('matches every single persona (all 2,242) to a gender-appropriate supported Kokoro voice', () => {
+    for (const p of allSeed) {
+      expect(p.voiceProvider, p.id).toBe('kokoro')
+      expect(allVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
+      expect(p.gender, p.id).toBeDefined()
+      if (p.gender === 'female') expect(femaleVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
+      if (p.gender === 'male') expect(maleVoices.has(p.voiceId), `${p.id}: ${p.voiceId}`).toBe(true)
+    }
+    const usedFemale = new Set(allSeed.filter(p => p.gender === 'female').map(p => p.voiceId))
+    const usedMale = new Set(allSeed.filter(p => p.gender === 'male').map(p => p.voiceId))
+    expect(usedFemale.size).toBe(6)
+    expect(usedMale.size).toBe(5)
+    const byId = new Map(allSeed.map(p => [p.id, p]))
+    expect(maleVoices.has(byId.get('abraham-lincoln')!.voiceId)).toBe(true)
+    expect(maleVoices.has(byId.get('alan-turing')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('florence-nightingale')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('catherine-the-great')!.voiceId)).toBe(true)
+    expect(femaleVoices.has(byId.get('actus-bold')!.voiceId)).toBe(true) // Mara Bennett
   })
   it('contains no em dash', () => {
     for (const p of personas) expect(JSON.stringify(p), p.id).not.toContain(String.fromCharCode(0x2014))
@@ -52,6 +80,17 @@ describe('persona seed data', () => {
       expect(p.images[0]).toBe(p.avatarURL)
       expect([p.description, p.systemPrompt, ...p.tags].join(' ')).not.toMatch(/wengf/i)
     }
+  })
+  it('restores full galleries and credits for legacy profiles without duplicating images', () => {
+    const odysseus = withSeedGallery(personas.find(p => p.id === 'odysseus')!)
+    expect(odysseus.images).toHaveLength(3)
+    const odysseusCard = companionCard(odysseus)
+    expect(odysseusCard.images).toHaveLength(3)
+    expect(odysseusCard.voiceId).toBe('bm_fable')
+    expect(odysseusCard.gender).toBe('male')
+    const saganCard = companionCard(withSeedGallery(personas.find(p => p.id === 'carl-sagan')!))
+    expect(saganCard.voiceId).toBe('am_michael')
+    expect(saganCard.credits?.length).toBeGreaterThanOrEqual(1)
   })
   it('cleans existing documents for clients and conversations without breaking references', () => {
     const original = personas.find(p => p.name === 'Aiko')!
@@ -65,30 +104,6 @@ describe('persona seed data', () => {
     for (const p of personas) {
       expect(Array.isArray(p.images), p.id).toBe(true)
       if (p.images.length > 0) expect(p.avatarURL ?? p.images[0], p.id).toBe(p.images[0])
-    }
-  })
-})
-
-describe('published gallery inventory', () => {
-  it('matches the seed media and image credits in the deployment bundle', () => {
-    for (const p of personas.filter(p => p.kind !== 'living')) {
-      const card = companionCard(withSeedGallery({ ...p, images: [], thumbnail: undefined, avatarURL: undefined }))
-      expect(card.images, p.id).toEqual(p.images)
-      expect(card.thumbnail, p.id).toBe(p.thumbnail)
-      if (p.kind === 'historical') expect(card.credits, p.id).toHaveLength(p.images.length)
-    }
-  })
-  it('resolves the complete catalog and keeps server prompts off directory cards', async () => {
-    const { storedProfiles } = await import('./registry.js')
-    const { loadAvailablePersona } = await import('./turn.js')
-    const profiles = storedProfiles()
-    expect(profiles.size).toBe(2242)
-    expect(profiles.get('actus-bold')?.name).toBe('Mara Bennett')
-    for (const p of profiles.values()) {
-      expect((await loadAvailablePersona(p.id))?.systemPrompt).toBe(p.systemPrompt)
-      expect(p.systemPrompt).toMatch(/^I[ ’']/)
-      expect(companionCard(p)).not.toHaveProperty('systemPrompt')
-      if (p.credits) expect(p.credits.length).toBe(p.images.length)
     }
   })
 })

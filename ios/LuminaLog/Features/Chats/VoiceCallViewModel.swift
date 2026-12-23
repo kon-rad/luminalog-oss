@@ -91,6 +91,9 @@ final class VoiceCallViewModel: ObservableObject {
 
     private var conversation: VoiceCallConversation?
     var usesOnDeviceSpeech: Bool { voice is LocalVoiceCallService }
+    /// Only Argo (your journaling companion) supports changing the call voice.
+    /// All other personas use their predefined voice (or your cloned voice for your AI clone).
+    var canChangeVoice: Bool { companion == nil }
 
     private let voice: VoiceCallService
     private let chats: ChatRepository
@@ -197,7 +200,7 @@ final class VoiceCallViewModel: ObservableObject {
                 chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
             }
             self.chat = chat
-            let conversation = try await VoiceCallConversation(chat: chat)
+            let conversation = VoiceCallConversation(chat: chat, lockedVoice: companion?.resolvedCallVoice)
             try Task.checkCancellation()
             guard !hangUpRequested else { return }
             self.conversation = conversation

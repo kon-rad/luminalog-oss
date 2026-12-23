@@ -37,6 +37,11 @@ final class LocalVoiceCallService: VoiceCallService {
     private var activeSynthesis: Task<Void, Never>?
     private var conversation: VoiceCallConversation?
     private var chatId: String { conversation?.chat.id ?? "" }
+    /// Effective call voice: locked to the persona's predefined voice for non-Argo
+    /// personas, or the user's Argo preference for regular journal calls.
+    private var activeCallVoice: CallVoiceChoice {
+        conversation?.lockedVoice ?? CallVoicePreference.shared.selected
+    }
     private var initialContext: Task<VoiceCallContext?, Error>?
     private var recognitionMonitor: Task<Void, Never>?
     private var voiceWarmup: Task<Void, Never>?
@@ -60,8 +65,9 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Audio of a turn that was cut off before it was transcribed (the user kept
     /// talking). Prepended to the next utterance so nothing they said is lost.
     private var carriedSamples: [Float] = []
-    /// Only the current uninterrupted pause can supply the final transcript.
-    private var tentativeSTT: (samples: [Float], task: Task<VoiceTranscript?, Never>)?
+    /// Only the current uninterrupted pause can supply the final transcript and
+    /// pre-fetched context so trailing silence overlaps both STT and RAG.
+    private var tentativeSTT: (samples: [Float], task: Task<VoiceTranscript?, Never>, contextTask: Task<VoiceCallContext?, Never>)?
     /// Pause repeated local failures until an explicit retry.
     private var consecutiveNeuralFailures = 0
     private static let maxConsecutiveNeuralFailures = 3
@@ -173,7 +179,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 await self?.runOpeningTurn(generation: callGeneration, audioReady: audioReady)
             }
         }
-        let choice = CallVoicePreference.shared.selected
+        let choice = activeCallVoice
         let thermal = ProcessInfo.processInfo.thermalState
         if choice.isNeural && thermal != .serious && thermal != .critical {
             CallVoicePreference.shared.beginWarmup(choice)
@@ -219,6 +225,7 @@ final class LocalVoiceCallService: VoiceCallService {
             broadcaster.send(.failed(message: message))
             throw VoiceCallError.callConfigFailed(message)
         }
+
         broadcaster.send(.preparing("Starting microphone…"))
         let audio = makeAudio()
         let recorder = conversation.chat.isTemporary ? nil : VoiceCallRecorder(callId: chatId)
@@ -264,7 +271,7 @@ final class LocalVoiceCallService: VoiceCallService {
         self.pipeline = pipeline
         self.engines = engines
         CallVoicePreference.shared.reportRecognition(hosted: false)
-        if CallVoicePreference.shared.selected == .device {
+        if activeCallVoice == .device {
             CallVoicePreference.shared.reportEffective(.device)
         }
         if let pending = engines.speechToText as? PendingRecognition {
@@ -329,6 +336,7 @@ final class LocalVoiceCallService: VoiceCallService {
     // MARK: - Capture events
 
     private func discardTentativeSTT() {
+        tentativeSTT?.contextTask.cancel()
         tentativeSTT?.task.cancel()
         tentativeSTT = nil
     }
@@ -354,11 +362,24 @@ final class LocalVoiceCallService: VoiceCallService {
         case .tentativeEnd(let samples):
             discardTentativeSTT()
             guard sitting == nil, !assistantActive, carriedSamples.isEmpty,
-                  let local = engines?.speechToText else { return }
-            tentativeSTT = (samples, Task {
+                  let local = engines?.speechToText, let conversation else { return }
+            let sttTask = Task<VoiceTranscript?, Never> {
                 guard !Task.isCancelled else { return nil }
                 return try? await local.recognize(samples)
-            })
+            }
+            // Overlap per-turn RAG/context with the remaining trailing silence frames.
+            // Cancelled immediately if speech resumes, mute toggles or the call ends.
+            let priorHistory = history
+            let ai = self.ai
+            let contextTask = Task<VoiceCallContext?, Never> {
+                guard let result = await sttTask.value, !Task.isCancelled, !result.text.isEmpty else { return nil }
+                return try? await conversation.hostedContext {
+                    try await ai.hostedConversationContext(
+                        for: conversation.chat, message: result.text, history: priorHistory, interview: false
+                    )
+                }
+            }
+            tentativeSTT = (samples, sttTask, contextTask)
 
         case .speechResumed:
             discardTentativeSTT()
@@ -395,6 +416,7 @@ final class LocalVoiceCallService: VoiceCallService {
         let audioSamples = carriedSamples + samples
         if let tentativeSTT, tentativeSTT.samples != audioSamples { discardTentativeSTT() }
         let early = tentativeSTT?.task
+        let earlyContext = tentativeSTT?.contextTask
         tentativeSTT = nil
         carriedSamples = audioSamples
         assistantActive = true
@@ -408,9 +430,10 @@ final class LocalVoiceCallService: VoiceCallService {
             await previousTurn?.value
             guard let self, isCurrent(turnGeneration) else {
                 early?.cancel()
+                earlyContext?.cancel()
                 return
             }
-            await runTurn(audioSamples, early: early, peakSpeech: peak, generation: turnGeneration)
+            await runTurn(audioSamples, early: early, earlyContext: earlyContext, peakSpeech: peak, generation: turnGeneration)
         }
     }
 
@@ -490,23 +513,27 @@ final class LocalVoiceCallService: VoiceCallService {
 
     // MARK: - One turn
 
-    private func runTurn(_ samples: [Float], early: Task<VoiceTranscript?, Never>?, peakSpeech: Float?, generation turnGeneration: Int) async {
+    private func runTurn(_ samples: [Float], early: Task<VoiceTranscript?, Never>?, earlyContext: Task<VoiceCallContext?, Never>?, peakSpeech: Float?, generation turnGeneration: Int) async {
         guard let engines, let conversation else { return }
         let turnStart = Date()
 
         let transcript: VoiceTranscript?
+        var usedEarlyTranscript = false
         if let early, let result = await withTaskCancellationHandler(operation: {
             await early.value
-        }, onCancel: { early.cancel() }), !result.text.isEmpty {
+        }, onCancel: { early.cancel(); earlyContext?.cancel() }), !result.text.isEmpty {
             transcript = result
+            usedEarlyTranscript = true
         } else {
+            earlyContext?.cancel()
             guard isCurrent(turnGeneration) else { return }
             transcript = try? await engines.speechToText.recognize(samples)
         }
-        guard isCurrent(turnGeneration) else { return }
+        guard isCurrent(turnGeneration) else { earlyContext?.cancel(); return }
         carriedSamples = []
         let sttMs = Self.milliseconds(since: turnStart)
         guard let transcript, !transcript.text.isEmpty, !transcript.isUncertainShortReply(peakSpeech: peakSpeech) else {
+            earlyContext?.cancel()
             finishTurn(generation: turnGeneration)
             return
         }
@@ -517,14 +544,21 @@ final class LocalVoiceCallService: VoiceCallService {
             ConversationModelUsage(speechToTextModelID: $0)
         }
         let userMessage = ChatMessage(role: .user, text: text, modelUsage: recognitionUsage)
-        guard finalize(userMessage) else { return }
+        guard finalize(userMessage) else { earlyContext?.cancel(); return }
 
         let ragStart = Date()
         let context: VoiceCallContext?
         do {
             if sitting != nil {
+                earlyContext?.cancel()
                 context = try await initialContext?.value
+            } else if usedEarlyTranscript, let earlyContext,
+                      let prebuilt = await withTaskCancellationHandler(operation: {
+                          await earlyContext.value
+                      }, onCancel: { earlyContext.cancel() }) {
+                context = prebuilt
             } else {
+                earlyContext?.cancel()
                 context = try await conversation.hostedContext {
                     try await ai.hostedConversationContext(for: conversation.chat, message: text, history: priorHistory, interview: false)
                 }
@@ -556,7 +590,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await self?.play(sentences: sentences, generation: turnGeneration, timings: timings)
         }
 
-        var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil || CallVoicePreference.shared.selected == .personal)
+        var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil || activeCallVoice == .personal)
         var receivedAny = false
         var pendingProgress: VoiceReplyChunk.InterviewProgress?
         var terminalReason: String?
@@ -688,7 +722,8 @@ final class LocalVoiceCallService: VoiceCallService {
                     if case .terminated = feed.yield(frame.samples) { throw CancellationError() }
                 } else {
                     initial.append(contentsOf: frame.samples)
-                    if initial.count >= 5760, VoiceAudioMeter.normalizedLevel(for: initial) > 0 {
+                    // Two 80 ms frames (160 ms) absorb streaming jitter while starting playback faster.
+                    if initial.count >= 3840, VoiceAudioMeter.normalizedLevel(for: initial) > 0 {
                         begin(initial)
                     }
                 }
@@ -710,8 +745,9 @@ final class LocalVoiceCallService: VoiceCallService {
     /// is the audio hand-off and not the synthesis time.
     private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings,
                       audioReady: Task<Void, Never>? = nil) async {
-        // A voice change made in the sheet waits for the next reply.
-        let selected = CallVoicePreference.shared.selected
+        // Persona calls always stay on their predefined voice. For Argo calls, a
+        // voice change made in the sheet waits for the next reply.
+        let selected = activeCallVoice
         let (clips, clipFeed) = AsyncStream<SpeechClip>.makeStream()
 
         let synthesis = Task { [weak self] in
@@ -941,6 +977,7 @@ final class LocalVoiceCallService: VoiceCallService {
         engines = nil
         assistantActive = false
         isPlaybackActive = false
+        ai.clearVoiceCallContextCache()
         CallVoicePreference.shared.clearCall()
         return discardRecording ? nil : activeRecorder
     }

@@ -1,10 +1,30 @@
 import { z } from 'zod'
 
-/** Suffix that keeps persona data out of production collections. Remove it only when the feature ships. */
+/** Legacy Firestore suffix retained only for pre-vault persona chat lookups in userFacts. */
 export const PERSONA_COLLECTION_SUFFIX = process.env.PERSONA_COLLECTION_SUFFIX ?? '_dev'
-export const personasCollection = () => `personas${PERSONA_COLLECTION_SUFFIX}`
 export const personaChatsCollection = () => `personaChats${PERSONA_COLLECTION_SUFFIX}`
-export const personaFavoritesCollection = () => `personaFavorites${PERSONA_COLLECTION_SUFFIX}`
+
+/** Reserved persona ID for the user's own AI clone (built from their encrypted profile and voice). */
+export const AI_CLONE_PERSONA_ID = 'ai-clone'
+
+export const KOKORO_FEMALE_VOICES = [
+  'af_heart',
+  'af_bella',
+  'af_nicole',
+  'af_sarah',
+  'bf_emma',
+  'bf_isabella',
+] as const
+
+export const KOKORO_MALE_VOICES = [
+  'am_adam',
+  'am_michael',
+  'am_puck',
+  'bm_george',
+  'bm_fable',
+] as const
+
+export const KOKORO_VOICE_IDS = [...KOKORO_FEMALE_VOICES, ...KOKORO_MALE_VOICES] as const
 
 export const PERSONA_CATEGORIES = [
   'Scientists and Thinkers',
@@ -18,7 +38,19 @@ export const PERSONA_CATEGORIES = [
 
 export const PERSONA_KINDS = ['historical', 'original', 'public_domain', 'living', 'public_figure'] as const
 
-/** One persona document, `personas_dev/{id}`. `systemPrompt` never leaves the server. */
+const femaleVoiceSet = new Set<string>(KOKORO_FEMALE_VOICES)
+const maleVoiceSet = new Set<string>(KOKORO_MALE_VOICES)
+const allKokoroSet = new Set<string>(KOKORO_VOICE_IDS)
+
+export const personaCreditSchema = z.object({
+  title: z.string(),
+  author: z.string(),
+  source: z.string().url(),
+  license: z.string(),
+  licenseURL: z.string().url().optional(),
+})
+export type PersonaCredit = z.infer<typeof personaCreditSchema>
+
 export const personaFields = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1).max(80),
@@ -34,11 +66,11 @@ export const personaFields = z.object({
   systemPrompt: z.string().min(200).max(6000),
   openingLine: z.string().min(1).max(300),
   imagePrompt: z.string().min(40).max(1200).optional(),
-  credits: z.array(z.object({title: z.string(), author: z.string(), source: z.string().url(), license: z.string(), licenseURL: z.string().url().optional()})).optional(),
   avatarURL: z.string().url().optional(),
   thumbnail: z.string().url().optional(),
   /** Profile photos, shown as a gallery on the detail page. The first is the avatar when avatarURL is unset. */
   images: z.array(z.string().url()).max(12).default([]),
+  credits: z.array(personaCreditSchema).optional(),
   voiceId: z.string().min(1),
   voiceProvider: z.string().min(1),
   reviewRequired: z.boolean(),
@@ -46,12 +78,31 @@ export const personaFields = z.object({
   sortOrder: z.number().int(),
   version: z.number().int().min(1),
 })
+
+export function validatePersonaVoice(
+  p: { gender?: 'female' | 'male' | 'nonbinary'; voiceId: string; voiceProvider: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (p.voiceProvider !== 'kokoro') return
+  if (!allKokoroSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Unsupported Kokoro voice: ${p.voiceId}` })
+  } else if (p.gender === 'female' && !femaleVoiceSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Female persona must use a female Kokoro voice, got ${p.voiceId}` })
+  } else if (p.gender === 'male' && !maleVoiceSet.has(p.voiceId)) {
+    ctx.addIssue({ code: 'custom', path: ['voiceId'], message: `Male persona must use a male Kokoro voice, got ${p.voiceId}` })
+  }
+}
+
+/** One persona row in Postgres `personas`. `systemPrompt` never leaves the server. */
 export const personaSchema = personaFields.superRefine((p, ctx) => {
-  if ((p.kind === 'historical' || p.kind === 'living') && p.isFictional) ctx.addIssue({ code: 'custom', path: ['isFictional'], message: 'Real people are not fictional' })
+  if ((p.kind === 'historical' || p.kind === 'living') && p.isFictional) {
+    ctx.addIssue({ code: 'custom', path: ['isFictional'], message: 'Real people are not fictional' })
+  }
+  validatePersonaVoice(p, ctx)
 })
 export type Persona = z.infer<typeof personaSchema>
 
-// Already-seeded documents keep their stable keys for favorites and chat history.
+// Already-seeded rows keep their stable keys for favorites and chat history.
 // Remove import branding from both the public card and model instructions.
 export function cleanImportedPersona(p: Persona): Persona {
   if (!p.id.startsWith('wengf-')) return p
