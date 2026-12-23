@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import { apiGet } from '@/lib/api/client'
+import { useEffect, useRef, useState } from 'react'
+import { apiPost } from '@/lib/api/client'
 import { vaultRoute } from '@/lib/data/runtime'
 import { useSession } from '@/lib/session/session-context'
 import { createChat, streamChats, loadMoreChats, deleteChat } from '@/lib/vault/repo/chats'
@@ -15,6 +15,7 @@ interface Profile {
   kind: string
   tagline: string
   description: string
+  backstory?: string[]
   openingLine: string
   tags: string[]
   thumbnail?: string
@@ -24,6 +25,7 @@ interface Profile {
 }
 
 function profileGroup(kind: string) {
+  if (kind === 'public_domain') return 'Literary'
   if (kind === 'historical') return 'Historical'
   if (kind === 'living' || kind === 'public_figure') return 'Public figures'
   return 'Fictional'
@@ -39,7 +41,12 @@ function Directory({ uid }: { uid: string }) {
   const [people, setPeople] = useState<Profile[]>()
   const [history, setHistory] = useState<Chat[]>([])
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(60)
+  const [sort, setSort] = useState('A–Z')
+  const [next, setNext] = useState(false)
+  const [pageError, setPageError] = useState(false)
+  const [pageBusy, setPageBusy] = useState(false)
+  const sentinel = useRef<HTMLButtonElement>(null)
+  const pending = useRef<AbortController | null>(null)
   const [filter, setFilter] = useState('All')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,9 +72,6 @@ function Directory({ uid }: { uid: string }) {
       unsubscribe = streamChats(session, uid, rows => {
         if (active) setHistory(rows.filter(c => c.personaId && c.userId === uid))
       }, () => { if (active) setError('Couldn’t load conversation history.') })
-      const cards = await apiGet<Profile[]>('/api/personas/companions')
-      if (!Array.isArray(cards)) throw new Error('Directory unavailable')
-      if (active) setPeople(cards)
     }).catch(() => { if (active) setError('Couldn’t load companions. Check your connection and unlock your vault.') })
     return () => { active = false; unsubscribe?.() }
   }, [retry, uid])
@@ -86,9 +90,48 @@ function Directory({ uid }: { uid: string }) {
     }
   }
 
-  const matches = people?.filter(p =>
-    (filter === 'All' || filter === profileGroup(p.kind)) &&
-    [p.name, p.tagline, p.description, ...p.tags].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  async function fetchPage(previous: Profile[], search: string, group: string, order: string) {
+    if (pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setPageError(false)
+    setPageBusy(true)
+    try {
+      const page = await apiPost<{ people: Profile[]; more: boolean }>('/api/personas/companions',
+        { query: search, filter: group, sort: order, seen: previous.map(p => p.id) }, controller.signal)
+      if (controller.signal.aborted) return
+      setPeople([...previous, ...page.people])
+      setNext(page.more)
+    } catch {
+      if (!controller.signal.aborted) setPageError(true)
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null
+        setPageBusy(false)
+      }
+    }
+  }
+
+  useEffect(() => {
+    setPeople(undefined)
+    setPageError(false)
+    setNext(false)
+    const timer = setTimeout(() => void fetchPage([], query, filter, sort), query ? 250 : 0)
+    return () => {
+      clearTimeout(timer)
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [query, filter, sort, retry])
+
+  useEffect(() => {
+    if (!sentinel.current || !people || !next || pageBusy || pageError || !('IntersectionObserver' in window)) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void fetchPage(people, query, filter, sort)
+    }, { rootMargin: '250px' })
+    observer.observe(sentinel.current)
+    return () => observer.disconnect()
+  }, [people, next, pageBusy, pageError, query, filter, sort])
 
   return <main className="flex flex-col gap-4 pb-24">
     <Link href="/chats" className="text-sm text-[var(--accentDeep)]">← Chats</Link>
@@ -113,12 +156,15 @@ function Directory({ uid }: { uid: string }) {
     </details>
     <input type="search" aria-label="Search companions" placeholder="Name, place or interest" value={query}
       onChange={e => setQuery(e.target.value)} className="card min-h-11 p-3" />
-    <div className="flex flex-wrap gap-2">{['All', 'Fictional', 'Historical', 'Public figures'].map(label =>
+    <div className="flex flex-wrap gap-2">{['All', 'Fictional', 'Historical', 'Public figures', 'Literary'].map(label =>
       <button className="min-h-11 rounded-full border border-[var(--hairline)] px-4 aria-pressed:bg-[var(--accentSoft)]"
         key={label} aria-pressed={label === filter} onClick={() => setFilter(label)}>{label}</button>)}</div>
-    {!people && !error && <p role="status">Loading companions…</p>}
-    {matches?.length === 0 && <p>No companions found. Try a different place or interest.</p>}
-    {matches?.slice(0, limit).map(p => <details className="card p-4" key={p.id}>
+    <div className="flex items-center gap-2">Sort by {['A–Z', 'Most popular'].map(order =>
+      <button key={order} aria-pressed={sort === order} onClick={() => setSort(order)}
+        className="min-h-11 rounded-full border border-[var(--hairline)] px-4 aria-pressed:bg-[var(--accentSoft)]">{order}</button>)}</div>
+    {!people && !error && !pageError && <p role="status">Loading companions…</p>}
+    {people?.length === 0 && <p>No companions found. Try a different place or interest.</p>}
+    {people?.map(p => <details className="card p-4" key={p.id}>
       <summary className="cursor-pointer">
         {p.thumbnail && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={p.thumbnail}
           className="mr-3 inline-block h-14 w-14 rounded-lg object-cover" />}
@@ -144,6 +190,10 @@ function Directory({ uid }: { uid: string }) {
           })}
         </div>
         <p>{p.description}</p>
+        {p.backstory?.length && <details>
+          <summary className="cursor-pointer py-2 font-semibold">Backstory</summary>
+          {p.backstory.map((paragraph, index) => <p className="mt-3" key={index}>{paragraph}</p>)}
+        </details>}
         <p className="serif italic">“{p.openingLine}”</p>
         <p className="text-sm text-[var(--text2)]">Calls use browser speech services, which may process audio and replies online.</p>
         <div className="flex gap-3">
@@ -154,6 +204,9 @@ function Directory({ uid }: { uid: string }) {
         </div>
       </div>
     </details>)}
-    {matches && matches.length > limit && <button className="min-h-11 underline" onClick={() => setLimit(n => n + 60)}>Show more personas</button>}
+    {(next || pageError) && <button ref={sentinel} className="min-h-11 underline" disabled={pageBusy}
+      onClick={() => void fetchPage(people ?? [], query, filter, sort)}>
+      {pageError ? 'Couldn’t load personas. Retry' : pageBusy ? 'Loading…' : 'Load more personas'}
+    </button>}
   </main>
 }

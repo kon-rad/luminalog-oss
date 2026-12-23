@@ -1,3 +1,4 @@
+import { recordExchange } from '../personas/popularity'
 import { requirePro } from '../middleware/requirePro'
 import { runTurnTools, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
@@ -246,6 +247,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     let lineBuffer = ''
     let firstTokenMs = -1
     let chars = 0
+    let personaReply = ''
 
     while (true) {
       const { done, value } = await reader.read()
@@ -274,6 +276,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
           }
           if (delta) {
             chars += delta.length
+            if (body.personaId) personaReply += delta
             res.write(`data: ${JSON.stringify({ delta })}\n\n`)
           }
         } catch {}
@@ -296,6 +299,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     reportModel?.()
     res.write('data: [DONE]\n\n')
     res.end()
+    if (!body.isOpening) void recordExchange(body.personaId, uid, body.chatId, body.message, personaReply + held)
   } catch (err) {
     console.error('[voice-turn]', err)
     if (res.headersSent) {
