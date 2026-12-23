@@ -363,6 +363,11 @@ actor LocalVoiceEngines: LocalVoiceEngineProviding {
     // that is still finishing after the first call was dismissed.
     private var captureLoad: Task<LocalVoiceEngineSet, Error>?
     private var kokoro = KokoroTextToSpeech()
+
+    /// Use the same synthesizer that the capture task will hand to the call.
+    func openingSynthesizer() -> KokoroTextToSpeech? {
+        ProcessInfo.processInfo.physicalMemory >= Self.neuralVoiceMinimumMemory ? kokoro : nil
+    }
     private var progress = SpeechLoadProgress()
     private var cachedRecognition: Task<ParakeetSpeechToText?, Never>?
     /// Start only the expensive recognizer. Silero's normal loader can

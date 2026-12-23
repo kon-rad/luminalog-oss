@@ -138,7 +138,7 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
       expect(await runJournalMigrations(client)).toEqual([])
       const { rows } = await client.query('SELECT name FROM schema_migrations ORDER BY name')
       expect(rows.map((r) => r.name)).toEqual([
-        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql', '0006_enrollment_check.sql',
+        '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql', '0006_enrollment_check.sql', '0007_persona_popularity.sql',
       ])
     } finally {
       await client.end()

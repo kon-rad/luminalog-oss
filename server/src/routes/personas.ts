@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { companionCard, withSeedGallery } from '../personas/companions'
+import { directoryPage, directoryRequest } from '../personas/directoryPage'
 import { PERSONA_CATEGORIES, toPublicPersona } from '../personas/schema'
 import {
   PersonaStoreUnavailableError,
@@ -105,6 +106,16 @@ export async function recordPersonaConversationHandler(_req: Request, res: Respo
 }
 
 personasRouter.get('/', firebaseAuth, listPersonasHandler)
+personasRouter.post('/directory', firebaseAuth, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  const input = directoryRequest.safeParse(req.body)
+  if (!input.success) { res.status(400).json({ error: 'Invalid directory request' }); return }
+  try { res.json(await directoryPage(input.data)) }
+  catch (err) {
+    console.error('[personas] directory:', err)
+    res.status(503).json({ error: 'Directory temporarily unavailable' })
+  }
+})
 personasRouter.get('/companions', firebaseAuth, listCompanionsHandler)
 personasRouter.get('/:id', firebaseAuth, getPersonaHandler)
 personasRouter.put('/:id/favorite', firebaseAuth, putFavoriteHandler)

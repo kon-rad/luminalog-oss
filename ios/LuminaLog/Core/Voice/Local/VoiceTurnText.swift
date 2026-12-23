@@ -50,6 +50,11 @@ struct VoiceSentenceChunker {
             }
             // Release a greeting or complete opening clause while the model
             // generates the question. Never split inside a number or a word.
+            // A final question often arrives before metadata and the SSE
+            // terminator. It can be spoken without waiting for another token.
+            if opening, count >= 7, next == text.endIndex, "?!".contains(character) {
+                return next
+            }
             if opening, count >= 12, ",;:".contains(character),
                next < text.endIndex, text[next].isWhitespace {
                 return next

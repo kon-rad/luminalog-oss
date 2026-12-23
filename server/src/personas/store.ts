@@ -16,6 +16,7 @@ interface PersonaRow {
   name: string
   tagline: string
   description: string
+  backstory: string[]
   category: Persona['category']
   tags: string[]
   kind: Persona['kind']
@@ -44,6 +45,7 @@ function rowToPersona(row: PersonaRow): Persona {
     name: row.name,
     tagline: row.tagline,
     description: row.description,
+    ...(Array.isArray(row.backstory) && row.backstory.length > 0 ? { backstory: row.backstory } : {}),
     category: row.category,
     tags: Array.isArray(row.tags) ? row.tags : [],
     kind: row.kind,
@@ -72,9 +74,11 @@ export const isPersonaAvailable = (p: Persona | undefined): p is Persona =>
 
 const CACHE_TTL_MS = 60_000
 const personaCache = new Map<string, { persona: Persona | undefined; expiresAt: number }>()
+let companionsCache: { personas: Persona[]; expiresAt: number } | undefined
 
 export function clearPersonaCache(): void {
   personaCache.clear()
+  companionsCache = undefined
 }
 
 async function requirePool(pool?: Pool | null): Promise<Pool> {
@@ -157,13 +161,21 @@ export async function listAvailablePersonasFromDb(
 export async function listCompanionPersonasFromDb(
   pool?: Pool | null,
 ): Promise<Persona[]> {
+  const now = Date.now()
+  if (!pool && companionsCache && companionsCache.expiresAt > now) {
+    return companionsCache.personas
+  }
   const db = await requirePool(pool)
   const { rows } = await db.query<PersonaRow>(
     `SELECT * FROM personas
      WHERE visible = true AND review_required = false AND age_gate = false
      ORDER BY sort_order ASC, id ASC`,
   )
-  return rows.map(rowToPersona)
+  const personas = rows.map(rowToPersona)
+  if (!pool) {
+    companionsCache = { personas, expiresAt: now + CACHE_TTL_MS }
+  }
+  return personas
 }
 
 export async function isPersonaFavoriteInDb(
@@ -229,7 +241,7 @@ export async function upsertPersonasInDb(
   const client = await db.connect()
   let broken = false
   const BATCH = 200
-  const COLS = 23
+  const COLS = 24
   try {
     await client.query('BEGIN')
     for (let start = 0; start < personas.length; start += BATCH) {
@@ -240,13 +252,14 @@ export async function upsertPersonasInDb(
         const normalized = withSeedGallery(cleanImportedPersona({ ...slice[i], imagePrompt: slice[i].imagePrompt ?? '' }))
         const base = i * COLS
         tuples.push(
-          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}::jsonb, $${base + 7}, $${base + 8}, ` +
-          `$${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, ` +
-          `$${base + 14}, $${base + 15}, $${base + 16}::jsonb, $${base + 17}::jsonb, $${base + 18}, $${base + 19}, ` +
-          `$${base + 20}, $${base + 21}, $${base + 22}, $${base + 23}, now())`,
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}::jsonb, $${base + 6}, $${base + 7}::jsonb, $${base + 8}, $${base + 9}, ` +
+          `$${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, ` +
+          `$${base + 15}, $${base + 16}, $${base + 17}::jsonb, $${base + 18}::jsonb, $${base + 19}, $${base + 20}, ` +
+          `$${base + 21}, $${base + 22}, $${base + 23}, $${base + 24}, now())`,
         )
         params.push(
-          normalized.id, normalized.name, normalized.tagline, normalized.description, normalized.category,
+          normalized.id, normalized.name, normalized.tagline, normalized.description,
+          JSON.stringify(normalized.backstory ?? []), normalized.category,
           JSON.stringify(normalized.tags), normalized.kind, normalized.gender ?? 'nonbinary',
           normalized.isFictional, normalized.ageGate, normalized.systemPrompt, normalized.openingLine, normalized.imagePrompt ?? '',
           normalized.avatarURL ?? null, normalized.thumbnail ?? null,
@@ -257,7 +270,7 @@ export async function upsertPersonasInDb(
       }
       await client.query(
         `INSERT INTO personas (
-           id, name, tagline, description, category, tags, kind, gender,
+           id, name, tagline, description, backstory, category, tags, kind, gender,
            is_fictional, age_gate, system_prompt, opening_line, image_prompt,
            avatar_url, thumbnail, images, credits, voice_id, voice_provider,
            review_required, visible, sort_order, version, updated_at
@@ -266,6 +279,7 @@ export async function upsertPersonasInDb(
            name = EXCLUDED.name,
            tagline = EXCLUDED.tagline,
            description = EXCLUDED.description,
+           backstory = EXCLUDED.backstory,
            category = EXCLUDED.category,
            tags = EXCLUDED.tags,
            kind = EXCLUDED.kind,

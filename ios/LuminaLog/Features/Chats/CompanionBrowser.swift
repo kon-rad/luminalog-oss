@@ -15,6 +15,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     let name: String
     let tagline: String
     var description: String
+    let backstory: [String]?
     let openingLine: String
     let kind: String
     var tags: [String]
@@ -30,7 +31,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var sharing = true
     var saveHistory = true
     enum CodingKeys: String, CodingKey {
-        case id, name, tagline, description, openingLine, kind, tags, avatarURL, thumbnail, credits, ageGate, gender, voiceId, voiceProvider
+        case id, name, tagline, description, backstory, openingLine, kind, tags, avatarURL, thumbnail, credits, ageGate, gender, voiceId, voiceProvider
         case storedImages = "images"
     }
 
@@ -39,6 +40,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         name: String,
         tagline: String,
         description: String,
+        backstory: [String]? = nil,
         openingLine: String,
         kind: String,
         tags: [String],
@@ -57,6 +59,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         self.name = name
         self.tagline = tagline
         self.description = description
+        self.backstory = backstory
         self.openingLine = openingLine
         self.kind = kind
         self.tags = tags
@@ -180,7 +183,13 @@ struct MenuPersonas: View {
     @State private var caller: JournalCompanion?
 
     var body: some View {
-        CompanionBrowser(api: api, chats: services.chats) { chat in
+        if let owner = services.auth.currentUserId {
+            browser(owner: owner).id(owner)
+        }
+    }
+
+    private func browser(owner: String) -> some View {
+        CompanionBrowser(owner: owner, api: api, chats: services.chats) { chat in
             path.append(ChatRoute(chat: chat, isNew: true))
         } call: { caller = $0 }
         .navigationDestination(for: ChatRoute.self) { route in
@@ -206,12 +215,57 @@ struct MenuPersonas: View {
     }
 }
 
+private struct PersonaStarButton: View {
+    let person: JournalCompanion
+    @Binding var favorites: Set<String>
+
+    private var isFavorite: Bool { favorites.contains(person.id) }
+
+    private func toggle() {
+        if isFavorite { favorites.remove(person.id) }
+        else { favorites.insert(person.id) }
+    }
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+                .font(.system(size: 20))
+                .foregroundStyle(isFavorite ? Color.accentWarm : Color.textSecondary)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(person.name)
+        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+    }
+}
+
 struct CompanionBrowser: View {
     @EnvironmentObject private var services: AppServices
     let api: ProxyAPIClient
     let chats: ChatRepository
     let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
+    @AppStorage private var favoriteData: Data
+    private var favorites: Set<String> {
+        get { (try? JSONDecoder().decode(Set<String>.self, from: favoriteData)) ?? [] }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { favoriteData = data }
+        }
+    }
+
+    init(owner: String, api: ProxyAPIClient, chats: ChatRepository,
+         open: @escaping (Chat) -> Void, call: @escaping (JournalCompanion) -> Void) {
+        _favoriteData = AppStorage(wrappedValue: Data(), "personaFavorites.v1." + owner)
+        self.api = api
+        self.chats = chats
+        self.open = open
+        self.call = call
+    }
+
+    private var favoriteBinding: Binding<Set<String>> {
+        Binding(get: { favorites }, set: { favorites = $0 })
+    }
+
     @State private var people: [JournalCompanion]?
     @State private var userClone: JournalCompanion?
     @State private var query = ""
@@ -219,21 +273,41 @@ struct CompanionBrowser: View {
     @State private var failed = false
     @State private var loading = false
 
-    private var allPeople: [JournalCompanion] {
+    @State private var sort = "A–Z"
+    @State private var more = false
+    @State private var total = 0
+    @State private var requestID = UUID()
+
+    private struct Selection: Equatable, Encodable {
+        let query, filter, sort: String
+        let favorites: [String]
+    }
+    private struct Page: Decodable {
+        let people: [JournalCompanion]
+        let more: Bool
+        let total: Int
+    }
+    private var selection: Selection {
+        Selection(query: query, filter: filter, sort: sort,
+                  favorites: filter == "Favorites" ? favorites.sorted() : [])
+    }
+
+    private var showUserClone: Bool {
+        guard let clone = userClone else { return false }
+        let filterAllows = filter == "All" || (filter == "Favorites" && favorites.contains(clone.id))
+        guard filterAllows else { return false }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return true }
+        let fields = [clone.name, clone.tagline, clone.description, clone.group] + clone.tags
+        return fields.joined(separator: " ").localizedStandardContains(term)
+    }
+
+    private var displayedRows: [JournalCompanion] {
         var list = people ?? []
-        if let userClone {
+        if showUserClone, let userClone {
             list.insert(userClone, at: 0)
         }
         return list
-    }
-
-    private var matches: [JournalCompanion] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return allPeople.filter { person in
-            guard filter == "All" || filter == person.group else { return false }
-            let fields = [person.name, person.tagline, person.description, person.group] + person.tags
-            return term.isEmpty || fields.joined(separator: " ").localizedStandardContains(term)
-        }
     }
 
     var body: some View {
@@ -242,41 +316,60 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
+                        ForEach(["All", "Favorites", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
                     }
                 }
-                if failed {
-                    Button(people == nil ? "Couldn’t load personas. Retry" : "Couldn’t refresh personas. Retry") {
-                        Task { await load() }
+                HStack(spacing: Spacing.s) {
+                    Text("Sort by").font(.captionText)
+                    ForEach(["A–Z", "Most popular"], id: \.self) { option in
+                        FilterChip(title: option, tint: .accentWarm, isSelected: sort == option) { sort = option }
+                            .frame(minHeight: 44)
                     }
                 }
                 if people != nil || userClone != nil {
-                    let rows = matches
-                    Text("\(rows.count) personas").font(.captionText).foregroundStyle(Color.textSecondary)
-                    if rows.isEmpty { Text("No matches. Try another search or filter.") }
+                    let rows = displayedRows
+                    let displayedTotal = total + (showUserClone ? 1 : 0)
+                    Text("\(rows.count) of \(max(displayedTotal, rows.count)) personas")
+                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                    if rows.isEmpty {
+                        Text(filter == "Favorites" && query.isEmpty
+                             ? "Tap the star on a persona to keep it here on this device."
+                             : "No matches. Try another search or filter.")
+                    }
                     ForEach(rows) { person in
-                        NavigationLink(value: person) {
-                            HStack(spacing: Spacing.m) {
-                                PersonaPhoto(person: person, fullSize: nil)
-                                    .frame(width: 64, height: 76)
-                                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
-                                VStack(alignment: .leading, spacing: Spacing.xs) {
-                                    Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
-                                    Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
-                                    Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentText)
+                        HStack(spacing: Spacing.s) {
+                            NavigationLink(value: person) {
+                                HStack(spacing: Spacing.m) {
+                                    PersonaPhoto(person: person, fullSize: nil)
+                                        .frame(width: 64, height: 76)
+                                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
+                                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                                        Text(person.name).font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
+                                        Text(person.tagline).font(.captionText).foregroundStyle(Color.textSecondary)
+                                        Text("\(person.group) · Chat or call").font(.captionText).foregroundStyle(Color.accentText)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            PersonaStarButton(person: person, favorites: favoriteBinding)
                         }
-                        .buttonStyle(.plain)
                         Divider().overlay(Color.line)
                     }
-                } else if loading { ProgressView() }
+                }
+                if failed {
+                    Button("Couldn’t load personas. Retry") { Task { await load(reset: people == nil) } }
+                } else if loading {
+                    ProgressView()
+                } else if more {
+                    Button("Load more personas") { Task { await load(reset: false) } }
+                        .onAppear { Task { await load(reset: false) } }
+                }
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
@@ -287,15 +380,18 @@ struct CompanionBrowser: View {
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, chats: chats, open: open, call: call)
+            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, open: open, call: call)
         }
         .task {
             if userClone == nil { await loadUserClone() }
-            if people == nil { await load() }
+        }
+        .task(id: selection) {
+            if people != nil && selection == loadedSelection { return }
+            await load(reset: true)
         }
         .refreshable {
             await loadUserClone()
-            await load()
+            await load(reset: true)
         }
     }
 
@@ -321,19 +417,34 @@ struct CompanionBrowser: View {
         userClone = JournalCompanion.aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: summary)
     }
 
-    private func load() async {
-        guard !loading else { return }
+    @State private var loadedSelection: Selection?
+
+    private func load(reset: Bool) async {
+        let current = selection
+        guard reset || (!loading && more && current == loadedSelection) else { return }
+        let token = UUID()
+        requestID = token
         loading = true
-        defer { loading = false }
-        let response: [JournalCompanion]? = try? await api.get(path: "/v1/personas/companions?gallery=1")
-        guard !Task.isCancelled else { return }
-        failed = response == nil
-        guard let catalog = response else { return }
-        var seen = Set<String>()
-        let unique = catalog.filter { $0.included && !$0.isUserClone && seen.insert($0.id).inserted }
-        people = unique.map(\.displayCard).sorted {
-            if $0.gallery.isEmpty != $1.gallery.isEmpty { return !$0.gallery.isEmpty }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        failed = false
+        if reset { people = nil; more = false }
+        defer { if requestID == token { loading = false } }
+        do {
+            if reset && !current.query.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
+            let previous = people ?? []
+            struct Request: Encodable {
+                let query, filter, sort: String
+                let favorites, seen: [String]
+            }
+            let request = Request(query: current.query, filter: current.filter, sort: current.sort,
+                                  favorites: current.favorites, seen: previous.map(\.id))
+            let page: Page = try await api.post(path: "/v1/personas/directory", body: request)
+            guard token == requestID, current == selection, !Task.isCancelled else { return }
+            people = previous + page.people.filter { $0.included && !$0.isUserClone }.map(\.displayCard)
+            total = page.total
+            more = page.more
+            loadedSelection = current
+        } catch {
+            if token == requestID && !Task.isCancelled { failed = true }
         }
     }
 }
@@ -386,6 +497,7 @@ private struct PersonaPhoto: View {
 
 private struct PersonaProfile: View {
     let person: JournalCompanion
+    @Binding var favorites: Set<String>
     let chats: ChatRepository
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -445,6 +557,14 @@ private struct PersonaProfile: View {
                 Text(roleLabel)
                     .font(.captionText).foregroundStyle(Color.accentText)
                 Text(person.description).font(.journalBody)
+                if let paragraphs = person.backstory, !paragraphs.isEmpty {
+                    DisclosureGroup("Backstory") {
+                        VStack(alignment: .leading, spacing: Spacing.m) {
+                            ForEach(paragraphs, id: \.self) { Text($0).font(.journalBody) }
+                        }.padding(.top, Spacing.s)
+                    }
+                    .font(.uiBody.bold())
+                }
                 Group {
                     if typeSize.isAccessibilitySize {
                         VStack(spacing: Spacing.s) { actions }
@@ -493,6 +613,11 @@ private struct PersonaProfile: View {
         .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle(person.name)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                PersonaStarButton(person: person, favorites: $favorites)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             hasClonedVoice = PersonalCallVoice.exists

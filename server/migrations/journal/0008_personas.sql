@@ -9,6 +9,7 @@ CREATE TABLE personas (
   name            text NOT NULL,
   tagline         text NOT NULL,
   description     text NOT NULL,
+  backstory       jsonb NOT NULL DEFAULT '[]',
   category        text NOT NULL,
   tags            jsonb NOT NULL DEFAULT '[]',
   kind            text NOT NULL,
