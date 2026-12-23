@@ -630,6 +630,7 @@ export function personaConversationMessages(
   now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
   kind?: string,
   channel: 'chat' | 'voice' = 'chat',
+  openingLine?: string,
 ) {
   const context = [
     now ? `CURRENT DATE & TIME:\n${now}` : '',
@@ -649,7 +650,10 @@ export function personaConversationMessages(
   ]
   const messages = [{ role: 'system', content: systemParts.join('\n\n') }]
   if (message === undefined) {
-    messages.push({ role: 'user', content: [context, 'Open the conversation in character with a short greeting and one question.'].filter(Boolean).join('\n\n') })
+    const opener = openingLine?.trim()
+      ? `Open with this line in your own voice: ${JSON.stringify(openingLine.trim())}. Adapt it naturally if the shared context calls for it. Do not add a preamble.`
+      : 'Open the conversation in character with a short greeting and one question.'
+    messages.push({ role: 'user', content: [context, opener].filter(Boolean).join('\n\n') })
   } else {
     if (context) messages.push({ role: 'user', content: context })
     else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })

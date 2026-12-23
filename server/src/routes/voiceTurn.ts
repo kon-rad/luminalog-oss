@@ -193,7 +193,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       messages = personaConversationMessages(
         persona.systemPrompt, body.history, body.isOpening ? undefined : body.message,
         shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
-        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, persona.kind, 'voice',
+        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, persona.kind, 'voice', persona.openingLine,
       )
     } else {
       messages = conversationMessages(

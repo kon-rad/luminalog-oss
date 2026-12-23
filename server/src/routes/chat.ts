@@ -121,7 +121,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       ;({ name, bio, profile, journalContext, focalEntry, memoryContext, recentThreads } = shared)
       todayContext = shared.todayContext
       messages = personaConversationMessages(persona.systemPrompt, history, opening ? undefined : message,
-        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind, 'chat',
+        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind, 'chat', persona.openingLine,
       )
     }
 

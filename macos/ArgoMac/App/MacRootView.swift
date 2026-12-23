@@ -334,7 +334,6 @@ struct MacRootView: View {
                     speech: services.speech,
                     voice: services.voice,
                     credits: services.credits,
-                    api: services.api,
                     journals: services.journals,
                     profiles: services.profiles,
                     media: services.media
