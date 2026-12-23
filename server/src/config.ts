@@ -30,6 +30,9 @@ export const schema = z.object({
   VENICE_AI_API_KEY: z.string().optional(),
   VENICE_BASE_URL: z.string().default('https://api.venice.ai/api/v1'),
   VENICE_CHAT_MODEL: z.string().default('deepseek-v4-1-flash-uncensored'),
+  // Dedicated fast classifier for hosted persona tool selection (web vs none).
+  // Set to empty string or the chat model slug to revert to the answer model.
+  VENICE_TOOL_PLANNER_MODEL: z.string().default('mistral-small-3-2-24b-instruct'),
   VENICE_STT_MODEL: z.string().default('openai/whisper-large-v3'),
   // Handwriting transcription. Change the model here and release the API; no app update needed for
   // builds that send ?models=server. Older builds are pinned to Gemini 3.5 Flash. HANDWRITING_REASONING_EFFORT
