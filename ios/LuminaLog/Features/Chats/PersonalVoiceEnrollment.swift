@@ -21,7 +21,7 @@ struct PersonalVoiceEnrollment: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Your voice on this iPhone") {
+                Section("Your voice on this device") {
                     Text("Read the line aloud in a quiet place. Pocket TTS downloads its English models and creates a synthetic voice here. The recording is discarded. Only an encrypted voice profile is saved if you accept the preview.")
                     Text("Calls may still use online transcription, chat and recording sync.")
                     Toggle("This is my own voice and I agree to create a synthetic copy.", isOn: $consent)
@@ -64,7 +64,9 @@ struct PersonalVoiceEnrollment: View {
         recorder.deleteRecording()
         self.recorder = nil
         seconds = 0
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     private func cancel() {
@@ -93,9 +95,11 @@ struct PersonalVoiceEnrollment: View {
             _ = try await PocketCallSpeaker.shared.prepare()
             try Task.checkCancellation()
             guard owner == PersonalCallVoice.owner else { throw CancellationError() }
+            #if os(iOS)
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement)
             try session.setActive(true)
+            #endif
             let mic = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 24000,
                 AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16
@@ -115,9 +119,11 @@ struct PersonalVoiceEnrollment: View {
             }
             mic.stop()
             seconds = 0
+            #if os(iOS)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            #endif
             guard audible >= 25 else { throw PersonalCallVoice.VoiceError.invalid }
-            status = "Creating your voice on this iPhone…"
+            status = "Creating your voice on this device…"
             let voice = try await PocketCallSpeaker.shared.enroll(url)
             stopRecording()
             try? FileManager.default.removeItem(at: url)
@@ -133,7 +139,9 @@ struct PersonalVoiceEnrollment: View {
             status = "Save this voice or record a new sample."
         } catch {
             stopRecording()
+            #if os(iOS)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            #endif
             status = "Couldn’t create a preview. Check the model download and record again in a quiet place."
         }
     }

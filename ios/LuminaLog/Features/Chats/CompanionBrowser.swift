@@ -659,9 +659,9 @@ private struct PersonaProfile: View {
             Button("Continue with default voice") { startCallNow() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Record a 10-second sample on this iPhone so your AI clone speaks in your own voice.")
+            Text("Record a 10-second sample on this device so your AI clone speaks in your own voice.")
         }
-        .confirmationDialog("Delete your cloned voice from this iPhone?", isPresented: $removingVoice) {
+        .confirmationDialog("Delete your cloned voice from this device?", isPresented: $removingVoice) {
             Button("Delete Cloned Voice", role: .destructive) {
                 guard let owner = PersonalCallVoice.owner else { return }
                 do {
@@ -731,11 +731,11 @@ private struct PersonaProfile: View {
             }
             Text(hasClonedVoice
                  ? "Your encrypted on-device voice profile is ready and will be used automatically when calling your AI clone."
-                 : "Record a 10-second sample on this iPhone to clone your voice privately with Pocket TTS. Your AI clone will speak with your voice on calls.")
+                 : "Record a 10-second sample on this device to clone your voice privately with Pocket TTS. Your AI clone will speak with your voice on calls.")
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
             if !neuralAvailable {
-                Text("This iPhone has limited memory for local voice cloning.")
+                Text("This device has limited memory for local voice cloning.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             } else if hasClonedVoice {
