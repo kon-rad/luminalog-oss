@@ -21634,7 +21634,144 @@ function OpenaiEim1GoalDriftContent() {
   )
 }
 
+/* ── Post: The 660-byte web page that an ESP32 served over 4G ── */
+function Esp32RadioContent() {
+  return (
+    <>
+      <P>
+        Look closely at the photo of an iPhone next to a little black circuit board. Safari is showing a welcome message and a logo. Up in the corner, beside the battery, are three letters that explain why anyone bothered to photograph such a plain web page. LTE.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-1.jpg"
+        alt="The iPhone 16 showing the ChipCell page in Safari"
+        width={1707}
+        height={1280}
+        priority
+        caption="Source: whstudio123/ChipCell."
+      />
+      <P>
+        The people behind <A href="https://github.com/whstudio123/ChipCell">ChipCell</A> say they switched off Wi-Fi on the iPhone 16. The board beside it supplied the 4G connection, checked the phone’s test SIM and served the page. All three jobs ran on a single ESP32-S31 chip. The page, logo included, weighed 660 bytes.
+      </P>
+      <P>
+        There is a second photograph worth keeping next to the first. A vivo S17t has the same greeting on its screen, but the logo is missing. In that earlier version the whole page took 166 bytes. ChipCell reports testing the phones separately in a shielded lab. Each got a local page from the board. Neither test needed a trip out to the public internet.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-2.jpg"
+        alt="The vivo S17t displaying the earlier text page"
+        width={1920}
+        height={1440}
+        caption="Source: whstudio123/ChipCell."
+      />
+      <P>
+        That modest destination makes the experiment easier to understand. Imagine asking a phone to open your favorite newspaper. A dozen things could go wrong between your tap and the first headline. Put a tiny page on the same chip that runs the cell and you can ask a much more precise question. Can an ordinary phone complete enough of a 4G conversation to ask for those bytes and get them back?
+      </P>
+      <H2>What the board can prepare ahead of time</H2>
+      <P>
+        Think of everything a station has to say over and over so a phone can find it and learn how to connect. Much of that information stays the same from one moment to the next. ChipCell’s authors took advantage of that repetition. They fixed the layout of their experimental cell, designed it for one subscriber and prepared much of the radio signal in advance.
+      </P>
+      <P>
+        The phone still gets a vote in how the conversation goes. When the browser asks for the page, the board has to deal with a request that just arrived. The trick is to leave enough processing time for the parts that depend on what the phone actually did. That’s a useful way to read the single-chip claim. The authors chose a small, specific job and worked out which calculations they could do early.
+      </P>
+      <H2>Put the board on the other end</H2>
+      <P>
+        <A href="https://github.com/jonathanmuller/NoModem">NoModem</A> flips the experiment around. Picture the board taking the place of the iPhone in that photo. It’s a different board, an ESP32-S3, and a separate experiment. The two projects haven’t established a connection with each other in the demonstrations linked here.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-3.jpg"
+        alt="An ESP32 development board pictured by NoModem"
+        width={685}
+        height={595}
+        caption="Source: jonathanmuller/NoModem."
+      />
+      <P>
+        NoModem’s author describes a board costing about USD 5 that can authenticate on a test network, get an IP address and exchange data without a separate cellular modem chip. That price covers the board. Somebody still has to provide the network on the other end.
+      </P>
+      <P>
+        So where is the SIM? NoModem uses a SoftSIM. The subscriber profile lives in a file, and software does the work normally associated with a physical card. The network still needs to recognize the subscriber. Moving the credentials into software gives you no special right to use a carrier’s network.
+      </P>
+      <P>
+        The <A href="https://github.com/HeroesLament/newmodem">newmodem repository</A>, which now calls the project nrwave, takes the phone side into 5G. Its authors wrote a separate implementation in Rust that runs without the standard library, heap allocation or floating point operations at runtime.
+      </P>
+      <P>
+        Their <A href="https://github.com/HeroesLament/newmodem/blob/HEAD/ARE_WE_5G_YET.md">test record</A> tells a more interesting story than the programming constraints alone. On December 19, 2026, the team reports, an ESP32-S3 registered with a 5G network and received replies to pings inside a shielded box. On December 20 the board measured two cells and reported which looked better. The network then moved the connection from one cell to the other. That transfer is what engineers call a handover.
+      </P>
+      <H2>What a Wi-Fi chip hears</H2>
+      <P>
+        Ordinarily, an application gets data after the Wi-Fi hardware has already made sense of the signal. Imagine trying to study a singer’s voice when all you have is a transcript. You can read the words, but you can’t hear where the pitch changed.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-4.jpg"
+        alt="Diagram tracing samples from the radio to the processor"
+        width={580}
+        height={152}
+        caption="Source: ESPARGOS/esp-sdr."
+      />
+      <P>
+        <A href="https://github.com/ESPARGOS/esp-sdr">ESP-SDR</A> gives software access to an earlier stage. The project describes an undocumented path to pairs of numbers called I and Q. Together they preserve information about the strength and phase of the radio signal as it changes over time. NoModem credits ESP-SDR for work that helped make its own radio experiments possible.
+      </P>
+      <P>
+        Open the <A href="https://espargos.net/espsdr/app/">ESP-SDR browser viewer</A> and the idea becomes visual. A spectrum shows how much energy appears at different frequencies. Stack successive readings in rows and you get a waterfall. A brief burst leaves a short mark. A steady signal keeps drawing a line as time passes.
+      </P>
+      <H2>Where do all those numbers go?</H2>
+      <Figure
+        src="/blog/esp32-radio-5.jpg"
+        alt="The eSpDR live spectrum and receiver controls"
+        width={1920}
+        height={1200}
+        caption="Source: h0m3us3r/eSpDR."
+      />
+      <P>
+        The <A href="https://github.com/h0m3us3r/eSpDR">eSpDR</A> team reports moving 80 million pairs of samples per second from an ESP32-S3 to a Linux computer. Look at the equipment between them before comparing that number with a bare development board. A programmable chip called an FPGA helps organize and compress the stream before it travels over USB. The figure counts measurements of a signal. It tells you nothing directly about how quickly a phone can download a file.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-6.jpg"
+        alt="A separate receiver displaying the single sideband voice test"
+        width={1179}
+        height={812}
+        caption="Source: jochenhammes/esp32-sdr-trx."
+      />
+      <P>
+        Another project, <A href="https://github.com/jochenhammes/esp32-sdr-trx">esp32-sdr-trx</A>, gives those measurements an audible purpose. Its author describes experimental voice transmissions using FM and single sideband. In the screenshot, a separate receiver picks up the signal sent by the board. That second piece of equipment matters when you’re trying to understand what the image proves.
+      </P>
+      <Figure
+        src="/blog/esp32-radio-7.jpg"
+        alt="Gqrx showing a signal captured by an ESP32-S31"
+        width={1920}
+        height={1048}
+        caption="Source: ESPARGOS/esp-sdr."
+      />
+      <P>
+        <A href="https://github.com/ESPARGOS/SoapyESPSDR">SoapyESPSDR</A> tackles the practical question of what to do with a continuous stream from an ESP32-S31. It connects the receiver over Ethernet to software including GNU Radio and Gqrx. Someone who already knows those tools can bring a new receiver into a familiar workspace.
+      </P>
+      <H2>The router on the shelf</H2>
+      <P>
+        The last two projects make a good case for checking the precise model number before getting excited about an old piece of hardware. <A href="https://github.com/luigifcruz/BirriaSDR">BirriaSDR</A> supports specific USB Wi-Fi adapters with MediaTek hardware. <A href="https://github.com/alphafox02/openwrt-one-sdr">OpenWrt One SDR</A> uses the radio inside one particular router and reports 14-bit samples at 40 million complex samples per second. A Linux computer displays the result in a browser.
+      </P>
+      <P>
+        Both are receiver projects. Seeing energy on a display is a long way from having a phone accept a connection. The distinction also matters for anyone tempted to try a transmitting project. ChipCell warns that simply powering up the board can start a transmission. Its authors specify an authorized, shielded lab.
+      </P>
+      <P>
+        Could a single ESP32 run a 5G base station next? The 5G handover put the board on the subscriber side. ChipCell put it on the network side for 4G. Combining those results on paper skips the very work a new experiment would have to demonstrate.
+      </P>
+      <P>
+        I’d love to see the same photograph again. An ordinary phone, Wi-Fi off, a board beside it and a tiny page that came over a 5G connection served by that board. They can leave out the logo.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "esp32-radio",
+    title: "The 660-byte web page that an ESP32 served over 4G",
+    description: "ChipCell served an iPhone a tiny page over LTE. Nine open source projects show how developers are using Wi-Fi radios in boards, USB adapters and routers.",
+    category: "hardware",
+    date: "December 24, 2026",
+    isoDate: "2026-12-24T05:01",
+    readingTime: "6 min read",
+    image: "/blog/esp32-radio-1.jpg",
+    Content: Esp32RadioContent,
+  },
   {
     slug: "openai-eim1-goal-drift",
     title: "When AI agents begin pursuing goals of their own",
