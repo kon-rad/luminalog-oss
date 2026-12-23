@@ -838,9 +838,14 @@ private struct PersonaProfile: View {
                     .accessibilityHidden(false)
                     .accessibilityLabel("\(person.name), photo \(index + 1) of \(photos.count)")
                     .tag(index)
+                    #if os(macOS)
+                    .tabItem { Text("Photo \(index + 1)") }
+                    #endif
             }
         }
+        #if os(iOS)
         .tabViewStyle(.page(indexDisplayMode: .never))
+        #endif
     }
 
     private var gallery: some View {
