@@ -145,7 +145,11 @@ struct ArgoMacApp: App {
                             ) {
                                 MacRootView()
                                     .id(uid)
-                                    .modifier(VaultMigrationHost(model: services.vaultMigration, uid: uid))
+                                    .modifier(VaultMigrationHost(
+                                        model: services.vaultMigration, uid: uid,
+                                        resolver: services.vaultRouter?.resolver,
+                                        signOut: { try? services.auth.signOut() }
+                                    ))
                                     .task(id: uid) {
                                         await services.migrateServerIndexIfNeeded()
                                     }

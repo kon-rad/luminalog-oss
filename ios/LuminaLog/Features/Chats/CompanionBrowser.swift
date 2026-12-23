@@ -453,15 +453,15 @@ private struct PersonaPhoto: View {
     let person: JournalCompanion
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
-    @State private var loaded: UIImage?
+    @State private var loaded: PlatformImage?
 
     var body: some View {
         let avatar = fullSize == nil || fullSize == person.gallery.first
-        let preview = (avatar && !person.isUserClone) ? UIImage(named: person.portraitAsset) : nil
+        let preview = (avatar && !person.isUserClone) ? PlatformImage(named: person.portraitAsset) : nil
         Color.accentTint
             .overlay {
                 if let image = loaded ?? preview {
-                    Image(uiImage: image).resizable()
+                    Image(platformImage: image).resizable()
                         .aspectRatio(contentMode: fullSize == nil ? .fill : .fit)
                 } else {
                     Text(initials)
@@ -473,7 +473,7 @@ private struct PersonaPhoto: View {
             .task(id: self.request) {
                 loaded = nil
                 if let localURL = (fullSize ?? person.avatarURL ?? person.thumbnail), localURL.isFileURL {
-                    loaded = UIImage(contentsOfFile: localURL.path)
+                    loaded = PlatformImage(contentsOfFile: localURL.path)
                     return
                 }
                 if avatar && preview == nil, let thumb = await CardImageLoader.load(person.thumbnail) {
