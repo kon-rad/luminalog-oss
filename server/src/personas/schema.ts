@@ -23,6 +23,7 @@ export const personaFields = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1).max(80),
   tagline: z.string().min(1).max(120),
+  backstory: z.array(z.string().min(30).max(1200)).length(5).optional(),
   description: z.string().min(20).max(800),
   category: z.enum(PERSONA_CATEGORIES),
   tags: z.array(z.string().max(40)).max(8),
