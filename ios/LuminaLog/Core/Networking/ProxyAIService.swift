@@ -762,11 +762,25 @@ final class ProxyAIService: AIService {
                 Calendar.dayMatches($0.createdAt, reference, in: timeZone) && !$0.excludeFromShare
             }
             let todayIds = Set(todaysEntries.map(\.id))
-            let todayText = todaysEntries.map(\.content).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            var writing = todaysEntries.map(\.content)
+            if let chats {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = timeZone
+                if let day = calendar.dateInterval(of: .day, for: reference) {
+                    let history = try await chats.fetchAllChatsWithSource()
+                    for chat in history.chats where !chat.isTemporary && chat.createdAt < day.end && chat.lastMessageAt >= day.start {
+                        try Task.checkCancellation()
+                        let messages = try await chats.fetchMessages(chatId: chat.id)
+                        writing += TodayWords.userMessages(from: messages, timezone: timeZone, now: reference).map(\.text)
+                    }
+                }
+            }
+            let todayText = writing.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .joined(separator: "\n\n")
             // RAG over PAST entries (exclude today's), matched on the day's text.
             // Server semantic search with keyword fallback; `coordinator` is nil
             // only in mocks.
-            let pastEntries = allEntries.filter { !todayIds.contains($0.id) }
+            let pastEntries = allEntries.filter { !$0.excludeFromShare && !todayIds.contains($0.id) }
             let relatedContext = await Model1Requests.journalContext(
                 from: pastEntries, query: todayText, now: now(), searcher: coordinator
             )
