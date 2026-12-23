@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // MARK: - HexColor
 
@@ -49,8 +51,10 @@ struct HexColor: Codable, Equatable, Hashable {
         return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
     }
 
-    var color: Color { Color(uiColor: uiColor) }
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
+    #if canImport(UIKit)
     var uiColor: UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
+    #endif
 
     /// WCAG 2.x relative luminance.
     var relativeLuminance: Double {
@@ -68,15 +72,40 @@ struct HexColor: Codable, Equatable, Hashable {
 
     /// Hue-rotated copy, used to derive the entry-type tints from the accent.
     func rotatingHue(byDegrees degrees: Double) -> HexColor {
-        let ui = uiColor
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        ui.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        var shifted = (Double(h) + degrees / 360.0).truncatingRemainder(dividingBy: 1)
+        let maxC = max(red, green, blue)
+        let minC = min(red, green, blue)
+        let delta = maxC - minC
+        let brightness = maxC
+        let saturation = maxC == 0 ? 0 : delta / maxC
+        var hue: Double = 0
+        if delta != 0 {
+            if maxC == red {
+                hue = ((green - blue) / delta).truncatingRemainder(dividingBy: 6)
+            } else if maxC == green {
+                hue = ((blue - red) / delta) + 2
+            } else {
+                hue = ((red - green) / delta) + 4
+            }
+            hue /= 6
+            if hue < 0 { hue += 1 }
+        }
+        var shifted = (hue + degrees / 360.0).truncatingRemainder(dividingBy: 1)
         if shifted < 0 { shifted += 1 }
-        let out = UIColor(hue: CGFloat(shifted), saturation: s, brightness: b, alpha: 1)
-        var r: CGFloat = 0, g: CGFloat = 0, bl: CGFloat = 0
-        out.getRed(&r, green: &g, blue: &bl, alpha: &a)
-        return HexColor(red: Double(r), green: Double(g), blue: Double(bl))
+
+        let h6 = shifted * 6
+        let sector = Int(floor(h6)) % 6
+        let f = h6 - floor(h6)
+        let p = brightness * (1 - saturation)
+        let q = brightness * (1 - f * saturation)
+        let t = brightness * (1 - (1 - f) * saturation)
+        switch sector {
+        case 0: return HexColor(red: brightness, green: t, blue: p)
+        case 1: return HexColor(red: q, green: brightness, blue: p)
+        case 2: return HexColor(red: p, green: brightness, blue: t)
+        case 3: return HexColor(red: p, green: q, blue: brightness)
+        case 4: return HexColor(red: t, green: p, blue: brightness)
+        default: return HexColor(red: brightness, green: p, blue: q)
+        }
     }
 }
 

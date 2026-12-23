@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import Observation
 
 // MARK: - Root modifier
@@ -18,7 +20,9 @@ private struct AppearanceRootModifier: ViewModifier {
             .preferredColorScheme(store.followSystem ? nil : (store.activeTheme.isDark ? .dark : .light))
             .appearanceTextScale()
             .onAppear {
+                #if canImport(UIKit)
                 AppearanceUIKitBridge.start()
+                #endif
                 store.refreshSystemAppearance()
             }
             .onChange(of: colorScheme) { _, newValue in
@@ -76,6 +80,7 @@ extension View {
     }
 }
 
+#if canImport(UIKit)
 // MARK: - UIKit bridge
 
 /// Keeps `UITabBar` and `UINavigationBar` (which SwiftUI colour reads do not reach)
@@ -135,3 +140,4 @@ enum AppearanceUIKitBridge {
         for sub in view.subviews { update(sub, tab: tab) }
     }
 }
+#endif

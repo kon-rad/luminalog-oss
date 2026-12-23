@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The share controls beneath the Daily Report Card: a branded platform-icon
 /// row (Stories · Post · X · LinkedIn · Facebook) plus a Download / Share pair.
@@ -8,12 +7,12 @@ import UIKit
 struct ReportCardShareBar: View {
     /// Lazily renders the card to an image; the bar caches the first result so
     /// repeated taps don't re-render.
-    let makeImage: @MainActor () -> UIImage
+    let makeImage: @MainActor () -> PlatformImage
     let caption: String
     /// Hands a freshly-rendered image to the parent's system share sheet.
-    let onShareSheet: (UIImage) -> Void
+    let onShareSheet: (PlatformImage) -> Void
 
-    @State private var cachedImage: UIImage?
+    @State private var cachedImage: PlatformImage?
     @State private var savedThisSession = false
     @State private var savePending = false
     @State private var toastMessage: String?
@@ -57,9 +56,7 @@ struct ReportCardShareBar: View {
         .toast(message: $toastMessage)
         .alert("Photo Access Needed", isPresented: $showPhotoDeniedAlert) {
             Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
+                PlatformApplication.openPrivacySettings(pane: "Privacy_Photos")
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -69,7 +66,7 @@ struct ReportCardShareBar: View {
 
     // MARK: - Actions
 
-    private func currentImage() -> UIImage {
+    private func currentImage() -> PlatformImage {
         if let cachedImage { return cachedImage }
         let img = makeImage()
         cachedImage = img
@@ -99,7 +96,7 @@ struct ReportCardShareBar: View {
     /// Saves the card to Photos at most once per session and surfaces the right
     /// toast/alert. Returns whether the image is now in the library.
     @discardableResult
-    private func ensureSaved(_ image: UIImage) async -> Bool {
+    private func ensureSaved(_ image: PlatformImage) async -> Bool {
         if savedThisSession { return true }
         // Guard against a second tap racing in while the first save is still
         // awaiting authorization/write — otherwise we'd save (and toast) twice.
@@ -109,7 +106,11 @@ struct ReportCardShareBar: View {
         switch await PhotoSaver.save(image) {
         case .saved:
             savedThisSession = true
+            #if os(macOS)
+            toastMessage = "Saved image"
+            #else
             toastMessage = "Saved to Photos"
+            #endif
             return true
         case .denied:
             showPhotoDeniedAlert = true

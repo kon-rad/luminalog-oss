@@ -2,8 +2,10 @@ import Foundation
 import Combine
 import FirebaseAuth
 import FirebaseFirestore
+#if canImport(UIKit)
 import ReownAppKit
 import UIKit
+#endif
 
 /// Dependency container holding one implementation per service protocol.
 /// Built once at launch and injected into the SwiftUI environment.
@@ -307,6 +309,7 @@ final class AppServices: ObservableObject {
             tokenProvider: FirebaseTokenProvider(),
             modelSettings: AIModelSettingsStore(currentUserID: { Auth.auth().currentUser?.uid })
         )
+        #if canImport(UIKit)
         // Reown (WalletConnect) must be configured exactly once, before any
         // `LiveWalletConnectService` instance touches `AppKit.instance` (a
         // lazy static that `fatalError`s if `.configure` was never called).
@@ -330,7 +333,12 @@ final class AppServices: ObservableObject {
         // ONE wallet-connect session for the whole app: SIWE sign-in/link and
         // the eoa key-wrap enrollment/unlock all drive this same instance, so a
         // wallet connected for one is already connected for the other.
-        let wallet = LiveWalletConnectService()
+        let wallet: WalletConnectService = LiveWalletConnectService()
+        #elseif os(macOS)
+        // Native macOS uses ASWebAuthenticationSession browser handoff to myargoquest.com
+        // for EIP-4361 SIWE and EOA key-wrap signing (reown-swift 1.8.0 requires UIKit).
+        let wallet: WalletConnectService = MacWalletConnectService(webBaseURL: AppConfig.webBaseURL)
+        #endif
         let auth = FirebaseAuthService(
             walletFlow: WalletSignInFlow(
                 wallet: wallet,
@@ -437,7 +445,7 @@ final class AppServices: ObservableObject {
         // save) and the launch sweep. `UIKitBackgroundActivity` keeps a brief
         // backgrounding from aborting an in-flight generation.
         let entryAIGenerator = EntryAIGenerator(
-            journals: journals, ai: ai, backgroundActivity: UIKitBackgroundActivity())
+            journals: journals, ai: ai, backgroundActivity: PlatformBackgroundActivity())
         let finalizer = EntryFinalizer(
             journals: journals, profiles: profiles, ai: ai,
             recoverer: transcriptRecoverer, drafts: drafts, aiGenerator: entryAIGenerator)

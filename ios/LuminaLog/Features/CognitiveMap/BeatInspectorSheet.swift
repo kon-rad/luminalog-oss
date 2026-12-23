@@ -86,7 +86,9 @@ struct BeatInspectorSheet: View {
                 .padding(Spacing.screenMargin)
             }
             .background(Color.appBackground)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .navigationTitle("In your words")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

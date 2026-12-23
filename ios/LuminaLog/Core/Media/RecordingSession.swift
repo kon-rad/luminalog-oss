@@ -1,6 +1,9 @@
 import AVFoundation
 import Combine
 import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// Owns an in-progress, multi-segment voice recording: drives the segment
 /// recorder, handles forced interruptions (pause + wait for user), keeps a
@@ -258,6 +261,7 @@ final class RecordingSession: ObservableObject {
 
     private func observeInterruptions() {
         removeInterruptionObserver()
+        #if os(iOS)
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
@@ -269,11 +273,24 @@ final class RecordingSession: ObservableObject {
             else { return }   // .ended → no auto-resume (user chose manual)
             MainActor.assumeIsolated { self?.pause(reason: .interruption) }
         }
+        #elseif os(macOS)
+        interruptionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pause(reason: .interruption) }
+        }
+        #endif
     }
 
     private func removeInterruptionObserver() {
         if let interruptionObserver {
+            #if os(macOS)
+            NSWorkspace.shared.notificationCenter.removeObserver(interruptionObserver)
+            #else
             NotificationCenter.default.removeObserver(interruptionObserver)
+            #endif
             self.interruptionObserver = nil
         }
     }

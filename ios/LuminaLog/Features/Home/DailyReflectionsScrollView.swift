@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Horizontally scrolling list of Daily Insights cards, newest first. Every
 /// saved report — including the several a single day may hold — is one card in
@@ -239,4 +238,4 @@ private struct GenerateInsightsCard: View {
 }
 
 /// Identifiable wrapper so a rendered card image can drive `.sheet(item:)`.
-private struct ShareImageItem: Identifiable { let id = UUID(); let image: UIImage }
+private struct ShareImageItem: Identifiable { let id = UUID(); let image: PlatformImage }

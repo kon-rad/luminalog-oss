@@ -1,4 +1,7 @@
+import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The social destinations offered on the Daily Report Card share bar.
 ///
@@ -81,13 +84,23 @@ enum SocialPlatform: String, CaseIterable, Identifiable {
 /// The install check and open side effects are injected so the routing logic is
 /// unit-testable without `UIApplication`.
 struct SocialShareService {
-    var canOpen: (URL) -> Bool = { UIApplication.shared.canOpenURL($0) }
-    var open: (URL) -> Void = { UIApplication.shared.open($0) }
+    var canOpen: (URL) -> Bool = { url in
+        #if canImport(UIKit)
+        UIApplication.shared.canOpenURL(url)
+        #else
+        false
+        #endif
+    }
+    var open: (URL) -> Void = { url in
+        Task { @MainActor in PlatformApplication.openURL(url) }
+    }
+    #if canImport(UIKit)
     /// Injected so the Instagram Stories pasteboard hand-off is testable without
     /// touching the real `UIPasteboard`.
     var setPasteboardItems: ([[String: Any]], [UIPasteboard.OptionsKey: Any]) -> Void = {
         UIPasteboard.general.setItems($0, options: $1)
     }
+    #endif
 
     /// Pure routing: app URL when installed, otherwise the web fallback.
     func resolvedURL(for platform: SocialPlatform, caption: String, isAppInstalled: Bool) -> URL {
@@ -117,7 +130,8 @@ struct SocialShareService {
     /// Returns `false` — launching nothing — when the App ID is missing, the image
     /// can't be encoded, or Instagram isn't installed, so the caller can fall back.
     @discardableResult
-    func shareToInstagramStories(image: UIImage, facebookAppID: String?) -> Bool {
+    func shareToInstagramStories(image: PlatformImage, facebookAppID: String?) -> Bool {
+        #if canImport(UIKit)
         guard let appID = facebookAppID, !appID.isEmpty,
               let data = image.pngData(),
               let url = URL(string: "instagram-stories://share?source_application=\(appID)"),
@@ -131,5 +145,8 @@ struct SocialShareService {
         setPasteboardItems(items, options)
         open(url)
         return true
+        #else
+        return false
+        #endif
     }
 }

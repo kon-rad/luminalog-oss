@@ -51,6 +51,16 @@ enum AppConfig {
     /// privacy manifest and change the App Store privacy label. Do not change it.
     static let posthogHost: URL = proxyBaseURL.appendingPathComponent("v1/ph")
 
+    /// Base URL of the Argo web app, used for macOS browser-handoff SIWE wallet authentication.
+    static let webBaseURL: URL = {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "ARGO_WEB_URL") as? String,
+           !raw.isEmpty,
+           let url = URL(string: raw) {
+            return url
+        }
+        return URL(string: "https://myargoquest.com")!
+    }()
+
     /// Reown (WalletConnect) Cloud project ID, from the `REOWN_PROJECT_ID`
     /// Info.plist key supplied by `Local.xcconfig`. Public client-side value,
     /// not a secret. When absent, `LiveWalletConnectService.configure` no-ops

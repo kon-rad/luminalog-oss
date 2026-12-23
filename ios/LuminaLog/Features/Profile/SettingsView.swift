@@ -1,6 +1,5 @@
 import SwiftUI
 import UserNotifications
-import UIKit
 
 /// Value-based routes pushed from the Menu (Settings) stack.
 /// Kept value-based rather than boolean `navigationDestination(isPresented:)`
