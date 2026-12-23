@@ -847,7 +847,8 @@ final class ProxyAIService: AIService {
             shareMemories: context.personaId == nil ? nil : (context.personaId == JournalCompanion.aiCloneId ? true : chat.sharesContext),
             shareJournal: context.personaId == nil ? nil : chat.sharesContext,
             shareBiography: context.personaId == nil ? nil : (context.personaId == JournalCompanion.aiCloneId ? true : chat.sharesContext),
-            webQuery: context.webQuery
+            webQuery: context.webQuery,
+            shortReplies: ReplyStylePrefs.shortReplies ? true : nil
         )
     }
 

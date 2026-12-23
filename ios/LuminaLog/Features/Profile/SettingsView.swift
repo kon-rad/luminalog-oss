@@ -148,6 +148,7 @@ struct SettingsView: View {
     @State private var eoaWrapError: String?
 
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
+    @AppStorage(ReplyStylePrefs.shortRepliesKey) private var shortReplies: Bool = ReplyStylePrefs.defaultShortReplies
 
     @Environment(\.openURL) private var openURL
 
@@ -1055,6 +1056,8 @@ struct SettingsView: View {
                 }
                 callVoiceRow
                 rowDivider
+                shortRepliesRow
+                rowDivider
                 PrepareCallsRow()
                 rowDivider
                 // Voice Credits are paused. Keep the row and purchase sheet
@@ -1720,6 +1723,25 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Voice Credits, \(viewModel.creditBalance) credits, buy minutes for voice conversations")
+    }
+
+    private var shortRepliesRow: some View {
+        HStack(spacing: Spacing.m) {
+            settingsIcon("text.bubble", tint: .tintVoice)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Short replies")
+                    .font(.uiBody)
+                    .foregroundStyle(Color.textPrimary)
+                Text("Chats and calls answer in a few sentences")
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            Spacer()
+            Toggle("Short replies", isOn: $shortReplies)
+                .tint(Color.accentWarm)
+                .labelsHidden()
+        }
+        .padding(Spacing.m)
     }
 
     private var callVoiceRow: some View {

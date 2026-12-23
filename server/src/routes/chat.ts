@@ -7,7 +7,7 @@ import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { creditsGate } from '../middleware/requireCredits'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
+import { withShortReplies, aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
 import { AI_CLONE_PERSONA_ID } from '../personas/schema'
 import { usageContext } from '../services/usageLog'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
@@ -38,6 +38,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; aboutMe?: string[]; memoryContext?: string; recentThreads?: string
       personaId?: unknown; shareMemories?: unknown; shareJournal?: unknown; shareBiography?: unknown
+      shortReplies?: unknown
     }
 
     // Zero-knowledge: the client sends every piece of context as PLAINTEXT (bio,
@@ -124,6 +125,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
+    messages = withShortReplies(messages, body.shortReplies)
     let toolCalls
     const beginStream = () => {
       if (res.headersSent) return
