@@ -6,7 +6,7 @@ export type OwnedQuery = { collection: string; ownerField: 'userId' | 'uid' | 'r
 export function deletionFirestoreManifest(personaSuffix: string): { roots: string[]; queries: OwnedQuery[] } {
   if (!/^[_a-zA-Z0-9-]*$/.test(personaSuffix)) throw new Error('Invalid persona suffix')
   return {
-    roots: ['users', 'userFacts', 'personaMemories', 'dailyReports', 'dailyEncouragements'],
+    roots: ['users', 'userFacts', 'personaMemories', 'dailyReports', 'dailyEncouragements', 'creditAccounts'],
     queries: [
       { collection: 'journals', ownerField: 'userId' },
       { collection: 'chats', ownerField: 'userId' },
@@ -19,6 +19,8 @@ export function deletionFirestoreManifest(personaSuffix: string): { roots: strin
       { collection: 'infoRequests', ownerField: 'recipientUid' },
       { collection: 'courseBadgeTokens', ownerField: 'uid' },
       { collection: 'revenuecatEvents', ownerField: 'uid' },
+      { collection: 'usageEvents', ownerField: 'uid' },
+      { collection: 'creditGrants', ownerField: 'uid' },
     ],
   }
 }

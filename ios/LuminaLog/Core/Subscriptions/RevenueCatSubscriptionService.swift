@@ -93,18 +93,57 @@ final class RevenueCatSubscriptionService: SubscriptionService {
         try await Purchases.shared.showManageSubscriptions()
     }
 
+    func proPlusProducts() async -> [SubscriptionProduct] {
+        guard Purchases.isConfigured else { return [] }
+        let products = await Purchases.shared.products(ProPlusCatalog.productIds)
+        return Self.ordered(products.map { product in
+            let period: SubscriptionProduct.Period
+            switch product.subscriptionPeriod?.unit {
+            case .month: period = .monthly
+            case .year: period = .yearly
+            default: period = .other
+            }
+            return SubscriptionProduct(
+                id: product.productIdentifier,
+                localizedPrice: product.localizedPriceString,
+                period: period
+            )
+        })
+    }
+
+    /// Only the known Pro Plus products, in the order the paywall lists them
+    /// (monthly, then yearly). Split from the SDK call so it can be tested.
+    nonisolated static func ordered(_ products: [SubscriptionProduct]) -> [SubscriptionProduct] {
+        ProPlusCatalog.productIds.compactMap { id in products.first { $0.id == id } }
+    }
+
     // MARK: - Mapping
 
     private static func entitlement(from info: CustomerInfo) -> Entitlement {
         let pro = info.entitlements[proEntitlementId]
+        let proPlus = info.entitlements[ProPlusCatalog.entitlementId]
+        let proActive = pro?.isActive == true
+        let proPlusActive = proPlus?.isActive == true
+        // Pro Plus products unlock both entitlements. The fields below read from
+        // whichever one is active, Pro Plus first, so the product id and the
+        // expiry describe the subscription the person actually holds.
+        let source = proPlusActive ? proPlus : pro
         return Entitlement(
-            isPro: pro?.isActive == true,
-            productId: pro?.productIdentifier,
-            expiresAt: pro?.expirationDate,
+            isPro: proActive || proPlusActive,
+            tier: tier(proActive: proActive, proPlusActive: proPlusActive),
+            productId: source?.productIdentifier,
+            expiresAt: source?.expirationDate,
             updatedAt: Date(),
-            store: store(from: pro?.store),
+            store: store(from: source?.store),
             managementURL: info.managementURL
         )
+    }
+
+    /// The tier from the two entitlement states. Internal so it can be tested
+    /// without a RevenueCat `CustomerInfo`.
+    nonisolated static func tier(proActive: Bool, proPlusActive: Bool) -> SubscriptionTier {
+        if proPlusActive { return .proPlus }
+        return proActive ? .pro : .free
     }
 
     /// RevenueCat's `Store` to our shared label. The default case is deliberate:

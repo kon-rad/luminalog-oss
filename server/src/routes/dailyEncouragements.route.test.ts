@@ -137,14 +137,14 @@ interface RouteLayer {
 }
 
 describe('POST /daily-encouragements wiring', () => {
-  it('is guarded by firebaseAuth, requirePro and requireAiConsent, in that order', () => {
+  it('is guarded by firebaseAuth, requireCredits and requireAiConsent, in that order', () => {
     const layer = (aiRouter as unknown as { stack: RouteLayer[] }).stack
       .find(l => l.route?.path === '/daily-encouragements')
     expect(layer?.route, 'no route registered for /daily-encouragements').toBeTruthy()
 
     const names = layer!.route!.stack.map(h => h.name)
     const authIdx = names.indexOf('firebaseAuth')
-    const proIdx = names.indexOf('requirePro')
+    const proIdx = names.indexOf('requireCredits')
     const consentIdx = names.indexOf('requireAiConsent')
 
     expect(authIdx, `stack was [${names.join(', ')}]`).toBeGreaterThanOrEqual(0)

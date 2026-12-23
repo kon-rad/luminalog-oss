@@ -40,6 +40,9 @@ final class AppServices: ObservableObject {
     let media: MediaUploader
     let subscriptions: SubscriptionService
     let credits: CreditService
+    /// Monthly AI allowance of the subscription (Pro and Pro Plus). Separate
+    /// from the paused Voice Credits in `credits`.
+    let allowance: AllowanceService
     let speech: SpeechTranscriber
     let ocr: OCRService
     let voice: VoiceCallService
@@ -203,6 +206,21 @@ final class AppServices: ObservableObject {
         self.media = media
         self.subscriptions = subscriptions
         self.credits = credits
+        let allowance = AllowanceService(
+            transport: api.map { AllowanceService.Transport.live(api: $0) } ?? .unavailable,
+            subscriptions: subscriptions
+        )
+        self.allowance = allowance
+        if let api {
+            // A refused call the person asked for raises the paywall or the
+            // allowance screen. The client calls this from its own task.
+            api.onRefusal = { [weak allowance] refusal in
+                Task { @MainActor in allowance?.handle(refusal) }
+            }
+            api.automaticProcessingPaused = { [weak allowance] in
+                allowance?.isAutomaticProcessingPaused ?? false
+            }
+        }
         self.speech = speech
         self.ocr = ocr
         let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()

@@ -1,11 +1,12 @@
 import { auth } from '@/lib/firebase'
-import { ProRequiredError, textAIHeaders } from '@/lib/api/client'
+import { errorFor402, textAIHeaders } from '@/lib/api/client'
+import { creditsHeaders, resolveTags, type RequestTags } from '@/lib/credits/headers'
 
 // SSE client for the M5 streaming chat route (design §1/§2 M5-T1). Unlike
 // `apiPost`/`apiPostRaw` (JSON-only), this reads a `text/event-stream` body
 // token-by-token via the Streams API, so it's a bespoke fetch rather than a
 // reuse of the JSON client. Same auth story: Bearer ID token, force-refresh +
-// retry once on a 401. The chat doc must already exist server-side — the
+// retry once on a 401. The chat doc must already exist server-side, the
 // server streams deltas while the client persists encrypted messages.
 
 export interface StreamChatOptions {
@@ -16,6 +17,11 @@ export interface StreamChatOptions {
   history?: { role: string; content: string }[]
   context?: { now?: string; name?: string; bio?: string; profile?: Record<string, string>; todayContext?: string; journalContext?: string; recentThreads?: string; aboutMe?: string[]; memoryContext?: string; focalEntry?: string }
   messageId?: string
+  /**
+   * Id of the user action behind this request. Pass the same id when the
+   * person retries a failed send so the server sees one action, not two.
+   */
+  operationId?: string
 }
 
 async function getIdToken(forceRefresh: boolean): Promise<string> {
@@ -32,6 +38,7 @@ function doPost(
   message: string | undefined,
   journalId: string | undefined,
   opts: StreamChatOptions,
+  tags: RequestTags,
 ): Promise<Response> {
   const command = /^(?:(?:can|could) you )?(?:please )?(?:search (?:the )?(?:web|internet|online)|look online|web search)(?: for| about)?(?:[:,] *| +)(.+)$/i
   const webQuery = message && command.exec(message.trim())?.[1].trim()
@@ -41,6 +48,7 @@ function doPost(
     headers: {
       authorization: `Bearer ${token}`,
       ...textAIHeaders('/api/ai/chat'),
+      ...creditsHeaders('/api/ai/chat', tags),
       'content-type': 'application/json',
       accept: 'text/event-stream',
     },
@@ -109,18 +117,21 @@ export async function streamChat(
 
   const uid = auth.currentUser?.uid
   let token = await getIdToken(false)
-  let res = await doPost(token, chatId, message, journalId, opts)
+  // Resolved once so the 401 retry below sends the same operation id.
+  const tags = resolveTags('/api/ai/chat', { operationId: opts.operationId })
+  let res = await doPost(token, chatId, message, journalId, opts, tags)
 
   if (res.status === 401) {
     if (auth.currentUser?.uid !== uid) throw new Error('Account changed. Please retry.')
     token = await getIdToken(true)
-    res = await doPost(token, chatId, message, journalId, opts)
+    res = await doPost(token, chatId, message, journalId, opts, tags)
   }
 
-  // Mirrors apiPost: 402 from the server's requirePro guard is surfaced as a
-  // typed error so the chat UI opens the upgrade modal rather than showing a
-  // generic "chat 402". Never retried, since a fresh token cannot fix it.
-  if (res.status === 402) throw new ProRequiredError('/api/ai/chat')
+  // Mirrors apiPost: a 402 is surfaced as a typed error (ProRequiredError or
+  // AllowanceError) so the chat UI can show the upgrade or allowance state
+  // instead of a generic "chat 402". Never retried, since a fresh token cannot
+  // fix it. A chat send is always a user action.
+  if (res.status === 402) throw await errorFor402('/api/ai/chat', res, 'user')
 
   if (!res.ok) throw new Error(`chat ${res.status}`)
   if (!res.body) throw new Error('Missing response stream')

@@ -27,4 +27,14 @@ protocol SubscriptionService: AnyObject {
     /// RevenueCat's customer portal in the browser instead, which the view does
     /// with `openURL`.
     func showManageSubscriptions() async throws
+
+    /// The Pro Plus products the store actually returns, monthly first. Empty
+    /// when the products do not exist yet or the store is unreachable; the Pro
+    /// Plus purchase option is shown only when this is not empty.
+    func proPlusProducts() async -> [SubscriptionProduct]
+}
+
+extension SubscriptionService {
+    /// Implementations without a store offer no Pro Plus.
+    func proPlusProducts() async -> [SubscriptionProduct] { [] }
 }
