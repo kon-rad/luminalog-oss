@@ -45,6 +45,13 @@ struct PromptDetails: Codable, Equatable, Sendable {
         let content: String
     }
 
+    struct ToolCall: Codable, Equatable, Sendable {
+        let name: String
+        let query: String
+        let result: String
+    }
+
+    var toolCalls: [ToolCall]? = nil
     let systemPrompt: String
     let messages: [Message]
     let context: [Section]

@@ -100,6 +100,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       )
     }
 
+    let toolCalls
     const beginStream = () => {
       if (res.headersSent) return
       res.setHeader('X-Accel-Buffering', 'no')
@@ -109,7 +110,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       res.flushHeaders()
     }
     if (!opening) {
-      await runTurnTools(messages, message, body.webQuery, body.personaId !== undefined,
+      toolCalls = await runTurnTools(messages, message, body.webQuery, body.personaId !== undefined,
         'chat', (tool, active) => {
           beginStream()
           res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
@@ -134,7 +135,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     const reportModel = body.personaId === undefined && body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
-      }), activeChatModel())
+      }, toolCalls), activeChatModel())
       : undefined
 
     let fullReply = ''
