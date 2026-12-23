@@ -10,11 +10,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Flame, BookText, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react'
+import { BookText, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useSession } from '@/lib/session/session-context'
 import { streamEntries } from '@/lib/data/journals'
 import { listDrafts, type DraftEntry } from '@/lib/drafts/draftStore'
-import { localDayKey } from '@/lib/stats/dailyGoalStreak'
+import { localDayKey } from '@/lib/stats/dailyWords'
 import { fetchDailyPrompt, type DailyPrompt, type DailyPromptResponse } from '@/lib/api/ai'
 import EntryRow from '@/components/app/EntryRow'
 import DraftRow from '@/components/app/DraftRow'
@@ -343,14 +343,8 @@ export default function HomePage() {
       )}
 
       {/* Stats row (design B.7 §3): skeleton-redacted until `profile` loads. */}
-      <section className="grid grid-cols-2 gap-3">
-        <GoalProgressCard goalDayWords={goalDayWords} loading={!profile} className="col-span-2" />
-        <StatCard
-          icon={Flame}
-          value={profile ? `${profile.stats.streakCount}-day` : ''}
-          label="Streak"
-          loading={!profile}
-        />
+      <section className="grid gap-3">
+        <GoalProgressCard goalDayWords={goalDayWords} loading={!profile} />
         <StatCard
           icon={BookText}
           value={profile ? profile.stats.totalWords.toLocaleString() : ''}

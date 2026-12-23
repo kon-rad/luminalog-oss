@@ -16,7 +16,7 @@ import { SkeletonRow } from '@/components/app/Skeleton'
 import SearchModal from '@/components/app/SearchModal'
 import InsightsModal from '@/components/app/InsightsModal'
 import ConstellationModal from '@/components/app/ConstellationModal'
-import { localDayKey } from '@/lib/stats/dailyGoalStreak'
+import { localDayKey } from '@/lib/stats/dailyWords'
 import type { JournalEntry, JournalType } from '@/lib/firestore/models'
 
 type FilterKey = 'all' | JournalType | 'prompted'

@@ -107,7 +107,7 @@ struct TranscriptRecoverer {
             updated.wordCount = WordCount.of(transcript)
             try await journals.save(updated)
             // Credit the word delta to the lifetime odometer (best-effort). Today's
-            // goal progress + streak are reconciled from today's entries by the
+            // goal progress are reconciled from today's entries by the
             // app-level DailyGoalReconciler, so a failed-then-recovered transcription
             // correctly raises today's count.
             if updated.wordCount != oldWordCount {

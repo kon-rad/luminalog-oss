@@ -28,7 +28,7 @@ Source of truth for the marketing landing page. Pairs with `ios-swift-app-design
 
 | Value | What it means | How it shows up |
 |---|---|---|
-| **Reflection over productivity** | This isn't a task app. No guilt, no metrics-first dashboards. | Warm copy, "streak" framed as a gentle flame, never shame for missed days. |
+| **Reflection over productivity** | This isn't a task app. No guilt, no metrics-first dashboards. | Encourage reflection at any pace. |
 | **Memory** | Your past self is your best advisor. | "The journal that remembers" thread through all copy. |
 | **Privacy** | A journal is the most private document a person owns. | On-device processing, encryption, no-training pledge stated plainly, not buried. |
 | **Ease** | The blank page is the enemy. | Daily personalized prompt, voice capture, photo-your-notebook. |
@@ -65,7 +65,7 @@ No growth-hacker superlatives ("revolutionary", "10x"), no therapy claims
 **Primary CTA:** `Download on the App Store`
 **Secondary CTA:** `See how it works ↓`
 
-**Hero visual:** iPhone mockup of the Home screen — daily prompt card in quotes, streak, recent entries.
+**Hero visual:** iPhone mockup of the Home screen — daily prompt card in quotes, recent entries.
 
 ### 4.2 Social proof strip (post-launch)
 
@@ -189,7 +189,6 @@ For App Store, ads, and social:
 - Never claim or imply therapy, diagnosis, or mental-health treatment.
 - "On your device" applies to transcription/OCR — AI insights and chat use secure cloud
   processing; phrase as "private, encrypted processing", not "everything on-device".
-- Streak language stays positive; no loss-aversion push ("don't break your streak!" is out).
 - **Voice accuracy.** Never imply live voice *calls* are unlimited or bundled into the
   subscription — they run on separately-purchased Voice Credits (1 credit = $1 = 6 min;
   see [`PRICING.md`](../docs/PRICING.md)). Voice *journaling* (recording entries) **is**

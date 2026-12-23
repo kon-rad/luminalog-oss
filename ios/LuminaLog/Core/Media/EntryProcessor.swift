@@ -445,7 +445,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             try await deps.journals.save(entry)
 
             // 5) Side effects (best-effort; the entry is already saved). Today's
-            // goal progress + streak are reconciled from today's entries by the
+            // goal progress are reconciled from today's entries by the
             // app-level DailyGoalReconciler, so here we only add to the lifetime
             // word odometer.
             do {

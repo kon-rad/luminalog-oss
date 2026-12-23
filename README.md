@@ -2,7 +2,7 @@
 
 [Download Argo Private AI Journal on the App Store](https://apps.apple.com/us/app/argo-private-ai-journal/id6781137459)
 
-**Argo is an AI-assisted journaling app with per-user encryption of all content at rest.**
+A private journaling app with an AI companion that remembers everything you said and challenges you.
 Write, speak, or capture your days; Argo transcribes voice and video on-device, encrypts
 every entry under a key unique to you, and uses retrieval-augmented AI to summarize entries,
 surface insights, suggest prompts, and let you chat with your own history.
@@ -23,7 +23,7 @@ marketing landing page.
 - **AI summaries, insights & prompts** — generated per entry via the proxy API.
 - **Chat with your journal** — retrieval-augmented chat grounded in your own entries (RAG over a
   vector store).
-- **Streaks & stats** — lightweight habit tracking on the home screen.
+- **Writing stats** show daily progress and total words.
 - **Demo mode** — the iOS app runs against in-memory mocks with no backend or credentials.
 
 ## Layout

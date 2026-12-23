@@ -43,7 +43,6 @@ struct SoulConsentStep: View {
                         .foregroundStyle(Color.textPrimary)
                     sharedRow("person.fill", "Your first name", possessive == "Your" ? "the name you chose above" : firstName)
                     sharedRow("calendar", "Days journaled", "how many days you've written")
-                    sharedRow("flame.fill", "Streaks", "your current and longest streak")
                     sharedRow("text.word.spacing", "Total words", "your lifetime word count")
                 }
                 .padding(.horizontal, Spacing.cardPaddingH)

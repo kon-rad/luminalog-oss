@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
 /** Minimal shape the galaxy renders. The authed `ConstellationPoint` is a
- *  superset (extra date/dayIndex/streak), and the PUBLIC point-set is exactly
+ *  superset (extra date/dayIndex), and the PUBLIC point-set is exactly
  *  this (coords + size only) — so one component serves both surfaces. */
 export interface GalaxyPoint {
   x: number

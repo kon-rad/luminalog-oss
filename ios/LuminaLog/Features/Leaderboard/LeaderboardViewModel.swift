@@ -5,14 +5,12 @@ final class LeaderboardViewModel: ObservableObject {
 
     /// Which board is shown.
     enum Board: String, CaseIterable, Identifiable {
-        case streak
         case words
         case prompts
 
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .streak: return "Streaks"
             case .words: return "Words"
             case .prompts: return "Prompts"
             }
@@ -25,9 +23,8 @@ final class LeaderboardViewModel: ObservableObject {
         case failed(String)
     }
 
-    @Published var selected: Board = .streak
+    @Published var selected: Board = .words
     @Published private(set) var state: LoadState = .loading
-    @Published private(set) var streak: [LeaderboardEntry] = []
     @Published private(set) var words: [LeaderboardEntry] = []
     @Published private(set) var prompts: [LeaderboardEntry] = []
 
@@ -42,7 +39,6 @@ final class LeaderboardViewModel: ObservableObject {
     /// The rows for the currently-selected board.
     var entries: [LeaderboardEntry] {
         switch selected {
-        case .streak: return streak
         case .words: return words
         case .prompts: return prompts
         }
@@ -57,7 +53,6 @@ final class LeaderboardViewModel: ObservableObject {
         state = .loading
         do {
             let boards = try await service.fetch()
-            streak = boards.streak
             words = boards.words
             prompts = boards.prompts
             state = .loaded

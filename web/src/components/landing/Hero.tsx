@@ -43,7 +43,7 @@ export default function Hero() {
         <div className={styles.copy}>
           <p className={styles.label}>Argo Journal</p>
           <h1>all your scattered notes, one private place, <em>just by talking</em></h1>
-          <p className={styles.intro}>Tell Argo about your day. Your voice notes, photos and writing come together in a private journal you can talk to.</p>
+          <p className={styles.intro}>A private journaling app with an AI companion that remembers everything you said and challenges you.</p>
           <div className={styles.actions}>
             <AppStoreButton variant="white" label="Get Argo for iPhone" />
             <a href="#daily">Take a tour <span aria-hidden>↓</span></a>

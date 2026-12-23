@@ -461,7 +461,7 @@ struct SettingsView: View {
                     Text("Leaderboard")
                         .font(.uiBody)
                         .foregroundStyle(Color.textPrimary)
-                    Text("Streaks & words")
+                    Text("Words & prompts")
                         .font(.captionText)
                         .foregroundStyle(Color.textSecondary)
                 }
@@ -480,7 +480,7 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Leaderboard")
-        .accessibilityHint("Opens the streaks and words leaderboard")
+        .accessibilityHint("Opens the words and prompts leaderboard")
     }
 
     // MARK: - Life Story Interview row
@@ -697,7 +697,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.textPrimary)
 
                 // Public / on-chain disclosure (privacy).
-                Text("Your Soul is a public NFT on the Base blockchain. It publishes your first name and journaling stats (days journaled, current & longest streak, and total word count) on-chain, where anyone can view them. It never includes your journal entries.")
+                Text("Your Soul is a public NFT on the Base blockchain. It publishes your first name and journaling stats (days journaled and total word count) on-chain, where anyone can view them. It never includes your journal entries.")
                     .font(.footnote)
                     .foregroundStyle(Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

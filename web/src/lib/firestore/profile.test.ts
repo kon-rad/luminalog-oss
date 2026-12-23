@@ -171,7 +171,7 @@ describe('ensureUserDocument', () => {
 })
 
 describe('recordEntrySaved stats transaction (design §8)', () => {
-  it('credits the streak once when a first-ever entry crosses the 750-word goal', async () => {
+  it('records daily words when a first-ever entry crosses the 750-word goal', async () => {
     // Fresh user: no stats yet, UTC timezone stored.
     mocks.getTx.mockResolvedValue({
       data: () => ({ timezone: 'UTC', stats: {} }),
@@ -184,16 +184,13 @@ describe('recordEntrySaved stats transaction (design §8)', () => {
     expect(options).toEqual({ merge: true })
 
     const stats = (payload as { stats: Record<string, unknown> }).stats
-    expect(stats.streakCount).toBe(1)
-    expect(stats.maxStreakCount).toBe(1)
     expect(stats.totalWords).toBe(750)
     expect(stats.goalDayWords).toBe(750)
-    // goalDayDate + lastEntryDate written as Timestamps once the goal is met.
+    // goalDayDate written as Timestamps once the goal is met.
     expect(typeof (stats.goalDayDate as { toDate?: unknown }).toDate).toBe('function')
-    expect(typeof (stats.lastEntryDate as { toDate?: unknown }).toDate).toBe('function')
   })
 
-  it('does not advance the streak for a sub-goal entry', async () => {
+  it('records progress for a sub-goal entry', async () => {
     mocks.getTx.mockResolvedValue({
       data: () => ({ timezone: 'UTC', stats: {} }),
     })
@@ -202,7 +199,6 @@ describe('recordEntrySaved stats transaction (design §8)', () => {
 
     const [, payload] = mocks.setTx.mock.calls[0]
     const stats = (payload as { stats: Record<string, unknown> }).stats
-    expect(stats.streakCount).toBe(0)
     expect(stats.totalWords).toBe(100)
     expect(stats.goalDayWords).toBe(100)
     expect('lastEntryDate' in stats).toBe(false)

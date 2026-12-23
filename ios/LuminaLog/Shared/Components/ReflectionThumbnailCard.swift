@@ -64,12 +64,6 @@ struct ReflectionThumbnailCard: View {
 
                 HStack(spacing: 6) {
                     Text("\(report.totalWords.formatted()) words")
-                    HStack(spacing: 2) {
-                        Image(systemName: "flame").accessibilityHidden(true)
-                        Text("\(report.streakCount)")
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(report.streakCount) day streak")
                 }
                 .font(.captionText)
                 .foregroundStyle(Color.onGold.opacity(0.7))

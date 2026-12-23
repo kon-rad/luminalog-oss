@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Home screen (design §2): wordmark + greeting, daily prompt hero,
-/// streak/word stat cards, and the latest 10 entries.
+/// word stat cards, and the latest 10 entries.
 struct HomeView: View {
     @Environment(\.isActiveTab) private var isActiveTab
 
@@ -204,10 +204,6 @@ struct HomeView: View {
                 StatCard(value: "\(soulViewModel.stars)", label: "stars", systemImage: "sparkles")
                 StatCard(value: (soulViewModel.payload?.stats.totalWords ?? 0).formatted(),
                          label: "total words")
-                StatCard(value: (soulViewModel.payload?.stats.streakCount ?? 0).formatted(),
-                         label: "day streak", systemImage: "flame")
-                StatCard(value: (soulViewModel.payload?.stats.maxStreakCount ?? 0).formatted(),
-                         label: "best streak", systemImage: "trophy")
             }
         }
         .fullScreenCover(isPresented: $showSoulFullScreen) {

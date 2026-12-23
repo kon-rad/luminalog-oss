@@ -328,7 +328,6 @@ const SLIDES = [
       <p class="sub">Write it or say it. An AI that has read every entry you have ever made reads it back: a summary, the insights, the questions to ask yourself, and the entry from eight months ago you forgot you wrote.</p>
       <p style="font-family: ${SERIF}; font-size: 17pt; font-style: italic; line-height: 1.35; color: ${TEXT}; margin-top: 22pt;">They all kept a notebook. None of them had one that remembered.</p>
     </div>
-    <img src="${A('shot-home.png')}" style="width: 130pt; height: 281pt; margin-left: 24pt;">
     <img src="${A('shot-entry.png')}" style="width: 109pt; height: 236pt; margin-left: 12pt; margin-top: 45pt;">
   </div>
 </div>`
@@ -458,9 +457,8 @@ const SLIDES = [
       <p class="eyebrow">CONSTRUCTIONISM &middot; SEYMOUR PAPERT, MIT, 1980</p>
       <h2 class="head" style="color: ${TEXT};">The training ground is private. The artefact is not.</h2>
       <p class="sub">Papert said you learn by building something public and shareable. Argo splits that in two. The construction happens where nobody can read it, and what leaves is the proof that you ran the loop.</p>
-      <p class="sub" style="margin-top: 10pt;">Write your three pages and the day hands you a card: a haiku the AI draws from one insight in that entry, with your streak and your word count beside it. Not a line of the journal goes with it, so what you post to your network gives away nothing you wrote.</p>
+      <p class="sub" style="margin-top: 10pt;">Write your three pages and the day hands you a card: a haiku the AI draws from one insight in that entry, with your word count beside it. Not a line of the journal goes with it, so what you post to your network gives away nothing you wrote.</p>
     </div>
-    <img src="${A('social-card.jpg')}" style="width: 129pt; height: 280pt; margin-left: 32pt;">
   </div>
 </div>`
       ),

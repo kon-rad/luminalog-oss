@@ -101,7 +101,7 @@ export async function dailyReportHandler(req: Request, res: Response): Promise<v
       emotionSummary: EMOTION_DETECTION_ENABLED ? parsed.emotionSummary : '',
       totalWords: stats.totalWords ?? 0,
       wordsToday,
-      streakCount: stats.streakCount ?? 0,
+      streakCount: 0,
       emotions: topEmotions,
       imageUrl: photo?.imageUrl ?? null,
       imageThumbUrl: photo?.imageThumbUrl ?? null,

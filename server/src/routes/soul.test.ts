@@ -62,7 +62,7 @@ describe('buildSoulPayload', () => {
     userData['u1'] = { stats: { streakCount: 5, maxStreakCount: 9, totalWords: 12345, goalDayWords: 800 } }
     const payload = await buildSoulPayload('u1')
     expect(payload.constellation.version).toBe(3)
-    expect(payload.stats).toEqual({ streakCount: 5, maxStreakCount: 9, totalWords: 12345, goalDayWords: 800 })
+    expect(payload.stats).toEqual({ streakCount: 0, maxStreakCount: 0, totalWords: 12345, goalDayWords: 800 })
     expect(JSON.stringify(payload)).not.toContain('vector')
   })
 })

@@ -75,7 +75,7 @@ final class EntryEditViewModel: ObservableObject {
             // post-dates the summary, regenerates the summary + its embedding.
             if contentChanged {
                 // Credit the delta to the lifetime word odometer (best-effort).
-                // Today's goal progress + streak are reconciled from today's
+                // Today's goal progress are reconciled from today's
                 // entries by the app-level DailyGoalReconciler.
                 if newWordCount != oldWordCount {
                     try? await profiles.addTotalWords(delta: newWordCount - oldWordCount)

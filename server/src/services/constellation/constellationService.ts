@@ -1,7 +1,7 @@
 import { db } from '../../middleware/firebaseAuth'
 import { computeDayCentroid } from './dayCentroid'
 import { pcaTo3D } from './pca'
-import { WORD_TARGET } from '../dailyGoalStreak'
+import { WORD_TARGET } from '../dailyWords'
 
 export interface ConstellationPoint {
   dayIndex: number
@@ -46,11 +46,9 @@ export async function updateConstellationForDay(userId: string, dayIndex: number
 
     const prevVersion =
       ((userSnap.data()?.constellation as Constellation | undefined)?.version) ?? 0
-    const streakAtEarn =
-      ((userSnap.data()?.stats as Record<string, unknown> | undefined)?.streakCount as number) ?? 0
 
     type CentroidRow = {
-      dayIndex: number; vector: number[]; date: string; wordCount: number; streakAtEarn: number
+      dayIndex: number; vector: number[]; date: string; wordCount: number
     }
     const existing = centroidsSnap.docs.map(d => d.data() as CentroidRow)
     const hadCentroid = existing.some(d => d.dayIndex === dayIndex)
@@ -67,7 +65,6 @@ export async function updateConstellationForDay(userId: string, dayIndex: number
         vector: day.centroid,
         date: dateForDayIndex(dayIndex),
         wordCount: day.wordTotal,
-        streakAtEarn,
       })
     }
     rows.sort((a, b) => a.dayIndex - b.dayIndex)
@@ -80,14 +77,14 @@ export async function updateConstellationForDay(userId: string, dayIndex: number
       y: projected[i].y,
       z: projected[i].z,
       wordCount: r.wordCount,
-      streakAtEarn: r.streakAtEarn ?? 0,
+      streakAtEarn: 0,
     }))
 
     // Writes.
     if (qualifies && day) {
       tx.set(
         centroidsRef.doc(String(dayIndex)),
-        { dayIndex, vector: day.centroid, date: dateForDayIndex(dayIndex), wordCount: day.wordTotal, streakAtEarn },
+        { dayIndex, vector: day.centroid, date: dateForDayIndex(dayIndex), wordCount: day.wordTotal },
         { merge: true },
       )
     } else {

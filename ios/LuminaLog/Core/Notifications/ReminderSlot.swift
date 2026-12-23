@@ -34,7 +34,7 @@ struct ReminderSlot: Identifiable {
             defaultEnabled: false,
             timeEditable: true,
             notificationTitle: "Time for your pages",
-            notificationBody: "A few minutes of journaling keeps your streak alive.",
+            notificationBody: "What’s on your mind this morning?",
             enabledKey: ReminderPrefs.enabledKey,
             hourKey: ReminderPrefs.hourKey,
             minuteKey: ReminderPrefs.minuteKey
@@ -60,7 +60,7 @@ struct ReminderSlot: Identifiable {
             defaultEnabled: true,
             timeEditable: false,
             notificationTitle: "Last call for today",
-            notificationBody: "A few lines now keeps your streak alive.",
+            notificationBody: "What would you like to remember about today?",
             enabledKey: "ll-reminder-night.enabled",
             hourKey: "ll-reminder-night.hour",
             minuteKey: "ll-reminder-night.minute"

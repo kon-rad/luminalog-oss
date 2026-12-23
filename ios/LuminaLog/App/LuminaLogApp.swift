@@ -253,7 +253,7 @@ struct LuminaLogApp: App {
                             // demand when their Map tab is first opened.
                             await services.entryAIGenerator.sweepMaps()
                         }
-                        // Keep today's daily-goal progress + streak reconciled
+                        // Keep today's daily-goal progress reconciled
                         // from the entries created today (self-healing across
                         // transcript retries, edits, and deletes). Runs for the
                         // whole signed-in session; torn down when uid changes.

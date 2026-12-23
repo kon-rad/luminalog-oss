@@ -7,13 +7,13 @@ struct LeaderboardEntry: Decodable, Equatable, Identifiable {
     let displayName: String
     /// Public provider photo, or nil (the client shows an initials circle).
     let photoURL: URL?
-    /// Streak count or word count, depending on the board.
+    /// Prompt or word count, depending on the board.
     let value: Int
 
     var id: String { userId }
 }
 
-/// The full payload: streak, words, and prompts boards in one response.
+/// The full payload: words and prompts boards in one response.
 struct Leaderboards: Decodable, Equatable {
     let streak: [LeaderboardEntry]
     let words: [LeaderboardEntry]

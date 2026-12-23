@@ -483,7 +483,6 @@ export const SLIDES: Slide[] = [
         {/* Heights stay inside the frame padding: the tallest shot must clear
          * the bottom edge, not sit on it. */}
         <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
-          <Shot src="/demo-day/shot-home.png" alt="Argo home screen with the Soul" h={500} />
           <Shot src="/demo-day/shot-entry.png" alt="An entry read back with an AI summary" h={420} />
         </div>
       </Frame>
@@ -658,11 +657,6 @@ export const SLIDES: Slide[] = [
             that proves you ran the loop.
           </p>
         </div>
-        <Shot
-          src="/demo-day/social-card.jpg"
-          alt="An Argo shareable card: a haiku drawn from a journal entry, with day streak and word count"
-          h={556}
-        />
       </Frame>
     ),
   },

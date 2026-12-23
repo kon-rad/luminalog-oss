@@ -73,7 +73,7 @@ Most people cannot see their own patterns because they are inside them. LuminaLo
 | **Pattern intelligence** | The most valuable insights are the ones you didn't know to look for | AI surfaces cross-entry patterns, recurring themes, blind spots, and connections you missed |
 | **Privacy** | The deeper the self-knowledge, the more private the data must be | On-device processing, encrypted storage, open source code, no AI training on your data |
 | **Memory** | Your past self is your best advisor | Every entry is indexed; the AI never forgets what you've told it — across text, voice, video, and face |
-| **Reflection over productivity** | This is not a task app — no guilt, no metrics-first dashboards | Warm copy, no shame for missed days, gentle streak framing |
+| **Reflection over productivity** | This is not a task app — no guilt, no metrics-first dashboards | Warm copy, no shame for missed days,  |
 | **Depth** | We build for people who want to know themselves, not perform themselves | No social features, no sharing, no leaderboards |
 | **Warmth** | Calm, human, lightly poetic — never clinical or hype-y | Serif typography, soft visuals, first-person copy, second-person address |
 | **Trust** | We earn access to the most private corner of a person's life | Radical transparency: open source, clear privacy architecture, full deletion on request |
@@ -138,7 +138,7 @@ Reflective adults (25–45) who care deeply about their personal development but
 - Intellectually curious people who track their reading, ideas, and mental models over time
 
 **Who LuminaLog is not for:**
-- People who want productivity tracking, habit streaks, or social journaling
+- People who want productivity tracking, or social journaling
 - People who want to share their inner life publicly
 - People looking for therapy or clinical mental health support
 
