@@ -24,13 +24,17 @@ enum TodayWords {
 
     /// User-authored words spoken or typed in text chats and voice calls today.
     /// Assistant replies are intentionally excluded so only the user's own words
-    /// count toward the daily 700-word goal.
+    /// count toward the daily goal.
     static func chatUserWords(from messages: [ChatMessage], timezone: TimeZone, now: Date = Date()) -> Int {
+        userMessages(from: messages, timezone: timezone, now: now)
+            .reduce(0) { $0 + WordCount.of($1.text) }
+    }
+
+    static func userMessages(from messages: [ChatMessage], timezone: TimeZone, now: Date) -> [ChatMessage] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timezone
         return messages
             .filter { $0.role == .user && calendar.isDate($0.createdAt, inSameDayAs: now) }
-            .reduce(0) { $0 + WordCount.of($1.text) }
     }
 
     /// Combined daily word total across today's journal entries and today's
