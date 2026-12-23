@@ -64,3 +64,5 @@ export {
   type PlainMessage,
   type MediaRef,
 } from './plaintext.ts'
+export * from './markdown.ts'
+export { projectMarkdown } from './markdownProjection.ts'
