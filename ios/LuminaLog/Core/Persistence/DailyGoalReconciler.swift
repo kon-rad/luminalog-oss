@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 /// App-level observer that keeps the persisted daily-goal progress
-/// (`stats.goalDayWords`) and the goal-gated streak in sync with the source of
+/// (`stats.goalDayWords`) in sync with the source of
 /// truth — the journal entries created today.
 ///
 /// It runs for the whole signed-in session (started from `LuminaLogApp`'s
@@ -13,7 +13,7 @@ import OSLog
 /// (whose forgotten call on the retry path under-counted today's words).
 ///
 /// The reconcile is idempotent: it sets `goalDayWords` to the recomputed total
-/// and advances the streak only on the crossing, so it can run as often as the
+/// so it can run as often as the
 /// stream emits without drift.
 @MainActor
 final class DailyGoalReconciler {

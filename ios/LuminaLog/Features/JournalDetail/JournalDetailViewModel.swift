@@ -346,7 +346,7 @@ final class JournalDetailViewModel: ObservableObject {
         // (entryId == draftId), so deleting the entry doesn't leak the draft.
         drafts.delete(entryId)
         // Remove the deleted words from the lifetime odometer (best-effort). The
-        // day's goal progress + streak reconcile from today's entries via the
+        // day's goal progress reconcile from today's entries via the
         // app-level DailyGoalReconciler.
         if deleted.wordCount != 0 {
             try? await profiles.addTotalWords(delta: -deleted.wordCount)

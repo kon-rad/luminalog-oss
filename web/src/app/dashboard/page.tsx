@@ -43,7 +43,6 @@ export default function Dashboard() {
   const stats = [
     { icon: '✦', label: 'Stars', value: fmt(soul?.constellation.points.length ?? 0) },
     { icon: '✍️', label: 'Total words', value: fmt(soul?.stats.totalWords) },
-    { icon: '🔥', label: 'Day streak', value: fmt(soul?.stats.streakCount) },
     { icon: '📓', label: 'Today', value: fmt(soul?.stats.goalDayWords), sub: 'toward 750' },
   ]
 

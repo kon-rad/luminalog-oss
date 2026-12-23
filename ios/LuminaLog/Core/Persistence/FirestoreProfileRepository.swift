@@ -181,7 +181,7 @@ final class FirestoreProfileRepository: ProfileRepository {
             let timezone = (data["timezone"] as? String).flatMap(TimeZone.init(identifier:))
                 ?? .current
 
-            let next = DailyGoalStreak.reconciled(
+            let next = DailyWords.reconciled(
                 current: current,
                 todayTotal: todayTotal,
                 now: now,

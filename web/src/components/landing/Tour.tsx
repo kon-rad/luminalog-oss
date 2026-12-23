@@ -5,7 +5,6 @@ import Image from 'next/image'
 import styles from './Hero.module.css'
 
 const screens = [
-  ['home.png', 'Start with a prompt', 'What gave you energy today? Answer one question each day to build your streak.', 'Daily journal home with a streak counter'],
   ['record.png', 'Say it while it’s fresh', 'Tap record and tell the story in your own words. Add a photo or type a thought whenever you like.', 'Voice recording in a new journal entry'],
   ['journal.png', 'Find it all in one place', 'Come back to a voice note, a handwritten page or a photo in the same timeline.', 'Journal timeline with entries arranged by date'],
   ['entry.png', 'Ask about a pattern', 'Try asking “When do I focus best?” in private, uncensored voice or text chat. See what connects your entries.', 'Journal entry with highlights and a chat button'],

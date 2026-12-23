@@ -4,7 +4,7 @@
 // Every computation runs client-side over the already-decrypted entry stream
 // (design §3): nothing here talks to the network.
 
-import { localDayKey } from '@/lib/stats/dailyGoalStreak'
+import { localDayKey } from '@/lib/stats/dailyWords'
 import type { EmotionScore, JournalEntry, JournalType } from '@/lib/firestore/models'
 
 // --- word cloud ---
@@ -95,7 +95,7 @@ const pad2 = (n: number): string => (n < 10 ? `0${n}` : `${n}`)
  * A DENSE per-day entry count over the last `ACTIVITY_WINDOW_DAYS` local
  * calendar days (today inclusive), oldest first — missing days are filled
  * with `count: 0` so the calendar-heatmap grid never has holes. Day bucketing
- * uses the user's timezone (`localDayKey`), matching the goal-streak logic.
+ * uses the user's timezone (`localDayKey`), matching the daily word logic.
  */
 export function activityByDay(
   entries: JournalEntry[],
@@ -110,7 +110,7 @@ export function activityByDay(
 
   // Walk back from "today" (in the user's timezone) as plain Y/M/D parts via
   // a neutral UTC vehicle — DST-safe and correct across month/year rollovers,
-  // matching the day-math approach in `dailyGoalStreak.ts`.
+  // matching the day-math approach in `dailyWords.ts`.
   const todayKey = localDayKey(now, timezone)
   const [ty, tm, td] = todayKey.split('-').map(Number)
   const todayUtcMs = Date.UTC(ty, tm - 1, td)

@@ -112,9 +112,9 @@ struct OnboardingView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.l)
 
-                // Privacy / streak section
+                // Privacy section
                 VStack(alignment: .leading, spacing: Spacing.m) {
-                    Text("Build Your Streak and Deepen The Merge")
+                    Text("Make Argo Your Own")
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)

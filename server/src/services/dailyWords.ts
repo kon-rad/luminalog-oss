@@ -1,16 +1,3 @@
-/**
- * TS mirror of the Swift `DailyGoalStreak` + `StreakCalculator`
- * (ios/LuminaLog/Core/Persistence/DailyGoalStreak.swift, StreakCalculator.swift).
- *
- * A calendar day (in the user's timezone) counts toward the streak only once
- * that day's entries total `target` words. `nextStats` accumulates the day's
- * running total, adds the delta to `totalWords`, and advances the streak only
- * when a day newly crosses the target.
- *
- * KEEP IN SYNC with the Swift originals — both tiers credit the same delta to
- * the same `users/{uid}.stats` document.
- */
-
 export const WORD_TARGET = 750
 
 export interface GoalStats {
@@ -62,7 +49,6 @@ export function nextStats(
   wordCountDelta: number,
   entryDate: Date,
   timeZone: string,
-  target: number = WORD_TARGET,
 ): GoalStats {
   const next: GoalStats = { ...current }
   next.totalWords = current.totalWords + wordCountDelta
@@ -74,29 +60,6 @@ export function nextStats(
     next.goalDayDate = entryDate
     next.goalDayWords = wordCountDelta
   }
-
-  const qualifies = next.goalDayWords >= target
-  const alreadyCreditedToday = current.lastEntryDate
-    ? sameDay(current.lastEntryDate, entryDate, timeZone)
-    : false
-
-  // Advance only when the day newly crosses the target.
-  if (qualifies && !alreadyCreditedToday) {
-    next.lastEntryDate = entryDate
-    if (!current.lastEntryDate) {
-      next.streakCount = 1
-    } else if (
-      dayIndex(entryDate, timeZone) - dayIndex(current.lastEntryDate, timeZone) === 1
-    ) {
-      next.streakCount = current.streakCount + 1
-    } else {
-      next.streakCount = 1
-    }
-  }
-  // Otherwise streakCount and lastEntryDate stay as `current`.
-
-  // Best-ever streak — only ever rises (drives the leaderboard ranking).
-  next.maxStreakCount = Math.max(current.maxStreakCount ?? 0, next.streakCount)
 
   return next
 }

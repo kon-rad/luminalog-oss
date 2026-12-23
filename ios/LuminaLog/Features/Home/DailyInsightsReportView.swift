@@ -347,7 +347,6 @@ struct InsightsCardView: View {
 
     private var statsRow: some View {
         HStack(spacing: Spacing.m) {
-            stat("\(report.streakCount)", "day streak", systemImage: "flame")
             stat("\(report.wordsToday.formatted())", "words today")
             stat("\(report.totalWords.formatted())", "total words")
         }

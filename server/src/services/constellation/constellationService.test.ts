@@ -83,7 +83,7 @@ describe('updateConstellationForDay', () => {
     expect(c!.version).toBe(2)
     expect(c!.points).toHaveLength(2)
     expect(c!.points.map(p => p.dayIndex)).toEqual([20000, 20001])
-    expect(c!.points[1]).toMatchObject({ date: '2024-10-05', wordCount: 751, streakAtEarn: 4 })
+    expect(c!.points[1]).toMatchObject({ date: '2024-10-05', wordCount: 751, streakAtEarn: 0 })
     expect((c!.points[1] as any).vector).toBeUndefined()
   })
 

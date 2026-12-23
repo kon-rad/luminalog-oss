@@ -92,7 +92,7 @@ final class AppServices: ObservableObject {
     /// Binds the installed DEK to a wallet-signature-derived KEK (the Settings
     /// "Unlock with Wallet" enrollment). Nil alongside `wallet`/`api`.
     let eoaKeyEnroller: EOAKeyEnroller?
-    /// App-level observer that reconciles today's daily-goal progress + streak
+    /// App-level observer that reconciles today's daily-goal progress
     /// from the entries created today (self-healing across transcript retries,
     /// edits, and deletes). Started per signed-in user from `LuminaLogApp`.
     let dailyGoalReconciler: DailyGoalReconciler

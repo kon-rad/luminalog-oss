@@ -34,7 +34,7 @@ protocol JournalRepository {
     /// Live-updating stream of ALL entries created on the current calendar day
     /// (`createdAt >= startOfDay` in `timezone`), newest first. Feeds the
     /// self-healing "words journaled today" recompute (`TodayWords`) for both the
-    /// Home progress ring and the goal-gated streak reconcile.
+    /// Home progress ring reconcile.
     ///
     /// The `startOfDay` lower bound is a query optimization only; correctness
     /// across a midnight rollover comes from `TodayWords.total` re-filtering

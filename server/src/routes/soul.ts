@@ -62,8 +62,8 @@ export async function buildSoulPayload(uid: string): Promise<SoulPayload> {
   return {
     constellation,
     stats: {
-      streakCount: (s.streakCount as number) ?? 0,
-      maxStreakCount: (s.maxStreakCount as number) ?? 0,
+      streakCount: 0,
+      maxStreakCount: 0,
       totalWords: (s.totalWords as number) ?? 0,
       goalDayWords: (s.goalDayWords as number) ?? 0,
     },
@@ -100,7 +100,6 @@ function isValidPoint(p: any): p is ConstellationPoint {
     && Number.isFinite(p.y) && p.y >= -1 && p.y <= 1
     && Number.isFinite(p.z) && p.z >= -1 && p.z <= 1
     && Number.isInteger(p.wordCount) && p.wordCount >= 0
-    && Number.isInteger(p.streakAtEarn) && p.streakAtEarn >= 0
 }
 
 /** Blind coordinate sink for the on-device anchored soul constellation: no
@@ -127,7 +126,7 @@ export async function putConstellationHandler(req: Request, res: Response): Prom
       y: pt.y,
       z: pt.z,
       wordCount: pt.wordCount,
-      streakAtEarn: pt.streakAtEarn,
+      streakAtEarn: 0,
     }
   })
   const userRef = db.collection('users').doc(uid)

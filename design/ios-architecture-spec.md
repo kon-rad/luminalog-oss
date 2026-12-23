@@ -98,7 +98,7 @@ LuminaLog/
 │   ├── Subscriptions/        # RevenueCatService (Purchases SDK), entitlement publisher
 │   └── Voice/                # VapiCallService (Vapi iOS SDK), call state machine
 ├── Features/
-│   ├── Home/                 # HomeView, HomeViewModel (daily prompt, streak, word count, recents)
+│   ├── Home/                 # HomeView, HomeViewModel (daily prompt, word count, recents)
 │   ├── JournalList/          # ListView + paginated query
 │   ├── JournalDetail/        # DetailView, tabs: Main / Insights / Prompts
 │   ├── CreateEntry/          # CreateEntryView, capture flows, save pipeline
@@ -169,7 +169,7 @@ users/{uid}
   displayName, email, photoURL
   biography: string              # user-written bio; injected into all AI system prompts
   createdAt, timezone
-  stats: { streakCount, lastEntryDate, totalWords }     # maintained transactionally on save
+  stats: { lastEntryDate, totalWords }     # maintained transactionally on save
   dailyPrompt: { text, date, sourceEntryIds[] }          # today's personalized prompt (cached)
 
 users/{uid}/entitlements/current
@@ -203,9 +203,7 @@ create). `entitlements` and AI-result fields are written by the proxy via Admin 
 rules); clients get read-only access to them — enforce by validating client writes don't touch
 `summary/insights/prompts/vector/entitlements` fields in rules.
 
-**Streak & word count:** computed client-side at save time inside a Firestore transaction on
-`users/{uid}.stats` (increment streak if `lastEntryDate` was yesterday in the user's timezone,
-reset if older; add `wordCount` delta). Keeps Home instant with zero backend reads.
+**Word count** includes daily progress and lifetime totals.
 
 ---
 
@@ -295,7 +293,7 @@ typed error the app maps to the paywall.
      video → extract audio → on-device STT → content = transcript
 3. App: if media → POST /v1/s3/upload-urls → presigned PUT upload(s) to S3
         (background URLSession; entry doc saved immediately with transcriptStatus/upload state)
-4. App: write journals/{id} to Firestore + transaction on users/{uid}.stats (streak, words)
+4. App: write journals/{id} to Firestore + transaction on users/{uid}.stats (words)
 5. App: fire-and-forget POST /v1/rag/index { journalId }
 6. Proxy: read doc → chunk → embed → upsert to Chroma → set vector.status = "indexed"
 7. (Lazy) Summary generated on first open of detail view if summary == null
@@ -387,7 +385,7 @@ Proxy: load biography (users/{uid})            ─┐
 
 ### Phase 1 — Auth + text journaling end-to-end (weeks 1–2)
 - [ ] Sign in with Apple/Google → user doc creation → session store.
-- [ ] Create Entry (text only) → Firestore save → stats transaction (streak, words).
+- [ ] Create Entry (text only) → Firestore save → stats transaction (words).
 - [ ] Home (daily prompt placeholder, stats, recent 10 lazy list) + List view + Detail (Main tab, text).
 - **Milestone: usable text journal app.**
 

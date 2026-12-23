@@ -140,7 +140,7 @@ export function PrivacyContent() {
       <P>
         We collect limited technical information needed to run and improve the Service, such as
         app version, device type, basic diagnostics, crash logs, and feature-usage signals (for
-        example, streak counts and daily word totals). We do not use this to build advertising
+        example, daily word totals). We do not use this to build advertising
         profiles.
       </P>
       <H3>Payment information</H3>
@@ -153,7 +153,7 @@ export function PrivacyContent() {
       <H2>2. How we use your information</H2>
       <UL items={[
         'To provide the core Service, storing your entries and generating transcripts, summaries, insights, prompts, daily insight cards, and conversational replies.',
-        'To maintain features such as your streak, daily 750-word goal, and statistics.',
+        'To maintain features such as your daily 750-word goal, and statistics.',
         'To authenticate you, operate your account, and provide customer support.',
         'To keep the Service secure, prevent abuse, and diagnose technical problems.',
         'To comply with legal obligations.',

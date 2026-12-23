@@ -13,8 +13,8 @@ interface StatCardProps {
 
 /**
  * A small stat tile (design A.7/B.7 stats row): an icon + a big **sans**
- * value (~22px/700) + a secondary label — e.g. streak `"N-day"` with
- * `Flame`, total words with `BookText`.
+ * value (~22px/700) + a secondary label — e.g. daily progress or
+ * total words with `BookText`.
  */
 export default function StatCard({ icon: Icon, value, label, className, loading }: StatCardProps) {
   if (loading) return <SkeletonStat className={className} />

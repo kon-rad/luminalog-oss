@@ -59,8 +59,8 @@ describe('sanitizePhotoURL', () => {
 
 describe('buildBoard', () => {
   it('numbers ranks from 1 and reads the requested stat field', () => {
-    const board = buildBoard([userDoc('a'), userDoc('b')], 'maxStreakCount')
-    expect(board[0]).toEqual({ rank: 1, userId: 'a', displayName: 'Sam', photoURL: 'https://x/p.jpg', value: 5 })
+    const board = buildBoard([userDoc('a'), userDoc('b')], 'totalWords')
+    expect(board[0]).toEqual({ rank: 1, userId: 'a', displayName: 'Sam', photoURL: 'https://x/p.jpg', value: 100 })
     expect(board[1].rank).toBe(2)
   })
   it('falls back to 0 value and empty displayName, null photo', () => {
@@ -71,14 +71,14 @@ describe('buildBoard', () => {
 })
 
 describe('leaderboardHandler', () => {
-  it('returns all three boards from the ordered queries', async () => {
+  it('returns word and prompt boards from the ordered queries', async () => {
     results['stats.maxStreakCount'] = [userDoc('a', { stats: { maxStreakCount: 9, totalWords: 1, promptsAnswered: 0 } })]
     results['stats.totalWords'] = [userDoc('b', { stats: { maxStreakCount: 1, totalWords: 900, promptsAnswered: 0 } })]
     results['stats.promptsAnswered'] = [userDoc('c', { stats: { maxStreakCount: 1, totalWords: 50, promptsAnswered: 12 } })]
     const res = mockRes()
     await leaderboardHandler({ uid: 'u' } as any, res)
     expect(res.statusCode).toBe(200)
-    expect(res.body.streak[0]).toMatchObject({ userId: 'a', value: 9 })
+    expect(res.body.streak).toEqual([])
     expect(res.body.words[0]).toMatchObject({ userId: 'b', value: 900 })
     expect(res.body.prompts[0]).toMatchObject({ userId: 'c', value: 12 })
   })

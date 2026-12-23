@@ -1,7 +1,7 @@
 import Foundation
 
 /// In-memory `ProfileRepository` for demo mode and tests.
-/// Uses the same `DailyGoalStreak` as the Firestore implementation.
+/// Uses the same `DailyWords` as the Firestore implementation.
 @MainActor
 final class MockProfileRepository: ProfileRepository {
 
@@ -67,7 +67,7 @@ final class MockProfileRepository: ProfileRepository {
         reconciledGoals.append((todayTotal, now))
         guard var profile = storedProfile else { throw AuthServiceError.notSignedIn }
         let timezone = TimeZone(identifier: profile.timezone) ?? .current
-        profile.stats = DailyGoalStreak.reconciled(
+        profile.stats = DailyWords.reconciled(
             current: profile.stats,
             todayTotal: todayTotal,
             now: now,

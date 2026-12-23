@@ -471,7 +471,7 @@ function SevenFiftyHabitContent() {
       <P>
         Fast-forward to 2009. A developer named Buster Benson loved the idea but not the paper, so
         he built <A href="https://750words.com/about">750words.com</A> to port Morning Pages into
-        the digital age, a word counter, streaks, badges, and one promise a notebook can&apos;t
+        the digital age, a word counter, badges, and one promise a notebook can&apos;t
         make: that nothing you write will ever be seen by anyone. That last part turns out to
         matter enormously. So &ldquo;the 750-word practice&rdquo; is really Morning Pages with a
         progress bar, and the word count is a proxy for the real spec: long enough to get past
@@ -590,7 +590,7 @@ function SevenFiftyHabitContent() {
         Given that the effects are modest, why do so many people keep at it for years? Buried in
         those 11,000 testimonials, Benson found a loop that feeds itself. You process an emotion
         and gain a little clarity. That clarity rebuilds confidence, you start to see your own
-        patterns. The unbroken streak becomes an identity: you&apos;re someone who writes. The
+        patterns. The habit becomes an identity: you&apos;re someone who writes. The
         cleared mind creates. And a solved problem or a good idea sends you back to the page
         tomorrow to do it again.
       </P>
@@ -795,8 +795,7 @@ function SoulConstellationContent() {
   return (
     <>
       <P>
-        Every journaling app gives you a streak. A number, a flame, a chain of little
-        squares. And every one of them shares the same quiet flaw: <strong>you don&apos;t
+        When your journal depends on one service, there’s a risk: <strong>you don&apos;t
         own it.</strong> It lives in someone else&apos;s database. You can&apos;t take it with
         you. You can&apos;t prove it to anyone. And it vanishes the day the company does.
       </P>
@@ -2569,7 +2568,7 @@ function AntonPecherkinContent() {
         That is exactly the feedback a founder needs, and the conversation turns it into a small
         thesis: maybe the practice has to be marketed as a practice, something closer to a cultural
         habit like a martial art, with a community and a story around it, rather than just an app
-        with a streak counter.
+        on your phone.
       </P>
 
       <H2>ContentDAO in the wild</H2>

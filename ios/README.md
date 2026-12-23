@@ -1,12 +1,12 @@
 # Argo (iOS)
 
-AI-powered journaling app. Native SwiftUI, iOS 17+.
+A private journaling app with an AI companion that remembers everything you said and challenges you.
 
 ## What's implemented
 
 - **Auth** — Sign in with Apple + Google Sign-In (Firebase Auth), session
   routing, first-sign-in user document seeding.
-- **Home** — time-aware greeting, AI daily-prompt hero card, streak/word
+- **Home** — time-aware greeting, AI daily-prompt hero card, word
   stat cards, latest 10 entries with live updates.
 - **Journal list** — search, type filter chips, date-grouped sections,
   infinite scroll with filter-aware page chaining, load-failure retry state.
@@ -15,7 +15,7 @@ AI-powered journaling app. Native SwiftUI, iOS 17+.
   on-demand AI summary/insights/prompts.
 - **Create entry** — rich editor, live dictation (Apple Speech), camera and
   library photo/video capture, audio recording, Vision OCR on images, save
-  pipeline with media upload + streak/word stats transaction.
+  pipeline with media upload + word stats transaction.
 - **Chats** — chat list, streaming text chat with the AI companion
   (journal-aware via the proxy), auto-titling.
 - **Voice call** — immersive call screen (breathing orb, live transcript,
@@ -63,7 +63,7 @@ to preview the Home screen without Firebase or network access.
 ## Tests
 
 96 unit tests (`LuminaLogTests`) covering view models, models
-(Codable/Firestore round-trips), streak math, and the mock services:
+(Codable/Firestore round-trips), and the mock services:
 
 ```sh
 xcodebuild test -project LuminaLog.xcodeproj -scheme LuminaLog \

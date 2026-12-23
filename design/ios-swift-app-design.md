@@ -40,8 +40,7 @@ Design the LuminaLog Home screen — the emotional anchor of the app. Vertical l
 
 1. **Header:** App name "LuminaLog" with a warm welcome title (e.g., "Good morning, Anna"). Keep it light and personal.
 2. **Daily personalized prompt card:** The hero element. A card displaying today's personalized journaling prompt as a quoted question, e.g. *"What moment today made you pause and notice?"*. Below or inside the card, a primary CTA button: **"Start Journaling"** — tapping it opens the Create Journal Entry view with this prompt pre-filled as the question.
-3. **Streak counter:** Daily journaling streak count (e.g., "🔥 12-day streak"). Should celebrate consistency without inducing guilt. Consider a compact stat card.
-4. **Word count stat:** Total number of words written across the user's journal (e.g., "24,310 words in your journal"). Pair visually with the streak — these two can sit side by side as stat cards.
+4. **Word count stat:** Total number of words written across the user's journal (e.g., "24,310 words in your journal").
 5. **Recent entries list:** Section titled "Recent entries". A lazily-loaded list of the latest 10 journal entries, each row showing:
    - Date
    - Title
@@ -55,7 +54,7 @@ Bottom: the shared bottom navigation bar (Home tab selected).
 States to design:
 
 - **Default** (user with history)
-- **Empty state** (new user: no streak, no entries — inviting first-entry CTA)
+- **Empty state** (new user: no entries — inviting first-entry CTA)
 - **Loading state** for the entries list (skeleton rows)
 
 Deliverables: full-screen comps for default/empty/loading, light + dark, spacing and typography spec, prompt-card emphasis treatment.

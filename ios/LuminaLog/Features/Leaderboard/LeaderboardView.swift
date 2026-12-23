@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Global leaderboard with two tabs (longest streak, total words), reached from
+/// Global leaderboard with two tabs (prompts, total words), reached from
 /// the Settings screen. Reads precomputed stats via `GET /v1/leaderboards`.
 struct LeaderboardView: View {
 
@@ -127,8 +127,6 @@ private struct LeaderboardRow: View {
 
     private var valueText: String {
         switch board {
-        case .streak:
-            return "\(entry.value)"
         case .words:
             return entry.value.formatted(.number.grouping(.automatic))
         case .prompts:

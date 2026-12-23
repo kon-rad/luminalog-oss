@@ -56,11 +56,6 @@ private struct StatCardPreview: View {
             Color.appBackground.ignoresSafeArea()
             HStack(spacing: Spacing.m) {
                 StatCard(
-                    value: "\(MockData.profile.stats.streakCount)-day",
-                    label: "streak",
-                    systemImage: "flame"
-                )
-                StatCard(
                     value: MockData.profile.stats.totalWords.formatted(),
                     label: "words in your journal"
                 )

@@ -24,7 +24,7 @@ import 'dotenv/config'
 import admin from 'firebase-admin'
 import { db } from '../middleware/firebaseAuth'
 import { getJournalsCollection } from '../db/chroma'
-import { dayIndex, WORD_TARGET } from '../services/dailyGoalStreak'
+import { dayIndex, WORD_TARGET } from '../services/dailyWords'
 import { updateConstellationForDay } from '../services/constellation/constellationService'
 
 const LIVE = process.argv.includes('--live')

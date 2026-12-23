@@ -873,7 +873,7 @@ final class EncryptedMappingTests: XCTestCase {
         let profile = UserProfile(
             id: "u1", displayName: "Demo", email: "d@e.com", photoURL: nil,
             biography: "My private bio.", createdAt: created, timezone: "UTC",
-            stats: UserProfile.Stats(streakCount: 0, lastEntryDate: nil, totalWords: 0),
+            stats: UserProfile.Stats(lastEntryDate: nil, totalWords: 0),
             dailyPrompt: UserProfile.DailyPrompt(text: "Prompt?", date: created, sourceEntryIds: nil)
         )
         let data = try profile.firestoreData(cipher: cipher)
@@ -1121,14 +1121,13 @@ extension UserProfile.Stats {
 
     init(data: [String: Any]) {
         self.init(
-            streakCount: data["streakCount"] as? Int ?? 0,
             lastEntryDate: timestamp(data["lastEntryDate"]),
             totalWords: data["totalWords"] as? Int ?? 0
         )
     }
 
     var firestoreData: [String: Any] {
-        var data: [String: Any] = ["streakCount": streakCount, "totalWords": totalWords]
+        var data: [String: Any] = ["totalWords": totalWords]
         if let lastEntryDate { data["lastEntryDate"] = Timestamp(date: lastEntryDate) }
         return data
     }

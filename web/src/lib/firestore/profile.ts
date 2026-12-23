@@ -1,7 +1,7 @@
 // The `users/{uid}` repository — web port of iOS
 // `Core/Persistence/FirestoreProfileRepository.swift`. Owns document seeding on
 // first sign-in (`ensureUserDocument`, design §5), the live decrypted profile
-// stream (`streamProfile`), and the goal/streak stats transaction
+// stream (`streamProfile`), and the daily word stats transaction
 // (`recordEntrySaved`, design §8). Every field/AAD/wire-shape matches iOS
 // byte-for-byte. All reads/writes filter on the caller's own uid — no
 // cross-tenant access.
@@ -21,7 +21,7 @@ import { AAD } from '@/lib/crypto/aad'
 import { encryptField } from '@/lib/crypto/envelope'
 import { getCachedDEK } from '@/lib/crypto/dek'
 import { decodeProfile, decodeStats, encodeStats } from '@/lib/firestore/codec'
-import { nextStats } from '@/lib/stats/dailyGoalStreak'
+import { nextStats } from '@/lib/stats/dailyWords'
 import type { Stats, UserProfile } from '@/lib/firestore/models'
 
 // The seed stats for a brand-new user: all counters zero, no `lastEntryDate` /
@@ -151,7 +151,7 @@ export const streamProfile = (
 }
 
 /**
- * Advance journaling stats after an entry is saved — the goal/streak
+ * Advance journaling stats after an entry is saved — the daily word
  * transaction (design §8), matching iOS `recordEntrySaved`. Reads `stats` and
  * the stored IANA `timezone` (falling back to the browser tz), computes
  * `nextStats`, and writes `{stats}` back with `merge:true`, all inside a single

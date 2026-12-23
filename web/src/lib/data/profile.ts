@@ -18,7 +18,7 @@ export const buildUserSeed = firestoreProfile.buildUserSeed
 /** Seed `users/{uid}` on first sign-in. Identity data: Firestore on both backends. */
 export const ensureUserDocument = (): Promise<boolean> => firestoreProfile.ensureUserDocument()
 
-/** Advance goal and streak counters after a save. Counters stay in `users/{uid}` on both backends. */
+/** Advance word totals after a save. Counters stay in `users/{uid}` on both backends. */
 export const recordEntrySaved = (wordCountDelta: number, entryDate: Date): Promise<void> =>
   firestoreProfile.recordEntrySaved(wordCountDelta, entryDate)
 

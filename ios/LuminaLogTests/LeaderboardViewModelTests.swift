@@ -19,7 +19,6 @@ final class LeaderboardViewModelTests: XCTestCase {
         )
         await vm.load()
         XCTAssertEqual(vm.state, .loaded)
-        XCTAssertEqual(vm.streak.map(\.userId), ["a"])
         XCTAssertEqual(vm.words.map(\.userId), ["b"])
     }
 
@@ -33,8 +32,6 @@ final class LeaderboardViewModelTests: XCTestCase {
             currentUserId: nil
         )
         await vm.load()
-        XCTAssertEqual(vm.entries.map(\.userId), ["a"]) // default = .streak
-        vm.selected = .words
         XCTAssertEqual(vm.entries.map(\.userId), ["b"])
     }
 

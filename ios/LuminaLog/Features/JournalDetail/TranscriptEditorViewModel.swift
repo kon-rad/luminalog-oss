@@ -124,7 +124,7 @@ final class TranscriptEditorViewModel: ObservableObject {
                 appendedMedia: uploaded
             )
             // Credit the delta to the lifetime word odometer (best-effort).
-            // Today's goal progress + streak are reconciled from today's entries
+            // Today's goal progress are reconciled from today's entries
             // by the app-level DailyGoalReconciler.
             if newWordCount != baselineWordCount {
                 try? await profiles.addTotalWords(delta: newWordCount - baselineWordCount)

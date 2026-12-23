@@ -28,7 +28,7 @@ export function sanitizePhotoURL(raw: unknown): string | null {
   return /^https?:\/\//i.test(raw) ? raw : null
 }
 
-type StatField = 'maxStreakCount' | 'totalWords' | 'promptsAnswered'
+type StatField = 'totalWords' | 'promptsAnswered'
 
 export function buildBoard(
   docs: Array<{ id: string; data: () => any }>,
@@ -59,13 +59,12 @@ export async function leaderboardHandler(_req: Request, res: Response): Promise<
     return
   }
   try {
-    const [streakSnap, wordsSnap, promptsSnap] = await Promise.all([
-      db.collection('users').orderBy('stats.maxStreakCount', 'desc').limit(LIMIT).get(),
+    const [wordsSnap, promptsSnap] = await Promise.all([
       db.collection('users').orderBy('stats.totalWords', 'desc').limit(LIMIT).get(),
       db.collection('users').orderBy('stats.promptsAnswered', 'desc').limit(LIMIT).get(),
     ])
     const payload: Payload = {
-      streak: buildBoard(streakSnap.docs, 'maxStreakCount'),
+      streak: [],
       words: buildBoard(wordsSnap.docs, 'totalWords'),
       prompts: buildBoard(promptsSnap.docs, 'promptsAnswered'),
     }

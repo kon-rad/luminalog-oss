@@ -171,17 +171,16 @@ the client.
 
 ## 1.5 Growth, gamification, and identity surfaces
 
-- **Daily goal and streak**: a word target per day, a goal-gated streak, a
+- **Daily goal**: a word target per day, a
   lifetime word odometer, and a self-healing reconciler that recomputes today's
   total from today's entries rather than trusting an increment
-  (`Core/Persistence/DailyGoalReconciler.swift`, `DailyGoalStreak.swift`,
-  `StreakCalculator.swift`).
+  (`Core/Persistence/DailyGoalReconciler.swift`, `DailyWords.swift`).
 - **Milestones**: interruption-aware celebration popups
   (`Features/Home/MilestoneCoordinator.swift`, `App/AppActivityMonitor.swift`).
 - **Insights dashboard** (`Features/Insights/`): word cloud with a custom layout
   engine, emotion trend chart, activity heatmap, entry-type donut, all computed
   locally from decrypted entries.
-- **Leaderboard** (`Features/Leaderboard/`): `GET /v1/leaderboards`, streak and
+- **Leaderboard** (`Features/Leaderboard/`): `GET /v1/leaderboards`, prompt and
   word boards.
 - **Soul** (`Features/Soul/`): a 3D constellation of qualifying journaling days, a
   Base-chain wallet, and a soulbound NFT. `GET /v1/soul`,
@@ -818,7 +817,7 @@ until phase 1's tests pass against real iOS-produced data.
 | **1. Crypto core** | `core:model`, `core:crypto`, all of 5.1 | JVM tests decrypt iOS-produced fixtures for every AAD context, and an `LLM1` file round-trips against the iOS and server implementations |
 | **2. Identity** | Firebase Auth (Apple + Google), `ProxyApiClient`, key gate, recovery-code entry, consent gate | An existing iOS user signs in on Android, enters their recovery code, and the app reports unlocked |
 | **3. Read-only journal** | Repositories, mapping, journal list, journal detail (Main tab), media view and decrypt, theme | An existing user browses, opens, and plays back their real entries. **This is the milestone that proves the whole thesis** |
-| **4. Write path** | Create entry (text first), draft store, word count, daily goal and streak reconcile, RAG indexing | An entry written on Android opens correctly on iOS and web |
+| **4. Write path** | Create entry (text first), draft store, word count, daily goal reconcile, RAG indexing | An entry written on Android opens correctly on iOS and web |
 | **5. Media capture** | Audio segments, camera, library import, OCR, upload workers, transcode, the processing state machine, transcript backfill, recordings recovery | A voice entry recorded on Android transcribes and appears on iOS |
 | **6. AI** | Entry AI, cognitive map, daily prompt, daily report, search, related, chat streaming | Feature parity on the text-AI surfaces |
 | **7. Voice** | Local call pipeline, call screen, call detail, encrypted recording upload | A voice call completes and its transcript is readable on iOS |
@@ -840,7 +839,7 @@ not have.
    fixture directory that iOS, web, and Android all test against. Any drift in an
    AAD string, the HKDF parameters, the base32 alphabet, the `LLM1` layout, or the
    chunker fails a test in three repos instead of corrupting a user's journal.
-2. **Pure-logic JVM tests**, no emulator: chunker, retriever ranking, streak math,
+2. **Pure-logic JVM tests**, no emulator: chunker, retriever ranking, daily word totals,
    daily-goal reconcile, reminder planner, encouragement planner, word count,
    Model 1 request builders, Firestore mapping round-trips.
 3. **Fake-backed ViewModel tests**, one fake per service interface, ported from the
