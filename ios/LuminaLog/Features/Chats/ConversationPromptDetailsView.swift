@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ConversationPromptDetailsView: View {
     private let replies: [ChatMessage]
-    @State private var expanded: Set<String> = []
 
     init(messages: [ChatMessage]) {
         replies = messages.filter { $0.role == .assistant }
@@ -17,24 +16,14 @@ struct ConversationPromptDetailsView: View {
                 }
                 ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
                     ThemedSection {
-                        DisclosureGroup(isExpanded: Binding(
-                            get: { expanded.contains(reply.id) },
-                            set: { open in
-                                if open { expanded.insert(reply.id) } else { expanded.remove(reply.id) }
+                        VStack(alignment: .leading, spacing: Spacing.s) {
+                            HStack {
+                                Text("Reply \(index + 1)").font(.uiBody.weight(.semibold))
+                                Spacer()
+                                Text(reply.createdAt, style: .time).font(.captionText)
                             }
-                        )) {
+                            readable(reply.text)
                             turnDetails(reply)
-                        } label: {
-                            VStack(alignment: .leading, spacing: Spacing.xs) {
-                                HStack {
-                                    Text("Reply \(index + 1)").font(.uiBody.weight(.semibold))
-                                    Spacer()
-                                    Text(reply.createdAt, style: .time).font(.captionText)
-                                }
-                                Text(verbatim: reply.text).lineLimit(1)
-                                    .font(.captionText).foregroundStyle(Color.textSecondary)
-                            }
-                            .frame(minHeight: 44, alignment: .leading)
                         }
                         .padding(.horizontal, Spacing.m)
                         .padding(.vertical, Spacing.s)
@@ -48,20 +37,18 @@ struct ConversationPromptDetailsView: View {
         .foregroundStyle(Color.textPrimary)
         .tint(Color.accentText)
         .accessibilityIdentifier("conversationPromptDetails")
-        .onChange(of: replies.first?.id, initial: true) { _, id in
-            if let id { expanded = [id] }
-        }
     }
 
     @ViewBuilder
     private func turnDetails(_ reply: ChatMessage) -> some View {
         if let details = reply.promptDetails {
-            expandable("System prompt", details.systemPrompt)
+            section("System prompt", details.systemPrompt)
             ForEach(Array(details.context.enumerated()), id: \.offset) { _, item in
-                expandable(item.title, item.content)
+                section(item.title, item.content)
             }
             ForEach(Array((details.toolCalls ?? []).enumerated()), id: \.offset) { _, call in
-                DisclosureGroup(call.name) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(verbatim: call.name).font(.uiBody.weight(.semibold))
                     section("Query", call.query)
                     section("Result", call.result)
                 }
@@ -94,14 +81,6 @@ struct ConversationPromptDetailsView: View {
             }.frame(minHeight: 44)
         } else {
             section(role, item.content)
-        }
-    }
-
-    private func expandable(_ title: String, _ content: String) -> some View {
-        DisclosureGroup {
-            readable(content)
-        } label: {
-            Text(verbatim: title).font(.uiBody.weight(.medium)).frame(minHeight: 44)
         }
     }
 
