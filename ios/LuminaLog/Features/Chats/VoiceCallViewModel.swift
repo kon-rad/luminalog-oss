@@ -1,7 +1,9 @@
 import AVFoundation
 import Foundation
 import OSLog
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Drives the voice call screen (design §8): creates the `.voice` chat,
 /// starts the call, mirrors `VoiceCallEvent`s into UI state, and runs the
@@ -458,7 +460,7 @@ final class VoiceCallViewModel: ObservableObject {
 
     /// Keeps the screen awake while the call is live (idle-timer auto-lock off).
     private func setScreenAwake(_ on: Bool) {
-        UIApplication.shared.isIdleTimerDisabled = on
+        PlatformApplication.setIdleTimerDisabled(on)
     }
 
     /// Safety net for the view's `onDisappear` — always re-enable auto-lock and
@@ -471,6 +473,7 @@ final class VoiceCallViewModel: ObservableObject {
     // MARK: - Proximity & audio route
 
     private func setProximityMonitoring(_ on: Bool) {
+        #if os(iOS)
         UIDevice.current.isProximityMonitoringEnabled = on
         if on {
             guard proximityObserver == nil else { return }
@@ -490,9 +493,13 @@ final class VoiceCallViewModel: ObservableObject {
             }
             isNearEar = false
         }
+        #else
+        isNearEar = false
+        #endif
     }
 
     private func handleProximityChange() {
+        #if os(iOS)
         let near = UIDevice.current.proximityState
         isNearEar = near
         if near && isSpeakerOn {
@@ -500,14 +507,17 @@ final class VoiceCallViewModel: ObservableObject {
             isSpeakerOn = false
             applyAudioRoute(speaker: false)
         }
+        #endif
     }
 
     private func applyAudioRoute(speaker: Bool) {
+        #if os(iOS)
         do {
             try AVAudioSession.sharedInstance().overrideOutputAudioPort(speaker ? .speaker : .none)
         } catch {
             Self.logger.error("audio route override failed: \(error.localizedDescription, privacy: .public)")
         }
+        #endif
     }
 
     // MARK: - Credit deduction

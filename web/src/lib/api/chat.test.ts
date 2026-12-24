@@ -170,4 +170,58 @@ describe('streamChat 402', () => {
     expect(isProRequired(err)).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('throws AllowanceError with the parsed body when the allowance is used', async () => {
+    getIdToken.mockResolvedValue('token')
+    const body = { error: 'allowance_exhausted', tier: 'pro', remainingCredits: 0, resetsAtMs: 1768435200000, upgradeTier: 'pro_plus' }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 402 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const err = await streamChat('c1', 'hi', undefined, { onDelta: () => {} }).catch((e) => e)
+    expect(isProRequired(err)).toBe(false)
+    expect(err.name).toBe('AllowanceError')
+    expect(err.body).toEqual(body)
+    expect(err.origin).toBe('user')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('streamChat allowance headers', () => {
+  beforeEach(() => {
+    getIdToken.mockReset()
+    vi.unstubAllGlobals()
+  })
+
+  const done = () => new Response(new Blob(['data: [DONE]\n\n']).stream(), { status: 200 })
+  const headersOf = (fetchMock: ReturnType<typeof vi.fn>, call: number) => fetchMock.mock.calls[call][1].headers as Record<string, string>
+
+  it('sends the capability header and the caller operation id, and never a background origin', async () => {
+    getIdToken.mockResolvedValue('token')
+    const fetchMock = vi.fn().mockImplementation(async () => done())
+    vi.stubGlobal('fetch', fetchMock)
+    const operationId = '3f2b8c1e-5d4a-4b6f-9a7c-0e1d2c3b4a59'
+
+    await streamChat('c1', 'hi', undefined, { onDelta: () => {}, operationId })
+    // The person retries the same failed send: same id again.
+    await streamChat('c1', 'hi', undefined, { onDelta: () => {}, operationId })
+
+    for (const call of [0, 1]) {
+      expect(headersOf(fetchMock, call)['X-Argo-Capabilities']).toBe('credits')
+      expect(headersOf(fetchMock, call)['X-Argo-Operation-Id']).toBe(operationId)
+      expect(headersOf(fetchMock, call)).not.toHaveProperty('X-Argo-AI-Origin')
+    }
+  })
+
+  it('generates one operation id and reuses it across the 401 retry', async () => {
+    getIdToken.mockResolvedValue('token')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockImplementation(async () => done())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await streamChat('c1', undefined, undefined, { onDelta: () => {} })
+
+    expect(headersOf(fetchMock, 0)['X-Argo-Operation-Id']).toMatch(/^[0-9a-f-]{36}$/)
+    expect(headersOf(fetchMock, 1)['X-Argo-Operation-Id']).toBe(headersOf(fetchMock, 0)['X-Argo-Operation-Id'])
+  })
 })

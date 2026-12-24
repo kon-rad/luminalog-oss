@@ -360,6 +360,21 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Monthly AI allowance ledger. Server-only: the API reads and writes these with
+    // the Admin SDK, and clients get their numbers from GET /v1/credits. Unmatched
+    // paths are already denied; these rules state it, so a later broad rule cannot
+    // open them by accident. `users/{uid}.entitlement.tier` is covered by the
+    // server-owned `entitlement` rule on /users above.
+    match /creditAccounts/{uid} {
+      allow read, write: if false;
+    }
+    match /usageEvents/{eventId} {
+      allow read, write: if false;
+    }
+    match /creditGrants/{grantId} {
+      allow read, write: if false;
+    }
+
     // Historical persona transcripts are read-only for their owner.
     match /personaChats_dev/{chatId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;

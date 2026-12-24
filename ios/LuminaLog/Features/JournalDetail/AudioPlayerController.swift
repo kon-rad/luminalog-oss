@@ -132,6 +132,7 @@ final class AudioPlayerController: ObservableObject {
             }
         }
 
+        #if os(iOS)
         // Phone call / Siri / another app taking the session: pause and let
         // the timeControlStatus observation sync `isPlaying`.
         interruptionObserver = NotificationCenter.default.addObserver(
@@ -163,6 +164,7 @@ final class AudioPlayerController: ObservableObject {
                 self?.pause()
             }
         }
+        #endif
     }
 
     // MARK: - Controls
@@ -172,9 +174,11 @@ final class AudioPlayerController: ObservableObject {
         if isPlaying {
             pause()
         } else {
+            #if os(iOS)
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback)
             try? session.setActive(true)
+            #endif
             player.play()
             // `isPlaying` flips via the timeControlStatus observation.
         }
@@ -222,7 +226,9 @@ final class AudioPlayerController: ObservableObject {
     // MARK: - Session / observers
 
     private func deactivateSession() {
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     private func removeObservers() {

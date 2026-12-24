@@ -39,7 +39,9 @@ struct JournalConstellationView: View {
             content
                 .navigationTitle("Constellation")
                 .navigationBarTitleDisplayMode(.inline)
+                #if os(iOS)
                 .toolbarBackground(Color.appBackground, for: .navigationBar)
+                #endif
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button("Done") { dismiss() }.foregroundStyle(Color.accentText)

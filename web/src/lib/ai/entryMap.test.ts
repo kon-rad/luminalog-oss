@@ -51,7 +51,7 @@ describe('ensureCognitiveMap', () => {
     expect(await ensureCognitiveMap(entry())).toBe(true)
     expect(apiPost).toHaveBeenCalledWith('/v1/ai/entry-map', {
       content: 'Signed up.', type: 'text',
-    })
+    }, undefined, { origin: undefined, operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
     expect(updateCognitiveMap).toHaveBeenCalledWith('e1', expect.objectContaining({
       model: 'llama-3.3-70b',
       version: 1,
@@ -66,8 +66,11 @@ describe('ensureCognitiveMap', () => {
     const result = await ensureCognitiveMap(entry(), { pollIntervalMs: 0 })
 
     expect(result).toBe(true)
-    expect(apiGet).toHaveBeenCalledWith('/v1/ai/entry-map/job-1')
+    expect(apiGet).toHaveBeenCalledWith('/v1/ai/entry-map/job-1', expect.objectContaining({ operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) }))
     expect(apiGet).toHaveBeenCalledTimes(2)
+    // The POST and every poll for its result are one operation.
+    const postTags = apiPost.mock.calls[0][3]
+    expect(apiGet.mock.calls.every(call => call[1].operationId === postTags.operationId)).toBe(true)
     expect(updateCognitiveMap).toHaveBeenCalled()
   })
 
@@ -150,5 +153,27 @@ describe('ensureCognitiveMap', () => {
     expect(await ensureCognitiveMap(entry())).toBe(false)
     apiPost.mockResolvedValue(ticket)
     expect(await ensureCognitiveMap(entry())).toBe(true)
+  })
+
+  it('tells the caller when the server declines a map the person asked for', async () => {
+    const body = { error: 'allowance_exhausted', tier: 'pro', remainingCredits: 0, resetsAtMs: 1768435200000, upgradeTier: 'pro_plus' }
+    apiPost.mockRejectedValueOnce(Object.assign(new Error('402'), { name: 'AllowanceError', origin: 'user', body }))
+    const onRefused = vi.fn()
+
+    expect(await ensureCognitiveMap(entry(), { onRefused })).toBe(false)
+    expect(onRefused).toHaveBeenCalledWith({ kind: 'allowance_used', body })
+    expect(updateCognitiveMap).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when a background map request is declined', async () => {
+    apiPost.mockRejectedValueOnce(Object.assign(new Error('402'), { name: 'ProRequiredError', origin: 'background' }))
+    const onRefused = vi.fn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    expect(await ensureCognitiveMap(entry(), { origin: 'background', onRefused })).toBe(false)
+    expect(apiPost.mock.calls.at(-1)?.[3]).toMatchObject({ origin: 'background' })
+    expect(onRefused).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

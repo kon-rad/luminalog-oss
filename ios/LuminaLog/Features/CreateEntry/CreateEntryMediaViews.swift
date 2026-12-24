@@ -86,7 +86,7 @@ struct AttachmentStrip: View {
     }
 
     private func thumbnail(
-        image: UIImage?,
+        image: PlatformImage?,
         systemFallback: String,
         badge: String? = nil,
         playBadge: Bool = false,
@@ -95,7 +95,7 @@ struct AttachmentStrip: View {
         ZStack(alignment: .topTrailing) {
             Group {
                 if let image {
-                    Image(uiImage: image)
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
                 } else {

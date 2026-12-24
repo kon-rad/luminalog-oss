@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { config } from '../config'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { aiSelection } from '../services/aiSelection'
+import { emitUsage } from '../services/usageLog'
 
 /**
  * Speaks one sentence of a call reply while the phone's own voice model is
@@ -116,6 +118,8 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
     audioSeconds: Math.round((audioBytes / 2 / VOICE_SPEECH_SAMPLE_RATE) * 100) / 100,
     costUsdEstimate: ok ? (text.length * VOICE_SPEECH_USD_PER_MILLION_CHARS) / 1_000_000 : 0,
   })
+  // Durable usage record, counts only. Priced per character from the rate card.
+  emitUsage({ provider: 'venice', model: VOICE_SPEECH_MODEL, characters: text.length, failed: !ok })
   if (!ok) {
     res.status(502).json({ error: 'Hosted speech unavailable' })
     return
@@ -126,4 +130,5 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
   res.status(200).send(audio)
 }
 
-voiceSpeechRouter.post('/', firebaseAuth, requireAiConsent, voiceSpeechHandler)
+// A caller on their own key passes the gate and gets the 409 above, as before.
+voiceSpeechRouter.post('/', firebaseAuth, creditsGate({ feature: 'voice_speech' }), requireAiConsent, voiceSpeechHandler)

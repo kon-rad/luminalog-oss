@@ -32,6 +32,19 @@ describe('config schema defaults (ADR-0138)', () => {
     expect(schema.parse(minimalEnv).VENICE_CHAT_MODEL).toBe('deepseek-v4-1-flash-uncensored')
   })
 
+  it('defaults the legacy daily credit cap to 200 and requires no new variable', async () => {
+    const { schema } = await import('./config.js')
+    expect(schema.parse(minimalEnv).CREDITS_LEGACY_DAILY_CAP_CREDITS).toBe(200)
+    expect(schema.parse({ ...minimalEnv, CREDITS_LEGACY_DAILY_CAP_CREDITS: '50' }).CREDITS_LEGACY_DAILY_CAP_CREDITS).toBe(50)
+  })
+
+  it('falls back to the default cap on a malformed value instead of failing boot', async () => {
+    const { schema } = await import('./config.js')
+    expect(schema.safeParse({ ...minimalEnv, CREDITS_LEGACY_DAILY_CAP_CREDITS: 'lots' }).success).toBe(true)
+    expect(schema.parse({ ...minimalEnv, CREDITS_LEGACY_DAILY_CAP_CREDITS: 'lots' }).CREDITS_LEGACY_DAILY_CAP_CREDITS).toBe(200)
+    expect(schema.parse({ ...minimalEnv, CREDITS_LEGACY_DAILY_CAP_CREDITS: '-5' }).CREDITS_LEGACY_DAILY_CAP_CREDITS).toBe(200)
+  })
+
   it('defaults VOICE_AI_PROVIDER to venice as of ADR-0138', async () => {
     const { schema } = await import('./config.js')
     const parsed = schema.parse(minimalEnv)

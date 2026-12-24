@@ -1,4 +1,6 @@
+#if canImport(BackgroundTasks) && os(iOS)
 import BackgroundTasks
+#endif
 import Foundation
 import OSLog
 
@@ -19,11 +21,16 @@ enum EncouragementRefreshTask {
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "encouragement")
 
+    #if os(macOS)
+    private static var macScheduler: NSBackgroundActivityScheduler?
+    #endif
+
     /// Registers the launch handler. Must be called before the app finishes
     /// launching, so this belongs in `AppDelegate.application(_:didFinishLaunching…)`.
     /// The handler always re-schedules the next run first, so the chain survives an
     /// early expiration, and calls `setTaskCompleted` exactly once.
     static func register(handler work: @escaping @Sendable () async -> Void) {
+        #if canImport(BackgroundTasks) && os(iOS)
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             schedule()
             let operation = Task {
@@ -35,11 +42,25 @@ enum EncouragementRefreshTask {
                 task.setTaskCompleted(success: false)
             }
         }
+        #elseif os(macOS)
+        let scheduler = NSBackgroundActivityScheduler(identifier: identifier)
+        scheduler.repeats = true
+        scheduler.interval = 6 * 60 * 60
+        scheduler.tolerance = 30 * 60
+        scheduler.schedule { completion in
+            Task {
+                await work()
+                completion(.finished)
+            }
+        }
+        macScheduler = scheduler
+        #endif
     }
 
     /// Requests the next run no earlier than the coming 5 AM local. Call at launch
     /// and again from the launch handler so the chain never breaks.
     static func schedule(now: Date = Date()) {
+        #if canImport(BackgroundTasks) && os(iOS)
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = nextFireDate(after: now)
         do {
@@ -49,6 +70,7 @@ enum EncouragementRefreshTask {
             // foreground catch-up covers it.
             logger.debug("bg submit failed: \(error.localizedDescription, privacy: .public)")
         }
+        #endif
     }
 
     /// The next 5:00 AM strictly after `now`, in the device's timezone.

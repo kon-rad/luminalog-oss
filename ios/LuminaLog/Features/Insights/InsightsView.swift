@@ -17,7 +17,9 @@ struct InsightsView: View {
                 .background(Color.appBackground.ignoresSafeArea())
                 .navigationTitle("Insights")
                 .navigationBarTitleDisplayMode(.inline)
+                #if os(iOS)
                 .toolbarBackground(Color.appBackground, for: .navigationBar)
+                #endif
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button("Done") { dismiss() }.foregroundStyle(Color.accentText)

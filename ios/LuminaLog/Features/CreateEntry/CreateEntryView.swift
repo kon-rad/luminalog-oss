@@ -647,8 +647,7 @@ struct CreateEntryView: View {
     }
 
     private func openSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+        PlatformApplication.openPrivacySettings(pane: "Privacy_Microphone")
     }
 }
 
@@ -756,12 +755,21 @@ extension CreateEntryViewModel {
     }
 }
 
-private extension UIImage {
+private extension PlatformImage {
     /// Solid-color swatch used as a stand-in photo thumbnail in previews.
-    static func previewSwatch(_ color: UIColor) -> UIImage {
+    static func previewSwatch(_ color: PlatformColor) -> PlatformImage {
+        #if canImport(UIKit)
         UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
             color.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         }
+        #elseif canImport(AppKit)
+        let img = NSImage(size: NSSize(width: 64, height: 64))
+        img.lockFocus()
+        color.setFill()
+        NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        img.unlockFocus()
+        return img
+        #endif
     }
 }

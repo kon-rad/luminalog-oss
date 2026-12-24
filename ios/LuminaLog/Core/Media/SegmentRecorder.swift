@@ -67,6 +67,7 @@ final class SegmentRecorder: NSObject, SegmentRecording {
         }
         mark("requestRecordPermission done")
 
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, options: [.defaultToSpeaker])
@@ -76,6 +77,7 @@ final class SegmentRecorder: NSObject, SegmentRecording {
         } catch {
             throw SegmentRecorderError.sessionFailed
         }
+        #endif
 
         let input = engine.inputNode
         mark("inputNode accessed")
@@ -144,8 +146,10 @@ final class SegmentRecorder: NSObject, SegmentRecording {
     }
 
     func deactivateSession() {
+        #if os(iOS)
         try? AVAudioSession.sharedInstance()
             .setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     /// Pure RMS→normalized level; safe on the audio thread (reads the live

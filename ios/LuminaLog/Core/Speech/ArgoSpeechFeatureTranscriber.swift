@@ -1,7 +1,6 @@
 import Foundation
 import ArgoSpeech
 import AVFoundation
-import UIKit
 
 /// A narrow, opt-in file transcription path for the portable package pilot.
 /// The existing live dictation path remains the host's microphone owner.
@@ -58,7 +57,7 @@ final class ArgoSpeechFeatureTranscriber: SpeechTranscriber {
         guard UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else {
             throw SpeechTranscriberError.unavailable
         }
-        if #available(iOS 26, *) {
+        if #available(iOS 26, macOS 26, *) {
             guard let userID = auth.currentUserId else { throw SpeechTranscriberError.notAuthorized }
             let store = try ArgoSpeechAccountStore(accountID: userID)
             let profile = try await store.loadProfile()
@@ -117,7 +116,7 @@ final class ArgoSpeechFeatureTranscriber: SpeechTranscriber {
                 try? await store.saveResult(result, audio: audio,
                                             audioFormat: policy.audio ? (url.pathExtension.isEmpty ? "unknown" : url.pathExtension) : nil,
                                             durationSeconds: duration,
-                                            deviceID: UIDevice.current.identifierForVendor?.uuidString ?? "local-device")
+                                            deviceID: await PlatformApplication.deviceIdentifier)
             }
             return result.correctedText
         }

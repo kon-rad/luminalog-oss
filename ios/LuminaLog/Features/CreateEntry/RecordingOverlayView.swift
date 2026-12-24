@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Bottom-panel voice recorder. Occupies the lower portion of the screen so the
 /// prompt banner (if any) and the journal editor remain visible above it.
@@ -92,7 +91,7 @@ struct RecordingOverlayView: View {
                 )
                 .ignoresSafeArea(edges: .bottom)
         )
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear { PlatformApplication.setIdleTimerDisabled(true) }
+        .onDisappear { PlatformApplication.setIdleTimerDisabled(false) }
     }
 }

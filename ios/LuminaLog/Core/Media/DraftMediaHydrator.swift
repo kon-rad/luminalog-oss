@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 /// Rebuilds an `AttachmentSet` from a durable `DraftEntry` and its `DraftStore`
 /// media directory. Shared by the compose "resume draft" flow
@@ -30,7 +29,7 @@ enum DraftMediaHydrator {
             case .photo:
                 if let data = try? Data(contentsOf: durable) {
                     photos.append(PhotoAttachment(imageData: data,
-                                                  thumbnail: UIImage(data: data),
+                                                  thumbnail: PlatformImage(data: data),
                                                   pixelWidth: desc.pixelWidth,
                                                   pixelHeight: desc.pixelHeight))
                     hydrated.insert(desc.id)
