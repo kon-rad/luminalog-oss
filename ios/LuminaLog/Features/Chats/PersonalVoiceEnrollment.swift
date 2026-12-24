@@ -20,37 +20,61 @@ struct PersonalVoiceEnrollment: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Your voice on this iPhone") {
-                    Text("Read the line aloud in a quiet place. Pocket TTS downloads its English models and creates a synthetic voice here. The recording is discarded. Only an encrypted voice profile is saved if you accept the preview.")
-                    Text("Calls may still use online transcription, chat and recording sync.")
-                    Toggle("This is my own voice and I agree to create a synthetic copy.", isOn: $consent)
-                        .disabled(busy || candidate != nil)
+            ThemedScroll {
+                ThemedSection {
+                    ThemedRow {
+                        VStack(spacing: Spacing.m) {
+                            Text("Your voice on this iPhone").font(.uiBody.bold())
+                            Text("Read the line aloud in a quiet place. Pocket TTS downloads its English models and creates a synthetic voice here. The recording is discarded. Only an encrypted voice profile is saved if you accept the preview.")
+                            Text("Calls may still use online transcription, chat and recording sync.")
+                            Toggle("This is my own voice and I agree to create a synthetic copy.", isOn: $consent)
+                                .disabled(busy || candidate != nil)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                    }
                 }
-                Section("Read at your normal pace") {
-                    Text("This morning I walked down to the water. The air was cool, the streets were quiet, and I felt ready for the day.")
-                        .font(.title3)
-                    if busy {
-                        ProgressView(seconds > 0 ? "Recording · \(seconds) seconds left" : status)
-                    } else {
-                        if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
-                        Button(candidate == nil ? "Record for 10 seconds" : "Record again") {
-                            busy = true
-                            candidate = nil
-                            work = Task { await record() }
-                        }.disabled(!consent)
-                        if let candidate, let owner {
-                            Button(saveButtonTitle) {
-                                do {
-                                    try PersonalCallVoice.save(candidate, for: owner)
-                                    onSave()
-                                    dismiss()
-                                } catch { status = "Couldn’t save. Check your journal is unlocked and try again." }
+                ThemedSection {
+                    ThemedRow {
+                        VStack(spacing: Spacing.m) {
+                            Text("Read at your normal pace").font(.uiBody.bold())
+                            Text("This morning I walked down to the water. The air was cool, the streets were quiet, and I felt ready for the day.")
+                                .font(.title3)
+                            if busy {
+                                VStack(spacing: Spacing.s) {
+                                    ProgressView()
+                                    Text(seconds > 0 ? "Recording · \(seconds) seconds left" : status)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .accessibilityElement(children: .combine)
+                            } else {
+                                if !status.isEmpty { Text(status).foregroundStyle(Color.textSecondary) }
+                                Button(candidate == nil ? "Record for 10 seconds" : "Record again") {
+                                    busy = true
+                                    candidate = nil
+                                    work = Task { await record() }
+                                }.disabled(!consent)
+                                if let candidate, let owner {
+                                    Button(saveButtonTitle) {
+                                        do {
+                                            try PersonalCallVoice.save(candidate, for: owner)
+                                            onSave()
+                                            dismiss()
+                                        } catch { status = "Couldn’t save. Check your journal is unlocked and try again." }
+                                    }
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
                     }
                 }
             }
+            .font(.uiBody)
+            .foregroundStyle(Color.textPrimary)
+            .tint(Color.accentWarm)
+            .buttonStyle(.bordered)
+            .controlSize(.large)
             .navigationTitle("My Voice")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .onDisappear { cancel() }

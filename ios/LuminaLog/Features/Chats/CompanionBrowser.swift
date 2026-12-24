@@ -553,10 +553,11 @@ private struct PersonaProfile: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, Spacing.s)
                 }
-                Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
-                Text(roleLabel)
-                    .font(.captionText).foregroundStyle(Color.accentText)
-                Text(person.description).font(.journalBody)
+                if !person.isUserClone {
+                    Text(person.tagline).font(.uiBody).foregroundStyle(Color.textSecondary)
+                    Text(roleLabel).font(.captionText).foregroundStyle(Color.accentText)
+                    Text(person.description).font(.journalBody)
+                }
                 if let paragraphs = person.backstory, !paragraphs.isEmpty {
                     DisclosureGroup("Backstory") {
                         VStack(alignment: .leading, spacing: Spacing.m) {
@@ -601,10 +602,14 @@ private struct PersonaProfile: View {
                 .padding(Spacing.m)
                 .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                 .disabled(starting)
-                Text("“\(person.openingLine)”").font(.promptQuote)
-                    .padding(Spacing.m).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
-                Text(person.tags.joined(separator: " · ")).font(.captionText).foregroundStyle(Color.textSecondary)
+                if person.isUserClone {
+                    CloneAboutMe()
+                } else {
+                    Text("“\(person.openingLine)”").font(.promptQuote)
+                        .padding(Spacing.m).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+                    Text(person.tags.joined(separator: " · ")).font(.captionText).foregroundStyle(Color.textSecondary)
+                }
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
@@ -693,7 +698,6 @@ private struct PersonaProfile: View {
     }
 
     private var roleLabel: String {
-        if person.isUserClone { return "Your personal AI clone · System prompt built from your profile" }
         switch person.group {
         case "Historical": return "AI portrayal of a historical figure"
         case "Public figures": return "Public figure portrayal"
@@ -720,14 +724,13 @@ private struct PersonaProfile: View {
     }
 
     private var cloneVoiceCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
+        VStack(spacing: Spacing.s) {
             HStack(spacing: Spacing.s) {
                 Image(systemName: hasClonedVoice ? "checkmark.circle.fill" : "waveform.badge.mic")
                     .foregroundStyle(hasClonedVoice ? Color.accentWarm : Color.accentText)
                 Text("Your Cloned Voice")
                     .font(.uiBody.bold())
                     .foregroundStyle(Color.textPrimary)
-                Spacer()
             }
             Text(hasClonedVoice
                  ? "Your encrypted on-device voice profile is ready and will be used automatically when calling your AI clone."
@@ -775,7 +778,7 @@ private struct PersonaProfile: View {
                     removingVoice = true
                 }
                 .font(.captionText.weight(.semibold))
-                .frame(minHeight: 44, alignment: .leading)
+                .frame(minHeight: 44)
                 .disabled(previewingVoice)
             } else {
                 Button {
@@ -795,6 +798,8 @@ private struct PersonaProfile: View {
                     .foregroundStyle(Color.callErrorText)
             }
         }
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
         .padding(Spacing.m)
         .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
     }
@@ -924,6 +929,61 @@ private struct PersonaProfile: View {
                                                                sharing: sharing, save: saveHistory)
                 if chat.isTemporary { temporaryChat = chat } else { open(chat) }
             } catch { chatFailed = true }
+        }
+    }
+}
+
+private struct CloneAboutMe: View {
+    @EnvironmentObject private var services: AppServices
+    @State private var portrait: [UserFact]?
+    @State private var failed = false
+    @State private var profile: UserProfile?
+    @State private var refreshID = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("About me").font(.uiBody.bold())
+            AboutMeProfileFields(profile: profile)
+            if failed {
+                Button("Couldn’t load your memories. Retry") { refreshID += 1 }
+                    .frame(minHeight: 44)
+            } else if let facts = portrait {
+                if facts.isEmpty {
+                    Text("No saved facts yet. Add them in About me.").foregroundStyle(Color.textSecondary)
+                }
+                ForEach([UserFactCategory.identity, .goal, .work, .person, .place, .interest, .event], id: \.self) { category in
+                    let items = facts.filter { $0.category == category }
+                    if !items.isEmpty {
+                        ThemedSection(header: category.label) {
+                            ForEach(items) { fact in
+                                ThemedRow { Text(fact.statement) }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .task {
+            for await value in services.profiles.profile() {
+                guard !Task.isCancelled else { return }
+                profile = value
+            }
+        }
+        .task(id: refreshID) {
+            failed = false
+            portrait = nil
+            do {
+                let facts = try await services.userFacts.all()
+                guard !Task.isCancelled else { return }
+                portrait = UserFactsMemory.portrait(facts, now: Date())
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .aboutMeFactsChanged)) { _ in
+            refreshID += 1
         }
     }
 }
