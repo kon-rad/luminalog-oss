@@ -637,3 +637,56 @@ export function personaConversationMessages(
   }
   return messages
 }
+
+/**
+ * The user's own AI clone persona (`personaId = 'ai-clone'`).
+ * Its system prompt is built directly from the user's own profile, biography and
+ * saved About me memories so the clone thinks and speaks as a reflective digital
+ * mirror of the user.
+ */
+export function aiCloneConversationMessages(
+  history: { role: string; content: string }[],
+  message: string | undefined,
+  name: string, bio: string, profile: ProfileFields & { preferredName?: string }, journalContext: string, focalEntry?: string,
+  now?: string, recentEntries?: string, memory?: string, recentThreads?: string,
+  channel: 'chat' | 'voice' = 'chat',
+) {
+  const displayName = profileName(profile.preferredName) || profileName(name)
+  const profileDetails = profileBlock(profile).trim()
+  const identityLines = [
+    displayName ? `Name: ${displayName}` : '',
+    bio ? `Biography:\n${bio}` : '',
+    profileDetails,
+    memory ? `ABOUT ME / SAVED MEMORIES:\n${memory}` : '',
+  ].filter(Boolean).join('\n\n')
+
+  const clonePersonaPrompt = [
+    'You are the user’s personal AI clone inside their private journal. Your identity, perspective, values, interests, habits and background are defined directly by the user profile below.',
+    identityLines || 'No profile details have been filled in yet. Speak as a calm, honest mirror of the user and invite them to tell you what is on their mind.',
+    'Speak naturally in first person as a reflective counterpart of the user ("I", talking directly with "you" as another version of yourself). Think through ideas the way they would, challenge blind spots honestly, and never invent personal details not supported by the profile or journal records. If the user seems in crisis or at risk, respond with care. Reply in plain conversational text.',
+  ].join('\n\n')
+
+  const systemParts = [
+    JOURNAL_CONTEXT_GUIDE,
+    clonePersonaPrompt,
+    ...(channel === 'voice' ? [SPOKEN_DELIVERY] : []),
+    now ? `CURRENT DATE & TIME:\n${now}` : '',
+  ].filter(Boolean)
+
+  const context = [
+    recentThreads ? `PREVIOUS CONVERSATIONS AND RECENT THREADS:\n${recentThreads}` : '',
+    focalEntry ? `LINKED ENTRY:\n${focalEntry}` : '',
+    recentEntries ? `RECENT JOURNAL ENTRIES:\n${recentEntries}` : '',
+    journalContext ? `RETRIEVED JOURNAL AND CONVERSATION EXCERPTS:\n${journalContext}` : '',
+  ].filter(Boolean).join('\n\n')
+
+  const messages = [{ role: 'system', content: systemParts.join('\n\n') }]
+  if (message === undefined) {
+    messages.push({ role: 'user', content: [context, 'Open the conversation as my AI clone with a brief, natural greeting and one thoughtful question.'].filter(Boolean).join('\n\n') })
+  } else {
+    if (context) messages.push({ role: 'user', content: context })
+    else if (history[0]?.role === 'assistant') messages.push({ role: 'user', content: 'Conversation started.' })
+    messages.push(...history, { role: 'user', content: message })
+  }
+  return messages
+}

@@ -77,6 +77,22 @@ describe('voiceTurn route', () => {
     expect(names).toEqual(['firebaseAuth', 'requireAiConsent', 'voiceTurnHandler'])
   })
 
+  it.each([true, false])('streams a profile-based clone reply with opening=%s', async isOpening => {
+    chatCompletion.mockResolvedValue(streamReply(['Hello.']))
+    const res = mockRes()
+    await voiceTurnHandler({ uid: 'u', body: body({
+      personaId: 'ai-clone', isOpening, shareBiography: true, shareMemories: true, shareJournal: false,
+    }) } as any, res)
+    expect(res.statusCode).toBe(200)
+    expect(res.written.join('')).toContain('Hello.')
+    const messages = chatCompletion.mock.calls[0][0]
+    expect(messages[0].content).toContain('personal AI clone')
+    expect(messages[0].content).toContain('A builder.')
+    expect(messages[0].content).toContain('MEMORY-LADDER')
+    expect(JSON.stringify(messages)).not.toMatch(/TODAY-ENTRY|PAST-ENTRY|FOCAL-ENTRY/)
+    if (!isOpening) expect(messages.at(-1).content).toBe(body().message)
+  })
+
   it('streams deltas as SSE and ends with [DONE]', async () => {
     chatCompletion.mockResolvedValue(streamReply(['Hello ', 'there.']))
     const res = mockRes()
