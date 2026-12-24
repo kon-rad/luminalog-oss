@@ -189,10 +189,12 @@ final class ProfileViewModel: ObservableObject {
     /// The Subscription row's value text: "Free plan" or the pro renewal.
     var subscriptionLabel: String {
         guard let entitlement, entitlement.isPro else { return "Free plan" }
+        // "Pro" or "Pro Plus": the tier name, never a guess from the product id.
+        let name = entitlement.tier == .proPlus ? SubscriptionTier.proPlus.displayName : SubscriptionTier.pro.displayName
         if let expiresAt = entitlement.expiresAt {
-            return "Pro, renews \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
+            return "\(name), renews \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
         }
-        return "Pro"
+        return name
     }
 
     var isPro: Bool {

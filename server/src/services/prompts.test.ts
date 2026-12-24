@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from './prompts'
+import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence, withShortReplies, SHORT_REPLIES_INSTRUCTION } from './prompts'
 
 describe('PROMPTS.summary', () => {
   it('injects type, system prompt and word length', () => {
@@ -141,5 +141,18 @@ describe('handwriting prompts', () => {
     expect(HANDWRITING_TRANSCRIPTION.text).toContain('into clean Markdown')
     expect(HANDWRITING_TRANSCRIPTION_V2.id).toBe('handwriting-transcription-v2')
     expect(HANDWRITING_TRANSCRIPTION_V2.text).toContain('without wrapping it in a code block')
+  })
+})
+
+describe('withShortReplies', () => {
+  const messages = [{ role: 'system', content: 'Be warm.' }, { role: 'user', content: 'Hi' }]
+  it('adds the short-reply line to the system message only when on', () => {
+    const out = withShortReplies(messages, true)
+    expect(out[0].content).toBe(`Be warm.\n\n${SHORT_REPLIES_INSTRUCTION}`)
+    expect(out[1]).toEqual(messages[1])
+    expect(messages[0].content).toBe('Be warm.')
+  })
+  it.each([undefined, false, 'true', 1, null])('leaves the prompt alone for %s', value => {
+    expect(withShortReplies(messages, value)).toBe(messages)
   })
 })

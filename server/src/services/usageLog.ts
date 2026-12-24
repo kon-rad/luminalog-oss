@@ -1,6 +1,109 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-export const usageContext = new AsyncLocalStorage<{ uid: string; route: string }>()
+/**
+ * Per-request accounting context. `uid` and `route` are set by `firebaseAuth`,
+ * with the origin and operation id the client sent. The credits gate adds who
+ * pays and whether the call draws from the caller's allowance.
+ */
+export interface UsageContext {
+  uid: string
+  route: string
+  origin?: 'user' | 'background'
+  operationId?: string | null
+  feature?: string
+  /** Non-PII companion catalog id when a request belongs to a companion conversation. */
+  personaId?: string | null
+  payer?: 'argo' | 'user_key'
+  tier?: 'free' | 'pro' | 'pro_plus'
+  /** True once the gate admitted a subscriber's call that Argo pays for. */
+  charge?: boolean
+  /** True when an older app build was let through under the legacy daily cap. */
+  legacy?: boolean
+}
+
+export const usageContext = new AsyncLocalStorage<UsageContext>()
+
+/** Accounting data for one provider call. Never a prompt, a reply or journal text. */
+export interface UsageRecord {
+  context: UsageContext
+  atMs: number
+  provider: string
+  model: string | null
+  inputTokens: number | null
+  outputTokens: number | null
+  reportedCostUsd: number | null
+  characters: number | null
+  audioSeconds: number | null
+  imageCount?: number | null
+  inputImageCount?: number | null
+  musicTracks?: number | null
+  musicSeconds?: number | null
+  videoSeconds?: number | null
+  failed: boolean
+}
+
+type UsageRecorder = (record: UsageRecord) => void
+let recorder: UsageRecorder | null = null
+
+/** Where durable usage records go. Unset (as in most tests), only the log line is written. */
+export function setUsageRecorder(next: UsageRecorder | null): void {
+  recorder = next
+}
+
+const OPERATION_ID = /^[A-Za-z0-9._-]{1,64}$/
+
+/** The origin and operation id a client tagged the request with. */
+export function usageFieldsFromHeaders(
+  headers: Record<string, unknown> | undefined,
+): { origin: 'user' | 'background'; operationId: string | null } {
+  const origin = headers?.['x-argo-ai-origin']
+  const operationId = headers?.['x-argo-operation-id']
+  return {
+    origin: typeof origin === 'string' && origin.trim().toLowerCase() === 'background' ? 'background' : 'user',
+    operationId: typeof operationId === 'string' && OPERATION_ID.test(operationId.trim()) ? operationId.trim() : null,
+  }
+}
+
+const count = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
+
+/**
+ * Hand one provider call to the durable recorder. It must never throw into, or
+ * be awaited by, the request that made the call.
+ */
+export function emitUsage(fields: {
+  provider: string
+  model: string | null
+  inputTokens?: number | null
+  outputTokens?: number | null
+  reportedCostUsd?: number | null
+  characters?: number | null
+  audioSeconds?: number | null
+  imageCount?: number | null
+  inputImageCount?: number | null
+  musicTracks?: number | null
+  musicSeconds?: number | null
+  videoSeconds?: number | null
+  failed?: boolean
+}): void {
+  const context = usageContext.getStore()
+  if (!context || !recorder) return
+  try {
+    recorder({
+      context: { ...context }, atMs: Date.now(), provider: fields.provider, model: fields.model,
+      inputTokens: count(fields.inputTokens), outputTokens: count(fields.outputTokens),
+      reportedCostUsd: count(fields.reportedCostUsd), characters: count(fields.characters),
+      audioSeconds: count(fields.audioSeconds),
+      imageCount: count(fields.imageCount),
+      inputImageCount: count(fields.inputImageCount),
+      musicTracks: count(fields.musicTracks),
+      musicSeconds: count(fields.musicSeconds),
+      videoSeconds: count(fields.videoSeconds),
+      failed: fields.failed === true,
+    })
+  } catch (error) {
+    console.error('[usage] recorder failed', error instanceof Error ? error.message : 'error')
+  }
+}
 
 /** Only provider accounting data is recorded. No prompts or output text. */
 export function logUsage(provider: string, requestedModel: string, payload: unknown): void {
@@ -15,6 +118,14 @@ export function logUsage(provider: string, requestedModel: string, payload: unkn
     model: typeof data.model === 'string' ? data.model : null,
     inputTokens: number(usage.prompt_tokens), outputTokens: number(usage.completion_tokens),
     totalTokens: number(usage.total_tokens), costUsd: number(cost.usd), costDiem: number(cost.diem) }))
+  // A null payload is a failed call, or a stream that ended without usage data:
+  // recorded, and never charged.
+  emitUsage({
+    provider, model: typeof data.model === 'string' ? data.model : requestedModel,
+    inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
+    reportedCostUsd: cost.usd, audioSeconds: data.duration,
+    failed: payload === null || payload === undefined,
+  })
 }
 
 /** Observe the existing response as consumed; do not clone or drain a stream. */

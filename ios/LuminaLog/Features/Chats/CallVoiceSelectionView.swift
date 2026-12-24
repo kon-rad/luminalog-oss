@@ -245,9 +245,11 @@ final class CallVoicePreviewPlayer {
             channel.update(from: source.baseAddress!, count: samples.count)
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default)
         try session.setActive(true)
+        #endif
         try engine.start()
         node.play()
         await node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack)
@@ -257,6 +259,8 @@ final class CallVoicePreviewPlayer {
     func stop() {
         node.stop()
         engine.stop()
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 }

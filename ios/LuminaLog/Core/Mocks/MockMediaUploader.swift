@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// `MediaUploader` for demo mode: "uploads" by copying the file into the
 /// app's Documents directory and uses the local path as the s3Key.
@@ -56,6 +60,7 @@ final class MockMediaUploader: MediaUploader {
                                                     withIntermediateDirectories: true)
             let page = s3Key.replacingOccurrences(of: "demo/hand-page-", with: "")
                 .replacingOccurrences(of: ".jpg", with: "")
+            #if canImport(UIKit)
             let image = UIGraphicsImageRenderer(size: CGSize(width: 360, height: 480)).image { context in
                 UIColor(red: 0.97, green: 0.94, blue: 0.85, alpha: 1).setFill()
                 context.fill(CGRect(x: 0, y: 0, width: 360, height: 480))
@@ -65,6 +70,18 @@ final class MockMediaUploader: MediaUploader {
                 ])
             }
             try image.jpegData(compressionQuality: 0.8)?.write(to: url)
+            #elseif canImport(AppKit)
+            let image = NSImage(size: NSSize(width: 360, height: 480))
+            image.lockFocus()
+            NSColor(red: 0.97, green: 0.94, blue: 0.85, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 360, height: 480).fill()
+            let text = "Page \(page)\n\nGarden notes\n\n• Water seedlings\n• Check the basil"
+            text.draw(in: NSRect(x: 32, y: 40, width: 296, height: 390), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 24), .foregroundColor: NSColor.darkGray
+            ])
+            image.unlockFocus()
+            try image.platformJPEGData(compressionQuality: 0.8)?.write(to: url)
+            #endif
         }
         return url
     }

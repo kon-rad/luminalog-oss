@@ -1,0 +1,22 @@
+// Template for local, per-developer macOS build settings.
+//
+//   cp ArgoMac/Local.xcconfig.example ArgoMac/Local.xcconfig
+//
+// then fill in the values below and run `xcodegen generate`. The real
+// Local.xcconfig is gitignored so per-project ids stay out of this open-source repo.
+// Leaving values empty is fine — the app runs in demo mode without credentials.
+
+// Reversed OAuth client id from your GoogleService-Info.plist
+// (the REVERSED_CLIENT_ID key, e.g. com.googleusercontent.apps.1234567890-abc...).
+GOOGLE_REVERSED_CLIENT_ID =
+
+// RevenueCat public Apple SDK key (shared with the iOS Universal Purchase app).
+REVENUECAT_API_KEY =
+
+// PostHog public project API key. Always routed through api.luminalog.com/v1/ph
+// so the privacy manifest stays free of tracking domains. Leave empty to disable.
+POSTHOG_API_KEY =
+
+// Reown (WalletConnect) Cloud project ID. Presence enables the browser-handoff
+// "Continue with Wallet" (SIWE) button on macOS.
+REOWN_PROJECT_ID =

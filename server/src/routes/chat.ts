@@ -5,10 +5,11 @@ import { permitsHostedConversation, permitsTemporaryCompanion } from '../service
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { requirePro } from '../middleware/requirePro'
+import { creditsGate } from '../middleware/requireCredits'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
-import { aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
+import { withShortReplies, aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
 import { AI_CLONE_PERSONA_ID } from '../personas/schema'
+import { usageContext } from '../services/usageLog'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import type { ProfileFields } from '../services/profileContext'
 
@@ -37,6 +38,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       journalContext?: string; focalEntry?: string
       now?: string; todayContext?: string; aboutMe?: string[]; memoryContext?: string; recentThreads?: string
       personaId?: unknown; shareMemories?: unknown; shareJournal?: unknown; shareBiography?: unknown
+      shortReplies?: unknown
     }
 
     // Zero-knowledge: the client sends every piece of context as PLAINTEXT (bio,
@@ -106,6 +108,11 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         res.status(404).json({ error: 'Persona not found' })
         return
       }
+      const usage = usageContext.getStore()
+      if (usage) {
+        usage.feature = 'companion_chat'
+        usage.personaId = persona.id
+      }
       const shared = applyShareFlags({ name, bio, profile, journalContext, focalEntry, todayContext, memoryContext, recentThreads }, {
         shareMemories: body.shareMemories as boolean | undefined,
         shareJournal: body.shareJournal as boolean | undefined,
@@ -114,10 +121,11 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       ;({ name, bio, profile, journalContext, focalEntry, memoryContext, recentThreads } = shared)
       todayContext = shared.todayContext
       messages = personaConversationMessages(persona.systemPrompt, history, opening ? undefined : message,
-        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind, 'chat',
+        name, bio, profile, journalContext, focalEntry, now, todayContext, memoryContext, recentThreads, persona.kind, 'chat', persona.openingLine,
       )
     }
 
+    messages = withShortReplies(messages, body.shortReplies)
     let toolCalls
     const beginStream = () => {
       if (res.headersSent) return
@@ -205,4 +213,4 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-chatRouter.post('/', firebaseAuth, requirePro, requireAiConsent, chatHandler)
+chatRouter.post('/', firebaseAuth, creditsGate({ feature: 'chat' }), requireAiConsent, chatHandler)

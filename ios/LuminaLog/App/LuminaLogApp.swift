@@ -17,9 +17,9 @@ struct LuminaLogApp: App {
     @AppStorage(OnboardingStore.completedKey) private var onboardingCompleted: Bool = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var foregroundStart: Date?
-    /// Set when the one-time ZK migration prompt (phase 1d, `DevFlags.zkMigration`
-    /// — OFF by default) needs to run for the signed-in user; presented as a
-    /// full-screen cover over `RootView`. Temporary — deleted after the cutover.
+    /// Set when the one-time ZK migration prompt (phase 1d, `DevFlags.zkMigration`,
+    /// OFF by default) needs to run for the signed-in user; presented as a
+    /// full-screen cover over `RootView`. Temporary, deleted after the cutover.
     @State private var migrationPresentation: ZKMigrationPresentation?
 
     /// Shared onboarding store: the gate reads/writes the flag and the buffered
@@ -44,7 +44,7 @@ struct LuminaLogApp: App {
 
         // Zero-knowledge is the ONLY architecture: the client always decrypts locally
         // and the server holds no key (the legacy server-decrypt path was deleted at the
-        // Phase-3 cutover — see ADR-0073). So the Model-1 (ZK) path is the default for
+        // Phase-3 cutover, see ADR-0073). So the Model-1 (ZK) path is the default for
         // EVERY build; the non-ZK path no longer exists on the server.
         // Remove a persisted legacy override too: registration alone does not
         // override a stored false, but the server no longer supports that path.
@@ -110,6 +110,7 @@ struct LuminaLogApp: App {
                 ScreenshotHost()
                     .environmentObject(services)
                     .environmentObject(session)
+                    .environment(\.allowanceService, services.allowance)
                     .tint(.accentWarm)
             } else {
                 liveContent
@@ -290,6 +291,7 @@ struct LuminaLogApp: App {
             }
             .environmentObject(services)
             .environmentObject(session)
+            .environment(\.allowanceService, services.allowance)
             .tint(.accentWarm)
             .appearanceRoot()
             .onOpenURL { url in
@@ -320,7 +322,7 @@ struct LuminaLogApp: App {
             }
     }
 
-    // MARK: - ZK migration (phase 1d, temporary — deleted after cutover)
+    // MARK: - ZK migration (phase 1d, temporary, deleted after cutover)
 
     /// Decides whether to present `ZKMigrationView` for the signed-in user and,
     /// if so, arms `migrationPresentation`. A no-op whenever `DevFlags.zkMigration`
@@ -335,7 +337,7 @@ struct LuminaLogApp: App {
         do {
             hasServerWraps = try await transport.fetchWraps() != nil
         } catch {
-            // Unknown state (e.g. offline) — fail closed and don't prompt; the
+            // Unknown state (e.g. offline), fail closed and don't prompt; the
             // check re-runs next launch/foreground via the `.task(id: uid)`.
             return
         }
@@ -353,7 +355,7 @@ struct LuminaLogApp: App {
 }
 
 /// Identifies the signed-in user + their DEK for the `ZKMigrationView`
-/// full-screen cover. Temporary — deleted with the rest of the phase-1d
+/// full-screen cover. Temporary, deleted with the rest of the phase-1d
 /// migration path after the one-time cutover.
 private struct ZKMigrationPresentation: Identifiable {
     var id: String { userId }

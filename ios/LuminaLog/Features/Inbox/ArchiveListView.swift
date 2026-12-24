@@ -25,7 +25,9 @@ struct ArchiveListView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.appBackground)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .navigationTitle("Archive")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

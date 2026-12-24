@@ -26,7 +26,9 @@ struct CognitiveMapLegendSheet: View {
                 .padding(Spacing.screenMargin)
             }
             .background(Color.appBackground)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .navigationTitle("Reading the map")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

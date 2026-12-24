@@ -1,6 +1,5 @@
 import AVKit
 import SwiftUI
-import UIKit
 
 // Media subviews for the Journal Detail Main tab (design §4): image stack,
 // audio player card, and inline video player. Each resolves a decrypted local
@@ -28,8 +27,8 @@ struct HandImageThumbnail: View {
         } label: {
             GeometryReader { geometry in
                 Group {
-                    if let previewURL, let image = UIImage(contentsOfFile: previewURL.path) {
-                        Image(uiImage: image)
+                    if let previewURL, let image = PlatformImage.from(contentsOfFile: previewURL.path) {
+                        Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
                     } else if failed {
@@ -59,13 +58,13 @@ struct HandImageThumbnail: View {
         .task(id: item.s3Key) {
             if let thumbnailKey = item.thumbnailS3Key {
                 previewURL = try? await media.localFileURL(for: thumbnailKey)
-                if let previewURL, UIImage(contentsOfFile: previewURL.path) == nil {
+                if let previewURL, PlatformImage.from(contentsOfFile: previewURL.path) == nil {
                     self.previewURL = nil
                 }
             }
             if previewURL == nil {
                 previewURL = try? await media.localFileURL(for: item.s3Key)
-                failed = previewURL.flatMap { UIImage(contentsOfFile: $0.path) } == nil
+                failed = previewURL.flatMap { PlatformImage.from(contentsOfFile: $0.path) } == nil
             }
         }
     }
@@ -340,14 +339,9 @@ private struct ShareItem: Identifiable {
     let url: URL
 }
 
-private struct MediaShareSheet: UIViewControllerRepresentable {
+private struct MediaShareSheet: View {
     let url: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+    var body: some View { PlatformActivitySheet(items: [url]) }
 }
 
 // MARK: - Video

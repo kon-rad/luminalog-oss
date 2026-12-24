@@ -22,8 +22,10 @@ enum Analytics {
         let config = PostHogConfig(apiKey: key, host: AppConfig.posthogHost.absoluteString)
         config.captureApplicationLifecycleEvents = false
         config.captureScreenViews = false
+        #if os(iOS)
         config.captureElementInteractions = false
         config.sessionReplay = false
+        #endif
         PostHogSDK.shared.setup(config)
         started = true
     }

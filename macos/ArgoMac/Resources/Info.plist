@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ARGO_WEB_URL</key>
+	<string>https://myargoquest.com</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Argo</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Argo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>GoogleSignIn</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(GOOGLE_REVERSED_CLIENT_ID)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>ArgoDeepLink</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.konradgnat.luminalog</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GitCommitHash</key>
+	<string>540041fd</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.lifestyle</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>LUMINALOG_API_URL</key>
+	<string>https://api.luminalog.com</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Argo uses the camera so you can capture photos, handwritten pages, and videos as part of your journal entries.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Konrad Gnat. MIT License.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Argo uses the microphone so you can record voice journal entries, dictate your thoughts, and have live voice calls.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Argo transcribes your voice recordings on-device so your spoken reflections become searchable journal text.</string>
+	<key>POSTHOG_API_KEY</key>
+	<string>$(POSTHOG_API_KEY)</string>
+	<key>REOWN_PROJECT_ID</key>
+	<string>$(REOWN_PROJECT_ID)</string>
+	<key>REVENUECAT_API_KEY</key>
+	<string>$(REVENUECAT_API_KEY)</string>
+</dict>
+</plist>

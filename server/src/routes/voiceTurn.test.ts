@@ -72,11 +72,11 @@ function body(over: Record<string, any> = {}) {
 beforeEach(() => { chatCompletion.mockReset() })
 
 describe('voiceTurn route', () => {
-  it('is mounted behind auth and AI consent', () => {
+  it('is mounted behind auth, the credits gate and AI consent', () => {
     const layer = (voiceTurnRouter as any).stack.find((l: any) => l.route?.path === '/' && l.route?.methods?.post)
     expect(layer).toBeTruthy()
     const names = layer.route.stack.map((s: any) => s.name)
-    expect(names).toEqual(['firebaseAuth', 'requireAiConsent', 'voiceTurnHandler'])
+    expect(names).toEqual(['firebaseAuth', 'requireCredits', 'requireAiConsent', 'voiceTurnHandler'])
   })
 
   it.each([true, false])('streams a profile-based clone reply with opening=%s', async isOpening => {
@@ -151,6 +151,16 @@ describe('voiceTurn route', () => {
     const details = JSON.parse(res.written[0].slice(6)).promptDetails
     expect(details.context).toEqual([])
     expect(details.systemPrompt).not.toContain('MEMORY-LADDER')
+  })
+
+  it.each([voiceTurnHandler, chatHandler])('adds the short-reply line only when the app asks for it', async handler => {
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await handler({ uid: 'u', body: body({ shortReplies: true }) } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0][0].content).toContain('Keep every reply short')
+    chatCompletion.mockClear()
+    chatCompletion.mockResolvedValue(streamReply(['ok']))
+    await handler({ uid: 'u', body: body() } as any, mockRes())
+    expect(chatCompletion.mock.calls[0][0][0].content).not.toContain('Keep every reply short')
   })
 
   it('builds the voice prompt from client context and uses the voice provider', async () => {

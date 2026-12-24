@@ -78,6 +78,8 @@ enum Model1Requests {
         var shareJournal: Bool?
         var shareBiography: Bool?
         var webQuery: String? = nil
+        /// Sent only when the user turned on Short replies; the API adds a line to the system prompt.
+        var shortReplies: Bool? = nil
 
         struct Turn: Encodable {
             let role: String

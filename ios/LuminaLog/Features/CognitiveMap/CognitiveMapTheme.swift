@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The map's palette, owned by the app rather than by the renderer.
 ///
@@ -73,16 +78,26 @@ enum CognitiveMapTheme {
     /// The same palette as a SwiftUI colour, for native chrome outside the WebView
     /// (the domain dot on the beat inspector sheet).
     static func color(for domain: LifeDomain) -> Color {
+        #if canImport(UIKit)
         Color(uiColor: UIColor { traits in
             let hex = traits.userInterfaceStyle == .dark
                 ? darkDomains[domain] ?? "#7E786D"
                 : lightDomains[domain] ?? "#9A9287"
             return UIColor(cognitiveMapHex: hex)
         })
+        #elseif canImport(AppKit)
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = isDark
+                ? darkDomains[domain] ?? "#7E786D"
+                : lightDomains[domain] ?? "#9A9287"
+            return NSColor(cognitiveMapHex: hex)
+        })
+        #endif
     }
 }
 
-private extension UIColor {
+private extension PlatformColor {
     /// Six-digit hex only. The palette above is the only caller, so anything else is a
     /// programming error and falls back to mid gray rather than trapping.
     convenience init(cognitiveMapHex hex: String) {

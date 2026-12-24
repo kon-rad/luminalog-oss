@@ -36,8 +36,13 @@ struct ActivityHeatmap: View {
     private static func mix(_ a: Color, into b: Color, amount: Double) -> Color {
         var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0, aa: CGFloat = 0
         var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        #if canImport(UIKit)
         UIColor(a).getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
         UIColor(b).getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        #elseif canImport(AppKit)
+        (NSColor(a).usingColorSpace(.sRGB) ?? .clear).getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
+        (NSColor(b).usingColorSpace(.sRGB) ?? .clear).getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        #endif
         let k = CGFloat(amount)
         return Color(red: Double(br + (ar - br) * k), green: Double(bg + (ag - bg) * k), blue: Double(bb + (ab - bb) * k))
     }

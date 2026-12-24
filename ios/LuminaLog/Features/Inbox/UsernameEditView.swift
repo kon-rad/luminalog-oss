@@ -44,7 +44,9 @@ struct UsernameEditView: View {
             }
             .navigationTitle("Edit Username")
             .navigationBarTitleDisplayMode(.inline)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

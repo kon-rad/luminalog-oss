@@ -89,7 +89,7 @@ struct DictationField: View {
 
     private var pasteButton: some View {
         Button {
-            guard let paste = UIPasteboard.general.string, !paste.isEmpty else { return }
+            guard let paste = PlatformPasteboard.readString(), !paste.isEmpty else { return }
             text = text.isEmpty ? paste : text + " " + paste
         } label: {
             Image(systemName: "doc.on.clipboard")
