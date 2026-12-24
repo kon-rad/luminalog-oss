@@ -20,20 +20,7 @@ protocol VoiceCallAudio: AnyObject, Sendable {
     func stop()
     func setMuted(_ muted: Bool)
     @MainActor func play(_ samples: [Float], onStart: () -> Void) async -> Bool
-    @MainActor func playStream(_ first: [Float], remaining: AsyncThrowingStream<[Float], Error>,
-                               onStart: () -> Void) async -> Bool
     func stopPlayback()
-}
-
-extension VoiceCallAudio {
-    @MainActor func playStream(_ first: [Float], remaining: AsyncThrowingStream<[Float], Error>,
-                               onStart: () -> Void) async -> Bool {
-        var samples = first
-        do {
-            for try await next in remaining { samples += next }
-            return await play(samples, onStart: onStart)
-        } catch { return false }
-    }
 }
 
 final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
@@ -226,65 +213,6 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
             player.stop()
         }
         return false
-    }
-
-    // Queue each frame as it arrives. Waiting for dataPlayedBack between
-    // frames would introduce a gap at every 80 ms boundary.
-    @MainActor func playStream(_ first: [Float], remaining: AsyncThrowingStream<[Float], Error>,
-                               onStart: () -> Void) async -> Bool {
-        guard running, !Task.isCancelled else { return false }
-        let stop = playbackStop
-        if !engine.isRunning {
-            do { try engine.start() } catch { return false }
-        }
-        let config = currentPlaybackConfigGeneration()
-        let (output, signal) = AsyncStream<Void>.makeStream()
-        monitorOutput(signal)
-        let pump = Task { @MainActor in
-            defer { signal.finish() }
-            do {
-                guard self.running, !Task.isCancelled, stop == self.playbackStop,
-                      config == self.currentPlaybackConfigGeneration() else { return false }
-                var last = try self.queueFrame(first)
-                if !self.player.isPlaying { self.player.play() }
-                for try await samples in remaining {
-                    guard self.running, !Task.isCancelled, stop == self.playbackStop,
-                          config == self.currentPlaybackConfigGeneration() else { return false }
-                    last = try self.queueFrame(samples)
-                }
-                // All prior buffers play in order on the same player node.
-                for await _ in last {}
-                return !Task.isCancelled
-            } catch { return false }
-        }
-        defer {
-            pump.cancel()
-            if stop == playbackStop { monitorOutput(nil) }
-        }
-        var announced = false
-        for await _ in output {
-            guard running, !Task.isCancelled, stop == playbackStop else { return false }
-            if !announced {
-                announced = true
-                onStart()
-            }
-        }
-        guard !Task.isCancelled, stop == playbackStop, running else { return false }
-        let complete = await pump.value
-        return announced && complete && config == currentPlaybackConfigGeneration()
-    }
-
-    @MainActor private func queueFrame(_ samples: [Float]) throws -> AsyncStream<Void> {
-        guard !samples.isEmpty,
-              let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else { throw LocalSpeechError.synthesisFailed }
-        samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        let (played, completion) = AsyncStream<Void>.makeStream()
-        player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
-            completion.finish()
-        }
-        return played
     }
 
     /// Cuts the assistant off mid-sentence. Pending `play` calls return at once.

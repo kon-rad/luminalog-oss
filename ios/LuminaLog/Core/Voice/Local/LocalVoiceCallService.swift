@@ -690,55 +690,23 @@ final class LocalVoiceCallService: VoiceCallService {
         finishTurn(generation: turnGeneration)
     }
 
-    private typealias SpeechClip = (text: String, samples: [Float], voiceID: String?,
-                                    remaining: AsyncThrowingStream<[Float], Error>?)
+    private typealias SpeechClip = (text: String, samples: [Float], voiceID: String?)
 
-    /// Start with two 80 ms frames to absorb jitter. Retain quiet lead-in,
-    /// but do not hand off a silent clip or retry a partially heard sentence.
-    private func streamPersonal(_ sentence: String, generation version: Int,
-                                into clips: AsyncStream<SpeechClip>.Continuation) async throws {
+    private func personalClip(_ sentence: String, generation version: Int) async throws -> SpeechClip {
         let thermal = ProcessInfo.processInfo.thermalState
         guard thermal != .serious, thermal != .critical else { throw PersonalCallVoice.VoiceError.cooling }
         guard engines?.neuralVoice != nil else { throw CallVoicePreparationError.unsupportedDevice }
         guard let owner = conversation?.chat.userId else { throw PersonalCallVoice.VoiceError.locked }
-        let (tail, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
-        var started = false
         let start = Date()
-        func begin(_ samples: [Float]) {
-            started = true
-            CallVoicePreference.shared.reportEffective(.personal)
-            clips.yield((sentence, samples, "pocket-tts:personal", tail))
-            Self.logger.info("Pocket first buffer ms=\(Self.milliseconds(since: start), privacy: .public)")
+        let text = VoiceTurnText.sanitizeForSpeech(sentence)
+        let samples = try await PocketCallSpeaker.shared.speak(text, owner: owner)
+        guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else {
+            throw CancellationError()
         }
-        do {
-            let text = VoiceTurnText.sanitizeForSpeech(sentence)
-            let frames = try await PocketCallSpeaker.shared.callFrames(text, owner: owner)
-            var initial = [Float]()
-            for try await frame in frames {
-                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else {
-                    throw CancellationError()
-                }
-                guard !frame.samples.isEmpty else { continue }
-                if started {
-                    if case .terminated = feed.yield(frame.samples) { throw CancellationError() }
-                } else {
-                    initial.append(contentsOf: frame.samples)
-                    // Two 80 ms frames (160 ms) absorb streaming jitter while starting playback faster.
-                    if initial.count >= 3840, VoiceAudioMeter.normalizedLevel(for: initial) > 0 {
-                        begin(initial)
-                    }
-                }
-            }
-            if !started {
-                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else { throw CancellationError() }
-                guard VoiceAudioMeter.normalizedLevel(for: initial) > 0 else { throw LocalSpeechError.synthesisFailed }
-                begin(initial)
-            }
-            feed.finish()
-        } catch {
-            feed.finish(throwing: error)
-            if !started { throw error }
-        }
+        let elapsed = Self.milliseconds(since: start)
+        let duration = samples.count * 1000 / Int(VoiceAudioIO.playbackSampleRate)
+        Self.logger.info("Pocket phrase renderMs=\(elapsed, privacy: .public) audioMs=\(duration, privacy: .public)")
+        return (sentence, samples, "pocket-tts:personal")
     }
 
     /// Synthesizes sentences one ahead of playback, so the gap between sentences
@@ -779,7 +747,8 @@ final class LocalVoiceCallService: VoiceCallService {
                     var recoveryMessage: String?
                     if voice == .personal {
                         do {
-                            try await self.streamPersonal(sentence, generation: turnGeneration, into: clipFeed)
+                            let clip = try await self.personalClip(sentence, generation: turnGeneration)
+                            clipFeed.yield(clip)
                             break
                         } catch let error as PersonalCallVoice.VoiceError {
                             recoveryMessage = error.localizedDescription
@@ -787,11 +756,11 @@ final class LocalVoiceCallService: VoiceCallService {
                             recoveryMessage = error.localizedDescription
                         } catch {
                             guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
-                            await PocketCallSpeaker.shared.resetAfterFailure()
+                            await PocketCallSpeaker.shared.unload()
                             recoveryMessage = PersonalCallVoice.VoiceError.synthesis.localizedDescription
                         }
                     } else if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration, earlyVoice: earlyVoice) {
-                        clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
+                        clipFeed.yield((sentence, clip.samples, clip.voiceID))
                         // Bound preconnection buffering to one spoken phrase.
                         if firstClip, let audioReady {
                             firstClip = false
@@ -831,17 +800,15 @@ final class LocalVoiceCallService: VoiceCallService {
                     let elapsed = Self.milliseconds(since: timings.turnStart)
                     Self.logger.log("first mixer output ms=\(elapsed, privacy: .public)")
                 }
+                if clip.voiceID == "pocket-tts:personal" {
+                    CallVoicePreference.shared.reportEffective(.personal)
+                }
                 isPlaybackActive = true
                 spokenText = spokenText.isEmpty ? clip.text : spokenText + " " + clip.text
                 if let voiceID = clip.voiceID, !spokenVoiceIDs.contains(voiceID) { spokenVoiceIDs.append(voiceID) }
                 broadcaster.send(.assistantSpeaking(partial: spokenText))
             }
-            let played: Bool
-            if let tail = clip.remaining {
-                played = await audio.playStream(clip.samples, remaining: tail, onStart: startedPlaying)
-            } else {
-                played = await audio.play(clip.samples, onStart: startedPlaying)
-            }
+            let played = await audio.play(clip.samples, onStart: startedPlaying)
             guard played else {
                 if isCurrent(turnGeneration) { endGenerationFailure(reason: "Audio playback stopped. Please reconnect the call.") }
                 return
