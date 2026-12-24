@@ -2,7 +2,6 @@ import ArgoSpeech
 import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
-import UIKit
 
 /// Account-scoped controls for the local speech package. Existing journal
 /// recordings are managed by Journal and the separate Recordings recovery page.
@@ -224,7 +223,7 @@ struct ArgoSpeechSettingsView: View {
                     }
                     ThemedDivider()
                     ThemedRow {
-                        Button("Copy recovery key") { UIPasteboard.general.string = backupKey }
+                        Button("Copy recovery key") { PlatformPasteboard.copy(backupKey) }
                             .foregroundStyle(Color.accentText)
                     }
                 }
@@ -474,12 +473,9 @@ private struct SpeechShareFile: Identifiable {
     var id: String { url.absoluteString }
 }
 
-private struct SpeechFileShareSheet: UIViewControllerRepresentable {
+private struct SpeechFileShareSheet: View {
     let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    var body: some View { PlatformActivitySheet(items: [url]) }
 }
 
 private struct SpeechTermEditor: View {

@@ -44,6 +44,7 @@ import { PERSONA_COLLECTION_SUFFIX } from './personas/schema'
 import type { AccountVectorCollection } from './accountDeletion/storageAdapters'
 
 import { aiSettingsRouter } from './routes/aiSettings'
+import { creditsRouter } from './routes/credits'
 import { aiCors } from './middleware/aiCors'
 
 const app = express()
@@ -81,6 +82,7 @@ app.use('/v1/ai/info-answer', infoAnswerRouter) // stateless: drafts agent info-
 app.use('/v1/ai', aiRouter)
 app.use('/v1/revenuecat', revenueCatRouter)
 app.use('/v1/entitlement', entitlementRouter)
+app.use('/v1/credits', creditsRouter) // authed: the caller's monthly AI allowance and usage list
 app.use('/v1/media', mediaRouter)
 app.use('/v1/keys', keysRouter)
 app.use('/v1/auth', authRouter) // SIWE sign-in/link (nonce + verify unauthenticated, link authenticated)

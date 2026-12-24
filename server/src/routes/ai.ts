@@ -4,7 +4,7 @@ import { transcribeClipHandler } from './transcribeClip'
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { requirePro } from '../middleware/requirePro'
+import { creditsGate } from '../middleware/requireCredits'
 import { chatCompletion, transcribeAudio, streamToBuffer, activeChatModel } from '../services/aiClient'
 import { extractAudio } from '../services/audioExtractor'
 import { PROMPTS, MIRROR_TRIGGER, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from '../services/prompts'
@@ -29,8 +29,8 @@ import { userFactsHandler } from './userFacts'
 import { completedInterviewStoryHandler, lifeStoryEditionHandler } from './lifeStoryEdition'
 
 export const aiRouter = Router()
-aiRouter.post('/life-story-edition/completed-interview', firebaseAuth, requirePro, requireAiConsent, completedInterviewStoryHandler)
-aiRouter.post('/life-story-edition', firebaseAuth, requirePro, requireAiConsent, lifeStoryEditionHandler)
+aiRouter.post('/life-story-edition/completed-interview', firebaseAuth, creditsGate({ feature: 'life_story' }), requireAiConsent, completedInterviewStoryHandler)
+aiRouter.post('/life-story-edition', firebaseAuth, creditsGate({ feature: 'life_story' }), requireAiConsent, lifeStoryEditionHandler)
 
 /** Canonical word count: matches the iOS `WordCount.of` (whitespace split). */
 function countWords(content: string): number {
@@ -42,6 +42,8 @@ function countWords(content: string): number {
 aiRouter.post(
   '/transcribe-clip',
   firebaseAuth,
+  // Speech recognition always runs on Argo's key, whatever key the caller sent.
+  creditsGate({ feature: 'transcription', ownKey: false }),
   requireAiConsent,
   express.raw({ type: 'audio/*', limit: '25mb' }),
   transcribeClipHandler,
@@ -50,7 +52,7 @@ aiRouter.post(
 const LEGACY_HANDWRITING_MODEL = 'gemini-3-5-flash'
 
 /** Stateless image transcription. Journal plaintext is returned only to the authenticated caller. */
-aiRouter.post('/transcribe-handwriting', firebaseAuth, requireAiConsent,
+aiRouter.post('/transcribe-handwriting', firebaseAuth, creditsGate({ feature: 'handwriting', ownKey: false }), requireAiConsent,
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '15mb' }),
   async (req: Request, res: Response) => {
     if (!Buffer.isBuffer(req.body) || req.body.length === 0 || !config.VENICE_AI_API_KEY) {
@@ -138,7 +140,7 @@ export async function summaryHandler(req: Request, res: Response): Promise<void>
   }
 }
 
-aiRouter.post('/summary', firebaseAuth, requirePro, requireAiConsent, summaryHandler)
+aiRouter.post('/summary', firebaseAuth, creditsGate({ feature: 'summary' }), requireAiConsent, summaryHandler)
 
 // Zero-knowledge (Model-1) full-entry AI: the client sends the entry's PLAINTEXT
 // content and gets { summary, insights, prompts } back in ONE LLM call: the same
@@ -170,7 +172,7 @@ export async function entryAiHandler(req: Request, res: Response): Promise<void>
   }
 }
 
-aiRouter.post('/entry-ai', firebaseAuth, requirePro, requireAiConsent, entryAiHandler)
+aiRouter.post('/entry-ai', firebaseAuth, creditsGate({ feature: 'entry_ai' }), requireAiConsent, entryAiHandler)
 
 // Zero-knowledge cognitive map, generated as a JOB. The client sends the entry's
 // PLAINTEXT content and gets a ticket back immediately; it polls the job route below
@@ -217,8 +219,9 @@ export async function entryMapJobHandler(req: Request, res: Response): Promise<v
   res.json({ status: 'done', ...job.result })
 }
 
-aiRouter.post('/entry-map', firebaseAuth, requirePro, requireAiConsent, entryMapHandler)
-aiRouter.get('/entry-map/:jobId', firebaseAuth, requirePro, requireAiConsent, entryMapJobHandler)
+aiRouter.post('/entry-map', firebaseAuth, creditsGate({ feature: 'entry_map' }), requireAiConsent, entryMapHandler)
+// Polling a job makes no provider call: subscription only, so a result paid for is still readable at zero.
+aiRouter.get('/entry-map/:jobId', firebaseAuth, creditsGate({ feature: 'entry_map', check: 'subscription' }), requireAiConsent, entryMapJobHandler)
 
 // Per-entry insights and follow-up prompts are no longer generated on demand:
 // they are produced together with the summary in ONE LLM call at index time
@@ -305,13 +308,13 @@ export async function dailyPromptHandler(req: Request, res: Response): Promise<v
   }
 }
 
-aiRouter.post('/daily-prompt', firebaseAuth, requirePro, requireAiConsent, dailyPromptHandler)
+aiRouter.post('/daily-prompt', firebaseAuth, creditsGate({ feature: 'daily_prompt' }), requireAiConsent, dailyPromptHandler)
 
 
-aiRouter.post('/daily-report', firebaseAuth, requirePro, requireAiConsent, dailyReportHandler)
+aiRouter.post('/daily-report', firebaseAuth, creditsGate({ feature: 'daily_report' }), requireAiConsent, dailyReportHandler)
 
 // "What Argo knows" (user facts). Handler lives in ./userFacts.ts; stateless ZK.
-aiRouter.post('/user-facts', firebaseAuth, requirePro, requireAiConsent, userFactsHandler)
+aiRouter.post('/user-facts', firebaseAuth, creditsGate({ feature: 'user_facts' }), requireAiConsent, userFactsHandler)
 
 
 /** Shared entry shape both `/daily-encouragements` and `/daily-mirror` accept. */
@@ -387,7 +390,7 @@ export async function dailyEncouragementsHandler(req: Request, res: Response): P
   }
 }
 
-aiRouter.post('/daily-encouragements', firebaseAuth, requirePro, requireAiConsent, dailyEncouragementsHandler)
+aiRouter.post('/daily-encouragements', firebaseAuth, creditsGate({ feature: 'daily_encouragements' }), requireAiConsent, dailyEncouragementsHandler)
 
 /**
  * Generates today's three Mirror Echoes: one sentence each for the morning,
@@ -461,4 +464,4 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
   }
 }
 
-aiRouter.post('/daily-mirror', firebaseAuth, requirePro, requireAiConsent, dailyMirrorHandler)
+aiRouter.post('/daily-mirror', firebaseAuth, creditsGate({ feature: 'daily_mirror' }), requireAiConsent, dailyMirrorHandler)

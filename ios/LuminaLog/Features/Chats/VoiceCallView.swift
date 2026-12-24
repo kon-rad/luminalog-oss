@@ -360,6 +360,9 @@ struct VoiceCallView: View {
                 }
                 .padding(.vertical, Spacing.s)
             }
+            .onAppear {
+                proxy.scrollTo("voice-bottom", anchor: .bottom)
+            }
             .onChange(of: viewModel.transcript.count) {
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo("voice-bottom", anchor: .bottom)
@@ -533,6 +536,13 @@ struct VoiceCallView: View {
             .padding(.horizontal, Spacing.xl)
         }
         .padding(Spacing.l)
+        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+        .task {
+            guard viewModel.chat?.isTemporary == true || viewModel.chat == nil,
+                  !(VoiceCreditPolicy.isEnabled && viewModel.outOfCredits) else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { dismiss() }
+        }
     }
 
     // MARK: - Failed

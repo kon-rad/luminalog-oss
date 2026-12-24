@@ -1,7 +1,6 @@
 import Foundation
 import AVFoundation
 import ImageIO
-import UIKit
 
 /// Errors specific to media upload.
 enum MediaUploaderError: LocalizedError {
@@ -369,7 +368,7 @@ final class ProxyMediaUploader: MediaUploader {
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
-        return UIImage(cgImage: cgThumb).jpegData(compressionQuality: 0.8)
+        return PlatformImage.from(cgImage: cgThumb).platformJPEGData(compressionQuality: 0.8)
     }
 
     /// Build a `MediaItem`, probing local metadata (dimensions, duration).
@@ -378,9 +377,12 @@ final class ProxyMediaUploader: MediaUploader {
         var item = MediaItem(s3Key: s3Key, kind: kind, thumbnailS3Key: thumbnailS3Key)
         switch kind {
         case .image:
-            if let image = UIImage(contentsOfFile: fileURL.path) {
-                item.width = Int(image.size.width * image.scale)
-                item.height = Int(image.size.height * image.scale)
+            if let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
+               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+               let width = props[kCGImagePropertyPixelWidth] as? Int,
+               let height = props[kCGImagePropertyPixelHeight] as? Int {
+                item.width = width
+                item.height = height
             }
         case .video, .audio:
             let asset = AVURLAsset(url: fileURL)

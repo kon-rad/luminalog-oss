@@ -5,6 +5,8 @@ import { useEntitlement } from '@/lib/billing/useEntitlement'
 import { BILLING_ENABLED } from '@/lib/billing/revenuecat'
 import { manageDestination } from '@/lib/billing/manage'
 import SubscribeButton from '@/components/app/SubscribeButton'
+import ProPlusUpgrade from '@/components/app/ProPlusUpgrade'
+import { tierName } from '@/lib/credits/format'
 
 // Settings > Subscription (design 2026-08-23, section 3).
 //
@@ -25,7 +27,7 @@ export default function SubscriptionCard() {
 
   const destination = manageDestination(ent.status, ent.store, ent.managementURL)
   const label =
-    ent.status === 'loading' ? 'Checking...' : ent.status === 'active' ? 'Argo Pro' : 'Free plan'
+    ent.status === 'loading' ? 'Checking...' : ent.status === 'active' ? tierName(ent.tier ?? 'pro') : 'Free plan'
 
   return (
     <section className="card flex flex-col gap-2 p-4">
@@ -42,8 +44,12 @@ export default function SubscriptionCard() {
             Your journal stays free. Pro adds the AI that reads it back to you.
           </p>
           <SubscribeButton plan="$rc_monthly" label="Upgrade to Pro" successPath="/settings" />
+          {/* Renders only when the offering contains a Pro Plus package. */}
+          <ProPlusUpgrade successPath="/settings" />
         </div>
       )}
+
+      {ent.status === 'active' && ent.tier === 'pro' && <ProPlusUpgrade successPath="/settings" />}
 
       {destination.kind === 'portal' && (
         <a
@@ -64,7 +70,7 @@ export default function SubscriptionCard() {
 
       {destination.kind === 'notManageable' && (
         <p className="text-sm" style={{ color: 'var(--text2)' }}>
-          Your Pro access was granted directly, so there is no subscription to manage here.
+          Your access was granted directly, so there is no subscription to manage here.
         </p>
       )}
     </section>

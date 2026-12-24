@@ -184,7 +184,9 @@ private extension View {
         self
             .tint(Color.accentWarm)
             .foregroundStyle(Color.textPrimary)
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
             .presentationBackground(Color.appBackground)
             .presentationCornerRadius(CornerRadius.xLarge)
     }

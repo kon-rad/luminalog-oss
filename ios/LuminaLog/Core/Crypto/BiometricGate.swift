@@ -7,7 +7,12 @@ enum BiometricGateError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: return "Face ID / passcode is not available on this device."
+        case .unavailable:
+            #if os(macOS)
+            return "Touch ID / password authentication is not available on this Mac."
+            #else
+            return "Face ID / passcode is not available on this device."
+            #endif
         case .failed: return "Authentication was not successful."
         }
     }

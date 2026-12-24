@@ -99,26 +99,38 @@ struct BubbleTimestamp: View {
 // MARK: - Typing indicator
 
 /// Three softly pulsing dots while waiting for the first streamed token.
+///
+/// The pulse is computed from the clock by a `TimelineView`, not by a repeating implicit animation.
+/// A `repeatForever` animation started in `onAppear` also animated the dots' layout position while
+/// the first message was being sent (list, banner and keyboard all changing at once), so on the
+/// first reply the dots flew out of their bubble. A clock-driven pulse has no animation to inherit.
 struct TypingIndicator: View {
 
-    @State private var animating = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let period = 1.1
+    private static let stagger = 0.6
+
+    /// 0...1 pulse for one dot at a point in time.
+    static func phase(at time: TimeInterval, index: Int) -> Double {
+        (sin(time * 2 * .pi / period - Double(index) * stagger) + 1) / 2
+    }
 
     var body: some View {
         HStack {
-            HStack(spacing: Spacing.xs + 1) {
-                ForEach(0..<3, id: \.self) { index in
-                    Circle()
-                        .fill(Color.textSecondary)
-                        .frame(width: 7, height: 7)
-                        .scaleEffect(animating ? 1.0 : 0.55)
-                        .opacity(animating ? 1.0 : 0.4)
-                        .animation(
-                            .easeInOut(duration: 0.55)
-                                .repeatForever(autoreverses: true)
-                                .delay(Double(index) * 0.18),
-                            value: animating
-                        )
+            TimelineView(.animation(paused: reduceMotion)) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: Spacing.xs + 1) {
+                    ForEach(0..<3, id: \.self) { index in
+                        let phase = reduceMotion ? 1 : Self.phase(at: time, index: index)
+                        Circle()
+                            .fill(Color.textSecondary)
+                            .frame(width: 7, height: 7)
+                            .scaleEffect(0.55 + 0.45 * phase)
+                            .opacity(0.4 + 0.6 * phase)
+                    }
                 }
+                .transaction { $0.animation = nil }
             }
             .padding(.horizontal, Spacing.m)
             .padding(.vertical, Spacing.m - Spacing.xs)
@@ -135,7 +147,6 @@ struct TypingIndicator: View {
 
             Spacer(minLength: 48)
         }
-        .onAppear { animating = true }
         .accessibilityLabel("The companion is thinking")
     }
 }

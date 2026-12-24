@@ -321,12 +321,7 @@ extension URL: @retroactive Identifiable {
 /// Minimal `UIActivityViewController` bridge so a recording can be exported out
 /// of the app entirely. This is the one rescue route that does not depend on the
 /// backend at all.
-private struct RecordingShareSheet: UIViewControllerRepresentable {
+private struct RecordingShareSheet: View {
     let url: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    var body: some View { PlatformActivitySheet(items: [url]) }
 }

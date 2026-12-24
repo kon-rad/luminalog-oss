@@ -2,9 +2,11 @@ import { Purchases } from '@revenuecat/purchases-js'
 
 export const BILLING_ENABLED = process.env.NEXT_PUBLIC_BILLING_ENABLED === 'true'
 export const PRO_ENTITLEMENT_ID = 'pro'
+/** Pro Plus products unlock this entitlement and `pro` together. */
+export const PRO_PLUS_ENTITLEMENT_ID = 'pro_plus'
 
 // `Purchases.configure(...)` is synchronous (returns `Purchases`, not a
-// Promise) in the installed SDK (v1.47.3) — the brief's draft assumed it
+// Promise) in the installed SDK (v1.47.3); the brief's draft assumed it
 // might be async. `getPurchases` stays `async` regardless since awaiting a
 // non-Promise value is a no-op, which keeps the exported signature the
 // other tasks depend on (`Promise<Purchases>`) unchanged.

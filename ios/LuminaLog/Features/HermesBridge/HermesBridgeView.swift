@@ -40,7 +40,9 @@ struct HermesBridgeView: View {
                     }
                 }
             }
+            #if os(iOS)
             .toolbarBackground(Color.appBackground, for: .navigationBar)
+            #endif
         }
         .presentationBackground(Color.appBackground)
         .presentationCornerRadius(CornerRadius.xLarge)
@@ -175,7 +177,13 @@ private struct PairingFormView: View {
     @ObservedObject var viewModel: HermesBridgeViewModel
     @State private var baseURLString = ""
     @State private var code = ""
-    @State private var deviceName = UIDevice.current.name
+    @State private var deviceName: String = {
+        #if canImport(UIKit)
+        UIDevice.current.name
+        #else
+        Host.current().localizedName ?? "Mac"
+        #endif
+    }()
     @State private var isPairing = false
 
     var body: some View {
