@@ -15,24 +15,7 @@ struct AboutMeView: View {
         ThemedScroll {
             Text("Based on saved Memory. Tap a statement to see sources or correct it everywhere in Memory. Starred facts go into regular chats and calls.")
                 .font(.subheadline).foregroundStyle(Color.textSecondary)
-            if let biography = profile?.biography, !biography.isEmpty {
-                ThemedSection(header: "My biography") {
-                    ThemedRow { Text(biography) }
-                }
-            }
-            if let details = profile?.details {
-                let fields = [details.goals, details.work, details.location, details.hobbies, details.dailyHabits]
-                let labels = ["Goals", "Work", "Location", "Hobbies", "Daily habits"]
-                if fields.contains(where: { !($0 ?? "").isEmpty }) {
-                    ThemedSection(header: "From my profile") {
-                        ForEach(fields.indices, id: \.self) { i in
-                            if let text = fields[i], !text.isEmpty {
-                                ThemedRow { Text("\(labels[i]): \(text)") }
-                            }
-                        }
-                    }
-                }
-            }
+            AboutMeProfileFields(profile: profile)
             switch viewModel.loadState {
             case .loading:
                 ProgressView()
@@ -96,5 +79,30 @@ struct AboutMeView: View {
     private func reload() async {
         await viewModel.load()
         now = Date()
+    }
+}
+
+struct AboutMeProfileFields: View {
+    let profile: UserProfile?
+
+    var body: some View {
+        if let biography = profile?.biography, !biography.isEmpty {
+            ThemedSection(header: "My biography") {
+                ThemedRow { Text(biography) }
+            }
+        }
+        if let details = profile?.details {
+            let fields = [details.goals, details.work, details.location, details.hobbies, details.dailyHabits]
+            let labels = ["Goals", "Work", "Location", "Hobbies", "Daily habits"]
+            if fields.contains(where: { !($0 ?? "").isEmpty }) {
+                ThemedSection(header: "From my profile") {
+                    ForEach(fields.indices, id: \.self) { i in
+                        if let text = fields[i], !text.isEmpty {
+                            ThemedRow { Text("\(labels[i]): \(text)") }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
