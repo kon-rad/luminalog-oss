@@ -126,12 +126,14 @@ final class CallVoicePreference: ObservableObject {
     }
 
     @Published private(set) var unavailableVoice: CallVoiceChoice?
+    @Published private(set) var recoveryMessage: String?
     private var recovery: AsyncStream<CallVoiceChoice>.Continuation?
 
-    func waitForRecovery(of choice: CallVoiceChoice) async -> CallVoiceChoice? {
+    func waitForRecovery(of choice: CallVoiceChoice, message: String? = nil) async -> CallVoiceChoice? {
         let (stream, signal) = AsyncStream<CallVoiceChoice>.makeStream()
         cancelRecovery()
         recovery = signal
+        recoveryMessage = message
         unavailableVoice = choice
         for await voice in stream { return voice }
         return nil
@@ -141,6 +143,7 @@ final class CallVoicePreference: ObservableObject {
         recovery?.finish()
         recovery = nil
         unavailableVoice = nil
+        recoveryMessage = nil
     }
 
     func retryVoice() {

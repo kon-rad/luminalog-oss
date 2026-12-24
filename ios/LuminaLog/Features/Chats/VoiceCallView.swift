@@ -195,7 +195,7 @@ struct VoiceCallView: View {
 
             if let unavailable = voicePreference.unavailableVoice {
                 VStack(spacing: Spacing.xs) {
-                    Text("\(unavailable.title) is unavailable. Reply paused.")
+                    Text(voicePreference.recoveryMessage ?? "\(unavailable.title) is unavailable. Reply paused.")
                         .font(.captionText)
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
