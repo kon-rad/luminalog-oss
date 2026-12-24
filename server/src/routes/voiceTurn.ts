@@ -166,7 +166,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
         memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
-      }, { ...body, shareBiography: true })
+      }, body)
       messages = aiCloneConversationMessages(
         body.history, body.isOpening ? undefined : body.message,
         shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
