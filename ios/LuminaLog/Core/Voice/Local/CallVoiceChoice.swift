@@ -108,6 +108,22 @@ final class CallVoicePreference: ObservableObject {
     @Published private(set) var failedChoice: CallVoiceChoice?
     @Published private(set) var fallbackReason: String?
 
+    @Published private(set) var renderingPersonal = false
+    private var renderID: UUID?
+
+    func beginPersonalRender() -> UUID {
+        let id = UUID()
+        renderID = id
+        renderingPersonal = true
+        return id
+    }
+
+    func endPersonalRender(_ id: UUID) {
+        guard renderID == id else { return }
+        renderID = nil
+        renderingPersonal = false
+    }
+
     @Published private(set) var warming: CallVoiceChoice?
     @Published private(set) var deviceForCall = false
     /// Where the last reply was spoken and the last utterance transcribed; nil before the first.
@@ -140,6 +156,7 @@ final class CallVoicePreference: ObservableObject {
     }
 
     func cancelRecovery() {
+        if let renderID { endPersonalRender(renderID) }
         recovery?.finish()
         recovery = nil
         unavailableVoice = nil
