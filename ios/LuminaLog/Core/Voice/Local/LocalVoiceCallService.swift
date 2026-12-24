@@ -702,13 +702,14 @@ final class LocalVoiceCallService: VoiceCallService {
     private typealias SpeechClip = (text: String, samples: [Float], voiceID: String?,
                                     remaining: AsyncThrowingStream<[Float], Error>?)
 
-    /// Start with three 80 ms frames to absorb jitter. Retain quiet lead-in,
+    /// Start with two 80 ms frames to absorb jitter. Retain quiet lead-in,
     /// but do not hand off a silent clip or retry a partially heard sentence.
     private func streamPersonal(_ sentence: String, generation version: Int,
-                                into clips: AsyncStream<SpeechClip>.Continuation) async -> Bool {
+                                into clips: AsyncStream<SpeechClip>.Continuation) async throws {
         let thermal = ProcessInfo.processInfo.thermalState
-        guard thermal != .serious, thermal != .critical, engines?.neuralVoice != nil,
-              let owner = conversation?.chat.userId else { return false }
+        guard thermal != .serious, thermal != .critical else { throw PersonalCallVoice.VoiceError.cooling }
+        guard engines?.neuralVoice != nil else { throw CallVoicePreparationError.unsupportedDevice }
+        guard let owner = conversation?.chat.userId else { throw PersonalCallVoice.VoiceError.locked }
         let (tail, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
         var started = false
         let start = Date()
@@ -738,15 +739,14 @@ final class LocalVoiceCallService: VoiceCallService {
                 }
             }
             if !started {
-                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner,
-                      VoiceAudioMeter.normalizedLevel(for: initial) > 0 else { return false }
+                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else { throw CancellationError() }
+                guard VoiceAudioMeter.normalizedLevel(for: initial) > 0 else { throw LocalSpeechError.synthesisFailed }
                 begin(initial)
             }
             feed.finish()
-            return true
         } catch {
             feed.finish(throwing: error)
-            return started
+            if !started { throw error }
         }
     }
 
@@ -785,8 +785,20 @@ final class LocalVoiceCallService: VoiceCallService {
                         if earlyVoice == nil { await audioReady.value }
                         guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
                     }
+                    var recoveryMessage: String?
                     if voice == .personal {
-                        if await self.streamPersonal(sentence, generation: turnGeneration, into: clipFeed) { break }
+                        do {
+                            try await self.streamPersonal(sentence, generation: turnGeneration, into: clipFeed)
+                            break
+                        } catch let error as PersonalCallVoice.VoiceError {
+                            recoveryMessage = error.localizedDescription
+                        } catch let error as CallVoicePreparationError {
+                            recoveryMessage = error.localizedDescription
+                        } catch {
+                            guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
+                            await PocketCallSpeaker.shared.resetAfterFailure()
+                            recoveryMessage = PersonalCallVoice.VoiceError.synthesis.localizedDescription
+                        }
                     } else if let clip = await self.synthesize(sentence, voice: voice, generation: turnGeneration, earlyVoice: earlyVoice) {
                         clipFeed.yield((sentence, clip.samples, clip.voiceID, nil))
                         // Bound preconnection buffering to one spoken phrase.
@@ -804,7 +816,7 @@ final class LocalVoiceCallService: VoiceCallService {
                         return
                     }
                     // Preserve the failed sentence and the order of all queued audio.
-                    guard let retry = await CallVoicePreference.shared.waitForRecovery(of: voice),
+                    guard let retry = await CallVoicePreference.shared.waitForRecovery(of: voice, message: recoveryMessage),
                           !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
                     replyVoice = retry
                     self.consecutiveNeuralFailures = 0
