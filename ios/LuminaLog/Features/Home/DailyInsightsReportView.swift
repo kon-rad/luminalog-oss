@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Generates (or shows the cached) daily insights report and renders the
 /// shareable card. Sharing rasterizes the card to an image.
@@ -23,7 +22,7 @@ struct DailyInsightsReportView: View {
     @State private var failureKind: FailureKind = .generic
     @State private var shareImage: ShareableImage?
     /// Pre-loaded background photo — required so ImageRenderer captures it synchronously.
-    @State private var backgroundImage: UIImage?
+    @State private var backgroundImage: PlatformImage?
     @State private var showDeleteConfirmation = false
     @State private var showCancelConfirmation = false
     @State private var loadTask: Task<Void, Never>?
@@ -52,7 +51,7 @@ struct DailyInsightsReportView: View {
                         ReportCardShareBar(
                             makeImage: {
                                 InsightsCardView(report: report, backgroundImage: backgroundImage)
-                                    .renderAsUIImage()
+                                    .renderAsPlatformImage()
                             },
                             caption: ShareCopy.reportCardCaption,
                             onShareSheet: { shareImage = ShareableImage(image: $0) }
@@ -222,15 +221,15 @@ struct DailyInsightsReportView: View {
     }
 }
 
-/// Wrapper so a UIImage can drive `.sheet(item:)`.
-private struct ShareableImage: Identifiable { let id = UUID(); let image: UIImage }
+/// Wrapper so a PlatformImage can drive `.sheet(item:)`.
+private struct ShareableImage: Identifiable { let id = UUID(); let image: PlatformImage }
 
 /// The visual card: darkened themed photo behind the content, everything
 /// centered vertically and horizontally. Footer sits directly below the stats row.
 struct InsightsCardView: View {
     let report: DailyInsightsReport
-    /// Pre-loaded UIImage for the background; required for ImageRenderer to capture it synchronously.
-    var backgroundImage: UIImage? = nil
+    /// Pre-loaded PlatformImage for the background; required for ImageRenderer to capture it synchronously.
+    var backgroundImage: PlatformImage? = nil
 
     var body: some View {
         // Fixed 320×692 canvas. The header sits at the top-left, the gem/haiku is
@@ -292,8 +291,8 @@ struct InsightsCardView: View {
 
     @ViewBuilder private var background: some View {
         if let img = backgroundImage {
-            // Use the synchronously-available UIImage so ImageRenderer captures it.
-            Image(uiImage: img)
+            // Use the synchronously-available PlatformImage so ImageRenderer captures it.
+            Image(platformImage: img)
                 .resizable()
                 .scaledToFill()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -409,18 +408,13 @@ struct InsightsCardView: View {
 }
 
 extension View {
-    /// Rasterize a view to a UIImage at 3x for sharing.
-    @MainActor func renderAsUIImage() -> UIImage {
-        let renderer = ImageRenderer(content: self)
-        renderer.scale = 3
-        return renderer.uiImage ?? UIImage()
+    /// Rasterize a view to a PlatformImage at 3x for sharing.
+    @MainActor func renderAsUIImage() -> PlatformImage {
+        renderAsPlatformImage(scale: 3)
     }
 }
 
-struct ActivityView: UIViewControllerRepresentable {
+struct ActivityView: View {
     let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+    var body: some View { PlatformActivitySheet(items: items) }
 }

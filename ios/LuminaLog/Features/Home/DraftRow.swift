@@ -85,8 +85,8 @@ private struct LocalSavedEntryDetail: View {
                     ForEach(draft.attachments, id: \.id) { attachment in
                         if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
                             if attachment.kind == .photo {
-                                if let image = UIImage(contentsOfFile: url.path) {
-                                    Image(uiImage: image).resizable().scaledToFit()
+                                if let image = PlatformImage.from(contentsOfFile: url.path) {
+                                    Image(platformImage: image).resizable().scaledToFit()
                                 }
                             } else {
                                 LocalRecordingPlayer(url: url, isVideo: attachment.kind == .video)

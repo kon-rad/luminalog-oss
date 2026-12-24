@@ -90,6 +90,7 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
             recognitionPrefix = ""
 
             do {
+                #if os(iOS)
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(
                     .playAndRecord,
@@ -107,6 +108,7 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
                 let availableInputs = (session.availableInputs ?? []).map(describe)
                 Self.logger.notice("[Transcriber] selected input(s): \(selectedInputs, privacy: .public)")
                 Self.logger.notice("[Transcriber] available inputs: \(availableInputs, privacy: .public)")
+                #endif
 
                 let inputNode = audioEngine.inputNode
                 let format = inputNode.outputFormat(forBus: 0)
@@ -233,8 +235,10 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
             audioEngine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        #if os(iOS)
         try? AVAudioSession.sharedInstance()
             .setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     // MARK: - File transcription

@@ -45,6 +45,7 @@ final class AudioRecorderController: NSObject, ObservableObject {
         }
     }
 
+    #if os(iOS)
     /// DIAGNOSTIC: logs the input the OS actually selected vs. every input it
     /// makes available, so we can tell whether a headset mic is being passed
     /// over (selectable, fixable via setPreferredInput) or simply not offered
@@ -58,6 +59,7 @@ final class AudioRecorderController: NSObject, ObservableObject {
         logger.notice("[\(context, privacy: .public)] selected input(s): \(selected, privacy: .public)")
         logger.notice("[\(context, privacy: .public)] available inputs: \(available, privacy: .public)")
     }
+    #endif
 
     var elapsedLabel: String {
         let seconds = Int(elapsed)
@@ -86,10 +88,12 @@ final class AudioRecorderController: NSObject, ObservableObject {
         }
 
         do {
+            #if os(iOS)
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, options: [.defaultToSpeaker])
             try session.setActive(true)
             Self.logInputs(session, "AudioRecorder")
+            #endif
 
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(UUID().uuidString).m4a")
@@ -130,13 +134,16 @@ final class AudioRecorderController: NSObject, ObservableObject {
     }
 
     private func deactivateSession() {
+        #if os(iOS)
         try? AVAudioSession.sharedInstance()
             .setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
     }
 
     /// Phone call / alarm / Siri taking the audio session: finalize the partial
     /// so it isn't lost, rather than letting the recorder stall silently.
     private func observeInterruptions() {
+        #if os(iOS)
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
@@ -150,6 +157,7 @@ final class AudioRecorderController: NSObject, ObservableObject {
                 self?.finalizeInterrupted()
             }
         }
+        #endif
     }
 
     /// Stops recording and returns the finished attachment (nil when nothing
@@ -184,8 +192,7 @@ final class AudioRecorderController: NSObject, ObservableObject {
         let url = recorder.url
         recorder.stop()
         teardown()
-        try? AVAudioSession.sharedInstance()
-            .setActive(false, options: .notifyOthersOnDeactivation)
+        deactivateSession()
         return AudioAttachment(url: url, durationSec: duration)
     }
 
@@ -196,8 +203,7 @@ final class AudioRecorderController: NSObject, ObservableObject {
         recorder.stop()
         teardown()
         try? FileManager.default.removeItem(at: url)
-        try? AVAudioSession.sharedInstance()
-            .setActive(false, options: .notifyOthersOnDeactivation)
+        deactivateSession()
     }
 
     /// Clears recorder/timer/state and removes the interruption observer. Shared

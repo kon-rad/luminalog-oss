@@ -2,8 +2,10 @@ import Foundation
 import Combine
 import FirebaseAuth
 import FirebaseFirestore
+#if canImport(UIKit)
 import ReownAppKit
 import UIKit
+#endif
 
 /// Dependency container holding one implementation per service protocol.
 /// Built once at launch and injected into the SwiftUI environment.
@@ -38,6 +40,9 @@ final class AppServices: ObservableObject {
     let media: MediaUploader
     let subscriptions: SubscriptionService
     let credits: CreditService
+    /// Monthly AI allowance of the subscription (Pro and Pro Plus). Separate
+    /// from the paused Voice Credits in `credits`.
+    let allowance: AllowanceService
     let speech: SpeechTranscriber
     let ocr: OCRService
     let voice: VoiceCallService
@@ -201,6 +206,21 @@ final class AppServices: ObservableObject {
         self.media = media
         self.subscriptions = subscriptions
         self.credits = credits
+        let allowance = AllowanceService(
+            transport: api.map { AllowanceService.Transport.live(api: $0) } ?? .unavailable,
+            subscriptions: subscriptions
+        )
+        self.allowance = allowance
+        if let api {
+            // A refused call the person asked for raises the paywall or the
+            // allowance screen. The client calls this from its own task.
+            api.onRefusal = { [weak allowance] refusal in
+                Task { @MainActor in allowance?.handle(refusal) }
+            }
+            api.automaticProcessingPaused = { [weak allowance] in
+                allowance?.isAutomaticProcessingPaused ?? false
+            }
+        }
         self.speech = speech
         self.ocr = ocr
         let resolvedUserFacts = userFacts ?? InMemoryUserFactRepository()
@@ -307,6 +327,7 @@ final class AppServices: ObservableObject {
             tokenProvider: FirebaseTokenProvider(),
             modelSettings: AIModelSettingsStore(currentUserID: { Auth.auth().currentUser?.uid })
         )
+        #if canImport(UIKit)
         // Reown (WalletConnect) must be configured exactly once, before any
         // `LiveWalletConnectService` instance touches `AppKit.instance` (a
         // lazy static that `fatalError`s if `.configure` was never called).
@@ -330,7 +351,12 @@ final class AppServices: ObservableObject {
         // ONE wallet-connect session for the whole app: SIWE sign-in/link and
         // the eoa key-wrap enrollment/unlock all drive this same instance, so a
         // wallet connected for one is already connected for the other.
-        let wallet = LiveWalletConnectService()
+        let wallet: WalletConnectService = LiveWalletConnectService()
+        #elseif os(macOS)
+        // Native macOS uses ASWebAuthenticationSession browser handoff to myargoquest.com
+        // for EIP-4361 SIWE and EOA key-wrap signing (reown-swift 1.8.0 requires UIKit).
+        let wallet: WalletConnectService = MacWalletConnectService(webBaseURL: AppConfig.webBaseURL)
+        #endif
         let auth = FirebaseAuthService(
             walletFlow: WalletSignInFlow(
                 wallet: wallet,
@@ -437,7 +463,7 @@ final class AppServices: ObservableObject {
         // save) and the launch sweep. `UIKitBackgroundActivity` keeps a brief
         // backgrounding from aborting an in-flight generation.
         let entryAIGenerator = EntryAIGenerator(
-            journals: journals, ai: ai, backgroundActivity: UIKitBackgroundActivity())
+            journals: journals, ai: ai, backgroundActivity: PlatformBackgroundActivity())
         let finalizer = EntryFinalizer(
             journals: journals, profiles: profiles, ai: ai,
             recoverer: transcriptRecoverer, drafts: drafts, aiGenerator: entryAIGenerator)

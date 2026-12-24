@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // MARK: - Tabs
 
@@ -159,6 +161,7 @@ struct KeyboardVisibilityModifier: ViewModifier {
     @Binding var isKeyboardVisible: Bool
 
     func body(content: Content) -> some View {
+        #if canImport(UIKit)
         content
             .onReceive(
                 NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
@@ -170,6 +173,9 @@ struct KeyboardVisibilityModifier: ViewModifier {
             ) { _ in
                 withAnimation(.easeOut(duration: 0.2)) { isKeyboardVisible = false }
             }
+        #else
+        content
+        #endif
     }
 }
 

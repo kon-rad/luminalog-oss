@@ -453,15 +453,15 @@ private struct PersonaPhoto: View {
     let person: JournalCompanion
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
-    @State private var loaded: UIImage?
+    @State private var loaded: PlatformImage?
 
     var body: some View {
         let avatar = fullSize == nil || fullSize == person.gallery.first
-        let preview = (avatar && !person.isUserClone) ? UIImage(named: person.portraitAsset) : nil
+        let preview = (avatar && !person.isUserClone) ? PlatformImage(named: person.portraitAsset) : nil
         Color.accentTint
             .overlay {
                 if let image = loaded ?? preview {
-                    Image(uiImage: image).resizable()
+                    Image(platformImage: image).resizable()
                         .aspectRatio(contentMode: fullSize == nil ? .fill : .fit)
                 } else {
                     Text(initials)
@@ -473,7 +473,7 @@ private struct PersonaPhoto: View {
             .task(id: self.request) {
                 loaded = nil
                 if let localURL = (fullSize ?? person.avatarURL ?? person.thumbnail), localURL.isFileURL {
-                    loaded = UIImage(contentsOfFile: localURL.path)
+                    loaded = PlatformImage(contentsOfFile: localURL.path)
                     return
                 }
                 if avatar && preview == nil, let thumb = await CardImageLoader.load(person.thumbnail) {
@@ -664,9 +664,9 @@ private struct PersonaProfile: View {
             Button("Continue with default voice") { startCallNow() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Record a 10-second sample on this iPhone so your AI clone speaks in your own voice.")
+            Text("Record a 10-second sample on this device so your AI clone speaks in your own voice.")
         }
-        .confirmationDialog("Delete your cloned voice from this iPhone?", isPresented: $removingVoice) {
+        .confirmationDialog("Delete your cloned voice from this device?", isPresented: $removingVoice) {
             Button("Delete Cloned Voice", role: .destructive) {
                 guard let owner = PersonalCallVoice.owner else { return }
                 do {
@@ -734,11 +734,11 @@ private struct PersonaProfile: View {
             }
             Text(hasClonedVoice
                  ? "Your encrypted on-device voice profile is ready and will be used automatically when calling your AI clone."
-                 : "Record a 10-second sample on this iPhone to clone your voice privately with Pocket TTS. Your AI clone will speak with your voice on calls.")
+                 : "Record a 10-second sample on this device to clone your voice privately with Pocket TTS. Your AI clone will speak with your voice on calls.")
                 .font(.captionText)
                 .foregroundStyle(Color.textSecondary)
             if !neuralAvailable {
-                Text("This iPhone has limited memory for local voice cloning.")
+                Text("This device has limited memory for local voice cloning.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             } else if hasClonedVoice {
@@ -843,9 +843,14 @@ private struct PersonaProfile: View {
                     .accessibilityHidden(false)
                     .accessibilityLabel("\(person.name), photo \(index + 1) of \(photos.count)")
                     .tag(index)
+                    #if os(macOS)
+                    .tabItem { Text("Photo \(index + 1)") }
+                    #endif
             }
         }
+        #if os(iOS)
         .tabViewStyle(.page(indexDisplayMode: .never))
+        #endif
     }
 
     private var gallery: some View {

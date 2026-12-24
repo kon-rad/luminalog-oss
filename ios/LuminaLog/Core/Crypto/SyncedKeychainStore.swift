@@ -78,12 +78,18 @@ final class SyncedKeychainStore: SecretStore {
     }
 
     private func baseQuery(account: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             // Enrolls the item in iCloud Keychain sync.
             kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
         ]
+        #if os(macOS)
+        // Required on macOS so synchronizable items use the Data Protection Keychain
+        // and sync with iOS iCloud Keychain instead of the legacy file-based login keychain.
+        query[kSecUseDataProtectionKeychain as String] = kCFBooleanTrue as Any
+        #endif
+        return query
     }
 }

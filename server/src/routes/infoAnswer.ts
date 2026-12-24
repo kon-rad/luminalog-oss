@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { chatCompletion } from '../services/aiClient'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { PROMPTS, NO_ANSWER, infoAnswerUserMessage } from '../services/prompts'
 
 /**
@@ -92,4 +93,4 @@ async function infoAnswerHandler(req: Request, res: Response): Promise<void> {
 }
 
 export const infoAnswerRouter = Router()
-infoAnswerRouter.post('/', firebaseAuth, requireAiConsent, infoAnswerHandler)
+infoAnswerRouter.post('/', firebaseAuth, creditsGate({ feature: 'info_answer' }), requireAiConsent, infoAnswerHandler)

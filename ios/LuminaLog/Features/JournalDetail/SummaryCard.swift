@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Expandable AI summary card on the Main tab (design §4): collapsed to
 /// three lines, tap to expand. Shows a "Regenerate" affordance only when the
@@ -54,7 +53,7 @@ struct SummaryCard: View {
         .accessibilityHint(isExpanded ? "Tap to collapse" : "Tap to expand")
         .accessibilityActions {
             Button("Copy summary") {
-                UIPasteboard.general.string = text
+                PlatformPasteboard.copy(text)
             }
             if showsRegenerate, !isRegenerating {
                 Button("Regenerate", action: onRegenerate)

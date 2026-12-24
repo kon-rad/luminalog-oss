@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// Small inline "Copy" affordance that writes `text` to the system clipboard and
 /// briefly flips to a "Copied" checkmark for confirmation. Matches the caption /
@@ -22,9 +21,8 @@ struct CopyButton: View {
 
     var body: some View {
         Button {
-            UIPasteboard.general.string = text
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
+            PlatformPasteboard.copy(text)
+            PlatformHaptics.notifySuccess()
             withAnimation(.easeInOut(duration: 0.15)) {
                 didCopy = true
             }

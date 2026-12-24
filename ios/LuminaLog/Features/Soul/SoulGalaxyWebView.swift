@@ -6,13 +6,12 @@ private let soulLog = Logger(subsystem: "com.konradgnat.luminalog", category: "s
 
 /// Hosts the bundled `soul.html` (ForceGraph3D) and injects the point-set as
 /// `window.renderSoul({points})`. Re-injects when the points change.
-struct SoulGalaxyWebView: UIViewRepresentable {
-
+struct SoulGalaxyWebView {
     let points: [ConstellationPoint]
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView {
+    private func makeWebView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "log")
@@ -33,16 +32,20 @@ struct SoulGalaxyWebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        #if canImport(UIKit)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
+        #else
+        webView.setValue(false, forKey: "drawsBackground")
+        #endif
 
         guard let htmlURL = Bundle.main.url(forResource: "soul", withExtension: "html") else { return webView }
         webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    private func updateWebView(_ webView: WKWebView, context: Context) {
         let signature = "\(points.count):\(points.first?.dayIndex ?? -1):\(points.last?.dayIndex ?? -1)"
         guard context.coordinator.lastSignature != signature else { return }
         context.coordinator.pendingPoints = points
@@ -87,3 +90,15 @@ struct SoulGalaxyWebView: UIViewRepresentable {
         }
     }
 }
+
+#if canImport(UIKit)
+extension SoulGalaxyWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateUIView(_ webView: WKWebView, context: Context) { updateWebView(webView, context: context) }
+}
+#else
+extension SoulGalaxyWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(context: context) }
+    func updateNSView(_ webView: WKWebView, context: Context) { updateWebView(webView, context: context) }
+}
+#endif

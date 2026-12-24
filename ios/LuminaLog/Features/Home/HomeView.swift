@@ -118,7 +118,9 @@ struct HomeView: View {
             .onGeometryChange(for: Bool.self) { $0.size.width >= 640 } action: { hasRoom = $0 }
             .scrollDisabled(galaxyTouched)
             .background(Color.appBackground.ignoresSafeArea())
+            #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
+            #endif
             .sheet(isPresented: $viewModel.showMilestone, onDismiss: {
                 if viewModel.pendingShowReport {
                     viewModel.pendingShowReport = false
@@ -283,7 +285,7 @@ struct HomeView: View {
                 onTalk: { onPrompt(CreateEntryRequest(promptText: $0.entryPrompt, startWithAudio: true)) }
             )
             .task { await viewModel.refreshPromptDay() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: PlatformApplication.didBecomeActiveNotification)) { _ in
                 Task { await viewModel.refreshPromptDay() }
             }
             .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in

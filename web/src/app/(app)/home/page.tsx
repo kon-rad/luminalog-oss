@@ -1,6 +1,6 @@
 'use client'
 
-// Home tab root (design B.7) — the daily landing screen: a time-aware
+// Home tab root (design B.7), the daily landing screen: a time-aware
 // greeting, the live Daily Prompt hero carousel (design M3-T3), the stats
 // row, a placeholder "Daily Reflections" scroller, and the latest
 // entries/drafts interleaved. Single vertical scroll inside the centered app
@@ -16,6 +16,8 @@ import { streamEntries } from '@/lib/data/journals'
 import { listDrafts, type DraftEntry } from '@/lib/drafts/draftStore'
 import { localDayKey } from '@/lib/stats/dailyWords'
 import { fetchDailyPrompt, type DailyPrompt, type DailyPromptResponse } from '@/lib/api/ai'
+import { isAIRefused } from '@/lib/credits/refusal'
+import { BACKGROUND } from '@/lib/credits/headers'
 import EntryRow from '@/components/app/EntryRow'
 import DraftRow from '@/components/app/DraftRow'
 import GoalProgressCard from '@/components/app/GoalProgressCard'
@@ -41,7 +43,7 @@ type DailyPromptCacheEntry = { dayKey: string; payload: DailyPromptResponse }
 
 type PromptHeroStatus = 'loading' | 'ready' | 'fallback'
 
-/** The hero card shell (design A.7 "Prompt card") — 24px radius, diagonal
+/** The hero card shell (design A.7 "Prompt card"), 24px radius, diagonal
  * amber gradient overlay, warm hairline + shadow. Shared by the loading,
  * ready-carousel, and fallback states so all three read as one component. */
 function PromptHeroShell({ children }: { children: ReactNode }) {
@@ -59,7 +61,7 @@ function PromptHeroShell({ children }: { children: ReactNode }) {
   )
 }
 
-/** A life-area chip (design A.7 "Type pill" family) — a small accent-tinted
+/** A life-area chip (design A.7 "Type pill" family), a small accent-tinted
  * pill labeling which area of life a prompt draws from. */
 function AreaChip({ area }: { area: string }) {
   return (
@@ -140,7 +142,7 @@ export default function HomePage() {
   const promptTrackRef = useRef<HTMLDivElement>(null)
   // Guards the resolution (cache-read / fetch) to run at most once per
   // signed-in uid, even though the effect below re-runs as `profile` streams
-  // in updates — otherwise every profile change would re-check the cache.
+  // in updates, otherwise every profile change would re-check the cache.
   const promptResolvedRef = useRef(false)
 
   // Reset the carousel state whenever the signed-in user changes.
@@ -184,11 +186,12 @@ export default function HomePage() {
         }
       } catch (err) {
         console.error('[home] reading cached daily prompt failed:', err)
-        // Fall through to a fresh fetch — a corrupt cache entry shouldn't block Home.
+        // Fall through to a fresh fetch, a corrupt cache entry shouldn't block Home.
       }
 
       try {
-        const result = await fetchDailyPrompt()
+        // Nobody asked for these: Home loads them on its own.
+        const result = await fetchDailyPrompt(BACKGROUND)
         if (!result.prompts?.length) {
           setPromptStatus('fallback')
           return
@@ -198,12 +201,13 @@ export default function HomePage() {
           window.localStorage.setItem(cacheKey, JSON.stringify(entry))
         } catch (err) {
           console.error('[home] caching daily prompt failed:', err)
-          // Non-fatal — the carousel still renders from `result` this session.
+          // Non-fatal, the carousel still renders from `result` this session.
         }
         setPrompts(result.prompts.slice(0, MAX_DAILY_PROMPTS))
         setPromptStatus('ready')
       } catch (err) {
-        console.error('[home] fetchDailyPrompt failed:', err)
+        // A declined background call (HTTP 402) is not a fault: fall back quietly.
+        if (!isAIRefused(err)) console.error('[home] fetchDailyPrompt failed:', err)
         setPromptStatus('fallback')
       }
     }
@@ -239,7 +243,7 @@ export default function HomePage() {
 
   // Merge saved entries + local drafts newest-first by their own timestamps
   // (drafts store `updatedAtEpoch` in SECONDS; entries carry a `createdAt`
-  // `Date` — normalize both to epoch millis before sorting).
+  // `Date`, normalize both to epoch millis before sorting).
   const feed = useMemo<FeedItem[] | null>(() => {
     if (entries === null || drafts === null) return null
     const items: FeedItem[] = [
@@ -253,7 +257,7 @@ export default function HomePage() {
   const firstName = profile?.displayName.trim().split(/\s+/)[0] || 'there'
 
   // Only counts toward "today" if `goalDayDate` is the same local calendar
-  // day (in the user's stored timezone) as right now — otherwise the
+  // day (in the user's stored timezone) as right now, otherwise the
   // accumulator belongs to a previous day and today's count is zero.
   const goalDayWords = useMemo(() => {
     if (!profile) return 0
@@ -277,12 +281,12 @@ export default function HomePage() {
         </h1>
       </header>
 
-      {/* Your Soul (design: soulbound-NFT constellation) — the top block on
+      {/* Your Soul (design: soulbound-NFT constellation), the top block on
           Home, mirroring the iOS Home screen: the live constellation, an
           expand affordance, and the wallet address + BaseScan link. */}
       <SoulCard />
 
-      {/* Daily Prompt hero carousel (design M3-T3 / A.7 "Prompt card") —
+      {/* Daily Prompt hero carousel (design M3-T3 / A.7 "Prompt card"),
           the emotional focal point. loading -> ready (carousel) | fallback. */}
       {promptStatus === 'ready' && prompts.length > 0 ? (
         <PromptHeroShell>
@@ -329,7 +333,7 @@ export default function HomePage() {
           </div>
         </PromptHeroShell>
       ) : (
-        /* fallback — a single static prompt so Home is never blocked. */
+        /* fallback, a single static prompt so Home is never blocked. */
         <PromptHeroShell>
           <div className="flex flex-col p-6">
             <p className="serif text-xl italic leading-snug" style={{ color: 'var(--text)' }}>
@@ -353,7 +357,7 @@ export default function HomePage() {
         />
       </section>
 
-      {/* Daily Reflections (design B.7 §4) — placeholder scroller; report
+      {/* Daily Reflections (design B.7 §4), placeholder scroller; report
           generation is a later milestone. */}
       <section>
         <h2 className="mb-3 font-sans text-[15px] font-semibold" style={{ color: 'var(--text)' }}>

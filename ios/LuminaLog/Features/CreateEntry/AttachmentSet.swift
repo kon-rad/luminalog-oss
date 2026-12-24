@@ -1,6 +1,6 @@
 import AVFoundation
 import Foundation
-import UIKit
+import ImageIO
 
 // MARK: - Attachment values
 
@@ -8,14 +8,14 @@ import UIKit
 struct PhotoAttachment: Identifiable, Equatable {
     let id: UUID
     let imageData: Data
-    let thumbnail: UIImage?
+    let thumbnail: PlatformImage?
     let pixelWidth: Int?
     let pixelHeight: Int?
 
     init(
         id: UUID = UUID(),
         imageData: Data,
-        thumbnail: UIImage? = nil,
+        thumbnail: PlatformImage? = nil,
         pixelWidth: Int? = nil,
         pixelHeight: Int? = nil
     ) {
@@ -32,18 +32,48 @@ struct PhotoAttachment: Identifiable, Equatable {
 
     /// Build from picked image data, decoding once for size + thumbnail.
     static func make(from data: Data) async -> PhotoAttachment {
-        guard let image = UIImage(data: data) else {
+        guard let image = PlatformImage(data: data) else {
             return PhotoAttachment(imageData: data)
         }
+        let dims = pixelDimensions(of: data)
+        #if canImport(UIKit)
         let thumbnail = await image.byPreparingThumbnail(
             ofSize: CGSize(width: 240, height: 240)
         )
         return PhotoAttachment(
             imageData: data,
             thumbnail: thumbnail ?? image,
-            pixelWidth: Int(image.size.width * image.scale),
-            pixelHeight: Int(image.size.height * image.scale)
+            pixelWidth: dims?.width ?? Int(image.size.width * image.scale),
+            pixelHeight: dims?.height ?? Int(image.size.height * image.scale)
         )
+        #else
+        let thumbnail = Self.makeScaledThumbnail(from: data, maxDimension: 240) ?? image
+        return PhotoAttachment(
+            imageData: data,
+            thumbnail: thumbnail,
+            pixelWidth: dims?.width ?? Int(image.size.width),
+            pixelHeight: dims?.height ?? Int(image.size.height)
+        )
+        #endif
+    }
+
+    private static func pixelDimensions(of data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
+    }
+
+    private static func makeScaledThumbnail(from data: Data, maxDimension: CGFloat) -> PlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxDimension,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return PlatformImage.from(cgImage: cg)
     }
 
     /// Write the image data to a temporary file for upload.
@@ -58,9 +88,10 @@ struct PhotoAttachment: Identifiable, Equatable {
     /// longest side. Returns the original data unchanged when the image is
     /// already within the limit.
     func makeThumbnailData(maxDimension: CGFloat = 200) -> Data? {
-        guard let image = UIImage(data: imageData) else { return nil }
-        let pixelWidth = image.size.width * image.scale
-        let pixelHeight = image.size.height * image.scale
+        guard let image = PlatformImage(data: imageData) else { return nil }
+        let dims = Self.pixelDimensions(of: imageData)
+        let pixelWidth = CGFloat(dims?.width ?? Int(image.size.width))
+        let pixelHeight = CGFloat(dims?.height ?? Int(image.size.height))
         let longestSide = max(pixelWidth, pixelHeight)
         guard longestSide > maxDimension else { return imageData }
         let scale = maxDimension / longestSide
@@ -68,11 +99,8 @@ struct PhotoAttachment: Identifiable, Equatable {
             width: (pixelWidth * scale).rounded(),
             height: (pixelHeight * scale).rounded()
         )
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: thumbSize, format: format)
-        let thumb = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: thumbSize)) }
-        return thumb.jpegData(compressionQuality: 0.7)
+        let thumb = image.platformResized(to: thumbSize)
+        return thumb.platformJPEGData(compressionQuality: 0.7)
     }
 
     /// Write thumbnail data to a temporary file for upload.
@@ -88,10 +116,10 @@ struct PhotoAttachment: Identifiable, Equatable {
 struct VideoAttachment: Identifiable, Equatable {
     let id: UUID
     let url: URL
-    let thumbnail: UIImage?
+    let thumbnail: PlatformImage?
     let durationSec: Double?
 
-    init(id: UUID = UUID(), url: URL, thumbnail: UIImage? = nil, durationSec: Double? = nil) {
+    init(id: UUID = UUID(), url: URL, thumbnail: PlatformImage? = nil, durationSec: Double? = nil) {
         self.id = id
         self.url = url
         self.thumbnail = thumbnail
@@ -114,7 +142,7 @@ struct VideoAttachment: Identifiable, Equatable {
 
         return VideoAttachment(
             url: url,
-            thumbnail: cgImage.map { UIImage(cgImage: $0) },
+            thumbnail: cgImage.map { PlatformImage.from(cgImage: $0) },
             durationSec: duration
         )
     }
