@@ -10,7 +10,7 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
 import { hasAiSelection } from '../services/aiSelection'
-import { conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
+import { aiCloneConversationMessages, conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
 import { personaChatsCollection } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
 import {
@@ -156,6 +156,17 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         { role: 'user', content: body.isOpening && !body.message.trim() ? PROMPTS.interviewOpening : body.message },
       ]
       markerParser = new InterviewMarkerParser()
+    } else if (body.personaId === 'ai-clone') {
+      const shared = applyShareFlags({
+        name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
+        focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
+        memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
+      }, body)
+      messages = aiCloneConversationMessages(
+        body.history, body.isOpening ? undefined : body.message,
+        shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
+        body.now || undefined, shared.todayContext, shared.memoryContext, shared.recentThreads, 'voice',
+      )
     } else if (body.personaId !== undefined) {
       const persona = await loadAvailablePersona(body.personaId)
       if (!persona) {
