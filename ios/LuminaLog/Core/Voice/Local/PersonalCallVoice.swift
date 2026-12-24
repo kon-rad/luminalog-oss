@@ -59,9 +59,14 @@ enum PersonalCallVoice {
 
     static func load(for id: String) throws -> PocketTtsVoiceData {
         let secret = try key(id)
-        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url(id)))
-        let data = try AES.GCM.open(box, using: secret)
-        guard !data.isEmpty, data.count % 4096 == 0, data.count <= 125 * 4096 else { throw VoiceError.invalid }
+        let data: Data
+        do {
+            let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url(id)))
+            data = try AES.GCM.open(box, using: secret)
+        } catch {
+            throw VoiceError.unreadable
+        }
+        guard !data.isEmpty, data.count % 4096 == 0, data.count <= 125 * 4096 else { throw VoiceError.unreadable }
         var values = [Float](repeating: 0, count: data.count / 4)
         _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0) }
         return PocketTtsVoiceData(audioPrompt: values, promptLength: data.count / 4096)
@@ -74,10 +79,13 @@ enum PersonalCallVoice {
     }
 
     enum VoiceError: LocalizedError {
-        case locked, invalid
+        case locked, invalid, unreadable, cooling, synthesis
         var errorDescription: String? {
             switch self {
             case .locked: return "Unlock your journal to use My Voice."
+            case .unreadable: return "Couldn’t open your saved voice. Check your account and unlock your journal, then retry."
+            case .cooling: return "Let your device cool down before retrying My Voice."
+            case .synthesis: return "The speech engine couldn’t play My Voice. Retry to reload it."
             case .invalid: return "Couldn’t prepare My Voice. Record again in a quiet place."
             }
         }
@@ -88,8 +96,18 @@ actor PocketCallSpeaker {
     static let shared = PocketCallSpeaker()
     private var loading: Task<PocketTtsManager, Error>?
 
+    private var useOriginal = false
+
+    // A manager can initialize successfully and fail only at first inference.
+    // Retry on a fresh graph, keeping the same encrypted voice and owner.
+    func resetAfterFailure() {
+        unload()
+        useOriginal.toggle()
+    }
+
     func prepare() async throws -> PocketTtsManager {
         if let loading { return try await loading.value }
+        let originalFirst = useOriginal
         let task = Task {
             // Avoid Metal when an active call continues behind the lock screen.
             let units = PocketTtsComputeUnits(
@@ -97,17 +115,19 @@ actor PocketCallSpeaker {
                 flowDecoder: .cpuAndNeuralEngine, mimiDecoder: .cpuOnly, mimiEncoder: .cpuOnly)
             // The default rank-five graph targets the GPU. Use the ANE-compatible
             // graph on iPhone, retaining the original pack for offline upgrades.
-            let optimized = PocketTtsManager(placement: .ane, computeUnits: units)
+            let preferred = originalFirst ? PocketTtsManager(computeUnits: units)
+                : PocketTtsManager(placement: .ane, computeUnits: units)
             do {
-                try await optimized.initialize()
+                try await preferred.initialize()
                 try Task.checkCancellation()
-                return optimized
+                return preferred
             } catch {
                 try Task.checkCancellation()
-                let original = PocketTtsManager(computeUnits: units)
-                try await original.initialize()
+                let alternate = originalFirst ? PocketTtsManager(placement: .ane, computeUnits: units)
+                    : PocketTtsManager(computeUnits: units)
+                try await alternate.initialize()
                 try Task.checkCancellation()
-                return original
+                return alternate
             }
         }
         loading = task
@@ -131,8 +151,9 @@ actor PocketCallSpeaker {
 
     func callFrames(_ text: String, owner: String) async throws
         -> AsyncThrowingStream<PocketTtsSynthesizer.AudioFrame, Error> {
-        let manager = try await prepare()
         let voice = try await PersonalCallVoice.load(for: owner)
+        let manager = try await prepare()
+        guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
         try Task.checkCancellation()
         return try await manager.synthesizeStreaming(text: text, voiceData: voice)
     }
@@ -152,7 +173,15 @@ actor PocketCallSpeaker {
 
     func speak(_ text: String, owner: String) async throws -> [Float] {
         let voice = try await PersonalCallVoice.load(for: owner)
-        let samples = try await render(text, voice: voice)
+        let samples: [Float]
+        do {
+            samples = try await render(text, voice: voice)
+        } catch {
+            try Task.checkCancellation()
+            guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
+            resetAfterFailure()
+            samples = try await render(text, voice: voice)
+        }
         guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
         return samples
     }

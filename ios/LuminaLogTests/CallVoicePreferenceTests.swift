@@ -38,6 +38,21 @@ final class CallVoicePreferenceTests: XCTestCase {
         return UserDefaults(suiteName: suite)!
     }
 
+    func testRetryKeepsPersonalVoiceAndClearsFailureReason() async {
+        let preference = CallVoicePreference(defaults: defaults(), engines: TestVoiceEngines())
+        let waiting = Task { await preference.waitForRecovery(of: .personal, message: "Cooling down") }
+        for _ in 0..<100 where preference.unavailableVoice == nil { await Task.yield() }
+        guard preference.unavailableVoice != nil else { waiting.cancel(); return XCTFail("Missing recovery state") }
+        XCTAssertEqual(preference.unavailableVoice, .personal)
+        XCTAssertEqual(preference.recoveryMessage, "Cooling down")
+        preference.retryVoice()
+
+        let retry = await waiting.value
+        XCTAssertEqual(retry, .personal)
+        XCTAssertNil(preference.recoveryMessage)
+        XCTAssertNil(preference.unavailableVoice)
+    }
+
     func testDefaultAndUnknownSavedVoiceUseHeart() {
         let store = defaults()
         XCTAssertEqual(CallVoiceChoice.saved(in: store), .heart)
