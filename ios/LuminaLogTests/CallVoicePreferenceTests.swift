@@ -33,6 +33,33 @@ private actor TestVoiceEngines: LocalVoiceEngineProviding {
 
 @MainActor
 final class CallVoicePreferenceTests: XCTestCase {
+    func testPersonalPhraseKeepsFramesInOrderAcrossProducerStalls() async throws {
+        let (frames, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
+        let producer = Task {
+            feed.yield([0, 0.25])
+            try await Task.sleep(for: .milliseconds(200))
+            feed.yield([])
+            feed.yield([0.5, -0.5])
+            feed.finish()
+        }
+        let clip = try await PocketCallSpeaker.completePhrase(frames) { $0 }
+        try await producer.value
+        XCTAssertEqual(clip, [0, 0.25, 0.5, -0.5])
+    }
+
+    func testFailedPersonalPhraseDiscardsPartialAudio() async {
+        let (frames, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
+        feed.yield(Array(repeating: 0.25, count: 4_000))
+        feed.finish(throwing: TestVoiceError.unavailable)
+        do {
+            _ = try await PocketCallSpeaker.completePhrase(frames) { $0 }
+            XCTFail("A partial phrase must never reach playback")
+        } catch TestVoiceError.unavailable {
+        } catch {
+            XCTFail("Unexpected failure: \(error)")
+        }
+    }
+
     private func defaults() -> UserDefaults {
         let suite = "CallVoicePreferenceTests.\(UUID().uuidString)"
         return UserDefaults(suiteName: suite)!

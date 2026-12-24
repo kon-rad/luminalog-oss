@@ -96,18 +96,8 @@ actor PocketCallSpeaker {
     static let shared = PocketCallSpeaker()
     private var loading: Task<PocketTtsManager, Error>?
 
-    private var useOriginal = false
-
-    // A manager can initialize successfully and fail only at first inference.
-    // Retry on a fresh graph, keeping the same encrypted voice and owner.
-    func resetAfterFailure() {
-        unload()
-        useOriginal.toggle()
-    }
-
     func prepare() async throws -> PocketTtsManager {
         if let loading { return try await loading.value }
-        let originalFirst = useOriginal
         let task = Task {
             // Avoid Metal when an active call continues behind the lock screen.
             let units = PocketTtsComputeUnits(
@@ -115,16 +105,14 @@ actor PocketCallSpeaker {
                 flowDecoder: .cpuAndNeuralEngine, mimiDecoder: .cpuOnly, mimiEncoder: .cpuOnly)
             // The default rank-five graph targets the GPU. Use the ANE-compatible
             // graph on iPhone, retaining the original pack for offline upgrades.
-            let preferred = originalFirst ? PocketTtsManager(computeUnits: units)
-                : PocketTtsManager(placement: .ane, computeUnits: units)
+            let preferred = PocketTtsManager(placement: .ane, computeUnits: units)
             do {
                 try await preferred.initialize()
                 try Task.checkCancellation()
                 return preferred
             } catch {
                 try Task.checkCancellation()
-                let alternate = originalFirst ? PocketTtsManager(placement: .ane, computeUnits: units)
-                    : PocketTtsManager(computeUnits: units)
+                let alternate = PocketTtsManager(computeUnits: units)
                 try await alternate.initialize()
                 try Task.checkCancellation()
                 return alternate
@@ -149,24 +137,24 @@ actor PocketCallSpeaker {
         return try await manager.cloneVoice(from: url)
     }
 
-    func callFrames(_ text: String, owner: String) async throws
-        -> AsyncThrowingStream<PocketTtsSynthesizer.AudioFrame, Error> {
-        let voice = try await PersonalCallVoice.load(for: owner)
-        let manager = try await prepare()
-        guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
-        try Task.checkCancellation()
-        return try await manager.synthesizeStreaming(text: text, voiceData: voice)
-    }
-
     func render(_ text: String, voice: PocketTtsVoiceData) async throws -> [Float] {
         let manager = try await prepare()
         try Task.checkCancellation()
         let frames = try await manager.synthesizeStreaming(text: text, voiceData: voice)
+        return try await Self.completePhrase(frames) { $0.samples }
+    }
+
+    // Never publish partial audio. A stalled producer can delay a phrase but
+    // cannot starve the player mid-word or replay a prefix after a retry.
+    nonisolated static func completePhrase<Frame: Sendable>(
+        _ frames: AsyncThrowingStream<Frame, Error>, samplesOf: (Frame) -> [Float]
+    ) async throws -> [Float] {
         var samples: [Float] = []
         for try await frame in frames {
             try Task.checkCancellation()
-            samples.append(contentsOf: frame.samples)
+            samples.append(contentsOf: samplesOf(frame))
         }
+        try Task.checkCancellation()
         guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
         return samples
     }
@@ -179,7 +167,9 @@ actor PocketCallSpeaker {
         } catch {
             try Task.checkCancellation()
             guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
-            resetAfterFailure()
+            unload()
+            let thermal = ProcessInfo.processInfo.thermalState
+            guard thermal != .serious, thermal != .critical else { throw PersonalCallVoice.VoiceError.cooling }
             samples = try await render(text, voice: voice)
         }
         guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
