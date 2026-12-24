@@ -60,6 +60,33 @@ final class CallVoicePreferenceTests: XCTestCase {
         }
     }
 
+    func testInterruptedRenderCannotClearNextVoiceStatus() {
+        let preference = CallVoicePreference(defaults: defaults(), engines: TestVoiceEngines())
+        let old = preference.beginPersonalRender()
+        preference.cancelRecovery()
+        XCTAssertFalse(preference.renderingPersonal)
+        let new = preference.beginPersonalRender()
+        preference.endPersonalRender(old)
+        XCTAssertTrue(preference.renderingPersonal)
+        preference.endPersonalRender(new)
+        XCTAssertFalse(preference.renderingPersonal)
+    }
+
+    func testSilentAndNonfinitePhrasesNeverReachPlayback() async {
+        for samples: [Float] in [[0, 0], [0.5, .nan], [0.5, .infinity]] {
+            let (frames, feed) = AsyncThrowingStream<[Float], Error>.makeStream()
+            feed.yield(samples)
+            feed.finish()
+            do {
+                _ = try await PocketCallSpeaker.completePhrase(frames) { $0 }
+                XCTFail("Invalid audio accepted")
+            } catch PersonalCallVoice.VoiceError.silent {
+            } catch {
+                XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
     private func defaults() -> UserDefaults {
         let suite = "CallVoicePreferenceTests.\(UUID().uuidString)"
         return UserDefaults(suiteName: suite)!

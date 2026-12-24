@@ -164,7 +164,7 @@ struct VoiceCallView: View {
                             .monospacedDigit()
                             .accessibilityLabel("Call duration \(viewModel.durationText)")
                         Text("·")
-                        Text(viewModel.speakingState.caption)
+                        Text(callStatusCaption)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.captionText)
@@ -185,6 +185,14 @@ struct VoiceCallView: View {
                     .accessibilityLabel(summary)
             }
         }
+    }
+
+    private var callStatusCaption: String {
+        if voicePreference.unavailableVoice != nil { return "Reply paused" }
+        if viewModel.speakingState == .thinking && voicePreference.renderingPersonal {
+            return "Preparing My Voice…"
+        }
+        return viewModel.speakingState.caption
     }
 
     private var activeContent: some View {
@@ -326,7 +334,7 @@ struct VoiceCallView: View {
             )
 
             VStack(spacing: Spacing.s) {
-                Text(viewModel.speakingState.caption)
+                Text(callStatusCaption)
                     .font(.promptQuote)
                     .foregroundStyle(Color.textPrimary)
                     .contentTransition(.opacity)

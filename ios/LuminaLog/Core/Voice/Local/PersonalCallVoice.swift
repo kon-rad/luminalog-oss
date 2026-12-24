@@ -2,6 +2,7 @@ import CoreML
 import CryptoKit
 import FluidAudio
 import Foundation
+import OSLog
 
 /// Only encrypted conditioning data persists. No voice samples or profile identifiers in requests.
 @MainActor
@@ -79,12 +80,14 @@ enum PersonalCallVoice {
     }
 
     enum VoiceError: LocalizedError {
-        case locked, invalid, unreadable, cooling, synthesis
+        case locked, invalid, unreadable, cooling, synthesis, model, silent
         var errorDescription: String? {
             switch self {
             case .locked: return "Unlock your journal to use My Voice."
             case .unreadable: return "Couldn’t open your saved voice. Check your account and unlock your journal, then retry."
             case .cooling: return "Let your device cool down before retrying My Voice."
+            case .model: return "My Voice couldn’t load its speech models. Check your connection and retry."
+            case .silent: return "My Voice produced no audible speech. Retry this reply."
             case .synthesis: return "The speech engine couldn’t play My Voice. Retry to reload it."
             case .invalid: return "Couldn’t prepare My Voice. Record again in a quiet place."
             }
@@ -94,11 +97,23 @@ enum PersonalCallVoice {
 
 actor PocketCallSpeaker {
     static let shared = PocketCallSpeaker()
+    private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "personal-voice")
     private var loading: Task<PocketTtsManager, Error>?
+    private var cpuOnly = false
 
     func prepare() async throws -> PocketTtsManager {
         if let loading { return try await loading.value }
+        let useCPU = cpuOnly
         let task = Task {
+            if useCPU {
+                let units = PocketTtsComputeUnits(
+                    conditioner: .cpuOnly, flowLM: .cpuOnly, flowDecoder: .cpuOnly,
+                    mimiDecoder: .cpuOnly, mimiEncoder: .cpuOnly)
+                let manager = PocketTtsManager(computeUnits: units)
+                try await manager.initialize()
+                try Task.checkCancellation()
+                return manager
+            }
             // Avoid Metal when an active call continues behind the lock screen.
             let units = PocketTtsComputeUnits(
                 conditioner: .cpuAndNeuralEngine, flowLM: .cpuAndNeuralEngine,
@@ -129,6 +144,7 @@ actor PocketCallSpeaker {
     func unload() {
         loading?.cancel()
         loading = nil
+        cpuOnly = false
     }
 
     func enroll(_ url: URL) async throws -> PocketTtsVoiceData {
@@ -138,7 +154,13 @@ actor PocketCallSpeaker {
     }
 
     func render(_ text: String, voice: PocketTtsVoiceData) async throws -> [Float] {
-        let manager = try await prepare()
+        let manager: PocketTtsManager
+        do {
+            manager = try await prepare()
+        } catch {
+            try Task.checkCancellation()
+            throw PersonalCallVoice.VoiceError.model
+        }
         try Task.checkCancellation()
         let frames = try await manager.synthesizeStreaming(text: text, voiceData: voice)
         return try await Self.completePhrase(frames) { $0.samples }
@@ -155,24 +177,37 @@ actor PocketCallSpeaker {
             samples.append(contentsOf: samplesOf(frame))
         }
         try Task.checkCancellation()
-        guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
+        guard samples.allSatisfy({ $0.isFinite }), VoiceAudioMeter.normalizedLevel(for: samples) > 0 else {
+            throw PersonalCallVoice.VoiceError.silent
+        }
         return samples
     }
 
     func speak(_ text: String, owner: String) async throws -> [Float] {
         let voice = try await PersonalCallVoice.load(for: owner)
-        let samples: [Float]
-        do {
-            samples = try await render(text, voice: voice)
-        } catch {
+        for attempt in 0...1 {
             try Task.checkCancellation()
             guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
-            unload()
             let thermal = ProcessInfo.processInfo.thermalState
             guard thermal != .serious, thermal != .critical else { throw PersonalCallVoice.VoiceError.cooling }
-            samples = try await render(text, voice: voice)
+            do {
+                let samples = try await render(text, voice: voice)
+                try Task.checkCancellation()
+                guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
+                return samples
+            } catch {
+                try Task.checkCancellation()
+                guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
+                let alreadyOnCPU = cpuOnly
+                let code = (error as NSError).code
+                Self.logger.error("Personal render failed cpu=\(alreadyOnCPU, privacy: .public) code=\(code, privacy: .public)")
+                unload()
+                guard attempt == 0, !alreadyOnCPU else { throw error }
+                // Initialization alone does not prove Core ML can run this graph.
+                // Retry the same complete phrase once and keep the working engine.
+                cpuOnly = true
+            }
         }
-        guard await PersonalCallVoice.owner == owner else { throw CancellationError() }
-        return samples
+        throw PersonalCallVoice.VoiceError.synthesis
     }
 }

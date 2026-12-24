@@ -699,6 +699,8 @@ final class LocalVoiceCallService: VoiceCallService {
         guard let owner = conversation?.chat.userId else { throw PersonalCallVoice.VoiceError.locked }
         let start = Date()
         let text = VoiceTurnText.sanitizeForSpeech(sentence)
+        let renderID = CallVoicePreference.shared.beginPersonalRender()
+        defer { CallVoicePreference.shared.endPersonalRender(renderID) }
         let samples = try await PocketCallSpeaker.shared.speak(text, owner: owner)
         guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else {
             throw CancellationError()
