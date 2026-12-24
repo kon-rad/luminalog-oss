@@ -75,8 +75,16 @@ struct PersonalVoiceEnrollment: View {
             .tint(Color.accentWarm)
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .navigationTitle("My Voice")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("My Voice").font(.uiBody.bold()).foregroundStyle(Color.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.foregroundStyle(Color.accentText)
+                }
+            }
             .onDisappear { cancel() }
             .onChange(of: phase) { _, value in if value == .background { cancel(); dismiss() } }
         }
