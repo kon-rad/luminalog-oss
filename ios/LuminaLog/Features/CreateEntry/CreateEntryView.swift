@@ -19,6 +19,7 @@ struct CreateEntryView: View {
     var onSaveStarted: () -> Void = {}
 
     // Local presentation state.
+    @State private var startingRecording = false
     @State private var isRecorderPresented = false
     @State private var showCloseDialog = false
     @State private var isDiscarding = false
@@ -73,20 +74,23 @@ struct CreateEntryView: View {
             }
             .frame(maxWidth: 640)
 
-            // Bottom recording panel, slides up over the lower third when recording.
-            if isRecorderPresented {
-                RecordingOverlayView(
-                    recorder: recorder,
-                    onStop: stopAndAttach,
-                    onResume: { Task { _ = await recorder.resume() } }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .zIndex(1)
-            }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isRecorderPresented)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar.frame(maxWidth: 640)
+        }
+        .disabled(isRecorderPresented || startingRecording)
+        .accessibilityHidden(isRecorderPresented)
+        .overlay {
+            if isRecorderPresented {
+                RecordingOverlayView(recorder: recorder, onStop: stopAndAttach)
+            }
+        }
+        .statusBarHidden(isRecorderPresented)
+        .onChange(of: recorder.state) { _, state in
+            guard isRecorderPresented else { return }
+            if state == .paused(.failure) || state == .paused(.interruption) {
+                stopAndAttach()
+            }
         }
         .task {
             viewModel.configureRecording(recorder)
@@ -449,7 +453,11 @@ struct CreateEntryView: View {
     /// Starts the recorder and surfaces a non-permission start failure via
     /// the inline notice (permission denials show the Settings alert).
     private func startRecording() {
+        guard !startingRecording else { return }
+        startingRecording = true
+        editorFocused = false
         Task {
+            defer { startingRecording = false }
             // A just-stopped recording may still be merging. Its segment files and
             // draft manifest are reused by the next recording, so the merge must
             // land (and attach) before a new one starts, or the earlier recording
@@ -457,6 +465,7 @@ struct CreateEntryView: View {
             guard await attachPendingRecording() else { return }
             let started = await recorder.start()
             if started {
+                viewModel.attachmentNotice = nil
                 isRecorderPresented = true
             } else if !recorder.permissionDenied {
                 viewModel.attachmentNotice = "Recording couldn't start. Please try again."
@@ -464,13 +473,9 @@ struct CreateEntryView: View {
         }
     }
 
-    /// Finalizes the in-flight recording and dismisses the recorder panel
-    /// IMMEDIATELY. The segment merge runs in the background (`finishAndBeginMerge`
-    /// returns to `.idle` synchronously), so Save un-grays and the panel slides
-    /// away the instant Stop is tapped, with no waiting on the export. The merged clip
-    /// is attached when it's ready via `attachPendingRecording`. Shared by the
-    /// overlay's X and Stop buttons.
     private func stopAndAttach() {
+        guard isRecorderPresented else { return }
+        let interrupted = recorder.state == .paused(.interruption)
         // Capture the duration BEFORE the merge starts so the chip can show the
         // recorded time instantly, without waiting on the export.
         let pendingDuration = recorder.cumulativeElapsed
@@ -479,7 +484,10 @@ struct CreateEntryView: View {
         if pendingDuration > 0 {
             viewModel.beginPendingRecording(durationSec: pendingDuration)
         }
-        Task { await attachPendingRecording() }
+        let notice = recorder.captureNotice ?? (interrupted ? "Recording was interrupted." : nil)
+        Task {
+            if await attachPendingRecording(), let notice { viewModel.attachmentNotice = notice }
+        }
     }
 
     /// Awaits any background merge and attaches the resulting clip. If the merge

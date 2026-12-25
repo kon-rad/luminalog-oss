@@ -11,7 +11,7 @@ import Foundation
 @MainActor
 final class RecordingSession: ObservableObject {
 
-    enum PauseReason: Equatable { case interruption, manual }
+    enum PauseReason: Equatable { case interruption, manual, failure }
     enum State: Equatable { case idle, recording, paused(PauseReason) }
 
     @Published private(set) var state: State = .idle {
@@ -22,6 +22,8 @@ final class RecordingSession: ObservableObject {
     /// Set when mic permission is denied (view shows the Settings alert).
     @Published var permissionDenied = false
 
+    private(set) var captureNotice: String?
+    private var starting = false
     var isRecording: Bool { state == .recording }
     var isActive: Bool { state != .idle }
 
@@ -70,7 +72,9 @@ final class RecordingSession: ObservableObject {
     // MARK: Lifecycle
 
     func start() async -> Bool {
-        guard state == .idle else { return false }
+        guard state == .idle, !starting, mergeTask == nil else { return false }
+        captureNotice = nil
+        levels = []
         segmentFileNames = []
         finalizedDuration = 0
         cumulativeElapsed = 0
@@ -87,6 +91,9 @@ final class RecordingSession: ObservableObject {
         guard let drafts,
               let url = drafts.recordingSegmentURL(draftId: draftId, index: segmentFileNames.count)
         else { return false }
+        guard !starting else { return false }
+        starting = true
+        defer { starting = false }
         do {
             try await recorder.begin(url: url)
             // Persist an (unchanged) manifest so the draft json exists immediately.
@@ -96,10 +103,11 @@ final class RecordingSession: ObservableObject {
             return true
         } catch SegmentRecorderError.permissionDenied {
             permissionDenied = true
-            state = .idle
+            if state == .idle { removeInterruptionObserver() }
             return false
         } catch {
-            state = .idle
+            recorder.deactivateSession()
+            if state == .idle { removeInterruptionObserver() }
             return false
         }
     }
@@ -164,6 +172,7 @@ final class RecordingSession: ObservableObject {
         do {
             try await merger.merge(urls, to: out)
             let duration = await merger.duration(of: out)
+            guard duration.isFinite, duration > 0 else { throw SegmentRecorderError.fileError }
             // Commit the merged clip before removing the only copies of the segments.
             // A suspension between Stop and editor attachment must still leave a
             // recoverable recording in the draft store.
@@ -205,9 +214,14 @@ final class RecordingSession: ObservableObject {
     }
 
     func refreshElapsed() {
+        if isRecording { recorder.recoverSilentStart() }
         let live = state == .recording ? recorder.currentSegmentTime : 0
         cumulativeElapsed = finalizedDuration + live
         levels = recorder.levels
+        if isRecording, let failure = recorder.captureFailure {
+            captureNotice = failure
+            pause(reason: .failure)
+        }
     }
 
     // MARK: Internals
@@ -215,7 +229,11 @@ final class RecordingSession: ObservableObject {
     private var isPaused: Bool { if case .paused = state { return true }; return false }
 
     private func finalizeCurrentSegment() {
-        guard let url = recorder.end() else { return }
+        captureNotice = recorder.captureFailure ?? captureNotice
+        guard let url = recorder.end() else {
+            captureNotice = captureNotice ?? "No audio was captured. Check your microphone and try again."
+            return
+        }
         let name = url.lastPathComponent
         segmentFileNames.append(name)
         persistManifest(isFinalized: false)
@@ -249,9 +267,10 @@ final class RecordingSession: ObservableObject {
 
     private func startTimer() {
         stopTimer()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshElapsed() }
         }
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
     }
 
     private func stopTimer() { timer?.invalidate(); timer = nil }
