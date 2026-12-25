@@ -188,7 +188,7 @@ final class EncouragementCoordinator: ObservableObject {
     }
 
     /// "yyyy-MM-dd" in the user's timezone, matching the server's date keys.
-    private static func dateKey(_ date: Date, timezone: TimeZone) -> String {
+    static func dateKey(_ date: Date, timezone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")

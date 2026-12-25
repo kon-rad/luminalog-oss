@@ -293,10 +293,19 @@ struct LuminaLogApp: App {
             .tint(.accentWarm)
             .appearanceRoot()
             .onOpenURL { url in
-                _ = GIDSignIn.sharedInstance.handle(url)
+                if !MirrorRouter.shared.openWidget(url) {
+                    _ = GIDSignIn.sharedInstance.handle(url)
+                }
             }
             .onChange(of: session.state) { previous, _ in
-                if case .signedIn(let uid) = previous { services.releaseLifeStoryReader(owner: uid) }
+                if case .signedIn(let uid) = previous {
+                    MirrorWidgetSync.clear()
+                    services.releaseLifeStoryReader(owner: uid)
+                }
+                if case .signedIn(let uid) = session.state,
+                   let owner = UserDefaults.standard.string(forKey: MirrorWidgetSync.preference), owner != uid {
+                    MirrorWidgetSync.clear()
+                }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 switch newPhase {

@@ -20,6 +20,18 @@ final class MirrorRouter: ObservableObject {
         pendingMirrorId = mirrorId
     }
 
+    func openWidget(_ url: URL) -> Bool {
+        guard url.scheme == "com.konradgnat.luminalog" else { return false }
+        switch url.host {
+        case "constellation": open(mirrorId: "widget-map")
+        case "mirror":
+            let id = url.lastPathComponent
+            open(mirrorId: id.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}_(morning|afternoon|evening)$", options: .regularExpression) == nil ? "widget-history" : id)
+        default: return false
+        }
+        return true
+    }
+
     func startChat(_ request: JournalChatRequest) {
         pendingChat = request
     }

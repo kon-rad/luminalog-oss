@@ -97,6 +97,7 @@ struct SettingsView: View {
     /// explanation sits next to the button that produced it.
     @State private var eoaWrapError: String?
 
+    @AppStorage(MirrorWidgetSync.preference) private var widgetOwner = ""
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
 
     @Environment(\.openURL) private var openURL
@@ -900,6 +901,25 @@ struct SettingsView: View {
                 encouragementRow
                 rowDivider
                 messageHistoryRow
+                rowDivider
+                Toggle(isOn: Binding(
+                    get: { !widgetOwner.isEmpty && widgetOwner == services.auth.currentUserId },
+                    set: { enabled in
+                        MirrorWidgetSync.clear()
+                        if enabled, let uid = services.auth.currentUserId {
+                            widgetOwner = uid
+                            Task { await MirrorWidgetSync.refresh(services, profile: viewModel.profile) }
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daily Mirror widget").font(.uiBody)
+                        Text("Show private reflections and your constellation on the Home Screen. Anyone looking at your screen can see them.")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
+                }
+                .tint(Color.accentWarm)
+                .padding(Spacing.m)
             }
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
@@ -948,6 +968,7 @@ struct SettingsView: View {
                     let granted = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
                     encouragementEnabled = granted
                     if newValue { reminderPermissionDenied = !granted }
+                    await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
                 }
             }
         )

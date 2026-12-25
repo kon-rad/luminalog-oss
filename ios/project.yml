@@ -73,7 +73,10 @@ targets:
       Release: LuminaLog/Local.xcconfig
     sources:
       - path: LuminaLog
+      - path: MirrorShared
     dependencies:
+      - target: ArgoMirror
+        embed: true
       - package: GRDB
         product: GRDB
       - package: SQLCipher
@@ -198,6 +201,32 @@ targets:
         shell: /bin/bash
         showEnvVars: false
         basedOnDependencyAnalysis: false
+
+  ArgoMirror:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ArgoMirror
+      - path: MirrorShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.mirror
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    entitlements:
+      path: ArgoMirror/ArgoMirror.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.konradgnat.luminalog
+    info:
+      path: ArgoMirror/Info.plist
+      properties:
+        CFBundleDisplayName: Argo Mirror
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   LuminaLogTests:
     type: bundle.unit-test

@@ -213,16 +213,29 @@ struct RootView: View {
             }
         }
         .sheet(item: $mirrorRoute, onDismiss: presentPendingChat) { route in
-            NavigationStack {
-                MirrorDetailView(id: route.id, repository: services.encouragements)
+            if route.id == "widget-map" {
+                JournalConstellationView(journals: services.journals, profiles: services.profiles,
+                    ai: services.ai, media: services.media,
+                    onPrompt: { mirrorRoute = nil; createRequest = $0 },
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) })
+            } else {
+                NavigationStack {
+                    Group {
+                        if route.id == "widget-history" {
+                            DailyMessagesHistoryView(repository: services.encouragements)
+                        } else {
+                            MirrorDetailView(id: route.id, repository: services.encouragements)
+                        }
+                    }
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button("Done") { mirrorRoute = nil }.foregroundStyle(Color.accentWarm)
                         }
                     }
+                }
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
             }
-            .presentationCornerRadius(CornerRadius.xLarge)
-            .presentationBackground(Color.appBackground)
         }
         .onAppear(perform: presentPendingMirror)
         .onChange(of: mirrorRouter.pendingMirrorId) { _, _ in presentPendingMirror() }
@@ -238,7 +251,10 @@ struct RootView: View {
             for await profile in services.profiles.profile() {
                 latestProfile = profile
                 await reminders.refresh(profile: profile)
-                if let profile { await encouragements?.runCycle(profile: profile) }
+                if let profile {
+                    await encouragements?.runCycle(profile: profile)
+                    Task { await MirrorWidgetSync.refresh(services, profile: profile) }
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -247,14 +263,22 @@ struct RootView: View {
                 Task { await reminders.refresh(profile: latestProfile) }
                 // Catch-up path: iOS may run the 5 AM background refresh late or
                 // not at all, so every foreground re-runs the (idempotent) cycle.
-                if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
+                Task {
+                    if let latestProfile { await encouragements?.runCycle(profile: latestProfile) }
+                    await MirrorWidgetSync.refresh(services, profile: latestProfile)
+                }
                 // Legacy accounts only. Vault extraction runs on save or from Memory.
                 Task { await services.catchUpLegacyMemory() }
                 services.drafts.reload()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .encouragementRefreshRequested)) { _ in
-            if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
+            if let latestProfile {
+                Task {
+                    await encouragements?.runCycle(profile: latestProfile)
+                    await MirrorWidgetSync.refresh(services, profile: latestProfile)
+                }
+            }
             Task { await services.catchUpLegacyMemory() }
         }
     }
