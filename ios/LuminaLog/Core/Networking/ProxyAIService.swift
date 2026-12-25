@@ -457,7 +457,7 @@ final class ProxyAIService: AIService {
                         }
                         chat = session
                     } else {
-                        guard let saved = try await chats.fetchAllChatsWithSource().chats.first(where: { $0.id == chatId }),
+                        guard let saved = try await chats.fetchChat(id: chatId),
                               !saved.isTemporary else { throw AIServiceError.unavailable }
                         chat = saved
                     }
@@ -828,6 +828,7 @@ final class ProxyAIService: AIService {
             saved = temporaryHistory
         } else {
             guard !chat.isTemporary else { throw AIServiceError.unavailable }
+            try await chats.prepareHostedChat(chatId: chat.id)
             saved = try await chats.conversationHistory(chatId: chat.id, interviewId: nil)
         }
         guard message != nil || saved.isEmpty else { throw CancellationError() }

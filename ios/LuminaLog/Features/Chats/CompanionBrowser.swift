@@ -189,9 +189,7 @@ struct MenuPersonas: View {
     }
 
     private func browser(owner: String) -> some View {
-        CompanionBrowser(owner: owner, api: api, chats: services.chats) { chat in
-            path.append(ChatRoute(chat: chat, isNew: true))
-        } call: { caller = $0 }
+        CompanionBrowser(owner: owner, api: api, chats: services.chats) { caller = $0 }
         .navigationDestination(for: ChatRoute.self) { route in
             Group {
                 if route.kind == .voice {
@@ -243,7 +241,6 @@ struct CompanionBrowser: View {
     @EnvironmentObject private var services: AppServices
     let api: ProxyAPIClient
     let chats: ChatRepository
-    let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
     @AppStorage private var favoriteData: Data
     private var favorites: Set<String> {
@@ -254,11 +251,10 @@ struct CompanionBrowser: View {
     }
 
     init(owner: String, api: ProxyAPIClient, chats: ChatRepository,
-         open: @escaping (Chat) -> Void, call: @escaping (JournalCompanion) -> Void) {
+         call: @escaping (JournalCompanion) -> Void) {
         _favoriteData = AppStorage(wrappedValue: Data(), "personaFavorites.v1." + owner)
         self.api = api
         self.chats = chats
-        self.open = open
         self.call = call
     }
 
@@ -380,7 +376,7 @@ struct CompanionBrowser: View {
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, open: open, call: call)
+            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, call: call)
         }
         .task {
             if userClone == nil { await loadUserClone() }
@@ -504,7 +500,8 @@ private struct PersonaProfile: View {
     @State private var sharing = true
     @State private var saveHistory = true
     @State private var temporaryChat: Chat?
-    let open: (Chat) -> Void
+    @State private var savedChat: ChatRoute?
+    @EnvironmentObject private var chrome: AppChrome
     let call: (JournalCompanion) -> Void
     @State private var page = 0
     @State private var enlarged = false
@@ -680,6 +677,12 @@ private struct PersonaProfile: View {
             }
         } message: {
             Text("Existing call recordings will remain in your journal.")
+        }
+        .navigationDestination(item: $savedChat) { route in
+            ChatView(chatId: route.chatId, kind: route.kind, title: route.title, isNew: true,
+                     chats: chats, ai: services.ai, speech: services.speech)
+                .onAppear { chrome.tabBarHidden = true }
+                .onDisappear { chrome.tabBarHidden = false }
         }
         .fullScreenCover(item: $temporaryChat) { chat in
             NavigationStack {
@@ -891,9 +894,10 @@ private struct PersonaProfile: View {
 
     @ViewBuilder private var actions: some View {
         Button(action: startChat) {
-            Label("Start chat", systemImage: "message.fill")
+            Label(starting ? "Starting chat…" : "Start chat", systemImage: "message.fill")
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
+        .disabled(starting)
         .foregroundStyle(Color.onAccent)
         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
         .buttonStyle(.plain)
@@ -927,7 +931,7 @@ private struct PersonaProfile: View {
             do {
                 let chat = try await chats.createCompanionChat(kind: .text, name: person.name, personaId: person.id,
                                                                sharing: sharing, save: saveHistory)
-                if chat.isTemporary { temporaryChat = chat } else { open(chat) }
+                if chat.isTemporary { temporaryChat = chat } else { savedChat = ChatRoute(chat: chat, isNew: true) }
             } catch { chatFailed = true }
         }
     }

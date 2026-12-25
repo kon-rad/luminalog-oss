@@ -160,6 +160,16 @@ final class RoutedChatRepository: ChatRepository {
         return try vault.chats.stageVoiceTurn(message, chatId: chatId)
     }
 
+    func fetchChat(id: String) async throws -> Chat? {
+        let vault = try await router.vault()
+        return try await vault.chats.fetchChat(id: id)
+    }
+
+    func prepareHostedChat(chatId: String) async throws {
+        let vault = try await router.vault()
+        try await vault.chats.prepareHostedChat(chatId: chatId)
+    }
+
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
         let vault = try await router.vault()
         return try await vault.chats.conversationHistory(chatId: chatId, interviewId: interviewId)

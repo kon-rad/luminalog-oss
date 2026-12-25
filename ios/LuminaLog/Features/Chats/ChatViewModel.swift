@@ -209,8 +209,7 @@ final class ChatViewModel: ObservableObject {
     func skipOpening() { openingTask?.cancel() }
     func resolveChat() async {
         do {
-            let (all, _) = try await repository.fetchAllChatsWithSource()
-            guard let record = all.first(where: { $0.id == chatId }),
+            guard let record = try await repository.fetchChat(id: chatId),
                   (record.kind == .voice) == isReadOnly else {
                 throw ConversationHistoryError.incomplete
             }
@@ -349,6 +348,10 @@ final class ChatViewModel: ObservableObject {
                 explanation = chat.isTemporary
                     ? "This temporary conversation exceeds the model’s limit. Close it to start another."
                     : "This conversation exceeds the model’s limit. Your message is saved. Start a new chat to continue."
+            } else if case ProxyAPIError.httpError(404, _) = error, chat.personaId != nil {
+                explanation = "This persona is unavailable on the server. Try again later."
+            } else if case ProxyAPIError.httpError(403, _) = error {
+                explanation = "Access to AI replies was denied. Check your account and journal sync before retrying."
             } else if error is ConversationHistoryError {
                 explanation = error.localizedDescription
             }
