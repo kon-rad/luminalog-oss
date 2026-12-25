@@ -30,6 +30,10 @@ export default function JournalConnections({ id }: { id: string }) {
       e.preventDefault()
       const form = e.currentTarget
       const files = Array.from((form.elements.namedItem('media') as HTMLInputElement).files ?? [])
+      if (!files.length && !selected.length) {
+        setMessage('Select an entry or choose a file first.')
+        return
+      }
       void run(async () => {
         await vaultRoute(s => connectEntry(s, id, selected, files))
         form.reset()

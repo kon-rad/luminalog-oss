@@ -229,6 +229,7 @@ async function planUpsert(w: Working, m: UpsertMutation): Promise<void> {
   }
   const userText = m.onDivergence === 'sibling' && m.contentFields.length > 0
 
+  const preserveEdit = userText || Boolean(m.patch?.addFiles?.length || m.patch?.addLinks?.length)
   const asNewItem = async (rel: 'conflictOf' | 'recoveredFrom', kind: 'sibling' | 'recovered') => {
     const newId = await derivedUuid(`${w.operationId}|${m.id}|${rel}`)
     let copy = withLink(m.result, newId, { rel, id: m.id })
@@ -250,13 +251,13 @@ async function planUpsert(w: Working, m: UpsertMutation): Promise<void> {
     return
   }
   if (isTombstone(held as VaultRecord)) {
-    // Never undelete silently. Text the user wrote survives as a new item.
-    if (userText) await asNewItem('recoveredFrom', 'recovered')
+    // Never undelete silently. Keep user edits, including newly queued media, in a separate item.
+    if (preserveEdit) await asNewItem('recoveredFrom', 'recovered')
     else w.notes.push({ kind: 'dropped', itemId: m.id, itemType: m.itemType, reason: 'deleted-remotely' })
     return
   }
   if (held.t !== m.itemType) {
-    if (userText) await asNewItem('conflictOf', 'sibling')
+    if (preserveEdit) await asNewItem('conflictOf', 'sibling')
     else w.notes.push({ kind: 'dropped', itemId: m.id, itemType: m.itemType, reason: 'both-edited' })
     return
   }
