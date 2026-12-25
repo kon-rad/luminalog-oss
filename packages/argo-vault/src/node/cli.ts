@@ -1,7 +1,9 @@
 // argo-vault-read: verify, list and export a local copy of a vault with only a
 // recovery code. No network, no account, no Argo service.
 
-import { readFile } from 'node:fs/promises'
+import { parseHeader } from '../format.ts'
+import { stageMarkdown, restoreMarkdown } from '../portable.ts'
+import { mkdir, readFile } from 'node:fs/promises'
 import { open } from '../envelope.ts'
 import { listConversations, listEntries } from '../plaintext.ts'
 import { liveRecords, tombstones } from '../resolve.ts'
@@ -19,6 +21,8 @@ export interface CliIo {
 const USAGE = `argo-vault-read: read a copy of an Argo Journal vault offline
 
 Usage:
+  argo-vault-read restore-markdown <staged-dir> <new-dir> [options]
+  argo-vault-read stage-markdown <vault-dir> <new-dir> [options]
   argo-vault-read verify <vault-dir> [options]
   argo-vault-read list   <vault-dir> [options]
   argo-vault-read export <vault-dir> <out-dir> [options]
@@ -81,13 +85,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.out(USAGE)
     return parsed.command === '' ? 2 : 0
   }
-  if (!['verify', 'list', 'export'].includes(parsed.command)) {
+  if (!['verify', 'list', 'export', 'stage-markdown', 'restore-markdown'].includes(parsed.command)) {
     io.err(`Unknown command "${parsed.command}".\n\n${USAGE}`)
     return 2
   }
   const vaultDir = parsed.positional[0]
   const outDir = parsed.positional[1]
-  if (!vaultDir || (parsed.command === 'export' && !outDir)) {
+  if (!vaultDir || (['export', 'stage-markdown', 'restore-markdown'].includes(parsed.command) && !outDir)) {
     io.err(USAGE)
     return 2
   }
@@ -104,6 +108,19 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   try {
     const store = new DirectoryObjectStore(vaultDir, { readOnly: true })
+    if (parsed.command === 'restore-markdown') {
+      const raw = await store.get('vault/markdown/v1/header')
+      if (!raw) throw new Error('Missing completed Markdown backup')
+      const header = parseHeader(raw.bytes)
+      const key = await unlockWithRecoveryCode(header, await recoveryCode(parsed, io))
+      await mkdir(outDir!, { mode: 0o700 })
+      const target = new DirectoryObjectStore(outDir!)
+      await restoreMarkdown(store, key, header.vaultId, async (path, data) => {
+        await target.put(path, data, { ifNoneMatch: '*' })
+      })
+      io.out('Restored verified Markdown files and records')
+      return 0
+    }
     const header = await readHeader(store)
     const dek = await unlockWithRecoveryCode(header, await recoveryCode(parsed, io))
 
@@ -122,6 +139,19 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
 
     const snapshot = await readVault(store, dek, { lastSeen })
+    if (parsed.command === 'stage-markdown') {
+      await mkdir(outDir!, { mode: 0o700 })
+      const target = new DirectoryObjectStore(outDir!)
+      const counts = await stageMarkdown(store, dek, snapshot, target)
+      const end = await readVault(store, dek, { lastSeen })
+      if (end.pointerEtag !== snapshot.pointerEtag || end.header.vaultId !== header.vaultId ||
+          end.storageGeneration !== snapshot.storageGeneration) throw new Error('Source changed during conversion')
+      const original = await store.get('vault/vault.json')
+      if (!original) throw new Error('Missing source header')
+      await target.put('vault/markdown/v1/header', original.bytes, { ifNoneMatch: '*' })
+      io.out(JSON.stringify({ staged: true, revision: end.revision, counts }))
+      return 0
+    }
     if (parsed.command === 'list') {
       for (const entry of listEntries(snapshot.state)) {
         const title = entry.fields.title ? await open(dek, entry.fields.title) : ''

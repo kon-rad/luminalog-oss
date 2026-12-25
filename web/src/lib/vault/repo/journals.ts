@@ -5,7 +5,7 @@
 // engine, so a write resolves as soon as it is durable on this device.
 
 import {
-  isEntry,
+  isEntry, encryptLLM1, sha256Hex, entryGraph, open,
   seal,
   type EntryRecord,
   type RecordDraft,
@@ -93,6 +93,7 @@ async function stagePatch(
   record: EntryRecord,
   patch: RecordPatch,
   userText: string[] = [],
+  objects?: { key: string; bytes: Uint8Array }[],
 ): Promise<string> {
   const baseFields: Record<string, SealedField | null> = {}
   for (const name of userText) baseFields[name] = record.fields[name] ?? null
@@ -108,7 +109,7 @@ async function stagePatch(
     contentFields: userText,
     baseFields,
   }
-  return session.engine.enqueue([mutation])
+  return session.engine.enqueue([mutation], objects)
 }
 
 /**
@@ -309,4 +310,48 @@ export async function deleteEntry(session: VaultSession, id: string): Promise<vo
     { kind: 'delete', id, itemType: 'entry', deletedAtMs: session.now() },
   ])
   unindexAfterCommit(session, operationId, id)
+}
+
+export async function connectionOptions(session: VaultSession, id: string) {
+  const entries = (await session.reader.listType('entry')).map(asEntry).filter((v): v is EntryRecord => !!v)
+  const graph = entryGraph(entries)
+  const current = entries.find(e => e.id === id)
+  if (!current) throw new Error('Missing entry')
+  const names = current.meta?.files as Record<string, { name: SealedField; mime: string }> | undefined
+  const files = await Promise.all(current.attachments.map(async a => {
+    const label = names?.[a.ref]?.name
+    return { ref: a.ref, name: label ? await open(session.dek(), label) : a.kind }
+  }))
+  const options = await Promise.all(entries.filter(e => e.id !== id).map(async e => ({
+    id: e.id, linked: graph.get(id)!.has(e.id),
+    title: (e.fields.title && await open(session.dek(), e.fields.title)) || new Date(e.createdAtMs).toLocaleString(),
+  })))
+  return { files, options }
+}
+
+export async function connectEntry(session: VaultSession, id: string, targets: string[], files: File[]) {
+  const addLinks = []
+  for (const target of new Set(targets)) {
+    if (target === id) continue
+    await requireEntry(session, target)
+    addLinks.push({ id: target, rel: 'related' })
+  }
+  const addFiles = []
+  const objects = []
+  for (const file of files) {
+    const kind = file.type.split('/')[0]
+    if (!['image', 'audio', 'video'].includes(kind) || !file.size || !/^[\w.+-]+\/[\w.+-]+$/.test(file.type))
+      throw new Error('Unsupported file')
+    const bytes = await encryptLLM1(session.dek(), new Uint8Array(await file.arrayBuffer()))
+    const token = crypto.randomUUID().replaceAll('-', '')
+    const ref = 'vault/objects/' + token.slice(0, 2) + '/' + token
+    objects.push({ key: ref, bytes })
+    addFiles.push({ name: await seal(session.dek(), file.name.replace(/[\\/\x00-\x1f]/g, '_'), 'attachment.name.' + token), mime: file.type, attachment: {
+      kind, role: 'original', ref, cipher: 'LLM1' as const, sha256: await sha256Hex(bytes),
+      bytes: bytes.length, durationSec: null, width: null, height: null, thumbnailRef: null,
+    } })
+  }
+  if (!addLinks.length && !addFiles.length) return
+  const record = await requireEntry(session, id)
+  await stagePatch(session, record, { addLinks, addFiles, set: { updatedAtMs: session.now() } }, [], objects)
 }
