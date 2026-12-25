@@ -230,7 +230,7 @@ struct ScreenshotHost: View {
         case "recording-overlay":
             ZStack(alignment: .bottom) {
                 Color.appBackground.ignoresSafeArea()
-                RecordingOverlayView(recorder: RecordingSession(), onStop: {}, onResume: {})
+                RecordingOverlayView(recorder: RecordingSession(), onStop: {}).statusBarHidden()
             }
         case "search":
             SearchView(ai: services.ai, journals: services.journals, profiles: services.profiles,

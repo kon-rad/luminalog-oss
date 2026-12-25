@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import LuminaLog
 
@@ -50,6 +51,44 @@ final class CreateEntryViewModelTests: XCTestCase {
     private func tempAudioURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("\(UUID().uuidString).m4a")
+    }
+
+    @MainActor
+    func testStopAttachesDecodableSignalAndKeepsEarlierClip() async throws {
+        let h = Harness()
+        let source = RecordingSessionTests.FakeSegmentRecorder()
+        let session = RecordingSession(recorder: source, merger: RecordingMerger())
+        h.viewModel.configureRecording(session)
+        for expected in 1...2 {
+            let started = await session.start()
+            XCTAssertTrue(started)
+            let url = try XCTUnwrap(source.beganURLs.last)
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: [
+                    AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                    AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1
+                ])
+                let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+                buffer.frameLength = 44100
+                let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+                for i in 0..<44100 { samples[i] = 0.2 * sin(Float(i) * 0.07) }
+                try file.write(from: buffer)
+            }
+            source.currentSegmentTime = 1
+            session.refreshElapsed()
+            session.finishAndBeginMerge()
+            h.viewModel.beginPendingRecording(durationSec: 1)
+            let merged = await session.awaitPendingMerge()
+            let audio = try XCTUnwrap(merged)
+            h.viewModel.attachAudio(audio)
+            XCTAssertEqual(h.viewModel.attachments.audios.count, expected)
+            XCTAssertNil(h.viewModel.pendingRecordingDuration)
+            let decoded = try AVAudioFile(forReading: audio.url)
+            let data = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: decoded.processingFormat, frameCapacity: 44100))
+            try decoded.read(into: data)
+            let samples = try XCTUnwrap(data.floatChannelData?[0])
+            XCTAssertTrue(UnsafeBufferPointer(start: samples, count: Int(data.frameLength)).contains { abs($0) > 0.05 })
+        }
     }
 
     // MARK: - Instant recording chip

@@ -12,6 +12,8 @@ protocol SegmentRecording: AnyObject {
     var currentSegmentTime: TimeInterval { get }
     var levels: [CGFloat] { get }
     var isActive: Bool { get }
+    var captureFailure: String? { get }
+    func recoverSilentStart()
     /// Requests mic permission (first call), activates the audio session, and
     /// starts writing a new segment to `url`. Throws `SegmentRecorderError`.
     func begin(url: URL) async throws
@@ -23,25 +25,89 @@ protocol SegmentRecording: AnyObject {
 
 enum SegmentRecorderError: Error { case permissionDenied, sessionFailed, fileError }
 
+// Keep health independent of display cadence. A quiet room still produces
+// nonzero samples. Only digital zero or missing writes trip the watchdog.
+struct CaptureSignal {
+    var lastSignal = ProcessInfo.processInfo.systemUptime
+    var frames: Int64 = 0
+    var hasSignal = false
+    var writeFailed = false
+    var attemptedRestart = false
+
+    mutating func needsRestart(at now: TimeInterval) -> Bool {
+        guard !hasSignal, !writeFailed, !attemptedRestart, now - lastSignal >= 1 else { return false }
+        attemptedRestart = true
+        return true
+    }
+    var levels: [CGFloat] = []
+
+    mutating func accept(_ peaks: [CGFloat], frames count: Int, now: TimeInterval) {
+        frames += Int64(count)
+        if peaks.contains(where: { $0 != 0 }) {
+            hasSignal = true
+            lastSignal = now
+        }
+        levels.append(contentsOf: peaks)
+        if levels.count > 1024 { levels.removeFirst(levels.count - 1024) }
+    }
+
+    func failure(at now: TimeInterval) -> String? {
+        if writeFailed { return "Audio couldn’t be written. Check available storage and try again." }
+        if now - lastSignal >= 3 { return "No microphone signal. Check your microphone and try recording again." }
+        return nil
+    }
+
+    // Signed extrema in short windows retain transients hidden by an RMS meter.
+    static func envelope(_ samples: UnsafeBufferPointer<Float>) -> [CGFloat] {
+        var result: [CGFloat] = []
+        result.reserveCapacity(2 * (samples.count / 128 + 1))
+        for start in stride(from: 0, to: samples.count, by: 128) {
+            var low: Float = 0, high: Float = 0
+            for value in samples[start..<min(start + 128, samples.count)] where value.isFinite {
+                low = min(low, value)
+                high = max(high, value)
+            }
+            result.append(CGFloat(low))
+            result.append(CGFloat(high))
+        }
+        return result
+    }
+}
+
 @MainActor
 final class SegmentRecorder: NSObject, SegmentRecording {
 
     static let meterFloorDB: Float = -50
-    static let maxLevelSamples = 50
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private var file: AVAudioFile?
     private var segmentURL: URL?
-    private var framesWritten: AVAudioFrameCount = 0
+    private var signal = OSAllocatedUnfairLock(initialState: CaptureSignal())
     private var sampleRate: Double = 44_100
 
-    private(set) var levels: [CGFloat] = []
+    var levels: [CGFloat] { signal.withLock { $0.levels } }
+    var captureFailure: String? {
+        signal.withLock { $0.failure(at: ProcessInfo.processInfo.systemUptime) }
+    }
+    // Restart once while the input has delivered no usable samples. Keep
+    // the same file and deadline, and never interrupt an established signal.
+    func recoverSilentStart() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard isActive, signal.withLock({ $0.needsRestart(at: now) }) else { return }
+        engine.stop()
+        do {
+            try engine.start()
+        } catch {
+            Self.logger.error("Microphone restart failed")
+        }
+    }
+
     private static let logger = Logger(subsystem: "LuminaLog", category: "SegmentRecorder")
 
     var isActive: Bool { file != nil }
 
     var currentSegmentTime: TimeInterval {
-        sampleRate > 0 ? Double(framesWritten) / sampleRate : 0
+        sampleRate > 0 ? Double(signal.withLock { $0.frames }) / sampleRate : 0
     }
 
     /// Maps an `averagePower` dBFS reading to 0...1 (floor at `meterFloorDB`).
@@ -69,7 +135,7 @@ final class SegmentRecorder: NSObject, SegmentRecording {
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, options: [.defaultToSpeaker])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             mark("setCategory done")
             try session.setActive(true)
             mark("setActive(true) done")
@@ -77,13 +143,20 @@ final class SegmentRecorder: NSObject, SegmentRecording {
             throw SegmentRecorderError.sessionFailed
         }
 
+        guard !AVAudioApplication.shared.isInputMuted, !session.currentRoute.inputs.isEmpty else {
+            throw SegmentRecorderError.sessionFailed
+        }
+        engine = AVAudioEngine()
         let input = engine.inputNode
         mark("inputNode accessed")
-        let format = input.inputFormat(forBus: 0)
+        let format = input.outputFormat(forBus: 0)
         mark("inputFormat read")
-        sampleRate = format.sampleRate > 0 ? format.sampleRate : 44_100
-        framesWritten = 0
-        levels = []
+        guard format.sampleRate > 0, format.channelCount > 0,
+              format.commonFormat == .pcmFormatFloat32, !format.isInterleaved else {
+            throw SegmentRecorderError.sessionFailed
+        }
+        sampleRate = format.sampleRate
+        signal = OSAllocatedUnfairLock(initialState: CaptureSignal())
 
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
@@ -102,22 +175,23 @@ final class SegmentRecorder: NSObject, SegmentRecording {
             throw SegmentRecorderError.fileError
         }
 
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-            // Runs on AVAudioEngine's real-time audio thread, NOT the main actor.
-            // Write synchronously here (the buffer is only valid during this call),
-            // then hop the scalar bookkeeping to the main actor.
+        let meter = signal
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return }
             do {
                 try audioFile.write(from: buffer)
             } catch {
-                Self.logger.error("segment write failed: \(error.localizedDescription, privacy: .public)")
+                meter.withLock { $0.writeFailed = true }
+                return
             }
-            let frames = buffer.frameLength
-            let sample = Self.level(from: buffer)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.framesWritten += frames
-                self.appendLevelSample(sample)
+            let count = Int(buffer.frameLength)
+            var peaks = CaptureSignal.envelope(UnsafeBufferPointer(start: channels[0], count: count))
+            for channel in 1..<Int(buffer.format.channelCount) {
+                let other = CaptureSignal.envelope(UnsafeBufferPointer(start: channels[channel], count: count))
+                for i in peaks.indices where abs(other[i]) > abs(peaks[i]) { peaks[i] = other[i] }
             }
+            let now = ProcessInfo.processInfo.systemUptime
+            meter.withLock { [peaks] in $0.accept(peaks, frames: count, now: now) }
         }
         mark("tap installed")
 
@@ -125,6 +199,8 @@ final class SegmentRecorder: NSObject, SegmentRecording {
         mark("engine.prepare() done")
         do {
             try engine.start()
+            let started = ProcessInfo.processInfo.systemUptime
+            meter.withLock { $0.lastSignal = started }
             mark("engine.start() done")
         } catch {
             input.removeTap(onBus: 0)
@@ -140,6 +216,10 @@ final class SegmentRecorder: NSObject, SegmentRecording {
         if engine.isRunning { engine.stop() }
         file = nil                 // closing the AVAudioFile finalizes the CAF
         segmentURL = nil
+        guard signal.withLock({ $0.hasSignal }) else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
         return url
     }
 
@@ -148,23 +228,4 @@ final class SegmentRecorder: NSObject, SegmentRecording {
             .setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    /// Pure RMS→normalized level; safe on the audio thread (reads the live
-    /// buffer and returns a scalar, so nothing retains the buffer past the tap).
-    private static func level(from buffer: AVAudioPCMBuffer) -> CGFloat {
-        guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        let n = Int(buffer.frameLength)
-        var sum: Float = 0
-        for i in 0..<n { sum += ch[i] * ch[i] }
-        let rms = sqrtf(sum / Float(n))
-        let db = rms > 0 ? 20 * log10f(rms) : meterFloorDB
-        return normalize(power: db)
-    }
-
-    /// Appends a precomputed level sample (main actor).
-    private func appendLevelSample(_ sample: CGFloat) {
-        levels.append(sample)
-        if levels.count > Self.maxLevelSamples {
-            levels.removeFirst(levels.count - Self.maxLevelSamples)
-        }
-    }
 }
