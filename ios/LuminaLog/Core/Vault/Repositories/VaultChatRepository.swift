@@ -122,6 +122,21 @@ final class VaultChatRepository: ChatRepository {
         try await loadMessages(chatId)
     }
 
+    func fetchChat(id: String) async throws -> Chat? {
+        try await loadChat(id)
+    }
+
+    func prepareHostedChat(chatId: String) async throws {
+        // Hosted turns require the parent in the catalog. Retry a pending
+        // creation here so opening the screen never waits for the sync queue.
+        guard await session.overlay().created.contains(chatId) else { return }
+        await session.engine.drain()
+        try Task.checkCancellation()
+        if await session.overlay().created.contains(chatId) {
+            throw ConversationHistoryError.pendingSync
+        }
+    }
+
     /// A verified history for hosted inference: every turn decrypts, or the call fails.
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
         guard let current = try await loadChat(chatId) else { throw ConversationHistoryError.incomplete }
@@ -173,8 +188,8 @@ final class VaultChatRepository: ChatRepository {
         chat.companionSharing = sharing
         guard save else { return chat }
         let created = try await create(chat)
-        // The opening turn checks the catalog before inference. Live calls are saved on hang-up.
-        if !created.id.hasPrefix("live-") { await session.engine.drain() }
+        // Text waits at inference time. Live calls are saved on hang-up.
+        if kind == .voice && !created.id.hasPrefix("live-") { await session.engine.drain() }
         return created
     }
 

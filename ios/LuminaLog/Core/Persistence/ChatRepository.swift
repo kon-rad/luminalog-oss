@@ -66,6 +66,9 @@ protocol ChatRepository {
     /// Stage a finalized spoken turn on disk before acknowledging it to the caller.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws
 
+    func fetchChat(id: String) async throws -> Chat?
+    func prepareHostedChat(chatId: String) async throws
+
     /// A verified history for hosted inference. An interview includes its earlier hosted sittings.
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage]
 
@@ -75,12 +78,22 @@ protocol ChatRepository {
 
 enum ConversationHistoryError: LocalizedError {
     case incomplete
+    case pendingSync
     var errorDescription: String? {
-        "The full conversation could not be restored. Unlock your journal and check your connection, then try again."
+        if case .pendingSync = self {
+            return "This chat is still syncing. Check your connection and retry in this conversation."
+        }
+        return "The full conversation could not be restored. Unlock your journal and check your connection, then try again."
     }
 }
 
 extension ChatRepository {
+    func fetchChat(id: String) async throws -> Chat? {
+        try await fetchAllChatsWithSource().chats.first { $0.id == id }
+    }
+
+    func prepareHostedChat(chatId: String) async throws {}
+
     func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
         throw AIServiceError.unavailable
     }
