@@ -23,6 +23,7 @@ enum MediaKind: String, Codable, CaseIterable, Sendable {
     case image
     case video
     case audio
+    case document
 }
 
 /// A single media attachment on a journal entry.

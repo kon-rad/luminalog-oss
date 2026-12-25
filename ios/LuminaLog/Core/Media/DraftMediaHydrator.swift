@@ -35,6 +35,11 @@ enum DraftMediaHydrator {
                                                   pixelHeight: desc.pixelHeight))
                     hydrated.insert(desc.id)
                 }
+            case .document:
+                if let temp = try? copyToTemp(durable, ext: "argodoc") {
+                    attachments.documents.append(DocumentAttachment(url: temp, name: desc.displayName ?? "Document"))
+                    hydrated.insert(desc.id)
+                }
             case .audio:
                 if let temp = try? copyToTemp(durable, ext: "m4a") {
                     audios.append(AudioAttachment(url: temp, durationSec: desc.durationSec ?? 0))
@@ -47,12 +52,6 @@ enum DraftMediaHydrator {
                 }
             }
         }
-        // Recordings go in first and every one of them is kept: a draft can hold
-        // several (the compose flow appends, and the launch recovery sweep appends
-        // a merged clip to whatever the draft already had). If a draft somehow
-        // holds both recordings and photos/video, the set's rules keep the
-        // recordings and refuse the visual media, since only the recordings have
-        // no second copy anywhere.
         for audio in audios { attachments.addAudio(audio) }
         if let video { attachments.setVideo(video) }
         if !photos.isEmpty { _ = attachments.addPhotos(photos) }

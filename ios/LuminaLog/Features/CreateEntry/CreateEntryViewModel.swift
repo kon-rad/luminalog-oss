@@ -56,7 +56,7 @@ final class CreateEntryViewModel: ObservableObject {
     @Published private(set) var loadingPhotoIDs: [UUID] = []
     /// Whether a picked video is still being fetched/poster-generated.
     @Published private(set) var isLoadingVideo = false
-    /// Inline notice from attachment rules (e.g. "audio dropped").
+    /// Inline notice from attachment processing.
     @Published var attachmentNotice: String?
     @Published private(set) var dictationState: DictationState = .idle
     @Published var showDictationDeniedAlert = false
@@ -240,11 +240,8 @@ final class CreateEntryViewModel: ObservableObject {
 
     func endLoadingVideo() { isLoadingVideo = false }
 
-    /// Photos/video can't join an entry that holds recordings, or one with a
-    /// recording still in flight (the view passes `recorderActive`), because
-    /// either would force a recording out of the entry.
     func canAttachVisualMedia(recorderActive: Bool) -> Bool {
-        attachments.canAttachVisualMedia && !recorderActive && pendingRecordingDuration == nil
+        !recorderActive && pendingRecordingDuration == nil
     }
 
     func addPhotos(_ photos: [PhotoAttachment]) {
@@ -257,12 +254,7 @@ final class CreateEntryViewModel: ObservableObject {
 
     func attachVideo(_ video: VideoAttachment) {
         let old = attachments.video?.url
-        if let notice = attachments.setVideo(video) {
-            // Refused: recordings are attached. Drop the unattached video copy.
-            attachmentNotice = notice
-            if old != video.url { deleteTempFile(at: video.url) }
-            return
-        }
+        attachments.setVideo(video)
         if let old, old != video.url {
             deleteTempFile(at: old)
         }
@@ -291,26 +283,31 @@ final class CreateEntryViewModel: ObservableObject {
            deps.drafts.mediaURL(draftId: draftId, fileName: "\(audio.id.uuidString).m4a") != nil {
             persistedAttachmentIDs.insert(audio.id)
         }
-        let notice = attachments.addAudio(audio)
-        attachmentNotice = notice
-        if notice != nil {
-            // Not kept (photos/video take priority). Only reachable for an
-            // uploaded file copy: the view blocks photos/video while a
-            // recording is in flight.
-            deleteTempFile(at: audio.url)
-        }
+        attachments.addAudio(audio)
         persistDraftNow()
     }
 
     /// Attaches a recording finalized because a call / alarm / backgrounding cut
     /// it short. Same durable persistence as `attachAudio`, plus a confirmation
-    /// notice so the user knows the partial was saved (unless photos/video already
-    /// occupy the entry, in which case `attachAudio` surfaces the priority notice).
+    /// notice so the user knows the partial was saved.
     func attachInterruptedAudio(_ audio: AudioAttachment) {
         attachAudio(audio)
         if attachments.audios.contains(where: { $0.id == audio.id }) {
             attachmentNotice = "Recording saved to your entry."
         }
+    }
+
+    func attachDocument(_ document: DocumentAttachment) {
+        attachments.documents.append(document)
+        persistDraftNow()
+    }
+
+    func removeDocument(id: UUID) {
+        guard let document = attachments.documents.first(where: { $0.id == id }) else { return }
+        attachments.documents.removeAll { $0.id == id }
+        deleteTempFile(at: document.url)
+        forgetPersistedMedia(id)
+        persistDraftNow()
     }
 
     func removePhoto(id: UUID) {
@@ -368,6 +365,7 @@ final class CreateEntryViewModel: ObservableObject {
     func cleanupTempFiles() {
         var urls: Set<URL> = []
         if let video = attachments.video { urls.insert(video.url) }
+        for document in attachments.documents { urls.insert(document.url) }
         for audio in attachments.audios { urls.insert(audio.url) }
         for url in urls {
             try? FileManager.default.removeItem(at: url)
@@ -450,6 +448,18 @@ final class CreateEntryViewModel: ObservableObject {
             descriptors.append(DraftAttachment(id: audio.id, kind: .audio, fileName: fileName,
                                                durationSec: audio.durationSec, pixelWidth: nil,
                                                pixelHeight: nil, order: order))
+            order += 1
+        }
+
+        for document in attachments.documents {
+            let fileName = "\(document.id.uuidString).argodoc"
+            if !persistedAttachmentIDs.contains(document.id) {
+                do { _ = try deps.drafts.importMedia(draftId: draftId, fileName: fileName, from: document.url) }
+                catch { attachmentNotice = "Couldn't save the document on this device."; return false }
+                persistedAttachmentIDs.insert(document.id)
+            }
+            descriptors.append(DraftAttachment(id: document.id, kind: .document, fileName: fileName,
+                                               displayName: document.name, order: order))
             order += 1
         }
 

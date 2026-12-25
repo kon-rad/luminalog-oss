@@ -4,12 +4,13 @@ import Foundation
 /// URL): the app's sandbox container path can change across launches/restores,
 /// so the absolute path is recomputed at runtime from the draft's media dir.
 struct DraftAttachment: Codable, Equatable {
-    enum Kind: String, Codable { case photo, video, audio }
+    enum Kind: String, Codable { case photo, video, audio, document }
 
     let id: UUID
     let kind: Kind
     /// Filename within the draft's media directory, e.g. "<uuid>.jpg".
     let fileName: String
+    var displayName: String? = nil
     var durationSec: Double?
     var pixelWidth: Int?
     var pixelHeight: Int?
@@ -58,9 +59,9 @@ struct DraftEntry: Codable, Equatable {
     var savedEntry: JournalEntry? {
         guard handedOff, let ownerUserId else { return nil }
         let type: JournalType
-        if attachments.contains(where: { $0.kind == .video }) { type = .video }
+        if attachments.contains(where: { $0.kind == .audio }) { type = .voice }
+        else if attachments.contains(where: { $0.kind == .video }) { type = .video }
         else if attachments.contains(where: { $0.kind == .photo }) { type = handwritten ? .hand : .image }
-        else if attachments.contains(where: { $0.kind == .audio }) { type = .voice }
         else { type = .text }
         return JournalEntry(id: draftId, userId: ownerUserId, type: type,
                             title: promptText.map { BackgroundEntryProcessor.promptTitle($0) }

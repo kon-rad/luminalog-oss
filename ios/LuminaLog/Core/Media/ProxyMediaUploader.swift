@@ -353,6 +353,7 @@ final class ProxyMediaUploader: MediaUploader {
         case .image: return "jpg"
         case .video: return "mp4"
         case .audio: return "m4a"
+        case .document: return "argodoc"
         }
     }
 
@@ -382,6 +383,7 @@ final class ProxyMediaUploader: MediaUploader {
                 item.width = Int(image.size.width * image.scale)
                 item.height = Int(image.size.height * image.scale)
             }
+        case .document: break
         case .video, .audio:
             let asset = AVURLAsset(url: fileURL)
             if let duration = try? await asset.load(.duration) {
