@@ -4,7 +4,9 @@ import AuthenticationServices
 import CryptoKit
 import FirebaseAuth
 import FirebaseCore
+#if !os(visionOS)
 import GoogleSignIn
+#endif
 
 /// `AuthService` backed by Firebase Auth, with interactive Sign in with
 /// Apple (ASAuthorizationController) and Google Sign-In handshakes.
@@ -13,9 +15,9 @@ final class FirebaseAuthService: AuthService {
 
     /// SIWE connect->sign->verify/link orchestration, extracted so it is
     /// testable without a live `Auth.auth()` (see `WalletSignInFlowTests`).
-    private let walletFlow: WalletSignInFlow
+    private let walletFlow: WalletSignInFlow?
 
-    init(walletFlow: WalletSignInFlow) {
+    init(walletFlow: WalletSignInFlow?) {
         self.walletFlow = walletFlow
     }
 
@@ -89,6 +91,9 @@ final class FirebaseAuthService: AuthService {
     // MARK: - Google Sign-In
 
     func signInWithGoogle() async throws {
+        #if os(visionOS)
+        throw AuthServiceError.notImplemented("Google Sign-In on Apple Vision Pro")
+        #else
         guard let clientID = FirebaseApp.app()?.options.clientID else {
             throw AuthServiceError.notImplemented("Google Sign-In (no Firebase client ID)")
         }
@@ -114,11 +119,13 @@ final class FirebaseAuthService: AuthService {
             accessToken: result.user.accessToken.tokenString
         )
         try await Auth.auth().signIn(with: credential)
+        #endif
     }
 
     // MARK: - Sign in with wallet (SIWE)
 
     func signInWithWallet() async throws {
+        guard let walletFlow else { throw WalletConnectError.notConfigured }
         let token = try await walletFlow.signIn()
         try await Auth.auth().signIn(withCustomToken: token)
     }
@@ -177,13 +184,16 @@ final class FirebaseAuthService: AuthService {
     }
 
     func linkWallet() async throws -> String {
-        try await walletFlow.link()
+        guard let walletFlow else { throw WalletConnectError.notConfigured }
+        return try await walletFlow.link()
     }
 
     // MARK: - Sign out / delete
 
     func signOut() throws {
+        #if !os(visionOS)
         GIDSignIn.sharedInstance.signOut()
+        #endif
         try Auth.auth().signOut()
     }
 
@@ -212,6 +222,9 @@ final class FirebaseAuthService: AuthService {
                   let data = apple.identityToken, let token = String(data: data, encoding: .utf8) else { throw AuthServiceError.invalidCredential }
             credential = OAuthProvider.appleCredential(withIDToken: token, rawNonce: rawNonce, fullName: apple.fullName)
         } else if providers.contains("google.com") {
+        #if os(visionOS)
+        throw AuthServiceError.notImplemented("Google Sign-In on Apple Vision Pro")
+        #else
             guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.keyWindow()?.rootViewController else { throw AuthServiceError.missingPresenter }
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
             let result: GIDSignInResult
@@ -219,7 +232,9 @@ final class FirebaseAuthService: AuthService {
             catch let error as NSError where error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue { throw AuthServiceError.cancelled }
             guard let token = result.user.idToken?.tokenString else { throw AuthServiceError.invalidCredential }
             credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
+        #endif
         } else if providers.isEmpty {
+            guard let walletFlow else { throw WalletConnectError.notConfigured }
             let proof = try await walletFlow.deletionProof()
             guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
             return proof

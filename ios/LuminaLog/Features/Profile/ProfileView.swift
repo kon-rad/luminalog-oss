@@ -22,7 +22,9 @@ struct ProfileDetailView: View {
         }
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Profile")
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Edit") { showEdit = true }

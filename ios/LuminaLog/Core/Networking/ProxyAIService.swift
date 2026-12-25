@@ -601,7 +601,7 @@ final class ProxyAIService: AIService {
 
     /// Server-computed similarity edges over `POST /v1/rag/graph`, re-attached to
     /// locally-decrypted titles/dates/types (the server holds no text). The server
-    /// returns entry-id node + edge lists; nodes that aren't in the local corpus
+    /// returns entry-id node + edge lists; edges outside the local corpus
     /// (e.g. just deleted) are dropped.
     private struct ServerGraphResponse: Decodable {
         let nodes: [String]
@@ -610,28 +610,45 @@ final class ProxyAIService: AIService {
     }
 
     func journalGraph() async throws -> JournalGraph {
-        let resp: ServerGraphResponse = try await api.post(path: "/v1/rag/graph", body: EmptyBody())
-        let entries = (try? await journals?.fetchAllEntries()) ?? []
-        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-
+        guard let journals else { throw JournalSearchError.unavailable }
+        let library = try await journals.fetchAllEntriesWithSource()
+        let entries = library.entries.sorted {
+            ($0.createdAt, $0.id) < ($1.createdAt, $1.id)
+        }
+        let resp: ServerGraphResponse? = try? await api.post(path: "/v1/rag/graph", body: EmptyBody())
+        try Task.checkCancellation()
+        let ids = Set(entries.map(\.id))
         var degree: [String: Int] = [:]
         var links: [GraphLink] = []
-        for edge in resp.edges where byId[edge.a] != nil && byId[edge.b] != nil {
-            links.append(GraphLink(source: edge.a, target: edge.b, value: edge.score))
-            degree[edge.a, default: 0] += 1
-            degree[edge.b, default: 0] += 1
+        var pairs = Set<Set<String>>()
+        func connect(_ a: String, _ b: String, _ score: Double, _ reason: String?) {
+            guard a != b, ids.contains(a), ids.contains(b), pairs.insert([a, b]).inserted else { return }
+            links.append(GraphLink(source: a, target: b, value: score, subject: reason))
+            degree[a, default: 0] += 1
+            degree[b, default: 0] += 1
         }
-        let nodes = resp.nodes.compactMap { id -> GraphNode? in
-            guard let entry = byId[id] else { return nil }
-            return GraphNode(
-                id: entry.id,
-                title: entry.title,
-                date: Self.dateFormatter.string(from: entry.updatedAt),
-                type: entry.type.rawValue,
-                degree: degree[entry.id] ?? 0
-            )
+
+        // Chain successive mentions instead of creating a clique for common subjects.
+        var previous: [String: String] = [:]
+        let subjects = await JournalSubjects.index(entries)
+        try Task.checkCancellation()
+        for (entry, topics) in zip(entries, subjects) {
+            for topic in topics {
+                if let prior = previous.updateValue(entry.id, forKey: topic) {
+                    connect(prior, entry.id, 1, topic)
+                }
+            }
         }
-        return JournalGraph(nodes: nodes, links: links)
+        for edge in resp?.edges ?? [] {
+            connect(edge.a, edge.b, edge.score, nil)
+        }
+        let nodes = entries.map { entry in
+            GraphNode(id: entry.id, title: entry.title,
+                      date: Self.dateFormatter.string(from: entry.createdAt),
+                      type: entry.type.rawValue, degree: degree[entry.id] ?? 0,
+                      timestamp: entry.createdAt.timeIntervalSince1970)
+        }
+        return JournalGraph(nodes: nodes, links: links, incomplete: !library.isFromServer, localOnly: resp == nil)
     }
 
     func deleteEntry(journalId: String) async throws {

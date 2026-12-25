@@ -730,10 +730,14 @@ private extension ToolbarContent {
     /// light envelope). No-op on earlier OS versions.
     @ToolbarContentBuilder
     func hidesToolbarGlassBackground() -> some ToolbarContent {
+        #if os(visionOS)
+        self
+        #else
         if #available(iOS 26, *) {
             self.sharedBackgroundVisibility(.hidden)
         } else {
             self
         }
+        #endif
     }
 }

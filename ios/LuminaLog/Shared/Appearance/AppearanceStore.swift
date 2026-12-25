@@ -176,6 +176,10 @@ final class AppearanceStore {
     }
 
     private static func currentSystemIsDark() -> Bool {
+        #if os(visionOS)
+        UITraitCollection.current.userInterfaceStyle == .dark
+        #else
         UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        #endif
     }
 }

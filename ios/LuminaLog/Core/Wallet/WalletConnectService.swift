@@ -1,8 +1,10 @@
 import Foundation
 import Combine
 import CryptoSwift
+#if !os(visionOS)
 import ReownAppKit
 import WalletConnectNetworking
+#endif
 import UIKit
 
 /// Errors from the wallet-connect layer (spec §5.2, §6.2).
@@ -50,6 +52,7 @@ protocol WalletConnectService: AnyObject {
     /// `connect()` was never called or the session has ended.
     func personalSign(message: String) async throws -> String
 }
+#if !os(visionOS)
 
 /// The `CryptoProvider` reown-swift's `AppKit.configure(...)` requires.
 /// reown-swift ships no default implementation in the library itself (its
@@ -418,6 +421,7 @@ final class LiveWalletConnectService: WalletConnectService {
         }
     }
 }
+#endif
 
 /// Orchestrates "connect (if needed) -> fetch nonce -> build SIWE message ->
 /// sign -> call the server" for both the sign-in and link paths (spec §5.2).

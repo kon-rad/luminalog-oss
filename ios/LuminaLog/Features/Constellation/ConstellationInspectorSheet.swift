@@ -7,6 +7,7 @@ struct ConstellationInspectorSheet: View {
 
     let entryId: String
     let journals: JournalRepository
+    var graph: JournalGraph? = nil
     let onOpenEntry: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -19,9 +20,35 @@ struct ConstellationInspectorSheet: View {
                 Text(entry.title.isEmpty ? "Untitled" : entry.title)
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
-                Text(summaryText(for: entry))
+                Text(summaryText(for: entry)).lineLimit(4)
                     .font(.body)
                     .foregroundStyle(Color.textSecondary)
+                if let graph {
+                    let links = graph.links.filter { $0.source == entry.id || $0.target == entry.id }
+                    if !links.isEmpty {
+                        Text("Connected entries").font(.headline)
+                        ScrollView {
+                            LazyVStack(alignment: .leading) {
+                                ForEach(links.indices, id: \.self) { index in
+                                    let link = links[index]
+                                    let id = link.source == entry.id ? link.target : link.source
+                                    if let other = graph.nodes.first(where: { $0.id == id }) {
+                                        Button {
+                                            dismiss()
+                                            onOpenEntry(id)
+                                        } label: {
+                                            VStack(alignment: .leading) {
+                                                Text(other.title.isEmpty ? other.date : other.title).lineLimit(1)
+                                                Text(link.subject.map { "Shared subject: " + $0 } ?? "Similar theme")
+                                                    .font(.caption).foregroundStyle(Color.textSecondary)
+                                            }.frame(minHeight: 44)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Button {
                     dismiss()
                     onOpenEntry(entry.id)
@@ -45,7 +72,7 @@ struct ConstellationInspectorSheet: View {
         .padding(Spacing.l)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.appBackground.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationBackground(Color.appBackground)
         .presentationCornerRadius(CornerRadius.xLarge)
         .task(id: entryId) { await load() }

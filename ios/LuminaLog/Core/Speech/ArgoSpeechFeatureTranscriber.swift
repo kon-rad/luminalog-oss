@@ -58,7 +58,7 @@ final class ArgoSpeechFeatureTranscriber: SpeechTranscriber {
         guard UserDefaults.standard.bool(forKey: "argospeech.localFilePilot") else {
             throw SpeechTranscriberError.unavailable
         }
-        if #available(iOS 26, *) {
+        if #available(iOS 26, visionOS 26, *) {
             guard let userID = auth.currentUserId else { throw SpeechTranscriberError.notAuthorized }
             let store = try ArgoSpeechAccountStore(accountID: userID)
             let profile = try await store.loadProfile()

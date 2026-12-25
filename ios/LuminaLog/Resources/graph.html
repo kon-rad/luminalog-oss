@@ -25,7 +25,7 @@
       .backgroundColor('#0b0b12')
       .nodeColor(function () { return '#9ad0ff'; })
       .nodeVal(function (n) { return 1 + (n.degree || 0); })   // hubs render larger
-      .linkColor(function () { return 'rgba(154,208,255,0.25)'; })
+      .linkColor(function (l) { return l.subject ? 'rgba(255,183,110,0.48)' : 'rgba(154,208,255,0.25)'; })
       .linkWidth(function (l) { return (l.value || 0) * 1.5; })
       .nodeThreeObjectExtend(true)                              // keep the default sphere (the dot)
       .nodeThreeObject(function (node) {
@@ -60,7 +60,18 @@
 
     // Called by native with the fetched { nodes, links } JSON.
     window.renderGraph = function (data) {
+      if (data.timeline && data.nodes.length) {
+        const first = data.nodes[0].timestamp;
+        const span = data.nodes[data.nodes.length - 1].timestamp - first;
+        data.nodes.forEach(function(n, i) {
+          const radius = 12 + 8 * Math.sqrt(i % 50);
+          n.fx = span ? ((n.timestamp - first) / span - 0.5) * 440 : 0;
+          n.fy = radius * Math.cos(i * 2.39996);
+          n.fz = radius * Math.sin(i * 2.39996);
+        });
+      }
       Graph.graphData(data);
+      Graph.onEngineStop(function() { Graph.zoomToFit(350, 38); updateLabels(); });
       setTimeout(updateLabels, 0);
     };
 

@@ -87,7 +87,11 @@ final class AudioRecorderController: NSObject, ObservableObject {
 
         do {
             let session = AVAudioSession.sharedInstance()
+            #if os(visionOS)
+            try session.setCategory(.playAndRecord)
+            #else
             try session.setCategory(.playAndRecord, options: [.defaultToSpeaker])
+            #endif
             try session.setActive(true)
             Self.logInputs(session, "AudioRecorder")
 

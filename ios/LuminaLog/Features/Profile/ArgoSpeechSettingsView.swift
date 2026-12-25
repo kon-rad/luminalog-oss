@@ -126,7 +126,7 @@ struct ArgoSpeechSettingsView: View {
     }
 
     private var supportsLocalTranscription: Bool {
-        if #available(iOS 26, *) { return true }
+        if #available(iOS 26, visionOS 26, *) { return true }
         return false
     }
 

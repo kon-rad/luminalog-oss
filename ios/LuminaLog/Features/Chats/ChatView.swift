@@ -176,7 +176,9 @@ struct ChatView: View {
                         }
                     )
                 }
+                #if !os(visionOS)
                 .scrollDismissesKeyboard(.interactively)
+                #endif
                 .onPreferenceChange(BottomDistancePreferenceKey.self) { distance in
                     isNearBottom = distance < 120
                 }

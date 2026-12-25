@@ -44,13 +44,17 @@ struct SignInView: View {
                     }
 
                     appleButton
+                    #if !os(visionOS)
                     googleButton
+                    #endif
                     EmailSignInButton(isWorking: isWorking) { showingEmail = true }
+                    #if !os(visionOS)
                     if AppConfig.reownProjectId != nil {
                         WalletConnectButton(isWorking: isWorking) {
                             run { try await services.auth.signInWithWallet() }
                         }
                     }
+                    #endif
                 }
                 .padding(.horizontal, Spacing.l)
                 .padding(.bottom, Spacing.xl)

@@ -374,7 +374,9 @@ struct CompanionBrowser: View {
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .foregroundStyle(Color.textPrimary)
         .tint(Color.accentWarm)
         .background(Color.appBackground)
@@ -449,7 +451,7 @@ struct CompanionBrowser: View {
     }
 }
 
-private struct PersonaPhoto: View {
+struct PersonaPhoto: View {
     let person: JournalCompanion
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?

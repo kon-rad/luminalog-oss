@@ -249,7 +249,9 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
+            #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .navigationDestination(for: SettingsRoute.self) { route in
                 settingsDestination(for: route)
             }

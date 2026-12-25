@@ -470,6 +470,11 @@ final class VoiceCallViewModel: ObservableObject {
 
     // MARK: - Proximity & audio route
 
+    #if os(visionOS)
+    // visionOS owns the route. There is no earpiece or proximity sensor.
+    private func setProximityMonitoring(_ on: Bool) {}
+    private func applyAudioRoute(speaker: Bool) {}
+    #else
     private func setProximityMonitoring(_ on: Bool) {
         UIDevice.current.isProximityMonitoringEnabled = on
         if on {
@@ -509,6 +514,8 @@ final class VoiceCallViewModel: ObservableObject {
             Self.logger.error("audio route override failed: \(error.localizedDescription, privacy: .public)")
         }
     }
+
+    #endif
 
     // MARK: - Credit deduction
 

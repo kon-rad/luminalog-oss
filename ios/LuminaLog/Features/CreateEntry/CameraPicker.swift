@@ -2,6 +2,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+#if !os(visionOS)
 
 /// `UIImagePickerController` wrapper for in-app camera capture — photos or
 /// movies. Library selection uses `PhotosPicker` instead; this exists only
@@ -75,6 +76,9 @@ struct CameraPicker: UIViewControllerRepresentable {
         }
     }
 }
+#else
+enum CameraPicker { static let isCameraAvailable = false }
+#endif
 
 /// `Transferable` for receiving a library-picked video as a local file copy.
 struct PickedVideo: Transferable {

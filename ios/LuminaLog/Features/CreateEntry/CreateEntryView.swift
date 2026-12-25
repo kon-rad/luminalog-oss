@@ -671,6 +671,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if !os(visionOS)
             .fullScreenCover(isPresented: $showPhotoCamera) {
                 MultiPhotoCameraView(
                     remainingSlots: remainingPhotoSlots,
@@ -685,6 +686,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
                 CameraPicker(mode: .video, onVideo: onVideoURL)
                     .ignoresSafeArea()
             }
+            #endif
             .photosPicker(
                 isPresented: $showPhotoLibrary,
                 selection: $photoPickerItems,

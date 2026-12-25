@@ -3,11 +3,16 @@ import FluidAudio
 import OSLog
 import CryptoKit
 import FirebaseCore
+#if !os(visionOS)
 import GoogleSignIn
+#endif
 
 @main
 struct LuminaLogApp: App {
 
+    #if os(visionOS)
+    @StateObject private var space = JournalSpace()
+    #endif
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var services: AppServices
     @StateObject private var session: SessionStore
@@ -105,6 +110,19 @@ struct LuminaLogApp: App {
 
     var body: some Scene {
         WindowGroup {
+            appWindow
+                #if os(visionOS)
+                .environmentObject(space)
+                #endif
+        }
+        #if os(visionOS)
+        ImmersiveSpace(id: "journal-space") {
+            JournalSpaceView(space: space)
+        }.immersionStyle(selection: .constant(.mixed), in: .mixed)
+        #endif
+    }
+
+    @ViewBuilder private var appWindow: some View {
             #if DEBUG
             if ScreenshotMode.isEnabled {
                 ScreenshotHost()
@@ -117,7 +135,6 @@ struct LuminaLogApp: App {
             #else
             liveContent
             #endif
-        }
     }
 
     #if DEBUG
@@ -293,9 +310,14 @@ struct LuminaLogApp: App {
             .tint(.accentWarm)
             .appearanceRoot()
             .onOpenURL { url in
+        #if !os(visionOS)
                 _ = GIDSignIn.sharedInstance.handle(url)
+        #endif
             }
             .onChange(of: session.state) { previous, _ in
+                #if os(visionOS)
+                space.content = nil
+                #endif
                 if case .signedIn(let uid) = previous { services.releaseLifeStoryReader(owner: uid) }
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -310,6 +332,9 @@ struct LuminaLogApp: App {
                     // cold-launch-only count answers it badly.
                     Analytics.capture(.appOpened)
                 case .background:
+                    #if os(visionOS)
+                    space.content = nil
+                    #endif
                     guard let start = foregroundStart else { return }
                     foregroundStart = nil
                     let minutes = max(1, Int(Date().timeIntervalSince(start) / 60))
