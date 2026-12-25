@@ -35,6 +35,7 @@ struct CreateEntryView: View {
     /// draft holding recordings. Non-nil presents the delete confirmation; the
     /// removal only runs on confirm.
     @State private var pendingDeletion: RecordingDeletionPrompt?
+    @State private var importing = false
     @State private var showUploadPicker = false
     @FocusState private var editorFocused: Bool
 
@@ -61,6 +62,7 @@ struct CreateEntryView: View {
 
             VStack(spacing: 0) {
                 header
+                if importing { ProgressView("Adding files…") }
                 if let prompt = viewModel.promptText {
                     promptBanner(prompt)
                 }
@@ -109,7 +111,7 @@ struct CreateEntryView: View {
         .onChange(of: viewModel.didSave) { _, didSave in
             if didSave { dismiss() }
         }
-        .interactiveDismissDisabled(false)   // swipe-down keeps the autosaved draft
+        .interactiveDismissDisabled(importing)
         .modifier(CreateEntryPickersModifier(
             showPhotoCamera: $showPhotoCamera,
             showVideoCamera: $showVideoCamera,
@@ -172,7 +174,7 @@ struct CreateEntryView: View {
                 Text("Camera isn't available on this device.")
             }
         }
-        .alert("Replace your attachments?", isPresented: replaceVideoAlertBinding) {
+        .alert("Replace the attached video?", isPresented: replaceVideoAlertBinding) {
             Button("Replace", role: .destructive) {
                 if let pendingVideo { viewModel.attachVideo(pendingVideo) }
                 pendingVideo = nil
@@ -184,7 +186,7 @@ struct CreateEntryView: View {
                 pendingVideo = nil
             }
         } message: {
-            Text("A video entry replaces attached photos.")
+            Text("Your other attachments will stay in this entry.")
         }
         .alert("Microphone & Speech Access Needed", isPresented: dictationDeniedBinding) {
             Button("Open Settings") { openSettings() }
@@ -235,6 +237,7 @@ struct CreateEntryView: View {
                         .background(Circle().fill(Color.secondaryBackground))
                 }
                 .buttonStyle(.plain)
+                .disabled(importing)
                 .accessibilityLabel("Cancel")
 
                 Spacer()
@@ -276,7 +279,7 @@ struct CreateEntryView: View {
         // `isActive` (recording OR paused), not just `isRecording`: a paused
         // recording still has unmerged segments on disk. Saving would delete the
         // draft media dir and lose them: the user must Stop (merge) first.
-        !viewModel.canSave || recorder.isActive
+        importing || !viewModel.canSave || recorder.isActive
     }
 
     // MARK: - Banners
@@ -362,6 +365,7 @@ struct CreateEntryView: View {
                     loadingPhotoIDs: viewModel.loadingPhotoIDs,
                     isLoadingVideo: viewModel.isLoadingVideo,
                     isDisabled: false,
+                    onRemoveDocument: { viewModel.removeDocument(id: $0) },
                     onRemovePhoto: { viewModel.removePhoto(id: $0) },
                     onRemoveVideo: { pendingDeletion = .video },
                     onRemoveAudio: { pendingDeletion = .audio(id: $0) }
@@ -372,7 +376,7 @@ struct CreateEntryView: View {
             MediaRow(
                 isRecording: recorder.isRecording,
                 recordingLabel: recorder.elapsedLabel,
-                isDisabled: false,
+                isDisabled: importing,
                 dictationState: viewModel.dictationState,
                 onMic: handleMicTap,
                 onHand: {
@@ -424,8 +428,6 @@ struct CreateEntryView: View {
         dismiss()
     }
 
-    /// Photos/video are refused while recordings are attached or in flight, so
-    /// adding one can never push a recording out of the entry. Shows why.
     private func allowVisualMedia() -> Bool {
         guard viewModel.canAttachVisualMedia(recorderActive: recorder.isActive) else {
             viewModel.attachmentNotice = AttachmentSet.visualMediaBlockedNotice
@@ -437,11 +439,6 @@ struct CreateEntryView: View {
     private func handleMicTap() {
         if recorder.isActive {
             stopAndAttach()
-            return
-        }
-        guard viewModel.attachments.canRecordAudio else {
-            viewModel.attachmentNotice =
-                "Remove photos or video to record a voice entry."
             return
         }
         // A new recording is added next to any existing ones, never replacing them.
@@ -564,69 +561,66 @@ struct CreateEntryView: View {
         }
     }
 
-    /// Handles a file chosen via the Upload importer: copies the
-    /// security-scoped file into our temp dir, then routes it by kind into the
-    /// same attach paths the recorder/camera use. Exclusivity + replace-confirm
-    /// rules are enforced by the attach methods themselves.
     private func handlePickedFile(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, let url = urls.first else {
-            if case .failure = result {
-                viewModel.attachmentNotice = "Couldn't add that file."
+        guard case .success(let urls) = result else {
+            if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
+                viewModel.attachmentNotice = "Couldn't open the selection."
             }
             return
         }
-
-        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
-        let kind = UploadFileKind.classify(type)
-        guard kind != .unsupported else {
-            viewModel.attachmentNotice = "That file type isn't supported."
-            return
-        }
-
-        // Copy while the security scope is held; async work uses the local copy.
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-
-        switch kind {
-        case .image:
-            guard allowVisualMedia() else { return }
-            guard let data = try? Data(contentsOf: url) else {
-                viewModel.attachmentNotice = "Couldn't read that image."
-                return
-            }
-            addPickedPhotos([data])
-
-        case .audio, .video:
-            if kind == .video { guard allowVisualMedia() else { return } }
-            let ext = url.pathExtension.isEmpty ? (kind == .audio ? "m4a" : "mov") : url.pathExtension
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("upload-\(UUID().uuidString).\(ext)")
-            do {
-                try FileManager.default.copyItem(at: url, to: dest)
-            } catch {
-                viewModel.attachmentNotice = "Couldn't add that file."
-                return
-            }
-            if kind == .audio {
-                handlePickedAudioFile(url: dest)
-            } else {
-                handlePickedVideo(url: dest)   // reuses the replace-confirm flow
-            }
-
-        case .unsupported:
-            break   // handled above
-        }
-    }
-
-    /// Builds an `AudioAttachment` from an uploaded audio file (duration via
-    /// `AVURLAsset`) and stages it as a voice entry. `attachAudio` drops it with
-    /// a notice if photos/video already occupy the entry.
-    private func handlePickedAudioFile(url: URL) {
+        guard allowVisualMedia(), !importing else { return }
+        importing = true
+        viewModel.attachmentNotice = nil
         Task {
-            let asset = AVURLAsset(url: url)
-            let duration = (try? await asset.load(.duration).seconds) ?? 0
-            let audio = AudioAttachment(url: url, durationSec: duration.isFinite ? duration : 0)
-            viewModel.attachAudio(audio)
+            defer { importing = false }
+            var failures: [String] = []
+            for source in urls {
+                do {
+                    let (kind, url) = try await Task.detached { try UploadFileKind.stage(source) }.value
+                    var keep = false
+                    defer { if !keep { try? FileManager.default.removeItem(at: url) } }
+                    guard !isDiscarding, !viewModel.didSave else { return }
+                    switch kind {
+                    case .document:
+                        viewModel.attachDocument(DocumentAttachment(url: url, name: source.lastPathComponent))
+                        keep = true
+                    case .image:
+                        guard viewModel.attachments.photos.count < AttachmentSet.maxPhotos else {
+                            failures.append("Photo limit reached (20).")
+                            continue
+                        }
+                        let data = try await Task.detached { try Data(contentsOf: url) }.value
+                        guard UIImage(data: data) != nil else { throw MediaCacheError.invalidMedia }
+                        let photo = await PhotoAttachment.make(from: data)
+                        viewModel.addPhotos([photo])
+                    case .audio:
+                        let clip = try await UploadFileKind.voiceClip(url)
+                        keep = clip.url == url
+                        viewModel.attachAudio(clip)
+                    case .video:
+                        let asset = AVURLAsset(url: url)
+                        if try await asset.loadTracks(withMediaType: .video).isEmpty {
+                            let clip = try await UploadFileKind.voiceClip(url)
+                            keep = clip.url == url
+                            viewModel.attachAudio(clip)
+                        } else if viewModel.attachments.video != nil && urls.count > 1 {
+                            failures.append("Only one video can be attached.")
+                        } else {
+                            guard try await asset.load(.isPlayable) else { throw MediaCacheError.invalidMedia }
+                            let video = await VideoAttachment.make(from: url)
+                            if viewModel.attachments.videoNeedsReplacementConfirm { pendingVideo = video }
+                            else { viewModel.attachVideo(video) }
+                            keep = true
+                        }
+                    case .unsupported: throw MediaCacheError.invalidMedia
+                    }
+                } catch {
+                    failures.append("Couldn't read \(source.lastPathComponent). Check the file format and access.")
+                }
+            }
+            if let first = failures.first {
+                viewModel.attachmentNotice = failures.count == 1 ? first : "\(failures.count) files skipped. \(first)"
+            }
         }
     }
 
@@ -699,7 +693,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
             .fileImporter(
                 isPresented: $showUploadPicker,
                 allowedContentTypes: UploadFileKind.allowedContentTypes,
-                allowsMultipleSelection: false,
+                allowsMultipleSelection: true,
                 onCompletion: onPickedFile
             )
     }

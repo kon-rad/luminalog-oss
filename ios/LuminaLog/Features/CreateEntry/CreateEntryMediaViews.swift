@@ -16,6 +16,7 @@ struct AttachmentStrip: View {
     /// Whether a picked video is still loading (shows a spinner tile).
     let isLoadingVideo: Bool
     let isDisabled: Bool
+    let onRemoveDocument: (UUID) -> Void
     let onRemovePhoto: (UUID) -> Void
     let onRemoveVideo: () -> Void
     /// The recording's attachment id, or nil for the still-merging chip.
@@ -24,6 +25,13 @@ struct AttachmentStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s) {
+                ForEach(attachments.documents) { document in
+                    HStack {
+                        Label(document.name, systemImage: "doc")
+                            .lineLimit(1).frame(maxWidth: 170)
+                        removeButton { onRemoveDocument(document.id) }
+                    }
+                }
                 ForEach(attachments.photos) { photo in
                     thumbnail(image: photo.thumbnail, systemFallback: "photo") {
                         onRemovePhoto(photo.id)

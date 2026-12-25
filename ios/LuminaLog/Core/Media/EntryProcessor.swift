@@ -259,7 +259,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         }
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
         let rebuiltCount = hydrated.attachments.photos.count + hydrated.attachments.audios.count
-            + (hydrated.attachments.video == nil ? 0 : 1)
+            + hydrated.attachments.documents.count + (hydrated.attachments.video == nil ? 0 : 1)
         guard hydrated.hydratedDescriptorIds.count == draft.attachments.count,
               rebuiltCount == draft.attachments.count else {
             Self.logger.error("retry: retained draft has an unreadable or missing attachment")
@@ -542,7 +542,30 @@ final class BackgroundEntryProcessor: EntryProcessor {
             //    cache with each plaintext original so the player card can render &
             //    play LOCALLY the instant `entry.media` is written — no upload wait.
             var uploads: [PendingUpload] = []
+            var handedOff = false
+            defer {
+                // A later attachment can fail before the journal takes ownership.
+                if !handedOff {
+                    for upload in uploads { try? FileManager.default.removeItem(at: upload.encryptedURL) }
+                }
+            }
             var mediaItems: [MediaItem] = []
+            var extras = job.attachments.documents.map { ($0.id, MediaKind.document, $0.url) }
+            for photo in job.attachments.photos {
+                let url = try photo.writeToTemporaryFile()
+                track(url, draftId: job.draftId)
+                extras.append((photo.id, .image, url))
+            }
+            for (id, kind, url) in extras {
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
+                let prepared = try await deps.media.prepareUpload(fileURL: url, kind: kind, journalId: job.draftId)
+                await deps.media.cacheLocalOriginal(url, for: prepared.s3Key)
+                let item = prepared.mediaItem
+                mediaItems.append(item)
+                uploads.append(PendingUpload(attachmentId: id, kind: kind, journalId: job.draftId,
+                    s3Key: prepared.s3Key, encryptedPath: prepared.encryptedFileURL.path,
+                    durationSec: nil, width: item.width, height: item.height, thumbnailS3Key: nil))
+            }
 
             if let video = job.attachments.video {
                 guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
@@ -621,6 +644,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 createdAtEpoch: job.createdAt.timeIntervalSince1970,
                 promptText: job.promptText, uploads: uploads)
             try deps.journal.upsert(pending)
+            handedOff = true
 
             // 6) Upload in the background; finalize runs inside via onFinalize.
             await deps.uploadManager.startAll(for: pending)
@@ -904,6 +928,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
         var items: [MediaItem] = []
 
+        for document in job.attachments.documents {
+            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
+            if let cached = cache[document.id] { items.append(cached); continue }
+            let item = try await deps.media.upload(fileURL: document.url, kind: .document, journalId: draftId)
+            cache[document.id] = item
+            items.append(item)
+        }
         for (index, photo) in job.attachments.photos.enumerated() {
             EntryProcessingProgress.shared.set("Uploading image \(index + 1) of \(job.attachments.photos.count)…", for: draftId)
             guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
@@ -974,6 +1005,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         if cleanup {
             var urls = stagedTempURLs[job.draftId] ?? []
             if let video = job.attachments.video { urls.insert(video.url) }
+            for document in job.attachments.documents { urls.insert(document.url) }
             for audio in job.attachments.audios { urls.insert(audio.url) }
             for url in urls { try? FileManager.default.removeItem(at: url) }
         }

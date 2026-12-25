@@ -9,9 +9,10 @@ struct DraftRow: View {
     private var preview: String {
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        if draft.attachments.contains(where: { $0.kind == .video }) { return "Video draft" }
         if draft.attachments.contains(where: { $0.kind == .audio }) { return "Voice draft" }
+        if draft.attachments.contains(where: { $0.kind == .video }) { return "Video draft" }
         if draft.attachments.contains(where: { $0.kind == .photo }) { return "Photo draft" }
+        if draft.attachments.contains(where: { $0.kind == .document }) { return "Document draft" }
         return "Empty draft"
     }
 
@@ -84,7 +85,9 @@ private struct LocalSavedEntryDetail: View {
                     if !entry.content.isEmpty { Text(entry.content).font(.uiBody) }
                     ForEach(draft.attachments, id: \.id) { attachment in
                         if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
-                            if attachment.kind == .photo {
+                            if attachment.kind == .document {
+                                Label(attachment.displayName ?? "Document", systemImage: "doc")
+                            } else if attachment.kind == .photo {
                                 if let image = UIImage(contentsOfFile: url.path) {
                                     Image(uiImage: image).resizable().scaledToFit()
                                 }

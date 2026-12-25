@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 
 /// Navigation route to a journal entry's detail screen.
 /// Home and the Journal list push this value onto their NavigationStacks.
@@ -323,6 +324,17 @@ struct JournalDetailView: View {
                     }
                 }
 
+                ForEach(Array(entry.media.filter { $0.kind == .document }.enumerated()), id: \.element.s3Key) { index, item in
+                    EntryDocumentView(media: media, key: item.s3Key, number: index + 1)
+                }
+                if entry.type == .voice || entry.type == .video {
+                    ForEach(entry.media.filter { $0.kind == .image }, id: \.s3Key) { item in
+                        EntryImageView(item: item, media: media)
+                    }
+                }
+                if entry.type == .voice, let video = entry.media.first(where: { $0.kind == .video }) {
+                    VideoPlayerCard(item: video, media: media)
+                }
                 switch entry.type {
                 case .text:
                     textContent(entry)
@@ -734,6 +746,46 @@ private extension ToolbarContent {
             self.sharedBackgroundVisibility(.hidden)
         } else {
             self
+        }
+    }
+}
+
+private struct EntryDocumentView: View {
+    let media: MediaUploader
+    let key: String
+    let number: Int
+    @State private var file: URL?
+    @State private var preview: URL?
+    @State private var loading = false
+    @State private var failed = false
+
+    var body: some View {
+        HStack {
+            Button {
+                if let file { preview = file; return }
+                loading = true
+                Task {
+                    defer { loading = false }
+                    do {
+                        let source = try await media.localFileURL(for: key)
+                        let result = try await Task.detached { try DocumentFile.unpack(source) }.value
+                        file = result
+                        preview = result
+                        failed = false
+                    } catch { failed = true }
+                }
+            } label: {
+                Label(file?.lastPathComponent ?? (failed ? "Retry document \(number)" : "Open document \(number)"),
+                      systemImage: "doc").frame(minHeight: 44)
+            }
+            .disabled(loading)
+            if loading { ProgressView() }
+            if let file { ShareLink(item: file) }
+        }
+        .quickLookPreview($preview)
+        .onDisappear {
+            if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            file = nil
         }
     }
 }
