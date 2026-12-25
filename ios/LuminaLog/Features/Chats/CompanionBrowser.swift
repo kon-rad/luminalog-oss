@@ -127,7 +127,13 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         }
         if let voiceId, let choice = CallVoiceChoice(rawValue: voiceId),
            choice != .device, choice != .personal {
-            return choice
+            // Older directory responses may pair a supported speaker with the wrong profile.
+            switch gender?.lowercased() {
+            case "male" where !choice.isMaleKokoro, "female" where choice.isMaleKokoro:
+                return defaultGenderVoice
+            default:
+                return choice
+            }
         }
         return defaultGenderVoice
     }
@@ -263,7 +269,8 @@ struct CompanionBrowser: View {
     }
 
     @State private var people: [JournalCompanion]?
-    @State private var userClone: JournalCompanion?
+    @State private var userClone = JournalCompanion.aiClone(profile: nil, avatarURL: nil, portraitSummary: nil)
+    @State private var cloneLoaded = false
     @State private var query = ""
     @State private var filter = "All"
     @State private var failed = false
@@ -289,7 +296,7 @@ struct CompanionBrowser: View {
     }
 
     private var showUserClone: Bool {
-        guard let clone = userClone else { return false }
+        let clone = userClone
         let filterAllows = filter == "All" || (filter == "Favorites" && favorites.contains(clone.id))
         guard filterAllows else { return false }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -300,7 +307,7 @@ struct CompanionBrowser: View {
 
     private var displayedRows: [JournalCompanion] {
         var list = people ?? []
-        if showUserClone, let userClone {
+        if showUserClone {
             list.insert(userClone, at: 0)
         }
         return list
@@ -325,11 +332,13 @@ struct CompanionBrowser: View {
                             .frame(minHeight: 44)
                     }
                 }
-                if people != nil || userClone != nil {
+                if people != nil || showUserClone {
                     let rows = displayedRows
-                    let displayedTotal = total + (showUserClone ? 1 : 0)
-                    Text("\(rows.count) of \(max(displayedTotal, rows.count)) personas")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                    if people != nil {
+                        let displayedTotal = total + (showUserClone ? 1 : 0)
+                        Text("\(rows.count) of \(max(displayedTotal, rows.count)) personas")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
                     if rows.isEmpty {
                         Text(filter == "Favorites" && query.isEmpty
                              ? "Tap the star on a persona to keep it here on this device."
@@ -376,10 +385,10 @@ struct CompanionBrowser: View {
         .background(Color.appBackground)
         .navigationTitle("Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, call: call)
+            PersonaProfile(person: person.isUserClone ? userClone : person, favorites: favoriteBinding, chats: chats, call: call)
         }
         .task {
-            if userClone == nil { await loadUserClone() }
+            if !cloneLoaded { await loadUserClone() }
         }
         .task(id: selection) {
             if people != nil && selection == loadedSelection { return }
@@ -398,6 +407,7 @@ struct CompanionBrowser: View {
             break
         }
         guard !Task.isCancelled else { return }
+        userClone = .aiClone(profile: loadedProfile, avatarURL: userClone.avatarURL, portraitSummary: nil)
         var resolvedAvatar: URL?
         if let rawURL = loadedProfile?.photoURL {
             if rawURL.scheme == "http" || rawURL.scheme == "https" {
@@ -406,11 +416,14 @@ struct CompanionBrowser: View {
                 resolvedAvatar = try? await services.media.localFileURL(for: rawURL.absoluteString)
             }
         }
+        guard !Task.isCancelled else { return }
+        userClone = .aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: nil)
         let facts = (try? await services.userFacts.all()) ?? []
         let portraitLines = UserFactsMemory.portrait(facts, now: Date()).prefix(4).map(\.statement)
         let summary = portraitLines.isEmpty ? nil : portraitLines.joined(separator: " ")
         guard !Task.isCancelled else { return }
         userClone = JournalCompanion.aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: summary)
+        cloneLoaded = true
     }
 
     @State private var loadedSelection: Selection?

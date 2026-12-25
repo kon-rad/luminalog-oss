@@ -37,6 +37,13 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    var isMaleKokoro: Bool {
+        switch self {
+        case .adam, .michael, .puck, .george, .fable: return true
+        case .heart, .bella, .emma, .nicole, .sarah, .isabella, .personal, .device: return false
+        }
+    }
+
     var isNeural: Bool { self != .device }
 
     // Only the four voices supported by the speech API have a hosted copy.
