@@ -5,7 +5,7 @@
 // engine, so a write resolves as soon as it is durable on this device.
 
 import {
-  isEntry, encryptLLM1, sha256Hex, entryGraph, open,
+  isEntry, packDocument, documentExtensions, encryptLLM1, sha256Hex, entryGraph, open,
   seal,
   type EntryRecord,
   type RecordDraft,
@@ -320,7 +320,7 @@ export async function connectionOptions(session: VaultSession, id: string) {
   const names = current.meta?.files as Record<string, { name: SealedField; mime: string }> | undefined
   const files = await Promise.all(current.attachments.map(async a => {
     const label = names?.[a.ref]?.name
-    return { ref: a.ref, name: label ? await open(session.dek(), label) : a.kind }
+    return { ref: a.ref, kind: a.kind, name: label ? await open(session.dek(), label) : a.kind }
   }))
   const options = await Promise.all(entries.filter(e => e.id !== id).map(async e => ({
     id: e.id, linked: graph.get(id)!.has(e.id),
@@ -339,14 +339,17 @@ export async function connectEntry(session: VaultSession, id: string, targets: s
   const addFiles = []
   const objects = []
   for (const file of files) {
-    const kind = file.type.split('/')[0]
-    if (!['image', 'audio', 'video'].includes(kind) || !file.size || !/^[\w.+-]+\/[\w.+-]+$/.test(file.type))
+    const document = documentExtensions.includes(file.name.split('.').pop()!.toLowerCase())
+    const kind = document ? 'document' : file.type.split('/')[0]
+    const mime = file.type || 'application/octet-stream'
+    if (!['image', 'audio', 'video', 'document'].includes(kind) || !file.size || !/^[\w.+-]+\/[\w.+-]+$/.test(mime))
       throw new Error('Unsupported file')
-    const bytes = await encryptLLM1(session.dek(), new Uint8Array(await file.arrayBuffer()))
+    const data = new Uint8Array(await file.arrayBuffer())
+    const bytes = await encryptLLM1(session.dek(), document ? packDocument(file.name, data) : data)
     const token = crypto.randomUUID().replaceAll('-', '')
     const ref = 'vault/objects/' + token.slice(0, 2) + '/' + token
     objects.push({ key: ref, bytes })
-    addFiles.push({ name: await seal(session.dek(), file.name.replace(/[\\/\x00-\x1f]/g, '_'), 'attachment.name.' + token), mime: file.type, attachment: {
+    addFiles.push({ name: await seal(session.dek(), file.name.replace(/[\\/\x00-\x1f]/g, '_'), 'attachment.name.' + token), mime, attachment: {
       kind, role: 'original', ref, cipher: 'LLM1' as const, sha256: await sha256Hex(bytes),
       bytes: bytes.length, durationSec: null, width: null, height: null, thumbnailRef: null,
     } })

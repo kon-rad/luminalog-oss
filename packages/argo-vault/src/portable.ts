@@ -1,3 +1,4 @@
+import { unpackDocument } from './documentFile.ts'
 import { fromUtf8, sha256Hex, utf8 } from './bytes.ts'
 import { open, openField, sealField, type SealedField } from './envelope.ts'
 import { IntegrityError } from './errors.ts'
@@ -39,6 +40,7 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
   const conversations = records.filter(isConversation)
   const graph = entryGraph(entries)
   const refs = new Map<string, ReturnType<typeof mediaRefs>[number]>()
+  const documents = new Set<string>()
   const info = new Map<string, { name: string; mime: string }>()
   const others = []
   let messages = 0
@@ -52,6 +54,7 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
     if (isEntry(record)) {
       const files = record.meta?.files as Record<string, {name:SealedField; mime:string}> | undefined
       for (const a of record.attachments) {
+        if (a.kind === 'document') documents.add(a.ref)
         const file = files?.[a.ref]
         if (file) info.set(a.ref, { name: await open(key, file.name), mime: file.mime })
       }
@@ -70,9 +73,11 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
     const stored = await store.get(ref)
     if (!stored || (m.bytes !== null && stored.bytes.length !== m.bytes) ||
         (m.sha256 && await sha256Hex(stored.bytes) !== m.sha256)) throw new IntegrityError('Missing or changed media')
-    const name = info.get(ref)?.name ?? ref.split('/').pop()!
+    const bytes = await decryptLLM1(key, stored.bytes)
+    const doc = documents.has(ref) ? unpackDocument(bytes) : undefined
+    const name = doc?.name ?? info.get(ref)?.name ?? ref.split('/').pop()!
     const mime = info.get(ref)?.mime ?? types[name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'
-    assets.set(ref, await sink.asset(name, mime, await decryptLLM1(key, stored.bytes)))
+    assets.set(ref, await sink.asset(name, mime, doc?.data ?? bytes))
   }
   const paths = new Set<string>()
   for (const r of [...entries, ...conversations]) {

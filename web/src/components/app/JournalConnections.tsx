@@ -1,5 +1,6 @@
 'use client'
 
+import { unpackDocument, documentExtensions } from '@argo/vault'
 import Link from 'next/link'
 import { useState } from 'react'
 import { vaultRoute } from '@/lib/data/runtime'
@@ -48,10 +49,11 @@ export default function JournalConnections({ id }: { id: string }) {
       {data.files.map(f => <button key={f.ref} disabled={busy} type="button" className="text-left underline"
         onClick={() => void run(async () => {
           const bytes = await vaultRoute(s => fetchMedia(s, f.ref))
-          const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }))
+          const file = f.kind === 'document' ? unpackDocument(bytes) : { name: f.name, data: bytes }
+          const url = URL.createObjectURL(new Blob([new Uint8Array(file.data)], { type: 'application/octet-stream' }))
           const a = document.createElement('a')
           a.href = url
-          a.download = f.name
+          a.download = file.name
           a.click()
           setTimeout(() => URL.revokeObjectURL(url), 30000)
         })}>Download {f.name}</button>)}
@@ -62,8 +64,8 @@ export default function JournalConnections({ id }: { id: string }) {
           <label key={o.id}><input type="checkbox" checked={selected.includes(o.id)} disabled={busy}
             onChange={e => setSelected(e.target.checked ? [...selected, o.id] : selected.filter(v => v !== o.id))} /> {o.title}</label>)}
       </div>
-      <label>Add photos, audio or videos
-        <input name="media" className="block w-full" multiple type="file" disabled={busy} accept="image/*,audio/*,video/*" />
+      <label>Add photos, audio, videos or documents
+        <input name="media" className="block w-full" multiple type="file" disabled={busy} accept={['image/*', 'audio/*', 'video/*', ...documentExtensions.map(ext => '.' + ext)].join(',')} />
       </label>
       <button disabled={busy} className="rounded border p-2">Save links and files</button>
     </form>}
