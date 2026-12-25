@@ -1,5 +1,7 @@
 'use client'
 
+import VaultExport from '@/components/app/VaultExport'
+
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -87,6 +89,7 @@ export default function SettingsPage() {
 
       <AISettingsCard />
 
+      <VaultExport />
       <DeleteAccountCard />
 
       {/* Later milestones: Profile, Leaderboard, User Information, Daily

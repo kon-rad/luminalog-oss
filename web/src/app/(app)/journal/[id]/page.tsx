@@ -1,5 +1,7 @@
 'use client'
 
+import JournalConnections from '@/components/app/JournalConnections'
+
 import { useCallback, useEffect, useMemo, useRef, useState, use } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -481,6 +483,7 @@ function DetailLoaded({
         })}
       </nav>
 
+      <JournalConnections key={entryId} id={entryId} />
       {tab === 'main' && (
         <MainTab
           entry={entry}
