@@ -422,10 +422,11 @@ struct ScreenshotHost: View {
             switch selected {
             case .home:
                 HomeView(
+                    speech: services.speech,
                     journals: services.journals, profiles: services.profiles, ai: services.ai,
                     soul: services.soul, media: services.media, dailyReports: services.dailyReports,
                     failedReports: services.failedReports, activity: services.activity,
-                    drafts: services.drafts, currentUserId: services.auth.currentUserId,
+                    drafts: services.drafts, chats: services.chats, currentUserId: services.auth.currentUserId,
                     onStartJournaling: { _ in }, onShowMore: {},
                     onPrompt: noPrompt, onResumeDraft: { _ in }, onRetryProcessing: { _ in },
                     onStartJournalChat: { _, _, _ in })

@@ -609,8 +609,17 @@ final class ProxyAIService: AIService {
         struct Edge: Decodable { let a: String; let b: String; let score: Double }
     }
 
+    private func graphResponse() async throws -> ServerGraphResponse {
+        try await api.post(path: "/v1/rag/graph", body: EmptyBody())
+    }
+
+    // Home already has the vault timeline. Avoid a second full journal read.
+    func journalSimilarityLinks() async throws -> [GraphLink] {
+        try await graphResponse().edges.map { GraphLink(source: $0.a, target: $0.b, value: $0.score) }
+    }
+
     func journalGraph() async throws -> JournalGraph {
-        let resp: ServerGraphResponse = try await api.post(path: "/v1/rag/graph", body: EmptyBody())
+        let resp = try await graphResponse()
         let entries = (try? await journals?.fetchAllEntries()) ?? []
         let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 

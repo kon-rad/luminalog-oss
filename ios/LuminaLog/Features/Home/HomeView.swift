@@ -7,10 +7,18 @@ struct HomeView: View {
 
     @StateObject private var viewModel: HomeViewModel
     @StateObject private var soulViewModel: SoulViewModel
+    private enum Visualization: String, CaseIterable { case map = "Map", constellation = "Constellation" }
+    @State private var visualization = Visualization.map
+    @StateObject private var mapModel = HomeMapModel()
+    @State private var refreshID = 0
+    @State private var lastRefresh = 0
+    private let chats: ChatRepository?
+    private let speech: SpeechTranscriber?
+    private let vaultRouter: VaultBackendRouter?
     @State private var showSoulFullScreen = false
     /// True while a finger is on the galaxy panel — disables the outer ScrollView
     /// so dragging orbits the galaxy instead of scrolling the page.
-    @State private var galaxyTouched = false
+    @GestureState private var galaxyTouched = false
 
     /// Opens the Create flow, optionally seeded with a prompt.
     let onStartJournaling: (String?) -> Void
@@ -36,6 +44,8 @@ struct HomeView: View {
     let onResumeDraft: (String) -> Void
 
     init(
+        vaultRouter: VaultBackendRouter? = nil,
+        speech: SpeechTranscriber? = nil,
         journals: JournalRepository,
         profiles: ProfileRepository,
         ai: AIService,
@@ -54,6 +64,9 @@ struct HomeView: View {
         onRetryProcessing: ((String) -> Void)? = nil,
         onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
     ) {
+        self.vaultRouter = vaultRouter
+        self.chats = chats
+        self.speech = speech
         self.activity = activity
         _viewModel = StateObject(
             wrappedValue: HomeViewModel(journals: journals, profiles: profiles, ai: ai, dailyReports: dailyReports, activity: activity, drafts: drafts, chats: chats, currentUserId: currentUserId)
@@ -143,6 +156,16 @@ struct HomeView: View {
                 DailyInsightsReportView(ai: ai, reports: dailyReports, date: nil, failedReports: failedReports)
                     .tracksInterruptionSurface(activity)
             }
+            .navigationDestination(for: ChatRoute.self) { route in
+                if let chats, let speech {
+                    if route.kind == .voice {
+                        VoiceCallDetailView(chatId: route.chatId, repository: chats, media: media)
+                    } else {
+                        ChatView(chatId: route.chatId, kind: route.kind, title: route.title,
+                                 journalTitle: route.journalTitle, isNew: false, chats: chats, ai: ai, speech: speech)
+                    }
+                }
+            }
             .navigationDestination(for: JournalDetailRoute.self) { route in
                 JournalDetailView(
                     entryId: route.entryId,
@@ -188,14 +211,16 @@ struct HomeView: View {
 
     private var soulSection: some View {
         VStack(spacing: Spacing.m) {
-            SoulGalaxyPanel(viewModel: soulViewModel)
-                // Touch-down on the galaxy disables the outer scroll so the drag
-                // orbits the 3D view; releasing re-enables page scrolling.
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { _ in if !galaxyTouched { galaxyTouched = true } }
-                        .onEnded { _ in galaxyTouched = false }
-                )
+            Group {
+                if visualization == .map {
+                    mapPanel.frame(height: 340)
+                } else {
+                    SoulGalaxyPanel(viewModel: soulViewModel)
+                }
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .updating($galaxyTouched) { _, touched, _ in touched = true })
+            UnderlineTabs(options: Visualization.allCases, selection: $visualization) { $0.rawValue }
             soulControlsRow
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: Spacing.cardGap), GridItem(.flexible())],
@@ -207,11 +232,38 @@ struct HomeView: View {
             }
         }
         .fullScreenCover(isPresented: $showSoulFullScreen) {
-            SoulFullScreenView(points: soulViewModel.payload?.constellation.points ?? []) {
-                showSoulFullScreen = false
+            if visualization == .map {
+                VStack {
+                    HStack {
+                        Text("Map").font(.headline)
+                        Spacer()
+                        Button("Done") { showSoulFullScreen = false }
+                    }.padding()
+                    mapPanel
+                    Text("Drag to rotate or pan. Pinch to zoom. Tap a point to inspect it. Solid lines show references. Dashed lines show similar entries.")
+                        .font(.caption).padding()
+                }.background(Color.appBackground)
+            } else {
+                SoulFullScreenView(points: soulViewModel.payload?.constellation.points ?? []) {
+                    showSoulFullScreen = false
+                }
             }
         }
         .task { await soulViewModel.load() }
+        .task(id: isActiveTab ? refreshID : nil) {
+            guard isActiveTab else { return }
+            let force = refreshID != lastRefresh
+            lastRefresh = refreshID
+            await mapModel.load(router: vaultRouter, ai: ai, refresh: force)
+        }
+    }
+
+    private var mapPanel: some View {
+        HomeMapPanel(model: mapModel, expand: showSoulFullScreen ? nil : { showSoulFullScreen = true }, refresh: { refreshID += 1 }) { item in
+            showSoulFullScreen = false
+            if let chat = item.chat { path.append(chat) }
+            else { path.append(JournalDetailRoute(entryId: item.id)) }
+        }
     }
 
     /// Below the galaxy: wallet address + BaseScan link (left), full-screen button
@@ -243,16 +295,18 @@ struct HomeView: View {
                     basescanLink("View Wallet on BaseScan", url: url)
                 }
                 Spacer(minLength: 0)
-                Button {
-                    showSoulFullScreen = true
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.textPrimary)
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+                if visualization == .constellation {
+                    Button {
+                        showSoulFullScreen = true
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.textPrimary)
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous).fill(Color.cardBackground))
+                    }
+                    .accessibilityLabel("Open full-screen \(visualization.rawValue)")
                 }
-                .accessibilityLabel("Open full-screen galaxy")
             }
         }
     }

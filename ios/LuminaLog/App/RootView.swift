@@ -84,6 +84,8 @@ struct RootView: View {
             // paths survive tab switches; only the selected one is visible.
             tabContent(for: .home) {
                 HomeView(
+                    vaultRouter: services.vaultRouter,
+                    speech: services.speech,
                     journals: services.journals,
                     profiles: services.profiles,
                     ai: services.ai,

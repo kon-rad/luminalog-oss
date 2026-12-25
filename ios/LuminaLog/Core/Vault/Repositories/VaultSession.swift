@@ -93,8 +93,14 @@ final class VaultSession {
 
     // MARK: - Change notifications
 
+    // Home can reuse the graph across tab switches until one of its sources changes.
+    private(set) var mapRevision = 0
+
     private func notify(_ ids: [String], types: Set<String>) {
         guard !disposed else { return }
+        if !types.isDisjoint(with: [VaultRecordType.entry, VaultRecordType.conversation, VaultRecordType.messages]) {
+            mapRevision &+= 1
+        }
         for type in [VaultTimelineType.entry, .conversation] where types.contains(type.rawValue)
             || (type == .conversation && types.contains(VaultRecordType.messages)) {
             pages = pages.filter { $0.key.type != type }
