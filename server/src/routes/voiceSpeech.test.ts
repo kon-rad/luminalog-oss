@@ -10,6 +10,8 @@ vi.mock('../config', () => ({ config: { VENICE_AI_API_KEY: 'k', VENICE_BASE_URL:
 vi.mock('../services/aiSelection', () => ({ aiSelection: { getStore: () => selection } }))
 
 import { voiceSpeechHandler, voiceSpeechRouter, resetVoiceSpeechLimits, allowVoiceSpeech } from './voiceSpeech'
+import { setUsageRecorder, usageContext } from '../services/usageLog'
+import { chargeMicroUsdForCost, resolveProviderCost } from '../services/credits/catalog'
 
 function mockRes() {
   const res: any = { statusCode: 200, headers: {} as Record<string, string> }
@@ -36,9 +38,9 @@ describe('POST /v1/ai/voice-speech', () => {
   })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('requires sign-in and AI consent', () => {
+  it('requires sign-in, a subscription with allowance, and AI consent', () => {
     const names = (voiceSpeechRouter as any).stack[0].route.stack.map((l: any) => l.name)
-    expect(names).toEqual(['firebaseAuth', 'requireAiConsent', 'voiceSpeechHandler'])
+    expect(names).toEqual(['firebaseAuth', 'requireCredits', 'requireAiConsent', 'voiceSpeechHandler'])
   })
 
   it('asks hosted Kokoro for the chosen voice and returns its PCM', async () => {
@@ -54,6 +56,36 @@ describe('POST /v1/ai/voice-speech', () => {
     expect(res.headers['Content-Type']).toBe('audio/pcm')
     expect(res.headers['X-Audio-Sample-Rate']).toBe('24000')
     expect(res.sent.length).toBe(48_000)
+  })
+
+  it('hands the durable usage record a character count, priced per character, and never the text', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(48_000).buffer })
+    const seen: any[] = []
+    setUsageRecorder(r => { seen.push(r) })
+    try {
+      await usageContext.run({ uid: 'u', route: '/v1/ai/voice-speech/' }, () =>
+        voiceSpeechHandler(req({ text: 'Hello there.', voice: 'af_heart' }), mockRes()))
+    } finally {
+      setUsageRecorder(null)
+    }
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ provider: 'venice', model: 'tts-kokoro', characters: 12, failed: false })
+    expect(JSON.stringify(seen[0])).not.toContain('Hello')
+    // 12 characters at USD 3.50 per million, times 3.5, rounded up to a whole microUsd.
+    expect(chargeMicroUsdForCost(resolveProviderCost(seen[0]).providerCostUsd)).toBe(147)
+  })
+
+  it('records a failed speech call as failed, so it is not charged', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) })
+    const seen: any[] = []
+    setUsageRecorder(r => { seen.push(r) })
+    try {
+      await usageContext.run({ uid: 'u', route: '/v1/ai/voice-speech/' }, () =>
+        voiceSpeechHandler(req({ text: 'Hello there.', voice: 'af_heart' }), mockRes()))
+    } finally {
+      setUsageRecorder(null)
+    }
+    expect(seen[0]).toMatchObject({ failed: true })
   })
 
   it('logs counts for the request and never the text', async () => {

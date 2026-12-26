@@ -9,7 +9,8 @@
 // that save. Nothing here states or changes consent.
 
 import { auth } from '@/lib/firebase'
-import { apiDelete, apiErrorStatus, apiPut, isProRequired } from '@/lib/api/client'
+import { apiDelete, apiErrorStatus, apiPut, isAllowanceError, isProRequired } from '@/lib/api/client'
+import { BACKGROUND } from '@/lib/credits/headers'
 import { canChunkLikeIOS, passages } from '@/lib/ai/passages'
 
 /** Body of PUT /v1/rag/index. The owner is the token's uid, never a field. */
@@ -47,7 +48,7 @@ export function chunkIndexBody(entryId: string, content: string, createdAt: Date
 export type IndexOutcome = 'indexed' | 'removed' | 'refused' | 'failed' | 'skipped'
 
 function outcomeOf(err: unknown): IndexOutcome {
-  return apiErrorStatus(err) === 403 || isProRequired(err) ? 'refused' : 'failed'
+  return apiErrorStatus(err) === 403 || isProRequired(err) || isAllowanceError(err) ? 'refused' : 'failed'
 }
 
 /**
@@ -74,7 +75,7 @@ export async function indexEntryChunks(
     // The lookup is asynchronous: never index for an account that has changed.
     if (auth.currentUser?.uid !== uid) return 'skipped'
     const body = chunkIndexBody(entryId, content, created)
-    await apiPut('/api/rag/index', fileRevision === undefined ? body : { ...body, fileRevision })
+    await apiPut('/api/rag/index', fileRevision === undefined ? body : { ...body, fileRevision }, BACKGROUND)
     return 'indexed'
   } catch (err) {
     return outcomeOf(err)

@@ -1,5 +1,4 @@
 import { recordExchange } from '../personas/popularity'
-import { requirePro } from '../middleware/requirePro'
 import { runTurnTools, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
@@ -8,7 +7,9 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
+import { usageContext } from '../services/usageLog'
 import { hasAiSelection } from '../services/aiSelection'
 import { aiCloneConversationMessages, conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
 import { AI_CLONE_PERSONA_ID } from '../personas/schema'
@@ -178,6 +179,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         res.status(404).json({ error: 'Persona not found' })
         return
       }
+      const usage = usageContext.getStore()
+      if (usage) {
+        usage.feature = 'companion_voice'
+        usage.personaId = persona.id
+      }
       const shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
@@ -331,7 +337,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
 }
 
 // Shared by regular text and voice turns, including calls not yet persisted.
-voiceTurnRouter.post('/search-plan', firebaseAuth, requirePro, requireAiConsent, async (req, res) => {
+voiceTurnRouter.post('/search-plan', firebaseAuth, creditsGate({ feature: 'search_plan' }), requireAiConsent, async (req, res) => {
   const parsed = z.object({
     chatId: z.string().min(1).max(200), message: z.string().trim().min(1).max(600),
   }).strict().safeParse(req.body)
@@ -349,10 +355,10 @@ voiceTurnRouter.post('/search-plan', firebaseAuth, requirePro, requireAiConsent,
   } catch { res.json({ source: 'none' }) }
 })
 
-voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 // Clients with a saved override use this route so older servers cannot silently ignore it.
-voiceTurnRouter.post('/selected', firebaseAuth, requireAiConsent, voiceTurnHandler)
-voiceTurnRouter.post('/full', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/selected', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/full', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 
 /** The interview's sections and questions. Static, no user data. */
 voiceTurnRouter.get('/interview-script', firebaseAuth, (_req: Request, res: Response) => {

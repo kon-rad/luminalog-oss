@@ -1,6 +1,8 @@
 import { isCognitiveMap, type Beat, type CognitiveMap, type Edge } from '@/lib/cognitive-map'
 import { apiGet, apiPost } from '@/lib/api/client'
 import { updateCognitiveMap } from '@/lib/data/journals'
+import { aiRefusal, isAIRefused, type AIRefusal } from '@/lib/credits/refusal'
+import { newOperationId, type AIOrigin, type RequestTags } from '@/lib/credits/headers'
 import { needsCognitiveMap } from '@/lib/firestore/codec'
 import { COGNITIVE_MAP_VERSION, type JournalEntry } from '@/lib/firestore/models'
 
@@ -31,11 +33,11 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
  * later call re-POSTs the same content and collects it on its first poll.
  */
 async function pollMapJob(
-  jobId: string, intervalMs: number, ceilingMs: number,
+  jobId: string, intervalMs: number, ceilingMs: number, tags: RequestTags,
 ): Promise<EntryMapJobResponse | null> {
   const deadline = Date.now() + ceilingMs
   while (Date.now() < deadline) {
-    const job = await apiGet<EntryMapJobResponse>(`/v1/ai/entry-map/${jobId}`)
+    const job = await apiGet<EntryMapJobResponse>(`/v1/ai/entry-map/${jobId}`, tags)
     if (job.status === 'done') return job
     if (job.status === 'failed') return null
     await sleep(intervalMs)
@@ -61,11 +63,22 @@ const inFlight = new Set<string>()
  * every failure path returns false and writes nothing, because a missing map is a far
  * better outcome than a wrong one.
  *
- * `opts` is test-only: it exists so the poll loop can be walked without real waiting.
+ * A request the server declines (HTTP 402) is also a false result. When a person asked
+ * for the map, `onRefused` is told why so the caller can show the upgrade or allowance
+ * state; a declined background call reports nothing.
+ *
+ * `pollIntervalMs` and `pollCeilingMs` are test-only: they exist so the poll loop can
+ * be walked without real waiting.
  */
 export async function ensureCognitiveMap(
   entry: JournalEntry,
-  opts: { pollIntervalMs?: number; pollCeilingMs?: number } = {},
+  opts: {
+    pollIntervalMs?: number
+    pollCeilingMs?: number
+    /** Who started this. Defaults to `user`. */
+    origin?: AIOrigin
+    onRefused?: (refusal: AIRefusal) => void
+  } = {},
 ): Promise<boolean> {
   if (!needsCognitiveMap(entry)) return false
   if (inFlight.has(entry.id)) return false
@@ -74,14 +87,17 @@ export async function ensureCognitiveMap(
   try {
     // The server generates asynchronously: the POST starts a job and the map arrives on
     // a later poll. The pipeline takes 85 to 190 seconds, past any request timeout.
+    // One operation id for the POST and every poll that collects its result.
+    const tags: RequestTags = { origin: opts.origin, operationId: newOperationId() }
     const ticket = await apiPost<EntryMapTicket>('/v1/ai/entry-map', {
       content: entry.content,
       type: entry.type,
-    })
+    }, undefined, tags)
     const response = await pollMapJob(
       ticket.jobId,
       opts.pollIntervalMs ?? POLL_INTERVAL_MS,
       opts.pollCeilingMs ?? POLL_CEILING_MS,
+      tags,
     )
     if (!response) return false
 
@@ -98,7 +114,9 @@ export async function ensureCognitiveMap(
     })
     return true
   } catch (err) {
-    console.warn('[cognitive-map] generation failed', err)
+    const refusal = aiRefusal(err)
+    if (refusal) opts.onRefused?.(refusal)
+    if (!isAIRefused(err)) console.warn('[cognitive-map] generation failed', err)
     return false
   } finally {
     inFlight.delete(entry.id)

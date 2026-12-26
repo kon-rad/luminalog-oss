@@ -40,6 +40,12 @@ describe('Firestore account data manifest', () => {
     expect(queries).toContainEqual({ collection: 'courseBadgeTokens', ownerField: 'uid' })
     expect(queries).toContainEqual({ collection: 'revenuecatEvents', ownerField: 'uid' })
   })
+  it('includes the AI allowance account, its grants and the usage records', () => {
+    const { roots, queries } = deletionFirestoreManifest('_dev')
+    expect(roots).toContain('creditAccounts')
+    expect(queries).toContainEqual({ collection: 'usageEvents', ownerField: 'uid' })
+    expect(queries).toContainEqual({ collection: 'creditGrants', ownerField: 'uid' })
+  })
   it('removes the account participant and owned metadata while preserving another user', async () => {
     const { db, records } = fixture()
     expect(await verifyOwnedFirestoreDataAbsent(db, 'alice', '_dev')).toBe(false)

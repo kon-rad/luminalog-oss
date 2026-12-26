@@ -58,3 +58,26 @@ function runFfmpeg(args: string[]): Promise<void> {
     })
   })
 }
+
+// Whisper JSON can omit duration. Count mono samples rather than trusting
+// client-supplied seconds or guessing the bit rate of compressed recordings.
+export async function measuredAudioSeconds(buffer: Buffer): Promise<number | null> {
+  const dir = await mkdtemp(join(tmpdir(), 'argo-duration-'))
+  try {
+    const input = join(dir, 'clip')
+    await writeFile(input, buffer, { mode: 0o600 })
+    return await new Promise<number | null>(resolve => {
+      const process = spawn(ffmpegPath, [
+        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
+        '-format_whitelist', 'mov,mp3,wav,ogg,flac,matroska,webm,aac,caf',
+        '-i', input, '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1',
+      ], { stdio: ['ignore','pipe','ignore'], timeout: 30000 })
+      let bytes = 0
+      process.stdout.on('data', (chunk: Buffer) => { bytes += chunk.length })
+      process.on('error', () => resolve(null))
+      process.on('close', code => resolve(code === 0 && bytes > 0 ? bytes / 16000 : null))
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}

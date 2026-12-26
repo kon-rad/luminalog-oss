@@ -19,7 +19,12 @@ enum ProxyAPIError: LocalizedError {
         switch self {
         case .invalidURL(let path):
             return "Invalid API path: \(path)"
-        case .httpError(let statusCode, _):
+        case .httpError(let statusCode, let body):
+            // A 402 the app understands reads as a sentence, since many screens
+            // print this text as it is.
+            if let refusal = AllowanceRefusal.decode(statusCode: statusCode, body: body) {
+                return refusal.message
+            }
             return "The server returned an error (\(statusCode))."
         case .selectedVoiceUnavailable:
             return "The server does not yet support your selected voice conversation model."
@@ -28,12 +33,44 @@ enum ProxyAPIError: LocalizedError {
         }
     }
 
-    /// HTTP 413 — the request body exceeded the server's limit. This is a
+    /// HTTP 413, the request body exceeded the server's limit. This is a
     /// DETERMINISTIC failure for a given payload (retrying the same bytes always
     /// fails), so callers treat it as terminal rather than re-uploading forever.
     var isPayloadTooLarge: Bool {
         if case .httpError(let statusCode, _) = self, statusCode == 413 { return true }
         return false
+    }
+
+    /// The decoded 402 body when the server refused a hosted AI call for the
+    /// subscription or the monthly allowance; nil for every other error.
+    var allowanceRefusal: AllowanceRefusal? {
+        guard case .httpError(let statusCode, let body) = self else { return nil }
+        return AllowanceRefusal.decode(statusCode: statusCode, body: body)
+    }
+
+    /// Thrown without a network call for an automatic AI call while the person
+    /// has automatic processing switched off. Shaped like the server's refusal
+    /// of an automatic call, so every caller that already stops quietly on that
+    /// one stops quietly on this one too.
+    static var automaticProcessingPaused: ProxyAPIError {
+        .httpError(statusCode: 402, body: #"{"error":"allowance_reserved"}"#)
+    }
+}
+
+/// The allowance tags of one client call: who started it and its operation id.
+/// Built once per call and reused for every retry inside it.
+struct AIRequestTag: Equatable, Sendable {
+    var origin: AIRequestOrigin
+    var operationId: String
+    var presentsRefusal: Bool
+
+    /// Reads the task-local context; makes an operation id when none is bound.
+    static func current() -> AIRequestTag {
+        AIRequestTag(
+            origin: AIRequestContext.origin,
+            operationId: AIRequestContext.operationId ?? UUID().uuidString,
+            presentsRefusal: AIRequestContext.presentsRefusal
+        )
     }
 }
 
@@ -77,7 +114,7 @@ final class ProxyAPIClient {
     /// consent error (Task 8 gates AI routes on server-recorded consent),
     /// re-sync consent locally then retry the request exactly once. Settable
     /// after init (rather than injected via `init`) to break the
-    /// `ConsentService` <-> `ProxyAPIClient` construction cycle — `AppServices.live()`
+    /// `ConsentService` <-> `ProxyAPIClient` construction cycle, `AppServices.live()`
     /// wires this in after both are built. `nil` means no recovery is attempted
     /// (e.g. in test/mock wiring), and the 403 surfaces as `ProxyAPIError.httpError` as before.
     var consentRecovery: (() async throws -> Void)?
@@ -97,6 +134,80 @@ final class ProxyAPIClient {
     private func attachConsent(to request: inout URLRequest) {
         guard aiConsentGranted?() == true else { return }
         request.setValue(Self.consentGrantedValue, forHTTPHeaderField: Self.consentHeader)
+    }
+
+    // MARK: - Allowance headers and refusals
+
+    /// Tells the server this build understands the allowance 402 bodies. Sent
+    /// on every request.
+    static let capabilitiesHeader = "X-Argo-Capabilities"
+    static let capabilitiesValue = "credits"
+    /// `background` on a call the person did not start. Absent means `user`.
+    static let originHeader = "X-Argo-AI-Origin"
+    /// One UUID per action, the same on every retry of it.
+    static let operationIdHeader = "X-Argo-Operation-Id"
+
+    /// Called when the server refuses a call the person asked for: the app
+    /// raises the paywall (`pro_required`) or the allowance screen
+    /// (`allowance_exhausted`). Never called for an automatic call, for
+    /// `allowance_reserved`, or for a call that opted out. May run off the main
+    /// actor. Settable after init like `consentRecovery`; nil raises nothing.
+    var onRefusal: ((AllowanceRefusal) -> Void)?
+
+    /// True while the person has automatic processing switched off. Settable
+    /// after init; nil (tests, mocks) never pauses.
+    var automaticProcessingPaused: (() -> Bool)?
+
+    /// Routes that make a hosted AI call and so carry the origin and operation id.
+    static func isAIRoute(path: String) -> Bool {
+        guard let parts = URLComponents(string: path) else { return false }
+        return parts.path.hasPrefix("/v1/ai/") || parts.path.hasPrefix("/v1/rag/")
+            || parts.path == "/v1/chat" || parts.path.hasPrefix("/v1/chat/")
+    }
+
+    /// Automatic generation the person can switch off. Indexing (`/v1/rag/`)
+    /// is left running: there is no catch-up for a missed index write.
+    static func isPausableRoute(path: String) -> Bool {
+        guard let parts = URLComponents(string: path) else { return false }
+        return parts.path.hasPrefix("/v1/ai/")
+    }
+
+    /// The tags for one client call. Throws, before any network use, when this
+    /// is an automatic generation call and the person switched those off.
+    private func requestTag(path: String, tag: AIRequestTag = .current()) throws -> AIRequestTag {
+        if tag.origin == .background, Self.isPausableRoute(path: path), automaticProcessingPaused?() == true {
+            throw ProxyAPIError.automaticProcessingPaused
+        }
+        return tag
+    }
+
+    private func attachAllowanceHeaders(to request: inout URLRequest, path: String, tag: AIRequestTag) {
+        request.setValue(Self.capabilitiesValue, forHTTPHeaderField: Self.capabilitiesHeader)
+        guard Self.isAIRoute(path: path) else { return }
+        request.setValue(tag.operationId, forHTTPHeaderField: Self.operationIdHeader)
+        if tag.origin == .background {
+            request.setValue(AIRequestOrigin.background.rawValue, forHTTPHeaderField: Self.originHeader)
+        }
+    }
+
+    /// Whether a refusal raises a screen: only for a call the person asked for,
+    /// and never for the reserve (an automatic call's own refusal).
+    static func shouldPresent(_ refusal: AllowanceRefusal, tag: AIRequestTag) -> Bool {
+        tag.origin == .user && tag.presentsRefusal && refusal.reason != .allowanceReserved
+    }
+
+    private func reportRefusal(statusCode: Int, body: String, tag: AIRequestTag) {
+        guard let refusal = AllowanceRefusal.decode(statusCode: statusCode, body: body),
+              Self.shouldPresent(refusal, tag: tag) else { return }
+        onRefusal?(refusal)
+    }
+
+    /// `validate`, after telling the app about a 402 it should show.
+    private func check(response: URLResponse, data: Data, tag: AIRequestTag) throws {
+        if let http = response as? HTTPURLResponse, http.statusCode == 402 {
+            reportRefusal(statusCode: 402, body: String(data: data, encoding: .utf8) ?? "", tag: tag)
+        }
+        try Self.validate(response: response, data: data)
     }
 
     private let encoder: JSONEncoder = {
@@ -158,26 +269,28 @@ final class ProxyAPIClient {
     /// Retries exactly once with a force-refreshed token on HTTP 401.
     func delete(path: String) async throws {
         let accountID = modelSettings?.accountID
-        let request = try await makeBodylessRequest(path: path, method: "DELETE", expectedAccountID: accountID)
+        let tag = try requestTag(path: path)
+        let request = try await makeBodylessRequest(path: path, method: "DELETE", expectedAccountID: accountID, tag: tag)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
         if (response as? HTTPURLResponse)?.statusCode == 401 {
-            let retry = try await makeBodylessRequest(path: path, method: "DELETE", forceRefresh: true, expectedAccountID: accountID)
+            let retry = try await makeBodylessRequest(path: path, method: "DELETE", forceRefresh: true, expectedAccountID: accountID, tag: tag)
             (data, response) = try await session.data(for: retry, delegate: Self.modelRedirectDelegate(for: retry))
         }
-        try Self.validate(response: response, data: data)
+        try check(response: response, data: data, tag: tag)
     }
 
     /// GET a path (query string allowed) and decode a JSON response.
     /// Retries exactly once with a force-refreshed token on HTTP 401.
     func get<T: Decodable>(path: String) async throws -> T {
         let accountID = Self.retrievalAccount ?? modelSettings?.accountID
-        let request = try await makeBodylessRequest(path: path, method: "GET", expectedAccountID: accountID)
+        let tag = try requestTag(path: path)
+        let request = try await makeBodylessRequest(path: path, method: "GET", expectedAccountID: accountID, tag: tag)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
         if (response as? HTTPURLResponse)?.statusCode == 401 {
-            let retry = try await makeBodylessRequest(path: path, method: "GET", forceRefresh: true, expectedAccountID: accountID)
+            let retry = try await makeBodylessRequest(path: path, method: "GET", forceRefresh: true, expectedAccountID: accountID, tag: tag)
             (data, response) = try await session.data(for: retry, delegate: Self.modelRedirectDelegate(for: retry))
         }
-        try Self.validate(response: response, data: data)
+        try check(response: response, data: data, tag: tag)
         return try decoder.decode(T.self, from: data)
     }
 
@@ -195,18 +308,20 @@ final class ProxyAPIClient {
         // token-refresh and 403 consent-resync sub-retries live inside a single
         // attempt and don't consume the transient budget.
         let attempts = max(1, transientRetry.attempts)
+        // One tag for the whole call, so every retry carries the same operation id.
+        let tag = try requestTag(path: path)
         for attempt in 1...attempts {
             let isLast = attempt == attempts
             do {
                 let (data, response) = try await rawRequestWithAuthRecovery(
-                    path: path, body: body, contentType: contentType
+                    path: path, body: body, contentType: contentType, tag: tag
                 )
                 if !isLast, Self.isTransientStatus(response) {
                     // Drain nothing (buffered Data), back off, and retry.
                     await transientRetry.sleep(transientRetry.backoff(attempt))
                     continue
                 }
-                try Self.validate(response: response, data: data)
+                try check(response: response, data: data, tag: tag)
                 return data
             } catch let error where !isLast && Self.isTransientError(error) {
                 await transientRetry.sleep(transientRetry.backoff(attempt))
@@ -219,17 +334,17 @@ final class ProxyAPIClient {
 
     /// One raw POST with the existing single-shot 401 (token refresh) and 403
     /// (consent re-sync) recovery. Returns the final `(data, response)` without
-    /// validating — the transient-retry loop decides whether to retry or surface it.
+    /// validating, the transient-retry loop decides whether to retry or surface it.
     private func rawRequestWithAuthRecovery(
-        path: String, body: Data, contentType: String
+        path: String, body: Data, contentType: String, tag: AIRequestTag
     ) async throws -> (Data, URLResponse) {
-        let request = try await makeRawRequest(path: path, body: body, contentType: contentType)
+        let request = try await makeRawRequest(path: path, body: body, contentType: contentType, tag: tag)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
 
         // On 401, retry exactly once with a force-refreshed token.
         if (response as? HTTPURLResponse)?.statusCode == 401 {
             let retry = try await makeRawRequest(
-                path: path, body: body, contentType: contentType, forceRefresh: true
+                path: path, body: body, contentType: contentType, forceRefresh: true, tag: tag
             )
             (data, response) = try await session.data(for: retry, delegate: Self.modelRedirectDelegate(for: retry))
         }
@@ -237,7 +352,7 @@ final class ProxyAPIClient {
         // On 403 with a consent error, re-sync consent and retry exactly once.
         if let recovery = consentRecovery, Self.isConsentDenied(response: response, data: data) {
             try await recovery()
-            let retry = try await makeRawRequest(path: path, body: body, contentType: contentType)
+            let retry = try await makeRawRequest(path: path, body: body, contentType: contentType, tag: tag)
             (data, response) = try await session.data(for: retry, delegate: Self.modelRedirectDelegate(for: retry))
         }
 
@@ -248,7 +363,8 @@ final class ProxyAPIClient {
         path: String,
         body: Data,
         contentType: String,
-        forceRefresh: Bool = false
+        forceRefresh: Bool = false,
+        tag: AIRequestTag
     ) async throws -> URLRequest {
         let url = try proxyURL(path: path)
         var request = URLRequest(url: url)
@@ -263,43 +379,46 @@ final class ProxyAPIClient {
         let token = try await tokenProvider.idToken(forceRefresh: forceRefresh)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         attachConsent(to: &request)
+        attachAllowanceHeaders(to: &request, path: path, tag: tag)
         request.httpBody = body
         return request
     }
 
     private func postData(path: String, body: some Encodable) async throws -> Data {
         let accountID = Self.retrievalAccount ?? modelSettings?.accountID
-        let request = try await makeRequest(path: path, body: body, expectedAccountID: accountID)
+        let tag = try requestTag(path: path)
+        let request = try await makeRequest(path: path, body: body, expectedAccountID: accountID, tag: tag)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
 
         // On 401, retry exactly once with a force-refreshed token.
         if (response as? HTTPURLResponse)?.statusCode == 401 {
-            let retryRequest = try await makeRequest(path: path, body: body, forceRefresh: true, expectedAccountID: accountID)
+            let retryRequest = try await makeRequest(path: path, body: body, forceRefresh: true, expectedAccountID: accountID, tag: tag)
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
         }
 
         // On 403 with a consent error, re-sync consent and retry exactly once.
         if !Self.suppressConsentRecovery, let recovery = consentRecovery, Self.isConsentDenied(response: response, data: data) {
             try await recovery()
-            let retryRequest = try await makeRequest(path: path, body: body, expectedAccountID: accountID)
+            let retryRequest = try await makeRequest(path: path, body: body, expectedAccountID: accountID, tag: tag)
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
         }
 
         try checkAccount(accountID)
-        try Self.validate(response: response, data: data)
+        try check(response: response, data: data, tag: tag)
         return data
     }
 
     private func putData(path: String, body: some Encodable) async throws -> Data {
         let accountID = modelSettings?.accountID
-        let request = try await makeRequest(path: path, body: body, method: "PUT", expectedAccountID: accountID)
+        let tag = try requestTag(path: path)
+        let request = try await makeRequest(path: path, body: body, method: "PUT", expectedAccountID: accountID, tag: tag)
         var (data, response) = try await session.data(for: request, delegate: Self.modelRedirectDelegate(for: request))
 
         // On 401, retry exactly once with a force-refreshed token.
         if (response as? HTTPURLResponse)?.statusCode == 401 {
             let retryRequest = try await makeRequest(
                 path: path, body: body, method: "PUT", forceRefresh: true,
-                expectedAccountID: accountID
+                expectedAccountID: accountID, tag: tag
             )
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
         }
@@ -307,11 +426,11 @@ final class ProxyAPIClient {
         // On 403 with a consent error, re-sync consent and retry exactly once.
         if let recovery = consentRecovery, Self.isConsentDenied(response: response, data: data) {
             try await recovery()
-            let retryRequest = try await makeRequest(path: path, body: body, method: "PUT", expectedAccountID: accountID)
+            let retryRequest = try await makeRequest(path: path, body: body, method: "PUT", expectedAccountID: accountID, tag: tag)
             (data, response) = try await session.data(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
         }
 
-        try Self.validate(response: response, data: data)
+        try check(response: response, data: data, tag: tag)
         return data
     }
 
@@ -321,10 +440,14 @@ final class ProxyAPIClient {
     /// each `data:` line. A `[DONE]` sentinel terminates the stream.
     func streamEvents(path: String, body: some Encodable, forAccount owner: String? = nil) -> AsyncThrowingStream<String, Error> {
         let accountID = modelSettings == nil ? nil : (owner ?? modelSettings?.accountID)
+        // Read here, in the caller's task, so the tags do not depend on how the
+        // stream's own task is created.
+        let callerTag = AIRequestTag.current()
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    var request = try await self.makeRequest(path: path, body: body, expectedAccountID: accountID)
+                    let tag = try self.requestTag(path: path, tag: callerTag)
+                    var request = try await self.makeRequest(path: path, body: body, expectedAccountID: accountID, tag: tag)
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
                     var (bytes, response) = try await self.session.bytes(for: request, delegate: Self.modelRedirectDelegate(for: request))
@@ -333,7 +456,7 @@ final class ProxyAPIClient {
                     if (response as? HTTPURLResponse)?.statusCode == 401 {
                         var retryRequest = try await self.makeRequest(
                             path: path, body: body, forceRefresh: true,
-                            expectedAccountID: accountID
+                            expectedAccountID: accountID, tag: tag
                         )
                         retryRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                         (bytes, response) = try await self.session.bytes(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
@@ -352,7 +475,7 @@ final class ProxyAPIClient {
                         }
                         if sniffed.contains("consent") {
                             try await recovery()
-                            var retryRequest = try await self.makeRequest(path: path, body: body, expectedAccountID: accountID)
+                            var retryRequest = try await self.makeRequest(path: path, body: body, expectedAccountID: accountID, tag: tag)
                             retryRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                             (bytes, response) = try await self.session.bytes(for: retryRequest, delegate: Self.modelRedirectDelegate(for: retryRequest))
                         }
@@ -363,7 +486,17 @@ final class ProxyAPIClient {
                         if http.statusCode == 404, http.url?.path.hasSuffix("/voice-turn/selected") == true {
                             throw ProxyAPIError.selectedVoiceUnavailable
                         }
-                        throw ProxyAPIError.httpError(statusCode: http.statusCode, body: "")
+                        // A 402 carries the reason the call was refused. Read the
+                        // short JSON body so the app can show the right screen.
+                        var refusalBody = ""
+                        if http.statusCode == 402 {
+                            for try await line in bytes.lines {
+                                refusalBody += line
+                                if refusalBody.count > 4096 { break }
+                            }
+                            self.reportRefusal(statusCode: 402, body: refusalBody, tag: tag)
+                        }
+                        throw ProxyAPIError.httpError(statusCode: http.statusCode, body: refusalBody)
                     }
 
                     for try await line in bytes.lines {
@@ -396,7 +529,8 @@ final class ProxyAPIClient {
         body: some Encodable,
         method: String = "POST",
         forceRefresh: Bool = false,
-        expectedAccountID: String?
+        expectedAccountID: String?,
+        tag: AIRequestTag
     ) async throws -> URLRequest {
         // Append to the base URL's path so a base URL with a path prefix
         // (e.g. https://api.example.com/luminalog) is preserved. Route
@@ -415,6 +549,7 @@ final class ProxyAPIClient {
         try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         attachConsent(to: &request)
+        attachAllowanceHeaders(to: &request, path: path, tag: tag)
         request.httpBody = try encoder.encode(body)
         return request
     }
@@ -425,7 +560,8 @@ final class ProxyAPIClient {
         path: String,
         method: String,
         forceRefresh: Bool = false,
-        expectedAccountID: String?
+        expectedAccountID: String?,
+        tag: AIRequestTag
     ) async throws -> URLRequest {
         let url = try proxyURL(path: path)
         var request = URLRequest(url: url)
@@ -439,6 +575,7 @@ final class ProxyAPIClient {
         try attachModelHeaders(to: &request, path: path, accountID: expectedAccountID)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         attachConsent(to: &request)
+        attachAllowanceHeaders(to: &request, path: path, tag: tag)
         return request
     }
 
@@ -481,7 +618,7 @@ final class ProxyAPIClient {
         return hasSettings ? AIModelRedirectGuard.shared : nil
     }
 
-    /// True when the response is a 403 whose body mentions "consent" — the
+    /// True when the response is a 403 whose body mentions "consent", the
     /// shape the server (Task 8) uses to signal `requireAiConsent` failed.
     /// Shared by the buffered-`Data` request paths (`streamEvents` sniffs the
     /// byte stream directly since it has no buffered body to inspect).
@@ -490,7 +627,7 @@ final class ProxyAPIClient {
             && String(data: data, encoding: .utf8)?.contains("consent") == true
     }
 
-    /// HTTP statuses that are "busy, try again" — safe to retry. 4xx (e.g. 400)
+    /// HTTP statuses that are "busy, try again", safe to retry. 4xx (e.g. 400)
     /// is a request problem and must NOT be retried; 401/403 have their own
     /// dedicated single-shot recovery and are handled before we get here.
     private static let transientStatuses: Set<Int> = [429, 500, 502, 503, 504]
@@ -501,7 +638,7 @@ final class ProxyAPIClient {
     }
 
     /// Network-level failures worth retrying (timeouts, dropped/unreachable
-    /// connections) — as opposed to programming errors or cancellation.
+    /// connections), as opposed to programming errors or cancellation.
     private static func isTransientError(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
         switch urlError.code {

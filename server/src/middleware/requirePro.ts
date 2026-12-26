@@ -3,14 +3,18 @@ import admin from 'firebase-admin'
 import { db } from './firebaseAuth'
 import { config, enforceProEnabled } from '../config'
 import { computeEntitlement, PRO_ENTITLEMENT_ID } from '../routes/revenuecat'
+import { PRO_PLUS_ENTITLEMENT, isPaidTier, type PaidTier, type Tier } from '../services/credits/catalog'
 
 // ---------------------------------------------------------------------------
-// requirePro: the paywall's enforcement point (design §1,
+// requirePro: the entitlement lookup behind the paywall (design §1,
 // docs/superpowers/specs/2026-08-23-cross-platform-subscription-design.md).
 //
-// Returns 402 for callers without an active `pro` entitlement. Applied to the
-// AI/RAG *consumption* routes only; indexing and storage stay free so that an
-// upgrade needs no backfill.
+// The hosted AI routes are gated by `requireCredits` (middleware/requireCredits.ts),
+// which reuses `resolveEntitlement` below and then checks the monthly allowance.
+// The `requirePro` middleware itself is no longer mounted on any route, and
+// ENFORCE_PRO no longer decides anything there; both are kept for now.
+//
+// `requirePro` returns 402 for callers without an active `pro` entitlement.
 //
 // GATED by the OPTIONAL config flag ENFORCE_PRO (default OFF), exactly like
 // requireAiConsent. While the flag is OFF, the production default, this is a
@@ -29,7 +33,7 @@ import { computeEntitlement, PRO_ENTITLEMENT_ID } from '../routes/revenuecat'
 /** Looks up a uid's live `pro` entitlement at RevenueCat. `null` = no active record. */
 export type RevenueCatLookup = (
   uid: string,
-) => Promise<{ proExpiresAtMs: number; source: string } | null>
+) => Promise<{ proExpiresAtMs: number; source: string; tier?: PaidTier } | null>
 
 // RevenueCat reports a non-expiring (lifetime/promotional) entitlement as a null
 // `expires_date`. computeEntitlement compares a number, so those are stored as a
@@ -45,7 +49,7 @@ const NON_EXPIRING_MS = Date.UTC(2099, 0, 1)
  */
 export async function fetchRevenueCatEntitlement(
   uid: string,
-): Promise<{ proExpiresAtMs: number; source: string } | null> {
+): Promise<{ proExpiresAtMs: number; source: string; tier?: PaidTier } | null> {
   const key = config.REVENUECAT_REST_API_KEY
   if (!key) return null
 
@@ -71,10 +75,65 @@ export async function fetchRevenueCatEntitlement(
   // are already the lowercase form the webhook's sourceFromStore() normalizes to.
   const productId = ent.product_identifier
   const store = productId ? subscriber?.subscriptions?.[productId]?.store : undefined
+  // Pro Plus products unlock both entitlements; an active `pro_plus` decides the tier.
+  const plus = subscriber?.entitlements?.[PRO_PLUS_ENTITLEMENT]
+  const plusExpiresAtMs = !plus ? NaN : plus.expires_date == null ? NON_EXPIRING_MS : Date.parse(plus.expires_date)
   return {
     proExpiresAtMs,
     source: typeof store === 'string' ? store.toLowerCase() : 'unknown',
+    tier: plusExpiresAtMs > Date.now() ? 'pro_plus' : 'pro',
   }
+}
+
+/**
+ * The caller's subscription, from Firestore with RevenueCat as the backstop.
+ *
+ * Firestore is read first. When it says not subscribed, RevenueCat is asked
+ * before giving up, and a live entitlement is written through so the next
+ * request takes the fast path. A RevenueCat failure leaves the answer at "not
+ * subscribed" and never throws. Only a failed Firestore read throws.
+ *
+ * Shared by `requirePro` and the credits gate (`requireCredits`).
+ */
+export async function resolveEntitlement(
+  uid: string,
+  database: FirebaseFirestore.Firestore = db,
+  lookup: RevenueCatLookup = fetchRevenueCatEntitlement,
+): Promise<{ isPro: boolean; tier: Tier }> {
+  const userRef = database.collection('users').doc(uid)
+  const snap = await userRef.get()
+  const data = snap.exists ? (snap.data() as any) : undefined
+  if (computeEntitlement(data, Date.now()).isPro) {
+    // An entitlement written before tiers existed has no `tier`: it is Pro.
+    const tier = data?.entitlement?.tier
+    return { isPro: true, tier: isPaidTier(tier) ? tier : 'pro' }
+  }
+
+  // Firestore says no. Ask RevenueCat before rejecting, and write through so the
+  // next request takes the fast path. Any failure here leaves us exactly where
+  // we already were (not-Pro), so it must never turn into a 500.
+  try {
+    const live = await lookup(uid)
+    if (live && computeEntitlement({ entitlement: live }, Date.now()).isPro) {
+      const tier: PaidTier = isPaidTier(live.tier) ? live.tier : 'pro'
+      await userRef.set(
+        {
+          entitlement: {
+            proExpiresAtMs: live.proExpiresAtMs,
+            source: live.source,
+            tier,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          },
+        },
+        { merge: true },
+      )
+      console.log('[requirePro] self-healed entitlement', JSON.stringify({ uid, source: live.source, tier }))
+      return { isPro: true, tier }
+    }
+  } catch (e) {
+    console.error('[requirePro] revenuecat self-heal failed', e)
+  }
+  return { isPro: false, tier: 'free' }
 }
 
 /**
@@ -101,45 +160,18 @@ export async function requirePro(
     return
   }
 
-  const userRef = database.collection('users').doc(uid)
-
-  let stored: { isPro: boolean }
+  let entitlement: { isPro: boolean }
   try {
-    const snap = await userRef.get()
-    stored = computeEntitlement(snap.exists ? (snap.data() as any) : undefined, Date.now())
+    entitlement = await resolveEntitlement(uid, database, lookup)
   } catch (e) {
     console.error('[requirePro] entitlement read failed', e)
     res.status(500).json({ error: 'Entitlement check failed' })
     return
   }
 
-  if (stored.isPro) {
+  if (entitlement.isPro) {
     next()
     return
-  }
-
-  // Firestore says no. Ask RevenueCat before rejecting, and write through so the
-  // next request takes the fast path. Any failure here leaves us exactly where
-  // we already were (not-Pro), so it must never turn into a 500.
-  try {
-    const live = await lookup(uid)
-    if (live && computeEntitlement({ entitlement: live }, Date.now()).isPro) {
-      await userRef.set(
-        {
-          entitlement: {
-            proExpiresAtMs: live.proExpiresAtMs,
-            source: live.source,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          },
-        },
-        { merge: true },
-      )
-      console.log('[requirePro] self-healed entitlement', JSON.stringify({ uid, source: live.source }))
-      next()
-      return
-    }
-  } catch (e) {
-    console.error('[requirePro] revenuecat self-heal failed', e)
   }
 
   res.status(402).json({ error: 'pro_required' })

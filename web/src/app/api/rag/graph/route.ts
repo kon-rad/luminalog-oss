@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { forwardCreditsHeaders } from '@/lib/credits/headers'
 
 const API_URL = process.env.API_URL ?? 'https://api.luminalog.com'
 
 // Same-origin proxy so the browser never calls the API cross-origin (no CORS).
 // Forwards the caller's Firebase ID token + JSON body to the backend's authed
-// /v1/rag/graph (design §2 M8-T2) — server-decrypted JournalGraph {nodes,links}
+// /v1/rag/graph (design §2 M8-T2), server-decrypted JournalGraph {nodes,links}
 // for the Constellation 3D similarity graph.
 export async function POST(req: NextRequest) {
   const auth = req.headers.get('authorization')
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
     const body = await req.text()
     const res = await fetch(`${API_URL}/v1/rag/graph`, {
       method: 'POST',
-      headers: { authorization: auth, 'content-type': 'application/json' },
+      headers: { ...forwardCreditsHeaders(req.headers), authorization: auth, 'content-type': 'application/json' },
       body,
       cache: 'no-store',
     })

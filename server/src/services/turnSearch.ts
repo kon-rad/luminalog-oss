@@ -1,3 +1,4 @@
+import { logUsage } from './usageLog'
 import { z } from 'zod'
 import { chatCompletion, resolveProviders } from './aiClient'
 
@@ -20,10 +21,13 @@ async function searchWeb(query: string, provider: Provider) {
       body: JSON.stringify({ query, limit: 3, search_provider: 'brave' }),
     })
     if (!response.ok) {
+      logUsage('venice', 'augment-search', null)
       await response.body?.cancel()
       return null
     }
-    const { results } = responseSchema.parse(await response.json())
+    const payload = await response.json()
+    logUsage('venice', 'augment-search', payload)
+    const { results } = responseSchema.parse(payload)
     return results.slice(0, 3).flatMap(row => {
       let url: URL
       try { url = new URL(row.url) } catch { return [] }
@@ -88,6 +92,7 @@ async function planTools(message: string, provider: Provider) {
       { role: 'user', content: message },
     ], { provider, response_format: { type: 'json_object' }, retry: { attempts: 1, timeoutMs: 3000 } })
     if (!response.ok) {
+      logUsage('venice', 'augment-search', null)
       await response.body?.cancel()
       return []
     }
