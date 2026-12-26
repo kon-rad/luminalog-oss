@@ -228,10 +228,23 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
-  # Run without the app host so RevenueCat cannot open a sandbox session first.
+  # Host local transactions without starting the production billing SDK.
+  JournalStoreKitHost:
+    type: application
+    platform: iOS
+    sources: [JournalStoreKitHost]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.storekithost
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        SKIP_INSTALL: true
+
   JournalStoreKitTests:
     type: bundle.unit-test
     platform: iOS
+    dependencies:
+      - target: JournalStoreKitHost
     sources:
       - path: JournalStoreKitTests
         excludes:
