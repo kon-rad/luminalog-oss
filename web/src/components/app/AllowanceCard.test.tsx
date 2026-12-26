@@ -42,10 +42,10 @@ describe('AllowanceCard', () => {
     render(<AllowanceCard />)
 
     await waitFor(() => expect(screen.getByText('1,587.5 credits left')).toBeTruthy())
-    expect(screen.getByText('of 2,000 this month')).toBeTruthy()
+    expect(screen.getByText('2,000 monthly · 0 purchased')).toBeTruthy()
     expect(screen.getByText(/Argo Pro\./)).toBeTruthy()
     expect(screen.getByText(/Resets on January 15, 2027\./)).toBeTruthy()
-    expect(screen.getByText(/Unused credits do not carry over\./)).toBeTruthy()
+    expect(screen.getByText(/Only monthly credits reset\./)).toBeTruthy()
     expect(screen.getByText('You asked').nextElementSibling?.textContent).toBe('300.25 credits')
     expect(screen.getByText('Automatic').nextElementSibling?.textContent).toBe('112.25 credits')
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('21')
@@ -55,7 +55,7 @@ describe('AllowanceCard', () => {
     fetchCredits.mockResolvedValue({ ...pro, tier: 'pro_plus', allowanceCredits: 6000, remainingCredits: 5587.5 })
     render(<AllowanceCard />)
     await waitFor(() => expect(screen.getByText(/Argo Max\./)).toBeTruthy())
-    expect(screen.getByText('of 6,000 this month')).toBeTruthy()
+    expect(screen.getByText('6,000 monthly · 0 purchased')).toBeTruthy()
   })
 
   it('renders nothing on the free tier', async () => {

@@ -16,6 +16,11 @@ import { vi, describe, it, expect } from 'vitest'
 // service graph (providers, ffmpeg, S3, the Base/CDP chain stack, Firestore)
 // purely to be importable, and none of it matters for reading route stacks.
 
+import { usageContext } from '../services/usageLog'
+vi.mock('../services/credits/ledger', () => ({
+  mode: () => 'live',
+  wallet: async () => ({tier:'free',remainingCredits:0,resetsAtMs:null}),
+}))
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (req: any, _res: any, next: any) => { req.uid = 'u'; next() },
   db: { collection: () => ({ doc: () => ({ async get() { return { exists: false } } }) }) },
@@ -115,7 +120,7 @@ async function runGate(stack: Layer[], headers: Record<string, string>, ownKey?:
   const res = mockRes()
   let passed = false
   const next = () => { passed = true; res.finish() }
-  const call = () => gate.handle({ uid: 'u', headers, baseUrl: '', path: '/' }, res, next)
+  const call = () => usageContext.run({uid:'u', route:'/'}, () => gate.handle({ uid: 'u', headers, baseUrl: '', path: '/' }, res, next))
   if (ownKey) aiSelection.run({ key: ownKey }, call)
   else call()
   await res.done
@@ -129,7 +134,7 @@ const GATED: Array<[string, AnyRouter, string, string, boolean]> = [
   ['POST /v1/ai/voice-turn/selected', voiceTurnRouter as any, 'post', '/selected', true],
   ['POST /v1/ai/voice-turn/full', voiceTurnRouter as any, 'post', '/full', true],
   ['POST /v1/ai/voice-turn/search-plan', voiceTurnRouter as any, 'post', '/search-plan', true],
-  ['POST /v1/ai/voice-speech', voiceSpeechRouter as any, 'post', '/', true],
+  ['POST /v1/ai/voice-speech', voiceSpeechRouter as any, 'post', '/', false],
   ['POST /v1/ai/info-answer', infoAnswerRouter as any, 'post', '/', true],
   ['POST /v1/ai/life-story-edition/completed-interview', aiRouter as any, 'post', '/life-story-edition/completed-interview', true],
   ['POST /v1/ai/life-story-edition', aiRouter as any, 'post', '/life-story-edition', true],
@@ -182,15 +187,17 @@ describe('the credits gate is wired onto every hosted AI route', () => {
   })
 })
 
-describe('a non-subscriber is refused on each gated route', () => {
-  it.each(GATED)('%s answers 402 pro_required to a new build', async (_id, router, method, path) => {
+// Job polling and graph reads spend no credits, even at zero.
+const consuming = GATED.filter(g => !['/entry-map/:jobId','/graph'].includes(g[3]))
+describe('an exhausted free wallet is refused on each consuming route', () => {
+  it.each(consuming)('%s answers 402 pro_required to a new build', async (_id, router, method, path) => {
     const { res, passed } = await runGate(routeStack(router, method, path), { 'x-argo-capabilities': 'credits' })
     expect(passed).toBe(false)
     expect(res.statusCode).toBe(402)
     expect(res.body).toEqual({ error: 'pro_required', tier: 'free', remainingCredits: 0, resetsAtMs: null, upgradeTier: null })
   })
 
-  it.each(GATED)('%s answers an older build with the legacy pro_required body', async (_id, router, method, path) => {
+  it.each(consuming)('%s answers an older build with the legacy pro_required body', async (_id, router, method, path) => {
     const { res, passed } = await runGate(routeStack(router, method, path), {})
     expect(passed).toBe(false)
     expect(res.statusCode).toBe(402)
@@ -207,7 +214,7 @@ describe('a request with the caller\'s own key', () => {
 
   // Speech recognition, handwriting, embeddings and Vapi calls always run on
   // Argo's key, so a caller's own key does not open them.
-  it.each(GATED.filter(g => !g[4]))('%s still needs a subscription, because Argo pays for it', async (_id, router, method, path) => {
+  it.each(consuming.filter(g => !g[4]))('%s still needs a subscription, because Argo pays for it', async (_id, router, method, path) => {
     const { res, passed } = await runGate(routeStack(router, method, path), { 'x-argo-capabilities': 'credits' }, 'sk-user')
     expect(passed).toBe(false)
     expect(res.body.error).toBe('pro_required')

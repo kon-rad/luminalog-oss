@@ -341,9 +341,15 @@ async function transcribeAudioVenice(
     { timeoutMs: TRANSCRIBE_TIMEOUT_MS, ...opts },
   )
   if (!res.ok) {
+    logUsage('venice',config.VENICE_STT_MODEL ?? DEFAULT_VENICE_STT_MODEL,null)
     throw new Error(`Venice transcribe error ${res.status}: [upstream response omitted]`)
   }
-  const data = (await observeUsage(res, 'venice', config.VENICE_STT_MODEL ?? DEFAULT_VENICE_STT_MODEL, false).json()) as VeniceTranscriptionResponse
+  const data = await res.json() as VeniceTranscriptionResponse & { duration?:number; cost?:{usd?:number} }
+  if (['shadow','live'].includes(process.env.ARGO_AI_BILLING ?? '') && !data.duration && data.cost?.usd == null) {
+    const seconds = await import('./audioExtractor.js').then(m => m.measuredAudioSeconds(buffer)).catch(()=>null)
+    if (seconds) data.duration = seconds
+  }
+  logUsage('venice',config.VENICE_STT_MODEL ?? DEFAULT_VENICE_STT_MODEL, data.text?.trim() ? data : null)
   const transcript = (data.text ?? '').trim()
   const words = transcript ? transcript.split(/\s+/).length : 0
   console.log(`[transcribeAudioVenice] words=${words}`)

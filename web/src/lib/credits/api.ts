@@ -57,7 +57,7 @@ export function parseCreditsSummary(raw: unknown): CreditsSummary | null {
   }
   return {
     tier,
-    purchasedCredits: num(raw.purchasedCredits),
+    ...(typeof raw.purchasedCredits==='number' ? {purchasedCredits:num(raw.purchasedCredits)} : {}),
     allowanceCredits: num(raw.allowanceCredits),
     usedCredits: num(raw.usedCredits),
     remainingCredits: num(raw.remainingCredits),

@@ -157,11 +157,20 @@ export function observeUsage(response: Response, provider: string, model: string
   const decoder = new TextDecoder()
   let pending = ''
   let logged = false
+  let lastUsage: Record<string,unknown> | undefined
+  const flush = () => {
+    if (!logged) record(lastUsage ?? null)
+    logged = true
+  }
   const observeLine = (line: string) => {
     if (!line.startsWith('data:')) return
+    if (line.slice(5).trim()==='[DONE]') { flush(); return }
     try {
       const value = JSON.parse(line.slice(5).trim())
-      if (!logged && (value.usage || value.cost)) { record(value); logged = true }
+      if (value.usage || value.cost) {
+        lastUsage = { model:value.model ?? lastUsage?.model, usage:value.usage ?? lastUsage?.usage, cost:value.cost ?? lastUsage?.cost }
+        if (value.cost?.usd != null) flush()
+      }
     } catch { /* partial or terminal event */ }
   }
   const reader = response.body.getReader()
@@ -171,7 +180,7 @@ export function observeUsage(response: Response, provider: string, model: string
         const result = await reader.read()
         if (result.done) {
           observeLine(pending + decoder.decode())
-          if (!logged) record(null)
+          flush()
           controller.close()
           return
         }
@@ -182,12 +191,12 @@ export function observeUsage(response: Response, provider: string, model: string
         if (pending.length > 65536) pending = ''
         controller.enqueue(result.value)
       } catch (error) {
-        if (!logged) record(null)
+        flush()
         controller.error(error)
       }
     },
     async cancel(reason) {
-      if (!logged) record(null)
+      flush()
       await reader.cancel(reason)
     },
   })
