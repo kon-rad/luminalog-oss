@@ -159,9 +159,32 @@ actor KokoroTextToSpeech: VoiceTextToSpeech {
 
     func synthesize(_ text: String, voice: CallVoiceChoice) async throws -> [Float] {
         try await prepareVoice(voice)
-        let result = try await manager.synthesizeDetailed(text: text, voice: voice.rawValue)
-        guard !result.samples.isEmpty else { throw LocalSpeechError.synthesisFailed }
-        return result.samples
+        return try await render(text, voice: voice, splitsLeft: 5)
+    }
+
+    // The model limits both phonemes and predicted audio frames. Split only
+    // rejected input, keeping the whole clip private until both halves succeed.
+    private func render(_ text: String, voice: CallVoiceChoice, splitsLeft: Int) async throws -> [Float] {
+        try Task.checkCancellation()
+        do {
+            let result = try await manager.synthesizeDetailed(text: text, voice: voice.rawValue)
+            guard VoiceAudioMeter.normalizedLevel(for: result.samples) > 0 else {
+                throw LocalSpeechError.synthesisFailed
+            }
+            return result.samples
+        } catch let error as KokoroAneError {
+            switch error {
+            case .phonemeSequenceTooLong, .acousticFramesExceedCap:
+                let words = text.split(whereSeparator: { $0.isWhitespace })
+                guard splitsLeft > 0, words.count > 1 else { throw error }
+                let middle = words.count / 2
+                let left = try await render(words[..<middle].joined(separator: " "), voice: voice, splitsLeft: splitsLeft - 1)
+                let right = try await render(words[middle...].joined(separator: " "), voice: voice, splitsLeft: splitsLeft - 1)
+                return left + right
+            default:
+                throw error
+            }
+        }
     }
 
     func cleanup() async {
