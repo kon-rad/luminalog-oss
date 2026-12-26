@@ -99,6 +99,9 @@ struct SettingsView: View {
     @State private var navigationPath: NavigationPath
     @State private var showPaywall = false
     @State private var showNotManageableAlert = false
+    #if DEBUG
+    @State private var showCreditLab = false
+    #endif
     @State private var showCredits = false
     @State private var showCallVoice = false
     @State private var showConfig = false
@@ -1067,7 +1070,17 @@ struct SettingsView: View {
                 rowDivider
                 subscriptionRow
                 rowDivider
-                // Shown only once the server has answered with a paid tier.
+                #if DEBUG
+                Button { showCreditLab = true } label: {
+                    Label("Test AI credits locally", systemImage: "testtube.2")
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, Spacing.m)
+                }
+                .sheet(isPresented: $showCreditLab) { CreditLab() }
+                rowDivider
+                #endif
                 AllowanceSettingsRow(service: services.allowance) {
                     navigationPath.append(SettingsRoute.allowance)
                 }

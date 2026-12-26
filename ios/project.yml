@@ -228,6 +228,34 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
+  # Host local transactions without starting the production billing SDK.
+  JournalStoreKitHost:
+    type: application
+    platform: iOS
+    sources: [JournalStoreKitHost]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.storekithost
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        SKIP_INSTALL: true
+
+  JournalStoreKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    dependencies:
+      - target: JournalStoreKitHost
+    sources:
+      - path: JournalStoreKitTests
+        excludes:
+          - JournalLocal.storekit
+      - path: JournalStoreKitTests/JournalLocal.storekit
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.storekittests
+        GENERATE_INFOPLIST_FILE: true
+
   LuminaLogTests:
     type: bundle.unit-test
     platform: iOS
@@ -260,5 +288,6 @@ schemes:
     test:
       targets:
         - LuminaLogTests
+        - JournalStoreKitTests
     archive:
       config: Release

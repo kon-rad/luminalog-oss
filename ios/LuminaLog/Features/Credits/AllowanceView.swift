@@ -331,3 +331,80 @@ struct AICreditPacks: View {
         }
     }
 }
+
+#if DEBUG
+/// Deliberately ephemeral. No StoreKit, RevenueCat, credentials or journal data.
+/// Actual Xcode purchases are exercised separately in JournalStoreKitTests.
+struct CreditLab: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var plan: SubscriptionTier = .free
+    @State private var monthly = 30
+    @State private var spent = 0
+    @State private var packs = 0
+    @State private var lastChange = "Welcome credits added"
+
+    private var included: Int { max(0, monthly - spent) }
+
+    private func select(_ tier: SubscriptionTier, renewal: Bool = false) {
+        if renewal || plan == .free || tier == .free { spent = 0 }
+        plan = tier
+        monthly = Int(ProPlusCatalog.fallbackAllowanceCredits[tier] ?? 10)
+        lastChange = "\(plan.displayName) · \(monthly) credits per month"
+    }
+
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        ThemedRow {
+            Button(action: perform) {
+                Text(title).font(.uiBody)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ThemedScroll {
+                ThemedSection(header: "Local simulation · \(plan.displayName)",
+                              footer: "No charges. Your real balance stays separate. Closing this screen resets the simulation.") {
+                    ThemedRow {
+                        VStack(alignment: .leading, spacing: Spacing.s) {
+                            Text("\(included + packs) credits left").font(.statValue)
+                            AllowanceMeterBar(usedFraction: min(1, Double(spent) / Double(monthly)))
+                            Text("\(included) included · \(packs) purchased").font(.uiBody)
+                            Text(lastChange).font(.captionText)
+                        }
+                    }
+                }
+                ThemedSection(header: "Plans") {
+                    action("Pro · USD 8.99 / month") { select(.pro) }.disabled(plan != .free)
+                    action("Max · USD 24.99 / month") { select(.proPlus) }.disabled(plan == .proPlus)
+                    action("Start next month") { select(plan, renewal: true) }
+                    action("Expire subscription") { select(.free) }.disabled(plan == .free)
+                }
+                ThemedSection(header: "Usage and packs") {
+                    action("Use remaining monthly credits") {
+                        spent = monthly
+                        lastChange = packs == 0 ? "Out of credits. Add a pack or wait for renewal." : "Monthly credits used"
+                    }
+                    action("Use 25 credits") {
+                        guard included + packs >= 25 else {
+                            lastChange = "Insufficient credits. Add a pack or wait for renewal."
+                            return
+                        }
+                        let draw = min(included, 25)
+                        spent += draw
+                        packs -= 25 - draw
+                        lastChange = "Used \(draw) included and \(25 - draw) purchased"
+                    }
+                    action("Add 300 credits · USD 4.99") { packs += 300; lastChange = "Added 300 credits" }
+                    action("Add 1,000 credits · USD 14.99") { packs += 1000; lastChange = "Added 1,000 credits" }
+                }
+                Color.clear.frame(height: AppTabBar.scrollBottomPadding)
+            }
+            .navigationTitle("Test AI credits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+#endif

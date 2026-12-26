@@ -1,0 +1,97 @@
+{
+  "identifier": "213A4CD2",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "930041103",
+      "localizations": [
+        {
+          "description": "300 AI credits",
+          "displayName": "300 AI Credits",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.luminalog.ai.300",
+      "referenceName": "300 AI Credits",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "14.99",
+      "familyShareable": false,
+      "internalID": "930041104",
+      "localizations": [
+        {
+          "description": "1000 AI credits",
+          "displayName": "1,000 AI Credits",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.luminalog.ai.1000",
+      "referenceName": "1,000 AI Credits",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "version": {
+    "major": 3,
+    "minor": 0
+  },
+  "subscriptionGroups": [
+    {
+      "id": "82317904",
+      "localizations": [],
+      "name": "Argo Journal Local",
+      "subscriptions": [
+        {
+          "displayPrice": "24.99",
+          "familyShareable": false,
+          "internalID": "930041101",
+          "localizations": [
+            {
+              "description": "2200 AI credits per month",
+              "displayName": "Argo Max",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.luminalog.max.monthly",
+          "referenceName": "Argo Max",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1M",
+          "subscriptionGroupID": "82317904",
+          "type": "RecurringSubscription"
+        },
+        {
+          "displayPrice": "8.99",
+          "familyShareable": false,
+          "internalID": "930041102",
+          "localizations": [
+            {
+              "description": "600 AI credits per month",
+              "displayName": "Argo Pro",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.luminalog.pro.monthly.v2",
+          "referenceName": "Argo Pro",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 2,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1M",
+          "subscriptionGroupID": "82317904",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ]
+}
