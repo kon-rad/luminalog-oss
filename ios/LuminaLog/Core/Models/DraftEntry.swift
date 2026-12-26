@@ -28,6 +28,7 @@ struct DraftRecording: Codable, Equatable {
     var segmentFileNames: [String]
     /// False while capturing or after a crash; true only once merged.
     var isFinalized: Bool
+    var displayName: String? = nil
 }
 
 /// A locally-persisted in-progress journal entry. Lives only between the start

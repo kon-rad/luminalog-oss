@@ -42,7 +42,7 @@ enum DraftMediaHydrator {
                 }
             case .audio:
                 if let temp = try? copyToTemp(durable, ext: "m4a") {
-                    audios.append(AudioAttachment(url: temp, durationSec: desc.durationSec ?? 0))
+                    audios.append(AudioAttachment(url: temp, durationSec: desc.durationSec ?? 0, displayName: desc.displayName))
                     hydrated.insert(desc.id)
                 }
             case .video:

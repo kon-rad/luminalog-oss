@@ -69,6 +69,8 @@ struct LocalSavedEntryRow: View {
 }
 
 private struct LocalSavedEntryDetail: View {
+    @ObservedObject private var progress = EntryProcessingProgress.shared
+    @ObservedObject private var connectivity = ConnectivityMonitor.shared
     let entry: JournalEntry
     let draft: DraftEntry
     let store: DraftStore
@@ -82,6 +84,19 @@ private struct LocalSavedEntryDetail: View {
                     Text(entry.createdAt.formatted(date: .long, time: .shortened))
                         .font(.captionText)
                         .foregroundStyle(Color.textSecondary)
+                    if draft.attachments.contains(where: { $0.kind == .audio }) {
+                        if connectivity.isOnline {
+                            if let stage = progress.labels[draft.draftId] {
+                                ProgressView { Text(stage) }
+                                    .tint(Color.accentWarm)
+                                    .accessibilityElement(children: .combine)
+                            } else {
+                                Label("Saved on this device. Waiting to sync.", systemImage: "icloud.and.arrow.up")
+                            }
+                        } else {
+                            Label("Saved on this device. Sync resumes when you’re back online.", systemImage: "icloud.slash")
+                        }
+                    }
                     if !entry.content.isEmpty { Text(entry.content).font(.uiBody) }
                     ForEach(draft.attachments, id: \.id) { attachment in
                         if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
@@ -92,6 +107,11 @@ private struct LocalSavedEntryDetail: View {
                                     Image(uiImage: image).resizable().scaledToFit()
                                 }
                             } else {
+                                if attachment.kind == .audio {
+                                    Label(attachment.displayName ?? "Audio recording", systemImage: "waveform")
+                                        .font(.uiBody)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                                 LocalRecordingPlayer(url: url, isVideo: attachment.kind == .video)
                             }
                         }

@@ -113,8 +113,13 @@ final class UploadManager {
     /// cleaned up, or removed.
     func startAll(for entry: PendingEntry) async {
         guard inFlight.insert(entry.draftId).inserted else { return }
-        defer { inFlight.remove(entry.draftId) }
-        for upload in entry.uploads where upload.state != .uploaded {
+        let progress = EntryProcessingProgress.shared
+        defer {
+            inFlight.remove(entry.draftId)
+            progress.clear(entry.draftId)
+        }
+        for (index, upload) in entry.uploads.enumerated() where upload.state != .uploaded {
+            progress.set("Uploading file \(index + 1) of \(entry.uploads.count)…", for: entry.draftId)
             await uploadOne(draftId: entry.draftId, attachmentId: upload.attachmentId)
         }
         guard let refreshed = journal.entry(draftId: entry.draftId) else { return }
@@ -122,6 +127,7 @@ final class UploadManager {
             // Await finalize BEFORE cleanup/remove so the record is the durable
             // source of truth until finalization actually completes (and so a
             // caller awaiting startAll knows finalize ran).
+            progress.set("Saving entry…", for: entry.draftId)
             guard await onFinalize(refreshed) else { return }
             cleanup(refreshed)
             journal.remove(draftId: refreshed.draftId)

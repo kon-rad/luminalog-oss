@@ -126,7 +126,10 @@ struct AudioAttachment: Identifiable, Equatable {
     let url: URL
     let durationSec: Double
 
-    init(id: UUID = UUID(), url: URL, durationSec: Double) {
+    let displayName: String?
+
+    init(id: UUID = UUID(), url: URL, durationSec: Double, displayName: String? = nil) {
+        self.displayName = displayName
         self.id = id
         self.url = url
         self.durationSec = durationSec
