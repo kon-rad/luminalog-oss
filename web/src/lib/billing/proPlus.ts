@@ -54,7 +54,7 @@ export function useProPlusAvailable(uid: string | null): boolean {
       try {
         const purchases = await getPurchases(uid)
         const offerings = await purchases.getOfferings()
-        const offering = offerings.current ?? offerings.all['default']
+        const offering = offerings.all['journal_v2']
         available = Boolean(findPackage(offering, 'pro_plus', '$rc_monthly'))
       } catch {
         // Unknown means not offered.

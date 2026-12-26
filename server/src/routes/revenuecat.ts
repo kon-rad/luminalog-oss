@@ -149,6 +149,9 @@ export async function revenueCatWebhookHandler(
   const uidAny = event.app_user_id as string | undefined
   const eventIdAny = event.id as string | undefined
 
+  if (event.environment && event.environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) {
+    res.json({ok:true}); return
+  }
   if (packs.has(event.product_id) || plans.has(event.product_id)) {
     if (mode() === 'off') { res.status(503).json({error:'Billing inactive'}); return }
     if (event.environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) { res.json({ok:true}); return }
@@ -179,11 +182,23 @@ export async function revenueCatWebhookHandler(
       // retried older event (smaller proExpiresAtMs, distinct event id so dedup
       // misses it) must not clobber a newer expiry already on the user doc.
       const storedExpiry = userSnap.exists ? (userSnap.data() as any)?.entitlement?.proExpiresAtMs : undefined
-      const isNewer = typeof storedExpiry !== 'number' || proUpdate.proExpiresAtMs >= storedExpiry
+      const prior = userSnap.exists ? userSnap.data()?.entitlement : undefined
+      const sameProduct = event.product_id && event.product_id === prior?.productId
+      const ending = event.type === 'EXPIRATION' || (event.type === 'CANCELLATION' && event.cancel_reason === 'CUSTOMER_SUPPORT')
+      // A new paid month can end before an older annual receipt. A delayed
+      // cancellation for the replaced product must not cancel that month.
+      const dated = Number.isSafeInteger(event.purchased_at_ms) && Number.isSafeInteger(event.event_timestamp_ms)
+      const purchase = event.type === 'INITIAL_PURCHASE' || event.type === 'RENEWAL'
+      const isNewer = dated && event.product_id
+        ? (!prior?.eventMs || event.event_timestamp_ms > prior.eventMs) &&
+          (!prior?.purchasedAtMs || event.purchased_at_ms >= prior.purchasedAtMs) &&
+          (purchase || !prior?.productId || sameProduct)
+        : typeof storedExpiry !== 'number' || proUpdate.proExpiresAtMs >= storedExpiry
       if (isNewer) {
         tx.set(userRef, {
           entitlement: {
-            proExpiresAtMs: proUpdate.proExpiresAtMs,
+            proExpiresAtMs: ending && dated ? Math.min(proUpdate.proExpiresAtMs, event.event_timestamp_ms ?? Date.now()) : proUpdate.proExpiresAtMs,
+            ...(event.product_id ? {productId:event.product_id, purchasedAtMs:event.purchased_at_ms ?? null, eventMs:event.event_timestamp_ms ?? null} : {}),
             source: proUpdate.source,
             tier,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),

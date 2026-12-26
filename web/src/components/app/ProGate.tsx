@@ -45,7 +45,7 @@ export default function ProGate({ children, feature, blurb, silent = false }: Pr
   // Render children while resolving rather than flashing an upsell at a
   // subscriber on every navigation. The server is the real gate, so an
   // optimistic moment here costs nothing.
-  if (ent.status === 'loading' || ent.status === 'active') return <>{children}</>
+  if (allowance || ent.status === 'loading' || ent.status === 'active') return <>{children}</>
 
   if (silent) return null
 

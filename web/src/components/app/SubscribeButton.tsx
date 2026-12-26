@@ -70,9 +70,11 @@ export default function SubscribeButton({
         throw new Error('You already have Argo Pro. Change your plan from Manage subscription in Settings.')
       }
       const offerings = await purchases.getOfferings()
-      const offering = offerings.current ?? offerings.all['default']
+      const offering = offerings.all['journal_v2']
       const pkg = findPackage(offering, tier, plan)
       if (!pkg) throw new Error('That plan is unavailable right now.')
+      const expected = tier === 'pro_plus' ? 'com.luminalog.max.monthly' : 'com.luminalog.pro.monthly.v2'
+      if (pkg.webBillingProduct?.identifier !== expected) throw new Error('This plan is unavailable right now.')
       await purchases.purchase({ rcPackage: pkg })
       window.location.href = successPath
     } catch (e: unknown) {

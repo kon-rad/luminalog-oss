@@ -31,9 +31,16 @@ import { PRO_PLUS_ENTITLEMENT, isPaidTier, type PaidTier, type Tier } from '../s
 // ---------------------------------------------------------------------------
 
 /** Looks up a uid's live `pro` entitlement at RevenueCat. `null` = no active record. */
+export interface PaidPeriod {
+  preCatalog?: boolean
+  productId?: string
+  purchasedAtMs?: number
+  proExpiresAtMs: number
+}
+
 export type RevenueCatLookup = (
   uid: string,
-) => Promise<{ proExpiresAtMs: number; source: string; tier?: PaidTier } | null>
+) => Promise<PaidPeriod & { source: string; tier?: PaidTier } | null>
 
 // RevenueCat reports a non-expiring (lifetime/promotional) entitlement as a null
 // `expires_date`. computeEntitlement compares a number, so those are stored as a
@@ -49,7 +56,7 @@ const NON_EXPIRING_MS = Date.UTC(2099, 0, 1)
  */
 export async function fetchRevenueCatEntitlement(
   uid: string,
-): Promise<{ proExpiresAtMs: number; source: string; tier?: PaidTier } | null> {
+): Promise<PaidPeriod & { source: string; tier?: PaidTier } | null> {
   const key = config.REVENUECAT_REST_API_KEY
   if (!key) return null
 
@@ -74,12 +81,18 @@ export async function fetchRevenueCatEntitlement(
   // Its values (`app_store`, `play_store`, `stripe`, `rc_billing`, `promotional`)
   // are already the lowercase form the webhook's sourceFromStore() normalizes to.
   const productId = ent.product_identifier
-  const store = productId ? subscriber?.subscriptions?.[productId]?.store : undefined
+  const subscription = productId ? subscriber?.subscriptions?.[productId] : undefined
+  const store = subscription?.store
+  if (typeof subscription?.is_sandbox === 'boolean' &&
+      subscription.is_sandbox !== (process.env.ARGO_AI_STORE_ENV === 'SANDBOX')) return null
+  const purchasedAtMs = Date.parse(ent.purchase_date ?? subscription?.purchase_date)
   // Pro Plus products unlock both entitlements; an active `pro_plus` decides the tier.
   const plus = subscriber?.entitlements?.[PRO_PLUS_ENTITLEMENT]
   const plusExpiresAtMs = !plus ? NaN : plus.expires_date == null ? NON_EXPIRING_MS : Date.parse(plus.expires_date)
   return {
     proExpiresAtMs,
+    ...(typeof productId === 'string' ? {productId} : {}),
+    ...(Number.isFinite(purchasedAtMs) ? {purchasedAtMs} : {}),
     source: typeof store === 'string' ? store.toLowerCase() : 'unknown',
     tier: plusExpiresAtMs > Date.now() ? 'pro_plus' : 'pro',
   }
@@ -99,14 +112,37 @@ export async function resolveEntitlement(
   uid: string,
   database: FirebaseFirestore.Firestore = db,
   lookup: RevenueCatLookup = fetchRevenueCatEntitlement,
-): Promise<{ isPro: boolean; tier: Tier }> {
+  includePeriod = false,
+): Promise<{ isPro: boolean; tier: Tier; period?: PaidPeriod }> {
   const userRef = database.collection('users').doc(uid)
   const snap = await userRef.get()
   const data = snap.exists ? (snap.data() as any) : undefined
   if (computeEntitlement(data, Date.now()).isPro) {
     // An entitlement written before tiers existed has no `tier`: it is Pro.
     const tier = data?.entitlement?.tier
-    return { isPro: true, tier: isPaidTier(tier) ? tier : 'pro' }
+    if (!includePeriod) return { isPro: true, tier: isPaidTier(tier) ? tier : 'pro' }
+    const cached = data.entitlement
+    if (cached.productId && Number.isSafeInteger(cached.purchasedAtMs)) {
+      return { isPro:true, tier:isPaidTier(tier) ? tier : 'pro', period:cached }
+    }
+    // Old entitlement mirrors have no SKU. Resolve once from the store.
+    // A generic Pro flag must never become an unlimited AI entitlement.
+    const verified = await lookup(uid).catch(() => null)
+    if (!verified?.productId || verified.proExpiresAtMs <= Date.now()) {
+      // An existing pre-catalog receipt still covers its original paid period
+      // during a provider outage. Never extend it or infer a new allowance.
+      if (!verified && !cached.productId && cached.proExpiresAtMs < NON_EXPIRING_MS) {
+        return {isPro:true,tier:'pro',period:{proExpiresAtMs:cached.proExpiresAtMs,preCatalog:true}}
+      }
+      return {isPro:false,tier:'free',period:{proExpiresAtMs:0}}
+    }
+    await database.runTransaction(async tx => {
+      const current = (await tx.get(userRef)).data()?.entitlement
+      if (current?.proExpiresAtMs === cached.proExpiresAtMs && !current.productId) {
+        tx.set(userRef,{entitlement:verified},{merge:true})
+      }
+    })
+    return {isPro:true,tier:verified.tier ?? 'pro',period:verified}
   }
 
   // Firestore says no. Ask RevenueCat before rejecting, and write through so the
@@ -121,6 +157,7 @@ export async function resolveEntitlement(
           entitlement: {
             proExpiresAtMs: live.proExpiresAtMs,
             source: live.source,
+            ...(live.productId ? {productId:live.productId,purchasedAtMs:live.purchasedAtMs ?? null} : {}),
             tier,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           },
@@ -128,12 +165,12 @@ export async function resolveEntitlement(
         { merge: true },
       )
       console.log('[requirePro] self-healed entitlement', JSON.stringify({ uid, source: live.source, tier }))
-      return { isPro: true, tier }
+      return { isPro: true, tier, ...(includePeriod ? {period:live} : {}) }
     }
   } catch (e) {
     console.error('[requirePro] revenuecat self-heal failed', e)
   }
-  return { isPro: false, tier: 'free' }
+  return { isPro: false, tier: 'free', ...(includePeriod && data?.entitlement?.proExpiresAtMs ? {period:data.entitlement} : {}) }
 }
 
 /**

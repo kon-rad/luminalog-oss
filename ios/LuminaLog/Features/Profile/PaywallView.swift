@@ -76,6 +76,11 @@ struct HostedPaywall: View {
             let allKeys = offerings.all.keys.joined(separator: ", ")
             if let id = offeringIdentifier {
                 offering = offerings.offering(identifier: id) ?? offerings.all[id]
+                if id == "journal_v2", let candidate = offering {
+                    let ids = Set(candidate.availablePackages.map { $0.storeProduct.productIdentifier })
+                    let expected: Set<String> = ["com.luminalog.pro.monthly.v2", ProPlusCatalog.monthlyProductId]
+                    if ids != expected { offering = nil }
+                }
                 if offering == nil {
                     debugMessage = "offering '\(id)' not found. Available: [\(allKeys)]"
                     loadFailed = true
@@ -94,11 +99,7 @@ struct HostedPaywall: View {
     }
 }
 
-/// Argo Pro paywall, RevenueCat's hosted (dashboard-designed) paywall for
-/// the current offering. Used as the dismissible Profile sheet and as the hard
-/// app-entry gate (non-dismissible, with a Sign out escape the hosted paywall
-/// doesn't provide). Unlock is observed via the entitlement stream upstream
-/// (PaywallGate) and via dismiss here.
+/// Optional monthly plans. Entry and journal recovery are independent of purchases.
 struct SubscriptionPaywall: View {
 
     @Environment(\.dismiss) private var dismiss
@@ -116,7 +117,7 @@ struct SubscriptionPaywall: View {
 
     var body: some View {
         HostedPaywall(
-            offeringIdentifier: nil, // current offering
+            offeringIdentifier: "journal_v2",
             displayCloseButton: isDismissible,
             onPurchaseCompleted: { _ in if isDismissible { dismiss() } },
             onRestoreCompleted: { info in

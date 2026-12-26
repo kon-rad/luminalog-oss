@@ -220,8 +220,8 @@ export async function createAnswerHandler(req: Request, res: Response): Promise<
     if (context) Object.assign(context,{feature:'card_transcription',origin:'background',payer:'argo',writes:[]})
     if (mode()==='live') {
       if (!context) throw new Error('No billing context')
-      const paid = await resolveEntitlement(context.uid, db, fetchRevenueCatEntitlement)
-      const balance = await wallet(context.uid,paid.isPro,{feature:'card_transcription',background:true,operation:answerId})
+      const paid = await resolveEntitlement(context.uid, db, fetchRevenueCatEntitlement, true)
+      const balance = await wallet(context.uid,paid.period,{feature:'card_transcription',background:true,operation:answerId})
       if (!balance.legacy && !balance.hold) throw new Error('Transcription allowance unavailable')
       context.hold = balance.hold
     }

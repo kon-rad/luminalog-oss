@@ -2,7 +2,7 @@ import { Request, Response, NextFunction, RequestHandler } from 'express'
 import { db } from './firebaseAuth'
 import { config } from '../config'
 import { mode, wallet, release } from '../services/credits/ledger'
-import { requirePro, resolveEntitlement, fetchRevenueCatEntitlement, type RevenueCatLookup } from './requirePro'
+import { requirePro, resolveEntitlement, fetchRevenueCatEntitlement, type RevenueCatLookup, type PaidPeriod } from './requirePro'
 import { aiSelection } from '../services/aiSelection'
 import { usageContext, usageFieldsFromHeaders } from '../services/usageLog'
 import { ensureCurrentPeriod, legacyUsedTodayMicroUsd, type CreditAccount } from '../services/credits/accounts'
@@ -112,9 +112,9 @@ export async function runCreditsGate(
     return void await requirePro(req,res,next)
   }
   // 2. Subscription.
-  let entitlement: { isPro: boolean; tier: Tier }
+  let entitlement: { isPro: boolean; tier: Tier; period?: PaidPeriod }
   try {
-    entitlement = await resolveEntitlement(uid, database, lookup)
+    entitlement = await resolveEntitlement(uid, database, lookup, !deps.database)
   } catch (e) {
     console.error('[requireCredits] entitlement read failed', e)
     res.status(500).json({ error: 'Entitlement check failed' })
@@ -124,14 +124,14 @@ export async function runCreditsGate(
     if (!context) { res.status(503).json({error:'Billing context unavailable'}); return }
     if (options.check === 'subscription') { next(); return }
     try {
-      const balance = await wallet(uid, entitlement.isPro, {
+      const balance = await wallet(uid, entitlement.period, {
         feature:options.feature, background:origin==='background', operation:context.operationId,
       })
       if (balance.legacy) { next(); return }
       const id = balance.hold
       if (!id) {
         const code = origin==='background' && balance.remainingCredits>0 ? 'allowance_reserved'
-          : balance.tier==='free' ? 'pro_required' : 'allowance_exhausted'
+          : balance.tier==='free' && !balance.allowanceCredits ? 'pro_required' : 'allowance_exhausted'
         refuse(req,res,capable,code,{tier:balance.tier,remainingMicroUsd:microUsdFromCredits(balance.remainingCredits),resetsAtMs:balance.resetsAtMs})
         return
       }
