@@ -445,7 +445,7 @@ final class CreateEntryViewModel: ObservableObject {
                 catch { attachmentNotice = "Couldn't save the attachment on this device. Please try again."; return false }
                 persistedAttachmentIDs.insert(audio.id)
             }
-            descriptors.append(DraftAttachment(id: audio.id, kind: .audio, fileName: fileName,
+            descriptors.append(DraftAttachment(id: audio.id, kind: .audio, fileName: fileName, displayName: audio.displayName,
                                                durationSec: audio.durationSec, pixelWidth: nil,
                                                pixelHeight: nil, order: order))
             order += 1

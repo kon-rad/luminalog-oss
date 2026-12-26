@@ -869,7 +869,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     var spokenPieces: [String] = []
                     var plausible = true
                     let localEnabled = UserDefaults.standard.bool(forKey: "argospeech.localFilePilot")
-                    for audio in clips {
+                    for (index, audio) in clips.enumerated() {
+                        EntryProcessingProgress.shared.set("Transcribing audio \(index + 1) of \(clips.count)…", for: job.draftId)
                         let recognized: String
                         if localEnabled, let speech = deps.speech {
                             // A resumed draft must never use a different account's terms.

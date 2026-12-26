@@ -54,13 +54,13 @@ enum UploadFileKind {
     }
 
     /// Drafts, playback and speech share the recorder's M4A contract.
-    static func voiceClip(_ url: URL) async throws -> AudioAttachment {
+    static func voiceClip(_ url: URL, displayName: String? = nil) async throws -> AudioAttachment {
         let asset = AVURLAsset(url: url)
         guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw MediaCacheError.invalidMedia }
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { throw MediaCacheError.invalidMedia }
         if url.pathExtension.lowercased() == "m4a", try await asset.load(.isPlayable) {
-            return AudioAttachment(url: url, durationSec: duration)
+            return AudioAttachment(url: url, durationSec: duration, displayName: displayName)
         }
         guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A)
         else { throw MediaCacheError.invalidMedia }
@@ -72,7 +72,7 @@ enum UploadFileKind {
             try? FileManager.default.removeItem(at: dest)
             throw MediaCacheError.invalidMedia
         }
-        return AudioAttachment(url: dest, durationSec: duration)
+        return AudioAttachment(url: dest, durationSec: duration, displayName: displayName)
     }
 }
 

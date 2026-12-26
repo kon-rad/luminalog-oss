@@ -235,7 +235,7 @@ final class DraftStore: ObservableObject {
                 let duration = await merger.duration(of: mergedURL)
                 let nextOrder = (draft.attachments.map(\.order).max() ?? -1) + 1
                 repaired.attachments.append(DraftAttachment(
-                    id: UUID(), kind: .audio, fileName: mergedName,
+                    id: UUID(), kind: .audio, fileName: mergedName, displayName: manifest.displayName,
                     durationSec: duration, pixelWidth: nil, pixelHeight: nil, order: nextOrder
                 ))
                 // Only now are the segments redundant: their audio lives in the

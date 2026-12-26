@@ -4,33 +4,74 @@ struct RecordingOverlayView: View {
     @ObservedObject var recorder: RecordingSession
     let onStop: () -> Void
 
+    @State private var resuming = false
+    @State private var resumeFailed = false
+
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             SignalScope(levels: recorder.levels)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
 
-            if case .paused = recorder.state {
-                Text("Recording paused. Tap Stop to finish saving.")
-                    .foregroundStyle(.white)
-                    .padding()
-                    .frame(maxHeight: .infinity, alignment: .top)
-            }
-
-            Button(action: onStop) {
-                Label("Stop", systemImage: "stop.fill")
+            VStack(spacing: 12) {
+                Text(recorder.isRecording ? "Recording" : "Paused")
                     .font(.headline)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 34)
-                    .frame(minHeight: 56)
-                    .background(Color(red: 0.76, green: 0.10, blue: 0.16), in: Capsule())
+                Text(recorder.preciseElapsedLabel)
+                    .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .accessibilityLabel("Elapsed time")
+                    .accessibilityValue(recorder.preciseElapsedLabel)
+                Spacer(minLength: 8)
+                if resumeFailed {
+                    Text("Couldn’t resume. Try again or tap Stop to keep the audio.")
+                        .font(.callout)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { controls }.fixedSize(horizontal: true, vertical: false)
+                    VStack(spacing: 8) { controls }
+                }
+                .buttonStyle(.plain)
+                .disabled(resuming)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(recorder.elapsedLabel)
-            .padding(.bottom, 24)
+            .foregroundStyle(.white)
+            .padding(24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.018, green: 0.052, blue: 0.078).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        Button {
+            if recorder.isRecording {
+                recorder.pause(reason: .manual)
+            } else {
+                resuming = true
+                resumeFailed = false
+                Task {
+                    let resumed = await recorder.resume()
+                    resumeFailed = !resumed
+                    resuming = false
+                }
+            }
+        } label: {
+            Label(recorder.isRecording ? "Pause" : "Resume",
+                  systemImage: recorder.isRecording ? "pause.fill" : "play.fill")
+                .font(.headline)
+                .padding(.horizontal, 22)
+                .frame(minHeight: 56)
+                .background(.white.opacity(0.2), in: Capsule())
+        }
+
+        Button(action: onStop) {
+            Label("Stop", systemImage: "stop.fill")
+                .font(.headline)
+                .padding(.horizontal, 34)
+                .frame(minHeight: 56)
+                .background(Color(red: 0.76, green: 0.10, blue: 0.16), in: Capsule())
+        }
     }
 }
 

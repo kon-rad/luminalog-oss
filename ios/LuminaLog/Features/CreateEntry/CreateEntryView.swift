@@ -602,13 +602,13 @@ struct CreateEntryView: View {
                         let photo = await PhotoAttachment.make(from: data)
                         viewModel.addPhotos([photo])
                     case .audio:
-                        let clip = try await UploadFileKind.voiceClip(url)
+                        let clip = try await UploadFileKind.voiceClip(url, displayName: source.lastPathComponent)
                         keep = clip.url == url
                         viewModel.attachAudio(clip)
                     case .video:
                         let asset = AVURLAsset(url: url)
                         if try await asset.loadTracks(withMediaType: .video).isEmpty {
-                            let clip = try await UploadFileKind.voiceClip(url)
+                            let clip = try await UploadFileKind.voiceClip(url, displayName: source.lastPathComponent)
                             keep = clip.url == url
                             viewModel.attachAudio(clip)
                         } else if viewModel.attachments.video != nil && urls.count > 1 {

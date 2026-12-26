@@ -24,6 +24,13 @@ final class RecordingSession: ObservableObject {
 
     private(set) var captureNotice: String?
     private var starting = false
+    private var recordingGeneration = UUID()
+    private var recordingName: String?
+
+    var preciseElapsedLabel: String {
+        let ms = Int(cumulativeElapsed * 1000)
+        return String(format: "%02d:%02d:%02d.%03d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
+    }
     var isRecording: Bool { state == .recording }
     var isActive: Bool { state != .idle }
 
@@ -73,6 +80,7 @@ final class RecordingSession: ObservableObject {
 
     func start() async -> Bool {
         guard state == .idle, !starting, mergeTask == nil else { return false }
+        recordingGeneration = UUID()
         captureNotice = nil
         levels = []
         segmentFileNames = []
@@ -96,6 +104,12 @@ final class RecordingSession: ObservableObject {
         defer { starting = false }
         do {
             try await recorder.begin(url: url)
+            if state == .idle {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+                recordingName = formatter.string(from: Date()) + ".m4a"
+            }
             // Persist an (unchanged) manifest so the draft json exists immediately.
             persistManifest(isFinalized: false)
             state = .recording
@@ -177,12 +191,12 @@ final class RecordingSession: ObservableObject {
             // A suspension between Stop and editor attachment must still leave a
             // recoverable recording in the draft store.
             guard !Task.isCancelled else { return nil }
-            let audio = AudioAttachment(url: out, durationSec: duration)
+            let audio = AudioAttachment(url: out, durationSec: duration, displayName: recordingName)
             if let drafts, var draft = drafts.load(draftId) {
                 let name = "\(audio.id.uuidString).m4a"
                 _ = try drafts.importMedia(draftId: draftId, fileName: name, from: out)
                 draft.attachments.append(DraftAttachment(id: audio.id, kind: .audio,
-                    fileName: name, durationSec: duration, pixelWidth: nil,
+                    fileName: name, displayName: recordingName, durationSec: duration, pixelWidth: nil,
                     pixelHeight: nil, order: draft.attachments.count))
                 draft.recording = nil
                 try drafts.upsertDurably(draft)
@@ -229,6 +243,7 @@ final class RecordingSession: ObservableObject {
     private var isPaused: Bool { if case .paused = state { return true }; return false }
 
     private func finalizeCurrentSegment() {
+        let live = recorder.currentSegmentTime
         captureNotice = recorder.captureFailure ?? captureNotice
         guard let url = recorder.end() else {
             captureNotice = captureNotice ?? "No audio was captured. Check your microphone and try again."
@@ -237,11 +252,16 @@ final class RecordingSession: ObservableObject {
         let name = url.lastPathComponent
         segmentFileNames.append(name)
         persistManifest(isFinalized: false)
+        finalizedDuration += live
+        cumulativeElapsed = finalizedDuration
+        let generation = recordingGeneration
         // Measure the finalized segment's true duration off the timer.
         Task { [weak self] in
             guard let self else { return }
             let d = await self.merger.duration(of: url)
-            self.finalizedDuration += d
+            guard generation == self.recordingGeneration, self.segmentFileNames.contains(name),
+                  d.isFinite, d > 0 else { return }
+            self.finalizedDuration += d - live
             self.refreshElapsed()
         }
     }
@@ -249,7 +269,7 @@ final class RecordingSession: ObservableObject {
     private func persistManifest(isFinalized: Bool) {
         drafts?.updateRecording(
             draftId: draftId,
-            DraftRecording(segmentFileNames: segmentFileNames, isFinalized: isFinalized)
+            DraftRecording(segmentFileNames: segmentFileNames, isFinalized: isFinalized, displayName: recordingName)
         )
     }
 
