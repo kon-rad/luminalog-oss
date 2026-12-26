@@ -272,7 +272,7 @@ struct CompanionBrowser: View {
     @State private var userClone = JournalCompanion.aiClone(profile: nil, avatarURL: nil, portraitSummary: nil)
     @State private var cloneLoaded = false
     @State private var query = ""
-    @State private var filter = "All"
+    @State private var filter = "Favorites"
     @State private var failed = false
     @State private var loading = false
 
@@ -319,7 +319,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "Favorites", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
+                        ForEach(["Favorites", "All", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
