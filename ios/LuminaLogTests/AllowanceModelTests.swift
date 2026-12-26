@@ -194,10 +194,10 @@ final class AllowanceModelTests: XCTestCase {
     }
 
     func testCopyUsesTheCatalogBeforeTheFallback() {
-        XCTAssertEqual(ProPlusCatalog.allowanceCredits(for: .proPlus, allowance: nil), 6000)
+        XCTAssertEqual(ProPlusCatalog.allowanceCredits(for: .proPlus, allowance: nil), 2200)
         let catalog = Allowance(tier: .pro, catalog: ["pro_plus": .init(allowanceCredits: 7500)])
         XCTAssertEqual(ProPlusCatalog.allowanceCredits(for: .proPlus, allowance: catalog), 7500)
         // A tier the catalog does not list falls back.
-        XCTAssertEqual(ProPlusCatalog.allowanceCredits(for: .pro, allowance: catalog), 2000)
+        XCTAssertEqual(ProPlusCatalog.allowanceCredits(for: .pro, allowance: catalog), 600)
     }
 }

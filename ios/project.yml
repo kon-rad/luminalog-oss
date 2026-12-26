@@ -233,6 +233,10 @@ targets:
     platform: iOS
     sources:
       - path: LuminaLogTests
+        excludes:
+          - JournalLocal.storekit
+      - path: LuminaLogTests/JournalLocal.storekit
+        buildPhase: resources
       # Vault format fixtures shared with the TypeScript reference. A folder
       # reference, so the bundle carries the same files and nothing is copied
       # into the source tree.

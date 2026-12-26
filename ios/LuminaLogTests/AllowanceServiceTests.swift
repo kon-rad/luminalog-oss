@@ -111,8 +111,8 @@ final class AllowanceServiceTests: XCTestCase {
 
     func testCopyFallsBackUntilTheCatalogLoads() async {
         let service = makeService(StubBox())
-        XCTAssertEqual(service.allowanceCredits(for: .pro), 2000)
-        XCTAssertEqual(service.allowanceCredits(for: .proPlus), 6000)
+        XCTAssertEqual(service.allowanceCredits(for: .pro), 600)
+        XCTAssertEqual(service.allowanceCredits(for: .proPlus), 2200)
     }
 
     // MARK: - Refusals
@@ -304,9 +304,9 @@ final class AllowanceServiceTests: XCTestCase {
     }
 
     func testFeatureTitle() {
-        XCTAssertEqual(AllowanceViewModel.featureTitle("chat"), "Chat")
+        XCTAssertEqual(AllowanceViewModel.featureTitle("chat"), "Journal chat")
         XCTAssertEqual(AllowanceViewModel.featureTitle("entry-ai"), "Entry ai")
-        XCTAssertEqual(AllowanceViewModel.featureTitle("voice_turn"), "Voice turn")
+        XCTAssertEqual(AllowanceViewModel.featureTitle("voice_turn"), "Voice call")
         XCTAssertEqual(AllowanceViewModel.featureTitle(""), "AI")
     }
 
