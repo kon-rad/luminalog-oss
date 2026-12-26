@@ -1,8 +1,8 @@
 import Foundation
 import OSLog
 
-/// Generates an entry's derived AI (summary + insights + prompts) HEADLESSLY — with
-/// no detail view open — so a saved journal gets its AI right after it settles and,
+/// Generates an entry's derived AI (summary + insights + prompts) HEADLESSLY, with
+/// no detail view open, so a saved journal gets its AI right after it settles and,
 /// as a launch-time safety net, on the next app open. Before this, the AI was only
 /// ever produced lazily when the user opened that specific entry's detail screen, so
 /// a voice memo you never opened stayed "pending" forever.
@@ -12,8 +12,8 @@ import OSLog
 /// `/entry-ai` endpoint; the result is written back client-encrypted via
 /// `updateAIFields`. There is no server-side job (the server holds no key).
 ///
-/// The three callers — the finalize pipeline (`EntryFinalizer`, at save), the launch
-/// sweep (`LuminaLogApp`), and any repeat — all funnel through `ensureAI(for:)`, which
+/// The three callers, the finalize pipeline (`EntryFinalizer`, at save), the launch
+/// sweep (`LuminaLogApp`), and any repeat, all funnel through `ensureAI(for:)`, which
 /// is idempotent, de-duped, and best-effort.
 @MainActor
 final class EntryAIGenerator {
@@ -61,8 +61,11 @@ final class EntryAIGenerator {
     /// Idempotent, de-duped, and best-effort. Returns true only when this call
     /// generated + persisted the AI; false when it skipped (flag off, deduped, no
     /// longer needs AI, empty content, attempt cap) or the generation failed.
+    ///
+    /// `origin` tags the hosted call for the monthly allowance. Generation at save
+    /// and in the launch sweep is automatic work, which is the default.
     @discardableResult
-    func ensureAI(for entryID: String) async -> Bool {
+    func ensureAI(for entryID: String, origin: AIRequestOrigin = .background) async -> Bool {
         // The ZK path is the only generation path; mirror the guard used by the
         // detail view and the transcript backfiller.
         guard DevFlags.aiModel1 else { return false }
@@ -85,7 +88,9 @@ final class EntryAIGenerator {
             // isn't suspended → aborted (the historical entry-AI 499s). Anything the
             // ~30s assertion can't cover is caught by the next launch sweep.
             try await backgroundActivity.run("entry-ai-generation") {
-                let bundle = try await self.ai.generateEntryAI(journalId: entryID)
+                let bundle = try await AIRequestContext.$origin.withValue(origin) {
+                    try await self.ai.generateEntryAI(journalId: entryID)
+                }
                 let resolvedTitle = Self.resolvedGeneratedTitle(
                     currentTitle: entry.title,
                     createdAt: entry.createdAt,
@@ -103,7 +108,7 @@ final class EntryAIGenerator {
             return true
         } catch {
             if Self.isCancellation(error) {
-                // The work was torn down (e.g. app suspended past the assertion) — not a
+                // The work was torn down (e.g. app suspended past the assertion), not a
                 // real failure. Don't spend an attempt; the sweep retries next launch.
                 Self.logger.notice("ensureAI cancelled for \(entryID, privacy: .public); will retry")
                 return false
@@ -115,7 +120,7 @@ final class EntryAIGenerator {
     }
 
     /// Launch-time safety net: ensure every entry that has content but is still
-    /// missing its AI. Best-effort and idempotent — an entry that can't be generated
+    /// missing its AI. Best-effort and idempotent, an entry that can't be generated
     /// is simply retried on the next launch (bounded by `maxSessionAttempts` per
     /// session). Runs AFTER the transcript backfill, so it only mops up whatever that
     /// (and the at-save pipeline) didn't already produce.
@@ -149,8 +154,11 @@ final class EntryAIGenerator {
     /// Ensure `entryID` has a cognitive map, generating one if it is missing or stale.
     /// Idempotent, de-duped, and best-effort. Returns true only when this call
     /// generated AND persisted a map.
+    ///
+    /// `origin` tags the hosted call for the monthly allowance: automatic by
+    /// default, `.user` when the person opened the Map tab and asked for it.
     @discardableResult
-    func ensureMap(for entryID: String) async -> Bool {
+    func ensureMap(for entryID: String, origin: AIRequestOrigin = .background) async -> Bool {
         guard DevFlags.aiModel1 else { return false }
         // Namespaced so a map generation and an entry-AI generation for the same entry
         // never block each other. Claimed BEFORE any await so a concurrent ensure
@@ -172,7 +180,9 @@ final class EntryAIGenerator {
             // isn't suspended into a 499. Anything the assertion can't cover is caught
             // by the next launch sweep.
             try await backgroundActivity.run("entry-map-generation") {
-                let map = try await self.ai.generateEntryMap(journalId: entryID)
+                let map = try await AIRequestContext.$origin.withValue(origin) {
+                    try await self.ai.generateEntryMap(journalId: entryID)
+                }
                 try await self.journals.updateCognitiveMap(id: entryID, map: map)
                 var updated = entry
                 updated.cognitiveMap = map
@@ -211,7 +221,7 @@ final class EntryAIGenerator {
     /// True when the entry lacks a summary OR has empty insights/prompts. Mirrors
     /// `JournalDetailViewModel.generateSummaryIfMissing` so the headless and lazy
     /// paths agree on what "needs AI" means (all three come from one call, so a
-    /// summary-only entry — or one whose follow-up section came back empty —
+    /// summary-only entry, or one whose follow-up section came back empty,
     /// self-heals rather than showing a stuck Insights/Prompts tab; ADR-0081).
     static func needsAI(_ entry: JournalEntry) -> Bool {
         entry.summary == nil

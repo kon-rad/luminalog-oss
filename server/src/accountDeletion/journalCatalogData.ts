@@ -17,6 +17,7 @@ import type { Pool, PoolClient } from 'pg'
  * added without being deleted here.
  */
 export const JOURNAL_CATALOG_TABLES = [
+  'ai_usage', 'ai_grant', 'ai_hold', 'ai_wallet',
   'persona_favorites',
   'persona_conversation_stats',
   'vault_items',

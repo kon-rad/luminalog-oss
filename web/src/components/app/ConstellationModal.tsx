@@ -1,13 +1,13 @@
 'use client'
 
-// Constellation (design B.14) — a modal opened from the Journal toolbar's
+// Constellation (design B.14), a modal opened from the Journal toolbar's
 // Constellation button: a 3D force-directed graph of the user's entries,
 // nodes sized by similarity-degree, edges weighted by similarity, on a dark
 // cosmic canvas (mirrors the Soul galaxy's palette). Mirrors `SearchModal`/
 // `InsightsModal`'s overlay/Escape/backdrop-close/`role=dialog` shell.
 //
 // `react-force-graph-3d` touches `window`/WebGL at import time, so it MUST be
-// loaded via `next/dynamic` with `ssr:false` — never imported statically (that
+// loaded via `next/dynamic` with `ssr:false`, never imported statically (that
 // would break `next build`/SSR). We only render it while the modal is open;
 // unmounting on close/`!open` is enough cleanup for the underlying instance.
 
@@ -17,6 +17,8 @@ import Link from 'next/link'
 import { Loader2, X } from 'lucide-react'
 import type { ForceGraphProps, LinkObject, NodeObject } from 'react-force-graph-3d'
 import { fetchGraph, type GraphLink, type GraphNode, type JournalGraph } from '@/lib/api/graph'
+import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import EmptyState from '@/components/app/EmptyState'
 import TypePill from '@/components/app/TypePill'
 
@@ -41,6 +43,8 @@ type GraphState =
   | { status: 'loading' }
   | { status: 'loaded'; graph: JournalGraph }
   | { status: 'error' }
+  // The server declined the request (HTTP 402).
+  | { status: 'refused'; refusal: AIRefusal }
 
 // The graph library's `nodeLabel` tooltip is injected via `innerHTML`
 // (float-tooltip → `.html(content)`), so any string handed to it is rendered as
@@ -59,7 +63,7 @@ function formatNodeDate(date: string): string {
 }
 
 /** Viewport-derived canvas size (design: "measure the modal content box…
- * or pass fixed dimensions based on the viewport"). Client-only — only
+ * or pass fixed dimensions based on the viewport"). Client-only, only
  * computed inside effects, never during render/SSR. */
 function useCanvasDimensions(open: boolean): { width: number; height: number } {
   const [dims, setDims] = useState({ width: 600, height: 420 })
@@ -96,13 +100,18 @@ export default function ConstellationModal({ open, onClose }: ConstellationModal
         if (gen === loadGenRef.current) setState({ status: 'loaded', graph })
       })
       .catch((err) => {
+        const refusal = aiRefusal(err)
+        if (refusal) {
+          if (gen === loadGenRef.current) setState({ status: 'refused', refusal })
+          return
+        }
         console.error('[constellation-modal] fetchGraph failed:', err)
         if (gen === loadGenRef.current) setState({ status: 'error' })
       })
   }
 
   // Fetch fresh each time the modal opens, and clear any stale selection from
-  // a previous open — mirrors SearchModal's reset-on-open.
+  // a previous open, mirrors SearchModal's reset-on-open.
   useEffect(() => {
     if (!open) return
     setSelectedNode(null)
@@ -110,7 +119,7 @@ export default function ConstellationModal({ open, onClose }: ConstellationModal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  // Escape closes — client-only listener, attached only while open.
+  // Escape closes, client-only listener, attached only while open.
   useEffect(() => {
     if (!open) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -153,6 +162,7 @@ export default function ConstellationModal({ open, onClose }: ConstellationModal
 
         <div className="min-h-[200px] flex-1 overflow-y-auto">
           {state.status === 'loading' && <ConstellationLoading />}
+          {state.status === 'refused' && <AIRefusalNotice refusal={state.refusal} feature="The constellation" />}
           {state.status === 'error' && (
             <EmptyState title="Couldn't map your journal" message="Something went wrong. Please try again." actionLabel="Retry" onAction={load} />
           )}

@@ -7,6 +7,7 @@ const { store, permits, completion } = vi.hoisted(() => ({
 }))
 vi.mock('../middleware/firebaseAuth', () => ({ firebaseAuth: vi.fn(), db: {} }))
 vi.mock('../middleware/requirePro', () => ({ requirePro: vi.fn() }))
+vi.mock('../middleware/requireCredits', () => ({ creditsGate: () => function requireCredits(_req: any, _res: any, next: any) { next() } }))
 vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: vi.fn() }))
 vi.mock('../services/aiClient', () => ({
   chatCompletion: completion,

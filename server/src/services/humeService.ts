@@ -2,6 +2,7 @@
 // Graceful-null when HUME_API_KEY is unset or any call fails — callers skip scoring.
 // We use the batch API over raw fetch (no extra dep, trivially mockable) and a
 // defensive parser, since Hume nests emotions differently per model/input.
+import { emitUsage } from './usageLog'
 import { config } from '../config'
 import { EMOTION_DETECTION_ENABLED } from '../featureFlags'
 
@@ -52,6 +53,7 @@ async function runJob(body: string | FormData, headers: Record<string, string>):
   if (!config.HUME_API_KEY) return null
   const auth = { 'X-Hume-Api-Key': config.HUME_API_KEY }
   const start = await fetch(`${BASE}/jobs`, { method: 'POST', headers: { ...auth, ...headers }, body })
+  emitUsage({provider:'hume',model:'expression-batch',failed:!start.ok})
   if (!start.ok) return null
   const { job_id: jobId } = (await start.json()) as { job_id?: string }
   if (!jobId) return null

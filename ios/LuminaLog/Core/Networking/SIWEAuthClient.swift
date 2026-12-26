@@ -102,7 +102,10 @@ final class LiveSIWEAuthClient: SIWEAuthClient {
         return try await send(request)
     }
 
-    private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+    private func send<T: Decodable>(_ unsigned: URLRequest) async throws -> T {
+        // Every API request states the client's capabilities, signed in or not.
+        var request = unsigned
+        request.setValue(ProxyAPIClient.capabilitiesValue, forHTTPHeaderField: ProxyAPIClient.capabilitiesHeader)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1

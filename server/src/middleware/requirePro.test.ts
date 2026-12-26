@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 // Shared in-memory `users` store + a mutable enforcement flag, mirroring the
 // harness in routes/consent.test.ts (same deepMerge/serverTimestamp handling)
@@ -52,7 +52,8 @@ vi.mock('firebase-admin', () => ({
   },
 }))
 
-import { requirePro } from './requirePro'
+import { requirePro, resolveEntitlement, fetchRevenueCatEntitlement } from './requirePro'
+import { config } from '../config'
 
 const NOW = Date.now()
 const FUTURE = NOW + 30 * 24 * 60 * 60 * 1000
@@ -165,5 +166,64 @@ describe('requirePro', () => {
     await requirePro({ uid: 'b' } as any, res, next, db as any, lookupReturning(null))
     expect(next).not.toHaveBeenCalled()
     expect(res.statusCode).toBe(402)
+  })
+})
+
+describe('resolveEntitlement (shared with the credits gate)', () => {
+  it('treats a stored entitlement without a tier as Pro', async () => {
+    store.set('u', { entitlement: { proExpiresAtMs: FUTURE, source: 'app_store' } })
+    expect(await resolveEntitlement('u', db as any, lookupReturning(null))).toEqual({ isPro: true, tier: 'pro' })
+  })
+
+  it('returns the stored tier', async () => {
+    store.set('u', { entitlement: { proExpiresAtMs: FUTURE, source: 'app_store', tier: 'pro_plus' } })
+    expect(await resolveEntitlement('u', db as any, lookupReturning(null))).toEqual({ isPro: true, tier: 'pro_plus' })
+  })
+
+  it('reports free when neither Firestore nor RevenueCat knows a subscription', async () => {
+    expect(await resolveEntitlement('u', db as any, lookupReturning(null))).toEqual({ isPro: false, tier: 'free' })
+  })
+
+  it('writes the tier through in the self-heal path', async () => {
+    const lookup = vi.fn(async () => ({ proExpiresAtMs: FUTURE, source: 'app_store', tier: 'pro_plus' as const }))
+    expect(await resolveEntitlement('u', db as any, lookup)).toEqual({ isPro: true, tier: 'pro_plus' })
+    expect(store.get('u')?.entitlement).toMatchObject({ proExpiresAtMs: FUTURE, source: 'app_store', tier: 'pro_plus' })
+  })
+
+  it('self-heals to Pro when the lookup reports no tier', async () => {
+    await resolveEntitlement('u', db as any, lookupReturning({ proExpiresAtMs: FUTURE, source: 'stripe' }))
+    expect(store.get('u')?.entitlement.tier).toBe('pro')
+  })
+})
+
+describe('fetchRevenueCatEntitlement tier', () => {
+  const iso = (ms: number) => new Date(ms).toISOString()
+  function stubSubscriber(entitlements: Record<string, unknown>) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      subscriber: { entitlements, subscriptions: { p: { store: 'app_store' } } },
+    }))))
+  }
+  beforeEach(() => { (config as any).REVENUECAT_REST_API_KEY = 'rest-key' })
+  afterEach(() => { delete (config as any).REVENUECAT_REST_API_KEY; vi.unstubAllGlobals() })
+
+  it('is pro when only the pro entitlement is active', async () => {
+    stubSubscriber({ pro: { expires_date: iso(FUTURE), product_identifier: 'p' } })
+    expect(await fetchRevenueCatEntitlement('u')).toMatchObject({ source: 'app_store', tier: 'pro' })
+  })
+
+  it('is pro_plus when the pro_plus entitlement is active', async () => {
+    stubSubscriber({
+      pro: { expires_date: iso(FUTURE), product_identifier: 'p' },
+      pro_plus: { expires_date: iso(FUTURE), product_identifier: 'p' },
+    })
+    expect((await fetchRevenueCatEntitlement('u'))?.tier).toBe('pro_plus')
+  })
+
+  it('falls back to pro when the pro_plus entitlement has expired', async () => {
+    stubSubscriber({
+      pro: { expires_date: iso(FUTURE), product_identifier: 'p' },
+      pro_plus: { expires_date: iso(PAST), product_identifier: 'p' },
+    })
+    expect((await fetchRevenueCatEntitlement('u'))?.tier).toBe('pro')
   })
 })
