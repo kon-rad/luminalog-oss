@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { journalPool } from '../../db/journalDb'
+import type { PaidPeriod } from '../../middleware/requirePro'
 import type { UsageRecord } from '../usageLog'
 import { CATALOG_VERSION, MULTIPLIER, TIER_ALLOWANCE_CREDITS, resolveProviderCost, type Tier } from './catalog'
 
@@ -39,6 +40,17 @@ export async function grant(event: Record<string, any>) {
   if (environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) return true
   if (typeof uid !== 'string' || !uid || uid.startsWith('$RCAnonymousID:') || !transaction || !store ||
       !Number.isSafeInteger(event.event_timestamp_ms)) throw new Error('Invalid credit event')
+  if (plan && type === 'EXPIRATION') {
+    if (!Number.isSafeInteger(event.purchased_at_ms) || !Number.isSafeInteger(event.expiration_at_ms)) {
+      throw new Error('Missing expiration dates')
+    }
+    await locked(uid, async c => {
+      await c.query(`UPDATE ai_wallet SET ends=least(ends,$4),event_ms=$5
+        WHERE uid=$1 AND tier=$2 AND starts=$3 AND event_ms<$5`,
+        [uid,plan,event.purchased_at_ms,event.expiration_at_ms,event.event_timestamp_ms])
+    })
+    return false
+  }
   const refund = type === 'CANCELLATION' && (pack || event.cancel_reason === 'CUSTOMER_SUPPORT')
   if (!refund && !(pack ? type === 'NON_RENEWING_PURCHASE' : ['INITIAL_PURCHASE','RENEWAL'].includes(type))) return !!pack
   const key = [environment,store,transaction].join(':')
@@ -48,11 +60,13 @@ export async function grant(event: Record<string, any>) {
       const purchase = (await c.query('SELECT uid,sku FROM ai_grant WHERE store_key=$1',[key])).rows[0]
       if (!purchase || purchase.uid!==uid || purchase.sku!==sku) throw new Error('Unmatched refund')
     }
-    const amount = pack ?? TIER_ALLOWANCE_CREDITS[plan!]
+    const reconciled = plan && !refund && (await c.query(
+      'SELECT 1 FROM ai_grant WHERE store_key=$1 AND sku=$2',['period:'+uid+':'+event.purchased_at_ms,sku])).rowCount
+    const amount = reconciled ? 0 : pack ?? TIER_ALLOWANCE_CREDITS[plan!]
     const id = refund ? key + ':reversal' : key
     const insert = await c.query('INSERT INTO ai_grant VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING store_key',
       [id,uid,sku,type,refund ? -amount : amount,at])
-    if (!insert.rowCount) return
+    if (!insert.rowCount || reconciled) return
     if (pack) {
       // Negative net pack adjustments offset future packs, never subscription capacity.
       await c.query('UPDATE ai_wallet SET purchased=purchased+$2 WHERE uid=$1',[uid,refund ? -pack : pack])
@@ -62,10 +76,11 @@ export async function grant(event: Record<string, any>) {
     const end = event.expiration_at_ms
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) throw new Error('Missing grant dates')
     if (refund) {
-      await c.query('UPDATE ai_wallet SET ends=least(ends,$2),event_ms=$2 WHERE uid=$1 AND starts=$3 AND event_ms<$2',[uid,at,start])
+      await c.query('UPDATE ai_wallet SET ends=least(ends,$2),event_ms=$2 WHERE uid=$1 AND starts=$3 AND event_ms<$2 AND tier=$4',[uid,at,start,plan])
       return
     }
     if (end <= start) throw new Error('Invalid grant dates')
+    if (end <= Date.now()) return // A delayed receipt cannot replace the current Free month.
     // Upgrades inside a paid period retain spend. Deferred product changes wait for renewal.
     await c.query(`UPDATE ai_wallet SET tier=$2,starts=$3,ends=$4,allowance=$5,event_ms=$6,
       spent=CASE WHEN tier<>'free' AND ends>$3 THEN spent ELSE 0 END,
@@ -75,24 +90,55 @@ export async function grant(event: Record<string, any>) {
   return !!pack
 }
 
-export async function wallet(uid: string, legacyPaid: boolean, request?: { feature:string; background:boolean; operation?:string|null }) {
+// Retiring products are honored only until the store's paid-through timestamp.
+const retiring = new Set(['com.luminalog.pro.monthly', 'com.luminalog.pro.yearly'])
+
+export async function wallet(uid: string, receipt?: PaidPeriod, request?: { feature:string; background:boolean; operation?:string|null }) {
   return locked(uid, async c => {
     const now = Date.now()
     const row = (await c.query('SELECT * FROM ai_wallet WHERE uid=$1',[uid])).rows[0]
-    // Free grants are account scoped. Only one current month is available.
-    if (!legacyPaid && row.tier==='free' && Number(row.ends)<=now) {
-      const allowance=Number(row.starts)===0 ? 30 : 10
+    const sku = receipt?.productId ?? ''
+    const startMs = receipt?.purchasedAtMs
+    const endMs = receipt?.proExpiresAtMs ?? 0
+    const paid = endMs > now && endMs < Date.UTC(2099,0,1) &&
+      (startMs == null || startMs <= now)
+    const metered = plans.get(sku)
+    const unexpiredWallet = row.tier !== 'free' && Number(row.ends)>now
+    const finishing = paid && (retiring.has(sku) || receipt?.preCatalog === true) &&
+      (!unexpiredWallet || (startMs ?? 0)>Number(row.starts))
+    if (finishing && !row.legacy) {
+      await c.query('UPDATE ai_wallet SET legacy=true WHERE uid=$1',[uid])
+    }
+    // Self-heal a verified purchase that arrived before its webhook. The
+    // same period must not be granted again when the webhook is replayed.
+    if (metered && paid && startMs != null && Number.isSafeInteger(startMs) &&
+        (row.tier==='free' || startMs>Number(row.starts)) && startMs>Number(row.event_ms)) {
+      const amount = TIER_ALLOWANCE_CREDITS[metered]
+      const overlap = row.tier !== 'free' && Number(row.ends)>startMs
+      const spent = overlap ? row.spent : 0
+      const automatic = overlap ? row.automatic : 0
+      await c.query('UPDATE ai_wallet SET tier=$2,starts=$3,ends=$4,allowance=$5,spent=$6,automatic=$7,event_ms=$3 WHERE uid=$1',
+        [uid,metered,startMs,endMs,amount,spent,automatic])
+      await c.query("INSERT INTO ai_grant VALUES ($1,$2,$3,'verified_period',$4,$5) ON CONFLICT DO NOTHING",
+        ['period:'+uid+':'+startMs,uid,sku,amount,startMs])
+      Object.assign(row,{tier:metered,starts:startMs,ends:endMs,allowance:amount,spent,automatic})
+    }
+    // Expired subscriptions always return to the recurring Free allowance.
+    // A pack is independent of the subscription period and survives this reset.
+    if (!finishing && Number(row.ends)<=now) {
+      const first = !receipt && !row.legacy && Number(row.starts)===0 && Number(row.event_ms)===0
+      const allowance=first ? 30 : 10
       const start=new Date(now)
       const end=new Date(now)
       end.setUTCDate(1)
       end.setUTCMonth(end.getUTCMonth()+1)
       end.setUTCDate(Math.min(start.getUTCDate(),new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()+1,0)).getUTCDate()))
-      await c.query('UPDATE ai_wallet SET starts=$2,ends=$3,allowance=$4,spent=0,automatic=0 WHERE uid=$1',[uid,now,end.getTime(),allowance])
+      await c.query("UPDATE ai_wallet SET tier='free',legacy=false,starts=$2,ends=$3,allowance=$4,spent=0,automatic=0 WHERE uid=$1",[uid,now,end.getTime(),allowance])
       await c.query("INSERT INTO ai_grant VALUES ($1,$2,'free','monthly',$3,$4)",['free:'+uid+':'+now,uid,allowance,now])
-      Object.assign(row,{starts:now,ends:end.getTime(),allowance,spent:0,automatic:0})
+      Object.assign(row,{tier:'free',starts:now,ends:end.getTime(),allowance,spent:0,automatic:0})
     }
     const active = Number(row.starts) <= now && Number(row.ends) > now
-    const legacy = legacyPaid && Number(row.event_ms) === 0
+    const legacy = finishing
     const tier: Tier = active ? row.tier : 'free'
     const allowance = active ? Number(row.allowance) : 0
     const spent = active ? Number(row.spent) : 0

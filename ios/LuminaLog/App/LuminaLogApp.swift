@@ -191,24 +191,20 @@ struct LuminaLogApp: App {
                             onSignOut: { try? services.auth.signOut() }
                         ) {
                             ConsentGate(store: services.consentStore, service: services.consentService) {
-                                PaywallGate(
-                                    subscriptions: services.subscriptions,
-                                    onSignOut: { try? services.auth.signOut() }
-                                ) {
-                                    RootView()
-                                        .id(uid)
-                                        // One-time server-RAG migration: ship the local corpus
-                                        // to the server index after key unlock and AI consent
-                                        // have both passed. Resumable and a no-op once latched.
-                                        .task(id: uid) {
-                                            await services.migrateServerIndexIfNeeded()
-                                        }
-                                        .modifier(VaultMigrationHost(
-                                            model: services.vaultMigration, uid: uid,
-                                            resolver: services.vaultRouter?.resolver,
-                                            signOut: { try? services.auth.signOut() }
-                                        ))
-                                }
+                                // Subscription changes must never unmount a journal or interrupt a recording.
+                                RootView()
+                                    .id(uid)
+                                    // One-time server-RAG migration: ship the local corpus
+                                    // to the server index after key unlock and AI consent
+                                    // have both passed. Resumable and a no-op once latched.
+                                    .task(id: uid) {
+                                        await services.migrateServerIndexIfNeeded()
+                                    }
+                                    .modifier(VaultMigrationHost(
+                                        model: services.vaultMigration, uid: uid,
+                                        resolver: services.vaultRouter?.resolver,
+                                        signOut: { try? services.auth.signOut() }
+                                    ))
                             }
                             // Resume after key unlock, even while another gate is visible.
                             .task(id: uid) {

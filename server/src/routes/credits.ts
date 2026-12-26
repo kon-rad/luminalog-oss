@@ -39,10 +39,10 @@ export async function creditsHandler(req: Request, res: Response, deps: CreditsD
   const database = deps.database ?? db
   try {
     if (!deps.database && mode() !== 'live') { res.sendStatus(404); return }
-    const entitlement = await resolveEntitlement(uid, database, deps.lookup ?? fetchRevenueCatEntitlement)
+    const entitlement = await resolveEntitlement(uid, database, deps.lookup ?? fetchRevenueCatEntitlement, !deps.database)
     res.setHeader('Cache-Control', 'no-store')
     if (!deps.database) {
-      const balance = await wallet(uid,entitlement.isPro)
+      const balance = await wallet(uid,entitlement.period)
       if (balance.legacy) { res.sendStatus(404); return }
       res.json({...balance, catalog:CATALOG, catalogVersion:CATALOG_VERSION, packs:Object.fromEntries(packs)})
       return

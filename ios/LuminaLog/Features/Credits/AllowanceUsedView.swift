@@ -10,6 +10,7 @@ struct AllowanceUsedView: View {
     let auth: AuthService
     @StateObject private var viewModel: AllowanceViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showPlans = false
     @State private var showCallVoice = false
 
     init(refusal: AllowanceRefusal, service: AllowanceService, auth: AuthService) {
@@ -50,6 +51,16 @@ struct AllowanceUsedView: View {
                 .padding(.horizontal, Spacing.xs)
                 .padding(.top, Spacing.s)
 
+                if refusal.tier == .free {
+                    Button("Compare Pro and Max") { showPlans = true }
+                        .frame(minHeight: 44)
+                        .sheet(isPresented: $showPlans, onDismiss: {
+                            Task {
+                                await service.refresh()
+                                if service.allowance?.hasSubscription == true { dismiss() }
+                            }
+                        }) { SubscriptionPaywall() }
+                }
                 AICreditPacks(service: service)
                 if Self.offersUpgrade(refusal: refusal, products: service.proPlusProducts) {
                     ProPlusOfferCard(

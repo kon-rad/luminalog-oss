@@ -60,6 +60,7 @@ export default function AIRefusalNotice({ refusal, feature = 'This feature' }: A
           ? `Your allowance resets on ${resetDate}. Writing and reading your journal are not affected.`
           : 'Your allowance resets at the start of your next monthly period. Writing and reading your journal are not affected.'}
       </p>
+      {refusal.body.tier === 'free' && <Link href="/pricing" className="underline">Compare Pro and Max</Link>}
       <Link href="/settings" className="underline">Add credits in Settings</Link>
       {refusal.body.upgradeTier === 'pro_plus' && <ProPlusUpgrade />}
       <Link href="/settings" className="text-sm underline" style={{ color: 'var(--text2)' }}>
