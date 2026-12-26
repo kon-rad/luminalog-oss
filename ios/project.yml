@@ -228,15 +228,26 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
+  # Run without the app host so RevenueCat cannot open a sandbox session first.
+  JournalStoreKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: JournalStoreKitTests
+        excludes:
+          - JournalLocal.storekit
+      - path: JournalStoreKitTests/JournalLocal.storekit
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog.storekittests
+        GENERATE_INFOPLIST_FILE: true
+
   LuminaLogTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: LuminaLogTests
-        excludes:
-          - JournalLocal.storekit
-      - path: LuminaLogTests/JournalLocal.storekit
-        buildPhase: resources
       # Vault format fixtures shared with the TypeScript reference. A folder
       # reference, so the bundle carries the same files and nothing is copied
       # into the source tree.
@@ -264,5 +275,6 @@ schemes:
     test:
       targets:
         - LuminaLogTests
+        - JournalStoreKitTests
     archive:
       config: Release

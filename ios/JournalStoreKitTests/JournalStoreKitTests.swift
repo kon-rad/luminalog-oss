@@ -1,7 +1,7 @@
 import StoreKit
 import StoreKitTest
 import XCTest
-@testable import LuminaLog
+
 
 @MainActor
 final class JournalStoreKitTests: XCTestCase {
@@ -16,7 +16,7 @@ final class JournalStoreKitTests: XCTestCase {
         }
 
         let pro = "com.luminalog.pro.monthly.v2"
-        let maxID = ProPlusCatalog.monthlyProductId
+        let maxID = "com.luminalog.max.monthly"
         let small = "com.luminalog.ai.300"
         let large = "com.luminalog.ai.1000"
         let cents = [pro: 899, maxID: 2499, small: 499, large: 1499]
@@ -51,7 +51,11 @@ final class JournalStoreKitTests: XCTestCase {
         }
         XCTAssertEqual(ids.count, 4)
         try session.expireSubscription(productIdentifier: maxID)
-        let current = await StoreKit.Transaction.currentEntitlement(for: maxID)
-        XCTAssertNil(current)
+        // Expiration may reach StoreKit's entitlement cache after the session returns.
+        for _ in 0..<50 {
+            if await StoreKit.Transaction.currentEntitlement(for: maxID) == nil { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("Max remained active after expiration")
     }
 }
