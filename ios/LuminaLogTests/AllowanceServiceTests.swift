@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import LuminaLog
 
 /// What the app shows for each answer of `GET /v1/credits`, what a refused
@@ -62,6 +63,75 @@ final class AllowanceServiceTests: XCTestCase {
         XCTAssertNil(service.allowance)
     }
 
+    func testFreeExhaustionAndPackRecoveryDoNotDoubleCount() async {
+        let box = StubBox()
+        let service = makeService(box)
+        var wallet = Allowance(tier: .free, allowanceCredits: 10, usedCredits: 10)
+        box.stub.allowance = .success(wallet)
+        await service.refresh()
+        XCTAssertEqual(service.allowance?.level, .empty)
+        XCTAssertNil(service.prompt)
+        wallet.purchasedCredits = 300
+        wallet.remainingCredits = 300
+        box.stub.allowance = .success(wallet)
+        await service.refresh()
+        XCTAssertEqual(service.allowance?.level, .available)
+        XCTAssertEqual(AllowanceSettingsRow.detail(for: wallet), "300 credits left")
+        wallet.allowanceCredits = 0
+        wallet.purchasedCredits = 1
+        wallet.remainingCredits = 1
+        box.stub.allowance = .success(wallet)
+        await service.refresh()
+        XCTAssertEqual(service.allowance?.level, .low)
+        XCTAssertEqual(service.allowance?.balanceText, "1 credit left")
+    }
+
+    func testResetDuringRefreshCannotRestorePreviousBalance() async {
+        var continuation: CheckedContinuation<Allowance, Never>?
+        let service = AllowanceService(
+            transport: .init(fetchAllowance: {
+                await withCheckedContinuation { continuation = $0 }
+            }, fetchUsage: { _, _ in .init(items: [], nextBefore: nil) }),
+            subscriptions: MockSubscriptionService(entitlement: Entitlement(isPro: true)), defaults: defaults)
+        let task = Task { await service.refresh() }
+        while continuation == nil { await Task.yield() }
+        service.reset()
+        continuation?.resume(returning: .sample())
+        await task.value
+        XCTAssertNil(service.allowance)
+        XCTAssertNil(service.lastResponse)
+    }
+
+    func testBalanceRowRendersAtCompactWidthAndAccessibilitySize() throws {
+        for used: Double in [10, 599.999, 600] {
+            let service = AllowanceService.preview(allowance: .sample(used: used))
+            for scheme in [ColorScheme.light, .dark] {
+                for size in [DynamicTypeSize.large, .accessibility3] {
+                    let row = AllowanceSettingsRow(service: service, showGuidance: true) {}
+                        .frame(width: 320)
+                        .environment(\.colorScheme, scheme)
+                        .dynamicTypeSize(size)
+                    let image = try XCTUnwrap(ImageRenderer(content: row).uiImage)
+                    XCTAssertGreaterThanOrEqual(image.size.height, 44)
+                    XCTAssertEqual(image.size.width, 320)
+                }
+            }
+        }
+    }
+
+    func testRefreshBurstReadsOnceAndResetCancelsScheduledWork() async throws {
+        let box = StubBox()
+        let service = makeService(box)
+        let signedOut = makeService(box)
+        signedOut.scheduleRefresh()
+        signedOut.reset()
+        for _ in 0..<10 { service.scheduleRefresh() }
+        try await Task.sleep(for: .seconds(2.5))
+        XCTAssertEqual(box.allowanceFetches, 1)
+        XCTAssertNotNil(service.allowance)
+        XCTAssertNil(signedOut.allowance)
+    }
+
     func testAPaidTierShowsTheMeter() async {
         let box = StubBox()
         let service = makeService(box)
@@ -83,7 +153,7 @@ final class AllowanceServiceTests: XCTestCase {
         XCTAssertEqual(service.allowanceCredits(for: .proPlus), 7500)
     }
 
-    func testAFailedRequestOrA404HidesTheMeterSilently() async {
+    func testUnavailableIsDistinctFromZeroAndRetryCanRecover() async {
         let box = StubBox()
         let service = makeService(box)
         await service.refresh()
@@ -92,11 +162,16 @@ final class AllowanceServiceTests: XCTestCase {
         box.stub.allowance = .failure(ProxyAPIError.httpError(statusCode: 404, body: ""))
         await service.refresh()
         XCTAssertFalse(service.isVisible)
+        XCTAssertTrue(service.balanceUnavailable)
         XCTAssertNil(service.prompt)
 
         box.stub.allowance = .failure(URLError(.notConnectedToInternet))
         await service.refresh()
         XCTAssertFalse(service.isVisible)
+        box.stub.allowance = .success(.sample(used: 600))
+        await service.refresh()
+        XCTAssertFalse(service.balanceUnavailable)
+        XCTAssertEqual(service.allowance?.level, .empty)
     }
 
     func testResetForgetsThePreviousAccount() async {
@@ -156,10 +231,10 @@ final class AllowanceServiceTests: XCTestCase {
 
     func testResetLine() {
         let dated = AllowanceRefusal(reason: .allowanceExhausted, resetsAtMs: 1_768_435_200_000)
-        XCTAssertTrue(AllowanceUsedView.resetLine(for: dated).hasPrefix("Your credits reset on "))
+        XCTAssertTrue(AllowanceUsedView.resetLine(for: dated).hasPrefix("Your monthly credits reset on "))
         XCTAssertEqual(
             AllowanceUsedView.resetLine(for: AllowanceRefusal(reason: .allowanceExhausted)),
-            "Your credits reset at the start of your next month."
+            "Check your balance again after any pending requests finish."
         )
     }
 

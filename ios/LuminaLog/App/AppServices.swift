@@ -212,6 +212,9 @@ final class AppServices: ObservableObject {
         if let api {
             // A refused call the person asked for raises the paywall or the
             // allowance screen. The client calls this from its own task.
+            api.onAICompletion = { [weak allowance] in
+                Task { @MainActor in allowance?.scheduleRefresh() }
+            }
             api.onRefusal = { [weak allowance] refusal in
                 Task { @MainActor in allowance?.handle(refusal) }
             }

@@ -19,6 +19,11 @@ struct AllowanceView: View {
         ThemedScroll {
             if let allowance = service.allowance {
                 meterSection(allowance)
+                if let message = allowance.guidance {
+                    Text(message)
+                        .font(.uiBody)
+                        .foregroundStyle(Color.textSecondary)
+                }
                 AICreditPacks(service: service)
                 splitSection(allowance)
                 automaticSection
@@ -66,17 +71,23 @@ struct AllowanceView: View {
         ThemedSection(header: "\(allowance.tier.displayName) plan") {
             ThemedRow {
                 VStack(alignment: .leading, spacing: Spacing.s) {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                        Text(AllowanceFormat.credits(allowance.remainingCredits))
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text(allowance.balanceTitle)
+                            .font(.uiBody)
+                        Text(allowance.balanceText)
                             .font(.statValue)
                             .foregroundStyle(Color.textPrimary)
-                        Text("credits left, including \(AllowanceFormat.credits(allowance.purchasedCredits)) purchased")
+                        Text("Includes \(AllowanceFormat.balance(allowance.purchasedCredits)) purchased credits")
                             .font(.uiBody)
                             .foregroundStyle(Color.textSecondary)
                     }
-                    AllowanceMeterBar(usedFraction: allowance.usedFraction)
+                    if allowance.allowanceCredits > 0 {
+                        Text("Monthly usage · \(AllowanceFormat.preciseCredits(allowance.usedCredits)) of \(AllowanceFormat.credits(allowance.allowanceCredits))")
+                            .font(.captionText)
+                        AllowanceMeterBar(usedFraction: allowance.usedFraction)
+                    }
                     if let resetsAt = allowance.resetsAt {
-                        Text("Resets on \(AllowanceFormat.day(resetsAt))")
+                        Text("Monthly credits reset on \(AllowanceFormat.day(resetsAt))")
                             .font(.captionText)
                             .foregroundStyle(Color.textSecondary)
                     }
@@ -84,17 +95,8 @@ struct AllowanceView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(Self.meterAccessibilityLabel(allowance))
-        }
-    }
 
-    static func meterAccessibilityLabel(_ allowance: Allowance) -> String {
-        var label = "\(AllowanceFormat.credits(allowance.remainingCredits)) of "
-            + "\(AllowanceFormat.credits(allowance.allowanceCredits)) AI credits left"
-        if let resetsAt = allowance.resetsAt {
-            label += ", resets on \(AllowanceFormat.day(resetsAt))"
         }
-        return label
     }
 
     // MARK: - Split
@@ -343,6 +345,11 @@ struct CreditLab: View {
     @State private var packs = 0
     @State private var lastChange = "Welcome credits added"
 
+    private var simulatedBalance: Allowance {
+        Allowance(tier: plan, allowanceCredits: Double(monthly), usedCredits: Double(spent),
+                  remainingCredits: Double(included + packs))
+    }
+
     private var included: Int { max(0, monthly - spent) }
 
     private func select(_ tier: SubscriptionTier, renewal: Bool = false) {
@@ -368,7 +375,11 @@ struct CreditLab: View {
                               footer: "No charges. Your real balance stays separate. Closing this screen resets the simulation.") {
                     ThemedRow {
                         VStack(alignment: .leading, spacing: Spacing.s) {
-                            Text("\(included + packs) credits left").font(.statValue)
+                            Text(simulatedBalance.balanceTitle).font(.uiBody)
+                            Text(simulatedBalance.balanceText).font(.statValue)
+                            if let message = simulatedBalance.guidance {
+                                Text(message).font(.captionText)
+                            }
                             AllowanceMeterBar(usedFraction: min(1, Double(spent) / Double(monthly)))
                             Text("\(included) included · \(packs) purchased").font(.uiBody)
                             Text(lastChange).font(.captionText)
@@ -382,6 +393,16 @@ struct CreditLab: View {
                     action("Expire subscription") { select(.free) }.disabled(plan == .free)
                 }
                 ThemedSection(header: "Usage and packs") {
+                    action("Leave one credit") {
+                        spent = monthly - 1
+                        packs = 0
+                        lastChange = "Simulated low balance"
+                    }
+                    action("Use all credits") {
+                        spent = monthly
+                        packs = 0
+                        lastChange = "Simulated empty balance"
+                    }
                     action("Use remaining monthly credits") {
                         spent = monthly
                         lastChange = packs == 0 ? "Out of credits. Add a pack or wait for renewal." : "Monthly credits used"

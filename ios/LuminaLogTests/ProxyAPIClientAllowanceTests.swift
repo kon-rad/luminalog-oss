@@ -94,6 +94,18 @@ final class ProxyAPIClientAllowanceTests: XCTestCase {
 
     // MARK: - Headers
 
+    func testAICompletionRefreshesOncePerResponseWithoutCreditsLoop() async throws {
+        let client = makeClient()
+        let completed = expectation(description: "Normal and streaming requests")
+        completed.expectedFulfillmentCount = 2
+        completed.assertForOverFulfill = true
+        client.onAICompletion = { completed.fulfill() }
+        try await client.post(path: "/v1/ai/chat", body: AllowanceEmptyBody())
+        _ = try await collect(client.streamEvents(path: "/v1/ai/chat", body: AllowanceEmptyBody()))
+        let _: [String: String] = try await client.get(path: "/v1/credits")
+        await fulfillment(of: [completed], timeout: 1)
+    }
+
     func testEveryRequestCarriesTheCapability() async throws {
         let client = makeClient()
         try await client.post(path: "/v1/ai/chat", body: AllowanceEmptyBody())

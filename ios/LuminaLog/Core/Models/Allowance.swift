@@ -74,7 +74,7 @@ struct Allowance: Decodable, Equatable, Sendable {
     }
 
     /// Tolerant on purpose: a tier this build does not know reads as `free`
-    /// (nothing is shown), and a missing number reads as zero.
+    /// (nothing is shown), and optional counters default to zero. A missing balance is unknown.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rawTier = try c.decode(String.self, forKey: .tier)
@@ -82,7 +82,7 @@ struct Allowance: Decodable, Equatable, Sendable {
         allowanceCredits = try c.decodeIfPresent(Double.self, forKey: .allowanceCredits) ?? 0
         purchasedCredits = try c.decodeIfPresent(Double.self, forKey: .purchasedCredits) ?? 0
         usedCredits = try c.decodeIfPresent(Double.self, forKey: .usedCredits) ?? 0
-        remainingCredits = try c.decodeIfPresent(Double.self, forKey: .remainingCredits) ?? 0
+        remainingCredits = try c.decode(Double.self, forKey: .remainingCredits)
         userUsedCredits = try c.decodeIfPresent(Double.self, forKey: .userUsedCredits) ?? 0
         backgroundUsedCredits = try c.decodeIfPresent(Double.self, forKey: .backgroundUsedCredits) ?? 0
         backgroundReserveCredits = try c.decodeIfPresent(Double.self, forKey: .backgroundReserveCredits) ?? 0
@@ -91,7 +91,35 @@ struct Allowance: Decodable, Equatable, Sendable {
         catalog = (try? c.decodeIfPresent([String: CatalogEntry].self, forKey: .catalog)) ?? [:]
     }
 
-    /// True for an account with a subscription: the only case the meter is shown.
+    enum Level { case available, low, empty }
+
+    // The API total already includes purchased credits and excludes active holds.
+    var level: Level {
+        if remainingCredits <= 0 { return .empty }
+        return remainingCredits <= max(1, allowanceCredits * 0.1) ? .low : .available
+    }
+
+    var balanceTitle: String {
+        switch level {
+        case .available: return "AI credits"
+        case .low: return "Low AI credits"
+        case .empty: return "No AI credits available"
+        }
+    }
+
+    var balanceText: String {
+        let amount = AllowanceFormat.balance(remainingCredits)
+        return remainingCredits == 1 ? "1 credit left" : "\(amount) credits left"
+    }
+
+    var guidance: String? {
+        switch level {
+        case .available: return nil
+        case .low: return "You can still use AI. Check your usage or add credits before you run out."
+        case .empty: return "You can still write, record and read your journal. Check your balance before retrying AI."
+        }
+    }
+
     var hasSubscription: Bool { tier == .pro || tier == .proPlus }
 
     var resetsAt: Date? { resetsAtMs.map(AllowanceFormat.date(fromMs:)) }
@@ -190,9 +218,9 @@ struct AllowanceRefusal: Decodable, Equatable, Sendable {
             return "This needs an Argo Pro subscription."
         case .allowanceExhausted:
             if let resetsAt {
-                return "This month's AI credits are used. They reset on \(AllowanceFormat.day(resetsAt))."
+                return "No AI credits are available. Your plan resets on \(AllowanceFormat.day(resetsAt))."
             }
-            return "This month's AI credits are used."
+            return "No AI credits are available. Check your balance before retrying."
         case .allowanceReserved:
             return "Automatic processing is paused until your AI credits reset."
         }
@@ -204,6 +232,11 @@ enum AllowanceFormat {
 
     static func date(fromMs ms: Int64) -> Date {
         Date(timeIntervalSince1970: Double(ms) / 1_000)
+    }
+
+    static func balance(_ value: Double) -> String {
+        if value > 0 && value < 0.01 { return "<\(preciseCredits(0.01))" }
+        return preciseCredits(max(0, value))
     }
 
     /// Whole credits with a grouping separator, for example "1,587".

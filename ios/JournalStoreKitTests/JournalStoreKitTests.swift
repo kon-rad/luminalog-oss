@@ -52,7 +52,8 @@ final class JournalStoreKitTests: XCTestCase {
         XCTAssertEqual(ids.count, 4)
         try session.expireSubscription(productIdentifier: maxID)
         // Expiration may reach StoreKit's entitlement cache after the session returns.
-        for _ in 0..<50 {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
             if await StoreKit.Transaction.currentEntitlement(for: maxID) == nil { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }

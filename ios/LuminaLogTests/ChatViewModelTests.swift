@@ -74,6 +74,7 @@ final class StubChatAIService: AIService {
 
     var deltas: [String] = ["Hello", " there."]
     /// Throw after yielding this many deltas (0 = fail immediately).
+    var exhausted = false
     var failAfter: Int?
     /// Mirrors the production proxy: when true the service is treated as the
     /// sole persister, so the view model must not append messages itself.
@@ -121,6 +122,11 @@ final class StubChatAIService: AIService {
         streamCalls += 1
         if manualStreaming {
             return AsyncThrowingStream { self.continuation = $0 }
+        }
+        if exhausted {
+            return AsyncThrowingStream {
+                $0.finish(throwing: ProxyAPIError.httpError(statusCode: 402, body: #"{"error":"allowance_exhausted"}"#))
+            }
         }
         let deltas = deltas
         let failAfter = failAfter
@@ -336,6 +342,27 @@ final class ChatViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.pendingUserMessage, "Optimistic bubble drops; Retry row takes over")
         XCTAssertEqual(viewModel.failedSend?.message.text, "Tough day.")
         XCTAssertTrue(repo.appended.isEmpty)
+    }
+
+    @MainActor
+    func testCreditRefusalPreservesMessageThroughRepeatedRetryAndRecovery() async {
+        let repo = makeRepo()
+        let ai = StubChatAIService()
+        ai.exhausted = true
+        let model = makeViewModel(repo: repo, ai: ai)
+        await model.start()
+        model.draft = "A test message"
+        await model.send()
+        await model.retry()
+        XCTAssertEqual(model.failedSend?.message.text, "A test message")
+        XCTAssertEqual(model.failedSend?.explanation, AllowanceRefusal(reason: .allowanceExhausted).message)
+        XCTAssertEqual(repo.appended.count, 1)
+        ai.exhausted = false
+        ai.deltas = ["Recovered"]
+        await model.retry()
+        XCTAssertNil(model.failedSend)
+        XCTAssertEqual(repo.appended.count, 2)
+        XCTAssertEqual(repo.appended.last?.message.text, "Recovered")
     }
 
     // MARK: Failure & retry

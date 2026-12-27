@@ -10,6 +10,8 @@ struct AllowanceUsedView: View {
     let auth: AuthService
     @StateObject private var viewModel: AllowanceViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var checking = false
+    @State private var checked = false
     @State private var showPlans = false
     @State private var showCallVoice = false
 
@@ -28,16 +30,16 @@ struct AllowanceUsedView: View {
 
     static func resetLine(for refusal: AllowanceRefusal) -> String {
         guard let resetsAt = refusal.resetsAt else {
-            return "Your credits reset at the start of your next month."
+            return "Check your balance again after any pending requests finish."
         }
-        return "Your credits reset on \(AllowanceFormat.day(resetsAt))."
+        return "Your monthly credits reset on \(AllowanceFormat.day(resetsAt))."
     }
 
     var body: some View {
         NavigationStack {
             ThemedScroll {
                 VStack(alignment: .leading, spacing: Spacing.s) {
-                    Text("This month's AI credits are used")
+                    Text("No AI credits available")
                         .font(.journalDetailTitle)
                         .foregroundStyle(Color.textPrimary)
                         .accessibilityAddTraits(.isHeader)
@@ -51,13 +53,27 @@ struct AllowanceUsedView: View {
                 .padding(.horizontal, Spacing.xs)
                 .padding(.top, Spacing.s)
 
+                Button(checking ? "Checking…" : "Check balance") {
+                    checking = true
+                    Task {
+                        await service.refresh()
+                        checking = false
+                        checked = true
+                        if (service.allowance?.remainingCredits ?? 0) > 0 { dismiss() }
+                    }
+                }
+                .frame(minHeight: 44)
+                .disabled(checking)
+                if checked && !checking {
+                    Text(service.allowance?.balanceText ?? "Balance unavailable. Try again when connected.")
+                }
                 if refusal.tier == .free {
                     Button("Compare Pro and Max") { showPlans = true }
                         .frame(minHeight: 44)
                         .sheet(isPresented: $showPlans, onDismiss: {
                             Task {
                                 await service.refresh()
-                                if service.allowance?.hasSubscription == true { dismiss() }
+                                if (service.allowance?.remainingCredits ?? 0) > 0 { dismiss() }
                             }
                         }) { SubscriptionPaywall() }
                 }
@@ -70,7 +86,7 @@ struct AllowanceUsedView: View {
                         onPurchase: { product in
                             Task {
                                 await viewModel.purchase(product)
-                                if viewModel.purchaseError == nil { dismiss() }
+                                if (service.allowance?.remainingCredits ?? 0) > 0 { dismiss() }
                             }
                         }
                     )
@@ -115,6 +131,9 @@ struct AllowanceUsedView: View {
                     Button("Done") { dismiss() }.foregroundStyle(Color.accentWarm)
                 }
             }
+        }
+        .onChange(of: service.allowance?.remainingCredits) { _, balance in
+            if let balance, balance > 0 { dismiss() }
         }
         .task { await service.loadProducts() }
         .sheet(isPresented: $showCallVoice) {
