@@ -33,8 +33,7 @@ enum MirrorWidgetSync {
         let now = Date()
         guard let expiry = calendar.dateInterval(of: .day, for: now)?.end else { return }
         let key = EncouragementCoordinator.dateKey(now, timezone: zone)
-        let enabled = UserDefaults.standard.object(forKey: EncouragementPrefs.enabledKey) as? Bool
-            ?? EncouragementPrefs.defaultEnabled
+        let enabled = EncouragementPrefs.isEnabled()
         let batch = enabled ? try? await services.encouragements.messages(forDateKey: key) : []
         // Notification scheduling can skip a slot. The day's saved batch is authoritative.
         let echoes = batch.map { messages in
@@ -53,7 +52,7 @@ enum MirrorWidgetSync {
         func publish(_ points: [SIMD3<Double>], _ edges: [SIMD2<Int>],
                      mapPNG: Data? = nil) {
             guard token == generation, services.auth.currentUserId == uid, !Task.isCancelled else { return }
-            let empty = enabled ? "No reflections yet today. Open Mirror history." : "Turn on Mirror in Argo Settings."
+            let empty = enabled ? "No reflections yet today. Open Mirror history." : "Turn on Daily Mirror in Argo Settings."
             let snapshot = MirrorSnapshot(visualization: mode, mapPNG: mapPNG, emptyMessage: empty,
                                           expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
                                           stars: points, edges: edges)
