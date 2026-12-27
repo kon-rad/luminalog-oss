@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -6,8 +7,33 @@ private struct Moment: TimelineEntry {
     let snapshot: MirrorSnapshot?
     var expiredMode: MirrorSnapshot.Visualization? = nil
     var mode: MirrorSnapshot.Visualization { snapshot?.visualization ?? expiredMode ?? .constellation }
-    var echo: MirrorSnapshot.Echo? {
-        snapshot?.echoes.last { $0.date <= date }
+    private var selection = MirrorSnapshot.selectedID
+    var echoes: [MirrorSnapshot.Echo] { snapshot?.echoes ?? [] }
+    var index: Int {
+        echoes.firstIndex { $0.id == selection } ?? echoes.lastIndex { $0.date <= date } ?? 0
+    }
+    var echo: MirrorSnapshot.Echo? { echoes.isEmpty ? nil : echoes[index] }
+
+    init(date: Date, snapshot: MirrorSnapshot?, expiredMode: MirrorSnapshot.Visualization? = nil) {
+        self.date = date
+        self.snapshot = snapshot
+        self.expiredMode = expiredMode
+    }
+}
+
+struct PageMirrorIntent: AppIntent {
+    static var title: LocalizedStringResource = "Change Daily Mirror reflection"
+    static var isDiscoverable: Bool { false }
+
+    @Parameter(title: "Reflection") var target: String
+    init() {}
+    init(target: String) { self.target = target }
+
+    func perform() async throws -> some IntentResult {
+        if MirrorSnapshot.read()?.echoes.contains(where: { $0.id == target }) == true {
+            MirrorSnapshot.selectedID = target
+        }
+        return .result()
     }
 }
 
@@ -46,41 +72,43 @@ private struct Provider: TimelineProvider {
     }
 }
 
-private struct TimelineMap: View {
-    let snapshot: MirrorSnapshot?
+private struct ReflectionPanel: View {
+    let entry: Moment
 
     var body: some View {
-        Canvas { context, size in
-            let stars = snapshot?.stars ?? []
-            let personas = Set(snapshot?.personaIndices ?? [])
-            let points = stars.map { p in
-                CGPoint(x: size.width * (0.5 + 0.43 * p.x),
-                        y: size.height * (0.5 - 0.12 * p.x + 0.43 * p.y + 0.16 * p.z))
+        VStack(alignment: .leading, spacing: 2) {
+            Link(destination: URL(string: "com.konradgnat.luminalog://mirror/" + (entry.echo?.id ?? ""))!) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Daily Mirror", systemImage: "sun.max.fill")
+                        .font(.caption.bold()).foregroundStyle(.orange)
+                    Text(entry.echo?.text ?? entry.snapshot?.emptyMessage ?? "Open Argo to refresh Daily Mirror.")
+                        .font(.system(.callout, design: .serif))
+                        .minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.leading)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
-            var axis = Path()
-            axis.move(to: CGPoint(x: 0, y: size.height * 0.64))
-            axis.addLine(to: CGPoint(x: size.width, y: size.height * 0.36))
-            context.stroke(axis, with: .color(.white.opacity(0.4)), lineWidth: 1)
-            for (index, edge) in (snapshot?.edges ?? []).enumerated() {
-                guard points.indices.contains(edge.x), points.indices.contains(edge.y) else { continue }
-                var path = Path()
-                path.move(to: points[edge.x])
-                path.addLine(to: points[edge.y])
-                let direct = index < (snapshot?.referenceCount ?? 0)
-                context.stroke(path, with: .color(.white.opacity(direct ? 0.56 : 0.24)),
-                               style: StrokeStyle(lineWidth: 1, dash: direct ? [] : [2, 3]))
-            }
-            for i in points.indices {
-                let r = 2.3 + stars[i].z
-                let rect = CGRect(x: points[i].x - r, y: points[i].y - r, width: 2*r, height: 2*r)
-                context.fill(Path(ellipseIn: rect), with: .color(personas.contains(i) ? .cyan : .orange))
+            if entry.echoes.count > 1 {
+                HStack(spacing: 4) {
+                    arrow(-1)
+                    Text("\(entry.index + 1) / \(entry.echoes.count)")
+                        .font(.caption.monospacedDigit())
+                        .frame(maxWidth: .infinity)
+                    arrow(1)
+                }
             }
         }
-        .overlay {
-            if snapshot?.stars.isEmpty != false {
-                Image(systemName: "map").font(.largeTitle).foregroundStyle(.orange)
-            }
+    }
+
+    private func arrow(_ step: Int) -> some View {
+        let count = entry.echoes.count
+        let next = (entry.index + step + count) % count
+        return Button(intent: PageMirrorIntent(target: entry.echoes[next].id)) {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .font(.caption.bold()).frame(width: 44, height: 32)
+                .background(.white.opacity(0.12), in: Capsule())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(step < 0 ? "Previous reflection" : "Next reflection")
     }
 }
 
@@ -125,23 +153,18 @@ struct DailyMirror: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: MirrorSnapshot.kind, provider: Provider()) { entry in
             HStack(spacing: 8) {
-                Link(destination: URL(string: "com.konradgnat.luminalog://mirror/" + (entry.echo?.id ?? ""))!) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("Daily Mirror", systemImage: "sun.max.fill")
-                            .font(.caption.bold()).foregroundStyle(.orange)
-                        Text(entry.echo?.text ?? (entry.snapshot == nil
-                             ? "Open Argo to refresh. Enable the widget in Settings."
-                             : "Open Mirror history"))
-                            .font(.system(.body, design: .serif))
-                            .lineLimit(5).minimumScaleFactor(0.8)
-                            .multilineTextAlignment(.leading)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                }
+                ReflectionPanel(entry: entry)
                 Link(destination: URL(string: entry.mode == .map
                      ? "com.konradgnat.luminalog://map" : "com.konradgnat.luminalog://constellation")!) {
                     VStack(spacing: 2) {
                         if entry.mode == .map {
-                            TimelineMap(snapshot: entry.snapshot)
+                            if let data = entry.snapshot?.mapPNG, let image = UIImage(data: data) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            } else {
+                                Image(systemName: "map").font(.largeTitle).foregroundStyle(.orange)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         } else {
                             Sky(snapshot: entry.snapshot)
                         }

@@ -42,6 +42,11 @@ final class EncouragementCoordinator: ObservableObject {
             ?? EncouragementPrefs.defaultEnabled
     }
 
+    private func usesWidget(_ profile: UserProfile?) -> Bool {
+        guard let uid = profile?.id, !uid.isEmpty else { return false }
+        return defaults.string(forKey: MirrorWidgetSync.preference) == uid
+    }
+
     /// Turn the feature on or off. Enabling requests OS permission and runs the
     /// cycle; disabling persists the flag and cancels every pending slot without
     /// touching stored messages. Returns whether it is enabled afterward.
@@ -53,9 +58,10 @@ final class EncouragementCoordinator: ObservableObject {
             return false
         }
         let granted = await scheduler.requestAuthorization()
-        defaults.set(granted, forKey: EncouragementPrefs.enabledKey)
-        if granted { await runCycle(profile: profile) }
-        return granted
+        let active = granted || usesWidget(profile)
+        defaults.set(active, forKey: EncouragementPrefs.enabledKey)
+        if active { await runCycle(profile: profile) }
+        return active
     }
 
     // Foreground, background refresh and profile observers can race across
@@ -74,11 +80,13 @@ final class EncouragementCoordinator: ObservableObject {
         let claim = (profile?.id ?? "") + ":" + key
         guard Self.activeDays.insert(claim).inserted else { return }
         defer { Self.activeDays.remove(claim) }
-        guard await ensureNotificationPermission(), isEnabled else { return }
+        let canNotify = await ensureNotificationPermission()
+        guard isEnabled, canNotify || usesWidget(profile) else { return }
 
         do {
-            let today = try await dailyMessages(dateKey: key, reference: reference, profileId: profile?.id, timezone: timezone)
-            guard isEnabled, !Task.isCancelled else { return }
+            let today = try await dailyMessages(dateKey: key, reference: reference, profileId: profile?.id,
+                                                timezone: timezone, canNotify: canNotify)
+            guard canNotify, isEnabled, !Task.isCancelled else { return }
             let plan = EncouragementPlanner.plan(
                 now: reference, today: today, slots: EncouragementSlot.all, timezone: timezone
             )
@@ -110,7 +118,7 @@ final class EncouragementCoordinator: ObservableObject {
 
     /// Calls the AI at most once per local day when there is journal context.
     /// A day with no entries can retry after the user writes an entry.
-    private func dailyMessages(dateKey: String, reference: Date, profileId: String?, timezone: TimeZone) async throws -> [EncouragementMessage] {
+    private func dailyMessages(dateKey: String, reference: Date, profileId: String?, timezone: TimeZone, canNotify: Bool) async throws -> [EncouragementMessage] {
         let existing = try await repository.messages(forDateKey: dateKey)
         if !existing.isEmpty { return existing }
         let emptyKey = profileId.map { "ll-mirror.emptyBatch.\($0)" }
@@ -152,8 +160,10 @@ final class EncouragementCoordinator: ObservableObject {
         )
         guard isEnabled, !Task.isCancelled else { return [] }
         // Include the scheduled dates in the same encrypted batch.
-        for slot in EncouragementPlanner.plan(now: reference, today: messages, slots: EncouragementSlot.all, timezone: timezone) {
-            if let i = messages.firstIndex(where: { $0.id == slot.message.id }) { messages[i].deliveredAt = slot.fireDate }
+        if canNotify {
+            for slot in EncouragementPlanner.plan(now: reference, today: messages, slots: EncouragementSlot.all, timezone: timezone) {
+                if let i = messages.firstIndex(where: { $0.id == slot.message.id }) { messages[i].deliveredAt = slot.fireDate }
+            }
         }
         try await repository.save(messages, inputs: inputs)
         return messages

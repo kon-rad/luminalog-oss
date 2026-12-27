@@ -965,7 +965,10 @@ struct SettingsView: View {
                         MirrorWidgetSync.clear()
                         if enabled, let uid = services.auth.currentUserId {
                             widgetOwner = uid
-                            Task { await MirrorWidgetSync.refresh(services, profile: viewModel.profile) }
+                            Task {
+                                await encouragements?.runCycle(profile: viewModel.profile)
+                                await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
+                            }
                         }
                     }
                 )) {
@@ -1008,7 +1011,7 @@ struct SettingsView: View {
     /// with the reminders above) and run the cycle immediately; turning it off
     /// cancels the pending slots. `encouragementEnabled` mirrors the
     /// coordinator's own `UserDefaults` flag so the switch reflects the
-    /// persisted state instantly, then corrects itself if the OS denies.
+    /// persisted state. A widget can display reflections without notifications.
     private var encouragementRow: some View {
         HStack(spacing: Spacing.m) {
             settingsIcon("sparkles", tint: .accentWarm)
@@ -1034,9 +1037,12 @@ struct SettingsView: View {
             set: { newValue in
                 encouragementEnabled = newValue
                 Task {
-                    let granted = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
-                    encouragementEnabled = granted
-                    if newValue { reminderPermissionDenied = !granted }
+                    let active = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
+                    encouragementEnabled = active
+                    if newValue {
+                        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                        reminderPermissionDenied = status == .denied
+                    }
                     await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
                 }
             }

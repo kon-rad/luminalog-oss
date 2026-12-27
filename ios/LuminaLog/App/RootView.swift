@@ -237,7 +237,7 @@ struct RootView: View {
                         if route.id == "widget-history" {
                             DailyMessagesHistoryView(repository: services.encouragements)
                         } else {
-                            MirrorDetailView(id: route.id, repository: services.encouragements)
+                            MirrorDayView(id: route.id, repository: services.encouragements)
                         }
                     }
                     .toolbar {
