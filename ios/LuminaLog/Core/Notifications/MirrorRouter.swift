@@ -23,6 +23,7 @@ final class MirrorRouter: ObservableObject {
     func openWidget(_ url: URL) -> Bool {
         guard url.scheme == "com.konradgnat.luminalog" else { return false }
         switch url.host {
+        case "map": open(mirrorId: "widget-timeline")
         case "constellation": open(mirrorId: "widget-map")
         case "mirror":
             let id = url.lastPathComponent

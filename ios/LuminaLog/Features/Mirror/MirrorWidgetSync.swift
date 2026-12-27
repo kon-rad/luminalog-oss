@@ -5,6 +5,7 @@ import simd
 @MainActor
 enum MirrorWidgetSync {
     static let preference = "dailyMirrorWidgetOwner"
+    static let visualizationKey = "dailyMirrorWidgetVisualization"
     private static var generation = 0
     private static var lastGraph: Date?
 
@@ -37,9 +38,14 @@ enum MirrorWidgetSync {
             return .init(date: date, id: message.id, text: String(message.text.prefix(220)))
         }.sorted { $0.date < $1.date }
         let previous = MirrorSnapshot.read()
-        func publish(_ points: [SIMD3<Double>], _ edges: [SIMD2<Int>]) {
+        let mode = UserDefaults.standard.string(forKey: visualizationKey)
+            .flatMap(MirrorSnapshot.Visualization.init(rawValue:)) ?? .constellation
+        let cached = (previous?.visualization ?? .constellation) == mode ? previous : nil
+        func publish(_ points: [SIMD3<Double>], _ edges: [SIMD2<Int>],
+                     personas: [Int]? = nil, references: Int? = nil) {
             guard token == generation, services.auth.currentUserId == uid, !Task.isCancelled else { return }
-            let snapshot = MirrorSnapshot(expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
+            let snapshot = MirrorSnapshot(visualization: mode, personaIndices: personas,
+                                          referenceCount: references, expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
                                           stars: points, edges: edges)
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -48,8 +54,36 @@ enum MirrorWidgetSync {
             } catch { lastGraph = nil }
         }
         guard token == generation, services.auth.currentUserId == uid else { return }
-        publish(previous?.stars ?? [], previous?.edges ?? [])
-        if previous != nil, let lastGraph, now.timeIntervalSince(lastGraph) < 3600 { return }
+        if cached == nil { lastGraph = nil }
+        publish(cached?.stars ?? [], cached?.edges ?? [],
+                personas: cached?.personaIndices, references: cached?.referenceCount)
+        if let lastGraph, now.timeIntervalSince(lastGraph) < 3600 { return }
+        if mode == .map {
+            let model = HomeMapModel()
+            await model.load(router: services.vaultRouter, ai: services.ai, refresh: false)
+            guard token == generation, !Task.isCancelled, services.auth.currentUserId == uid,
+                  let map = model.map else { return }
+            // Sample across the entire timeline, retaining both endpoints.
+            let count = min(72, map.points.count)
+            let indices = (0..<count).map { $0 * (map.points.count - 1) / max(1, count - 1) }
+            let lookup = Dictionary(uniqueKeysWithValues: indices.enumerated().map { ($1, $0) })
+            var edges = [SIMD2<Int>]()
+            func append(_ links: Set<HomeMap.Edge>) {
+                for link in links {
+                    if edges.count >= 120 { break }
+                    guard let a = lookup[link.a], let b = lookup[link.b] else { continue }
+                    edges.append(.init(a, b))
+                }
+            }
+            append(map.references)
+            let references = edges.count
+            append(map.related)
+            lastGraph = now
+            publish(indices.map { map.points[$0] }, edges,
+                    personas: indices.indices.filter { map.items[indices[$0]].persona },
+                    references: references)
+            return
+        }
         guard let graph = try? await services.ai.journalGraph(), token == generation else { return }
         let (points, edges) = await layout(graph)
         guard token == generation, !Task.isCancelled else { return }

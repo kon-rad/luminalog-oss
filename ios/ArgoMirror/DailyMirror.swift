@@ -4,6 +4,8 @@ import WidgetKit
 private struct Moment: TimelineEntry {
     let date: Date
     let snapshot: MirrorSnapshot?
+    var expiredMode: MirrorSnapshot.Visualization? = nil
+    var mode: MirrorSnapshot.Visualization { snapshot?.visualization ?? expiredMode ?? .constellation }
     var echo: MirrorSnapshot.Echo? {
         snapshot?.echoes.last { $0.date <= date }
     }
@@ -38,9 +40,47 @@ private struct Provider: TimelineProvider {
             for echo in snapshot.echoes where echo.date > now && echo.date < snapshot.expires {
                 moments.append(Moment(date: echo.date, snapshot: snapshot))
             }
-            moments.append(Moment(date: snapshot.expires, snapshot: nil))
+            moments.append(Moment(date: snapshot.expires, snapshot: nil, expiredMode: snapshot.visualization))
         }
         completion(Timeline(entries: moments, policy: .after(now.addingTimeInterval(3600))))
+    }
+}
+
+private struct TimelineMap: View {
+    let snapshot: MirrorSnapshot?
+
+    var body: some View {
+        Canvas { context, size in
+            let stars = snapshot?.stars ?? []
+            let personas = Set(snapshot?.personaIndices ?? [])
+            let points = stars.map { p in
+                CGPoint(x: size.width * (0.5 + 0.43 * p.x),
+                        y: size.height * (0.5 - 0.12 * p.x + 0.43 * p.y + 0.16 * p.z))
+            }
+            var axis = Path()
+            axis.move(to: CGPoint(x: 0, y: size.height * 0.64))
+            axis.addLine(to: CGPoint(x: size.width, y: size.height * 0.36))
+            context.stroke(axis, with: .color(.white.opacity(0.4)), lineWidth: 1)
+            for (index, edge) in (snapshot?.edges ?? []).enumerated() {
+                guard points.indices.contains(edge.x), points.indices.contains(edge.y) else { continue }
+                var path = Path()
+                path.move(to: points[edge.x])
+                path.addLine(to: points[edge.y])
+                let direct = index < (snapshot?.referenceCount ?? 0)
+                context.stroke(path, with: .color(.white.opacity(direct ? 0.56 : 0.24)),
+                               style: StrokeStyle(lineWidth: 1, dash: direct ? [] : [2, 3]))
+            }
+            for i in points.indices {
+                let r = 2.3 + stars[i].z
+                let rect = CGRect(x: points[i].x - r, y: points[i].y - r, width: 2*r, height: 2*r)
+                context.fill(Path(ellipseIn: rect), with: .color(personas.contains(i) ? .cyan : .orange))
+            }
+        }
+        .overlay {
+            if snapshot?.stars.isEmpty != false {
+                Image(systemName: "map").font(.largeTitle).foregroundStyle(.orange)
+            }
+        }
     }
 }
 
@@ -97,12 +137,17 @@ struct DailyMirror: Widget {
                             .multilineTextAlignment(.leading)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
-                Link(destination: URL(string: "com.konradgnat.luminalog://constellation")!) {
+                Link(destination: URL(string: entry.mode == .map
+                     ? "com.konradgnat.luminalog://map" : "com.konradgnat.luminalog://constellation")!) {
                     VStack(spacing: 2) {
-                        Sky(snapshot: entry.snapshot)
-                        Text("Constellation").font(.caption2.weight(.medium)).lineLimit(1)
+                        if entry.mode == .map {
+                            TimelineMap(snapshot: entry.snapshot)
+                        } else {
+                            Sky(snapshot: entry.snapshot)
+                        }
+                        Text(entry.mode.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
                     }.frame(maxWidth: 125)
-                }.accessibilityLabel("Open 3D constellation")
+                }.accessibilityLabel(entry.mode == .map ? "Open journal map" : "Open 3D constellation")
             }
             .foregroundStyle(.white)
             .privacySensitive()
@@ -112,7 +157,7 @@ struct DailyMirror: Widget {
             }
         }
         .configurationDisplayName("Daily Mirror")
-        .description("See your reflection and open your journal constellation. Enable previews in Argo Settings.")
+        .description("See your reflection and open your Map or Constellation. Enable previews in Argo Settings.")
         .supportedFamilies([.systemMedium])
     }
 }

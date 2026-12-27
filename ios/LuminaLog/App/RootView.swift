@@ -34,6 +34,7 @@ struct RootView: View {
     @State private var createRequest: CreateEntryRequest?
     @State private var journalChatRequest: JournalChatRequest?
     @ObservedObject private var mirrorRouter = MirrorRouter.shared
+    @State private var mapRequest: UUID?
     @State private var mirrorRoute: MirrorRoute?
     @State private var isKeyboardVisible = false
     /// Shown the instant Save is tapped in the Create flow, which now dismisses
@@ -57,6 +58,12 @@ struct RootView: View {
     private func presentPendingMirror() {
         guard canPresentMirror, let id = mirrorRouter.pendingMirrorId else { return }
         mirrorRouter.pendingMirrorId = nil
+        if id == "widget-timeline" {
+            mirrorRoute = nil
+            selectedTab = .home
+            mapRequest = UUID()
+            return
+        }
         mirrorRoute = MirrorRoute(id: id)
     }
 
@@ -84,6 +91,7 @@ struct RootView: View {
             // paths survive tab switches; only the selected one is visible.
             tabContent(for: .home) {
                 HomeView(
+                    mapRequest: $mapRequest,
                     vaultRouter: services.vaultRouter,
                     speech: services.speech,
                     journals: services.journals,
