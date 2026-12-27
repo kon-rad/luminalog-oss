@@ -2,15 +2,20 @@ import Foundation
 
 /// Device-local preference for the whole Mirror feature. Like the journaling
 /// reminders, notifications are per-device, so this lives in `UserDefaults`
-/// rather than Firestore. On by default; turning it off cancels the pending
+/// rather than Firestore. Off until explicitly enabled; turning it off cancels the pending
 /// notifications AND skips the morning AI request entirely.
 enum EncouragementPrefs {
     static let enabledKey = "ll-encouragement.enabled"
-    static let defaultEnabled = true
+    static let defaultEnabled = false
+
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: enabledKey) as? Bool ?? defaultEnabled
+    }
+
     /// User-facing feature name: the Settings toggle and the history screen
     /// read this one constant. The notification has no title (the body gets the
     /// full collapsed height).
-    static let displayName = "Mirror"
+    static let displayName = "Daily Mirror"
     /// Notification `userInfo` key carrying the Echo's document id, so a tap
     /// opens that exact message.
     static let messageIdUserInfoKey = "mirrorMessageId"

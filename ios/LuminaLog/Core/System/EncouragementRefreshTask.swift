@@ -25,6 +25,10 @@ enum EncouragementRefreshTask {
     /// early expiration, and calls `setTaskCompleted` exactly once.
     static func register(handler work: @escaping @Sendable () async -> Void) {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            guard EncouragementPrefs.isEnabled() else {
+                task.setTaskCompleted(success: true)
+                return
+            }
             schedule()
             let operation = Task {
                 await work()
@@ -40,6 +44,10 @@ enum EncouragementRefreshTask {
     /// Requests the next run no earlier than the coming 5 AM local. Call at launch
     /// and again from the launch handler so the chain never breaks.
     static func schedule(now: Date = Date()) {
+        guard EncouragementPrefs.isEnabled() else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = nextFireDate(after: now)
         do {

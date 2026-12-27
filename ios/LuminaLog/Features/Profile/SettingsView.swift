@@ -1032,12 +1032,13 @@ struct SettingsView: View {
                 Text(EncouragementPrefs.displayName)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
-                Text("Three quiet reflections a day, drawn from your week")
+                Text("Use AI credits to create up to three daily reflections from your recent entries, even on days you don’t open Argo.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }
             Spacer()
             Toggle(EncouragementPrefs.displayName, isOn: encouragementToggleBinding)
+                .disabled(encouragements == nil)
                 .tint(Color.accentWarm)
                 .labelsHidden()
         }
@@ -1048,10 +1049,10 @@ struct SettingsView: View {
         Binding(
             get: { encouragementEnabled },
             set: { newValue in
-                encouragementEnabled = newValue
+                guard let encouragements else { return }
                 Task {
-                    let active = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
-                    encouragementEnabled = active
+                    await encouragements.setEnabled(newValue, profile: viewModel.profile)
+                    EncouragementRefreshTask.schedule()
                     if newValue {
                         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
                         reminderPermissionDenied = status == .denied

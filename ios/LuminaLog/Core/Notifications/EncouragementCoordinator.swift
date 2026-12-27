@@ -38,8 +38,7 @@ final class EncouragementCoordinator: ObservableObject {
     }
 
     var isEnabled: Bool {
-        defaults.object(forKey: EncouragementPrefs.enabledKey) as? Bool
-            ?? EncouragementPrefs.defaultEnabled
+        EncouragementPrefs.isEnabled(in: defaults)
     }
 
     private func usesWidget(_ profile: UserProfile?) -> Bool {
@@ -47,21 +46,26 @@ final class EncouragementCoordinator: ObservableObject {
         return defaults.string(forKey: MirrorWidgetSync.preference) == uid
     }
 
+    private var preferenceRevision = 0
+
     /// Turn the feature on or off. Enabling requests OS permission and runs the
     /// cycle; disabling persists the flag and cancels every pending slot without
     /// touching stored messages. Returns whether it is enabled afterward.
     @discardableResult
     func setEnabled(_ enabled: Bool, profile: UserProfile?) async -> Bool {
+        preferenceRevision += 1
+        let revision = preferenceRevision
         guard enabled else {
             defaults.set(false, forKey: EncouragementPrefs.enabledKey)
             await cancelAllSlots()
             return false
         }
         let granted = await scheduler.requestAuthorization()
+        guard revision == preferenceRevision else { return isEnabled }
         let active = granted || usesWidget(profile)
         defaults.set(active, forKey: EncouragementPrefs.enabledKey)
         if active { await runCycle(profile: profile) }
-        return active
+        return isEnabled
     }
 
     // Foreground, background refresh and profile observers can race across
@@ -80,7 +84,7 @@ final class EncouragementCoordinator: ObservableObject {
         let claim = (profile?.id ?? "") + ":" + key
         guard Self.activeDays.insert(claim).inserted else { return }
         defer { Self.activeDays.remove(claim) }
-        let canNotify = await ensureNotificationPermission()
+        let canNotify = await hasNotificationPermission()
         guard isEnabled, canNotify || usesWidget(profile) else { return }
 
         do {
@@ -98,21 +102,11 @@ final class EncouragementCoordinator: ObservableObject {
 
     // MARK: - Private
 
-    /// True once the OS has granted permission. Unlike a plain status check,
-    /// this also REQUESTS permission the first time it sees `.notDetermined`:
-    /// the feature defaults to on (see `EncouragementPrefs`) and the Settings
-    /// toggle is rarely touched, so this cycle is often the only place that
-    /// would ever trigger the system prompt. Safe to call on every cycle:
-    /// once the user has answered, iOS returns the cached answer instead of
-    /// prompting again.
-    private func ensureNotificationPermission() async -> Bool {
+    // Only a deliberate Settings action may show the system permission prompt.
+    private func hasNotificationPermission() async -> Bool {
         switch await scheduler.authorizationStatus() {
-        case .authorized, .provisional, .ephemeral:
-            return true
-        case .notDetermined:
-            return await scheduler.requestAuthorization()
-        default:
-            return false
+        case .authorized, .provisional, .ephemeral: return true
+        default: return false
         }
     }
 
@@ -127,6 +121,7 @@ final class EncouragementCoordinator: ObservableObject {
         // History is encrypted at rest and decrypted only on device. If it is
         // unavailable, generation still proceeds with the week's entries.
         let previous = (try? await repository.recentDelivered(limit: 12, before: reference, after: nil)) ?? []
+        guard isEnabled, !Task.isCancelled else { return [] }
         // Daily content is automatic work.
         let echoes = try await AIRequestContext.$origin.withValue(.background) {
             try await ai.generateMirrorEchoes(previousMirrors: previous.map(\.text))
@@ -177,6 +172,7 @@ final class EncouragementCoordinator: ObservableObject {
     private func arm(_ plan: [EncouragementAssignment]) async throws {
         let assigned = Dictionary(uniqueKeysWithValues: plan.map { ($0.slotId, $0) })
         for slot in EncouragementSlot.all {
+            guard isEnabled else { await cancelAllSlots(); return }
             guard let assignment = assigned[slot.id] else {
                 await scheduler.reschedule(identifier: slot.id, title: "", body: "", to: nil)
                 continue
@@ -188,6 +184,7 @@ final class EncouragementCoordinator: ObservableObject {
                 userInfo: [EncouragementPrefs.messageIdUserInfoKey: assignment.message.id],
                 to: assignment.fireDate
             )
+            guard isEnabled else { await cancelAllSlots(); return }
             if assignment.message.deliveredAt != assignment.fireDate {
                 try await repository.markDelivered(id: assignment.message.id, at: assignment.fireDate)
             }
