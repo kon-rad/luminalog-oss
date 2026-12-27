@@ -213,19 +213,40 @@ final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable
     /// Maximum time to wait for `AVSpeechSynthesizer.write` before aborting a stalled utterance.
     private static let synthesisTimeout: TimeInterval = 8.0
 
+    static func matchingVoice(for choice: CallVoiceChoice) -> AVSpeechSynthesisVoice? {
+        let gender: AVSpeechSynthesisVoiceGender = choice.isMaleKokoro ? .male : .female
+        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+        let preferred = language.prefix(2)
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.gender == gender && !$0.voiceTraits.contains(.isPersonalVoice)
+        }
+        return voices.first { $0.language == language }
+            ?? voices.first { $0.language.prefix(2) == preferred }
+            ?? voices.first { $0.language.hasPrefix("en") }
+    }
+
     func synthesize(_ text: String) async throws -> [Float] {
+        try await synthesize(text, matching: nil)
+    }
+
+    func synthesize(_ text: String, matching choice: CallVoiceChoice?) async throws -> [Float] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LocalSpeechError.synthesisFailed }
 
         let utterance = AVSpeechUtterance(string: trimmed)
-        let language = AVSpeechSynthesisVoice.currentLanguageCode()
-        let installed = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language == language && !$0.voiceTraits.contains(.isPersonalVoice)
+        if let choice, choice != .personal, choice != .device {
+            guard let match = Self.matchingVoice(for: choice) else { throw LocalSpeechError.synthesisFailed }
+            utterance.voice = match
+        } else {
+            let language = AVSpeechSynthesisVoice.currentLanguageCode()
+            let installed = AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == language && !$0.voiceTraits.contains(.isPersonalVoice)
+            }
+            utterance.voice = installed.first { $0.quality == .premium }
+                ?? installed.first { $0.quality == .enhanced }
+                ?? AVSpeechSynthesisVoice(language: language)
+                ?? AVSpeechSynthesisVoice(language: "en-US")
         }
-        utterance.voice = installed.first { $0.quality == .premium }
-            ?? installed.first { $0.quality == .enhanced }
-            ?? AVSpeechSynthesisVoice(language: language)
-            ?? AVSpeechSynthesisVoice(language: "en-US")
         let target = self.target
         let synthesizer = AVSpeechSynthesizer()
 

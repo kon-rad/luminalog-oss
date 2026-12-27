@@ -1,5 +1,6 @@
 'use client'
 
+import { apiPost } from '@/lib/api/client'
 import { useEffect, useRef, useState } from 'react'
 
 interface Recognition {
@@ -21,14 +22,48 @@ function recognizer() {
   return browser.SpeechRecognition ?? browser.webkitSpeechRecognition
 }
 
-export function speakReply(text: string) {
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return
-  window.speechSynthesis.cancel()
-  const line = new SpeechSynthesisUtterance(text)
-  line.lang = navigator.language
-  window.speechSynthesis.speak(line)
+// Web Speech has no gender field. Only use recognized system speakers or
+// explicitly labelled voices. Never let the browser silently pick its default.
+const speakers = {
+  male: /\b(male|Daniel|Oliver|Arthur|Alex|Fred|Aaron|Tom|Evan|Nathan|Rishi|Gordon|Lee|David|Mark|Guy|Ryan|George|James)\b/i,
+  female: /\b(female|Samantha|Karen|Moira|Tessa|Victoria|Ava|Allison|Susan|Serena|Fiona|Veena|Zira|Hazel|Jenny|Aria|Sonia|Libby)\b/i,
 }
 
+type Profile = { id: string; gender?: string; voiceId?: string }
+
+export async function loadSpeaker(id: string, signal: AbortSignal): Promise<'male' | 'female' | null> {
+  window.speechSynthesis?.getVoices() // Trigger lazy enumeration during the first turn.
+  const lookup = new AbortController()
+  const cancel = () => lookup.abort()
+  signal.addEventListener('abort', cancel, { once: true })
+  const timeout = window.setTimeout(cancel, 5000)
+  const { people } = await apiPost<{ people: Profile[] }>('/api/personas/companions',
+    { filter: 'Favorites', favorites: [id] }, lookup.signal).finally(() => {
+      window.clearTimeout(timeout)
+      signal.removeEventListener('abort', cancel)
+    })
+  const profile = people.find(person => person.id === id)
+  if (profile?.gender === 'male' || profile?.gender === 'female') return profile.gender
+  if (/^[ab]m_/.test(profile?.voiceId ?? '')) return 'male'
+  if (/^[ab]f_/.test(profile?.voiceId ?? '')) return 'female'
+  return null
+}
+
+export function speakReply(text: string, speaker: 'male' | 'female' | null) {
+  if (!speaker || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return false
+  const language = navigator.language.toLowerCase()
+  const voices = window.speechSynthesis.getVoices().filter(v => speakers[speaker].test(v.name))
+  const voice = voices.find(v => v.lang.toLowerCase() === language)
+    ?? voices.find(v => v.lang.split('-')[0].toLowerCase() === language.split('-')[0])
+    ?? voices.find(v => /^en[-_]/i.test(v.lang))
+  if (!voice) return false
+  window.speechSynthesis.cancel()
+  const line = new SpeechSynthesisUtterance(text)
+  line.voice = voice
+  line.lang = voice.lang
+  window.speechSynthesis.speak(line)
+  return true
+}
 
 export function CallControls({ disabled, send, end }: {
   disabled: boolean; send: (text: string) => void; end: () => void

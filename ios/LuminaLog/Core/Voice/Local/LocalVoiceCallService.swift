@@ -6,7 +6,7 @@ import UIKit
 
 /// A voice call whose speech runs on the iPhone.
 ///
-/// Recognition and synthesis stay on the phone. Conversation text uses the AI API.
+/// Recognition stays on the phone. Managed calls can use hosted startup speech.
 @MainActor
 final class LocalVoiceCallService: VoiceCallService {
 
@@ -463,7 +463,7 @@ final class LocalVoiceCallService: VoiceCallService {
         let timings = TurnTimings(turnStart: turnStart)
         let playback = Task { [weak self] in
             guard let self, isCurrent(turnGeneration) else { return }
-            await play(sentences: sentences, generation: turnGeneration, timings: timings, audioReady: audioReady)
+            await play(sentences: sentences, generation: turnGeneration, timings: timings, startup: true, audioReady: audioReady)
         }
 
         var chunker = VoiceSentenceChunker(openingPhrase: true)
@@ -585,7 +585,9 @@ final class LocalVoiceCallService: VoiceCallService {
         let (sentences, sentenceFeed) = AsyncStream<String>.makeStream()
         let timings = TurnTimings(turnStart: turnStart)
         let playback = Task { [weak self] in
-            await self?.play(sentences: sentences, generation: turnGeneration, timings: timings)
+            guard let self, isCurrent(turnGeneration) else { return }
+            let firstAnswer = sitting == nil && !priorHistory.contains { $0.role == .user }
+            await play(sentences: sentences, generation: turnGeneration, timings: timings, startup: firstAnswer)
         }
 
         var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil || activeCallVoice == .personal)
@@ -715,7 +717,7 @@ final class LocalVoiceCallService: VoiceCallService {
     /// Synthesizes sentences one ahead of playback, so the gap between sentences
     /// is the audio hand-off and not the synthesis time.
     private func play(sentences: AsyncStream<String>, generation turnGeneration: Int, timings: TurnTimings,
-                      audioReady: Task<Void, Never>? = nil) async {
+                      startup: Bool = false, audioReady: Task<Void, Never>? = nil) async {
         // Persona calls always stay on their predefined voice. For Argo calls, a
         // voice change made in the sheet waits for the next reply.
         let selected = activeCallVoice
@@ -725,6 +727,7 @@ final class LocalVoiceCallService: VoiceCallService {
             defer { clipFeed.finish() }
             var replyVoice: CallVoiceChoice?
             var firstClip = true
+            var remote = startup ? selected.startupVoice : nil
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
@@ -734,7 +737,36 @@ final class LocalVoiceCallService: VoiceCallService {
                         let elapsed = Self.milliseconds(since: timings.turnStart)
                         Self.logger.log("opening phrase ready ms=\(elapsed, privacy: .public)")
                     }
-                    replyVoice = await CallVoicePreference.shared.replyVoice(for: selected)
+                    // Resolve hosted speech before replyVoice, which waits for Core ML.
+                    let preference = CallVoicePreference.shared
+                    let text = VoiceTurnText.sanitizeForSpeech(sentence)
+                    if let voice = remote, preference.warming == selected, !preference.deviceForCall,
+                       text.utf16.count <= HostedWarmupVoice.maxCharacters,
+                       let owner = self.conversation?.chat.userId {
+                        let samples = await HostedWarmupVoice.whileLoading {
+                            _ = await preference.replyVoice(for: selected)
+                        } fetch: { [api = self.api] in
+                            try await HostedWarmupVoice.synthesize(text, voice: voice, timeoutSeconds: 25) { request in
+                                try await ProxyAPIClient.$retrievalAccount.withValue(owner) {
+                                    try await api.postForData(path: HostedWarmupVoice.path, body: request)
+                                }
+                            }
+                        }
+                        guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
+                        if let samples, !preference.deviceForCall {
+                            clipFeed.yield((sentence, samples, HostedWarmupVoice.voiceID(for: voice)))
+                            if firstClip, let audioReady {
+                                firstClip = false
+                                let elapsed = Self.milliseconds(since: timings.turnStart)
+                                Self.logger.log("opening audio ready ms=\(elapsed, privacy: .public)")
+                                await audioReady.value
+                            }
+                            continue
+                        }
+                    }
+                    // Retry this unplayed phrase locally and stay local for this reply.
+                    remote = nil
+                    replyVoice = await preference.replyVoice(for: selected)
                 }
                 while let voice = replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) {
                     // Only Kokoro can render before the audio session starts.
@@ -802,7 +834,9 @@ final class LocalVoiceCallService: VoiceCallService {
                     let elapsed = Self.milliseconds(since: timings.turnStart)
                     Self.logger.log("first mixer output ms=\(elapsed, privacy: .public)")
                 }
-                if clip.voiceID == "pocket-tts:personal" {
+                if let voice = selected.startupVoice, clip.voiceID == HostedWarmupVoice.voiceID(for: voice) {
+                    CallVoicePreference.shared.reportEffective(voice, hosted: true)
+                } else if clip.voiceID == "pocket-tts:personal" {
                     CallVoicePreference.shared.reportEffective(.personal)
                 }
                 isPlaybackActive = true
@@ -875,7 +909,13 @@ final class LocalVoiceCallService: VoiceCallService {
         for attempt in 1...2 {
             guard isCurrent(turnGeneration) else { return nil }
             do {
-                let samples = try await engines.systemVoice.synthesize(speakable)
+                let samples: [Float]
+                if let locked = conversation?.lockedVoice {
+                    guard let system = engines.systemVoice as? SystemTextToSpeech else { return nil }
+                    samples = try await system.synthesize(speakable, matching: locked)
+                } else {
+                    samples = try await engines.systemVoice.synthesize(speakable)
+                }
                 guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
                 return (samples, engines.systemVoice.modelIdentifier)
             } catch {

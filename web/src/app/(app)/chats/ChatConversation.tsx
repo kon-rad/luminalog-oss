@@ -13,7 +13,7 @@ import { streamChat } from '@/lib/api/chat'
 import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
 import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
-import { CallControls, speakReply } from './CallControls'
+import { CallControls, loadSpeaker, speakReply } from './CallControls'
 import EmptyState from '@/components/app/EmptyState'
 
 interface PendingUser {
@@ -67,6 +67,8 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   const [refusal, setRefusal] = useState<AIRefusal | null>(null)
   const [isOpening, setIsOpening] = useState(false)
   // One-shot guard for the auto-title fire-and-forget, per mount.
+  const speakerRef = useRef<{ id: string; speaker: 'male' | 'female' } | null>(null)
+  const [voiceMissing, setVoiceMissing] = useState(false)
   const titledRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -176,6 +178,10 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       if (text !== undefined) await saveMessage(chat, key, messageId, 'user', text)
       const context = store ? undefined : await conversationContext(chat, key, text, history)
       checkSession()
+      const persona = store && chat.kind === 'voice' ? chat.personaId : undefined
+      const speaker = persona && speakerRef.current?.id === persona
+        ? speakerRef.current.speaker
+        : persona ? loadSpeaker(persona, controller.signal).catch(() => null) : null
       let reply = ''
       await streamChat(chatId, text, chat.journalId, {
         onSearch: active => {
@@ -201,7 +207,14 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       checkSession()
       if (store && chat.kind === 'voice') {
         // Playback failure must never retry a reply that is already saved.
-        try { speakReply(reply) } catch { /* The transcript remains available. */ }
+        try {
+          const selected = await speaker
+          checkSession()
+          if (persona && selected) speakerRef.current = { id: persona, speaker: selected }
+          setVoiceMissing(!speakReply(reply, selected))
+        } catch {
+          if (!controller.signal.aborted) setVoiceMissing(true)
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted && chat.userId === auth.currentUser?.uid) {
@@ -315,6 +328,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
             abortControllerRef.current?.abort()
             router.push('/chats/companions')
           }} />
+      )}
+      {store && chat?.kind === 'voice' && voiceMissing && (
+        <p role="status">No matching voice is available. You can still read the reply below.</p>
       )}
       {chat?.journalId && chat?.journalTitle && (
         <div
