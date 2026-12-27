@@ -45,6 +45,29 @@ enum HostedWarmupVoice {
         }
     }
 
+    /// Release the caller immediately on local readiness, even if cancellation
+    /// of an in-flight authentication or network operation takes longer.
+    @MainActor
+    static func whileLoading(
+        localReady: @escaping @MainActor () async -> Void,
+        fetch: @escaping @MainActor () async throws -> [Float]
+    ) async -> [Float]? {
+        let (results, output) = AsyncStream<[Float]?>.makeStream()
+        let local = Task { await localReady(); output.yield(nil) }
+        let remote = Task {
+            guard !Task.isCancelled else { return }
+            let samples = try? await fetch()
+            output.yield(samples)
+        }
+        defer {
+            local.cancel()
+            remote.cancel()
+            output.finish()
+        }
+        for await result in results { return result }
+        return nil
+    }
+
     /// One sentence through the hosted voice, or a thrown error within `timeoutSeconds`.
     static func synthesize(
         _ text: String,
