@@ -965,13 +965,18 @@ struct SettingsView: View {
                         MirrorWidgetSync.clear()
                         if enabled, let uid = services.auth.currentUserId {
                             widgetOwner = uid
-                            Task { await MirrorWidgetSync.refresh(services, profile: viewModel.profile) }
+                            Task {
+                                if let profile = viewModel.profile, profile.id == uid {
+                                    await encouragements?.runCycle(profile: profile)
+                                }
+                                await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
+                            }
                         }
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Daily Mirror widget").font(.uiBody)
-                        Text("Show private reflections and your selected view on the Home Screen. Anyone looking at your screen can see them.")
+                        Text("Show today’s private reflections, including later ones, and your selected view. Anyone looking at your screen can see them.")
                             .font(.captionText).foregroundStyle(Color.textSecondary)
                     }
                 }
@@ -1034,9 +1039,8 @@ struct SettingsView: View {
             set: { newValue in
                 encouragementEnabled = newValue
                 Task {
-                    let granted = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
-                    encouragementEnabled = granted
-                    if newValue { reminderPermissionDenied = !granted }
+                    encouragementEnabled = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
+                    if newValue && !encouragementEnabled { reminderPermissionDenied = true }
                     await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
                 }
             }

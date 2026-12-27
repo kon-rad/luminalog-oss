@@ -9,6 +9,7 @@ struct MirrorDetailView: View {
     /// Opens a source entry. Nil hides the entry links.
     private let onOpenEntry: ((String) -> Void)?
 
+    @State private var selection: String
     @State private var showDetails = false
     @State private var showChatPicker = false
     /// Held until the picker has finished dismissing; presenting the chat cover
@@ -16,6 +17,7 @@ struct MirrorDetailView: View {
     @State private var pendingChatKind: ChatKind?
 
     init(id: String, repository: EncouragementRepository, onOpenEntry: ((String) -> Void)? = nil) {
+        _selection = State(initialValue: id)
         _viewModel = StateObject(wrappedValue: MirrorDetailViewModel(id: id, repository: repository))
         self.onOpenEntry = onOpenEntry
     }
@@ -50,28 +52,49 @@ struct MirrorDetailView: View {
     }
 
     private func loaded(_ echo: EncouragementMessage, _ inputs: MirrorInputs?) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.l) {
-                textCard(echo)
-                Text("\(echo.timeOfDay.label) · \(Self.timestampLabel(echo.deliveredAt ?? echo.createdAt))")
-                    .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
-                detailsSection(inputs)
-                chatButton
+        let current = viewModel.day.first { $0.id == selection } ?? echo
+        return VStack(spacing: Spacing.s) {
+            if viewModel.day.count > 1 {
+                HStack(spacing: Spacing.m) {
+                    ForEach(viewModel.day) { item in
+                        Button(item.timeOfDay.label) {
+                            withAnimation { selection = item.id }
+                        }
+                        .font(.captionText)
+                        .foregroundStyle(item.id == selection ? Color.accentWarm : Color.textSecondary)
+                        .accessibilityAddTraits(item.id == selection ? .isSelected : [])
+                    }
+                }
             }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, Spacing.s)
-            .padding(.bottom, AppTabBar.scrollBottomPadding)
+            TabView(selection: $selection) {
+                ForEach(viewModel.day) { item in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Spacing.l) {
+                            textCard(item)
+                            Text("\(item.timeOfDay.label) · \(Self.timestampLabel(item.deliveredAt ?? item.createdAt))")
+                                .font(.captionText)
+                                .foregroundStyle(Color.textSecondary)
+                            detailsSection(inputs)
+                            chatButton
+                        }
+                        .padding(.horizontal, Spacing.screenMargin)
+                        .padding(.top, Spacing.s)
+                        .padding(.bottom, AppTabBar.scrollBottomPadding)
+                    }
+                    .tag(item.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .sheet(isPresented: $showChatPicker, onDismiss: {
             guard let kind = pendingChatKind else { return }
             pendingChatKind = nil
             MirrorRouter.shared.startChat(JournalChatRequest(
-                journalId: nil, journalTitle: MirrorChatContext.chatLabel(echo), kind: kind, mirrorId: echo.id
+                journalId: nil, journalTitle: MirrorChatContext.chatLabel(current), kind: kind, mirrorId: current.id
             ))
         }) {
             JournalChatPickerSheet(
-                journalTitle: MirrorChatContext.chatLabel(echo),
+                journalTitle: MirrorChatContext.chatLabel(current),
                 onSelect: { kind in pendingChatKind = kind },
                 heading: "Chat about this reflection",
                 explainer: "Start a new text or voice call with your AI. This reflection and the journal entries it came from will be included as context."

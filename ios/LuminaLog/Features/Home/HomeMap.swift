@@ -23,6 +23,9 @@ struct HomeMap {
     let points: [SIMD3<Double>]
     let references: Set<Edge>
     let related: Set<Edge>
+    let personas: Set<Int>
+    let directEdges: [SIMD2<Int>]
+    let similarityEdges: [SIMD2<Int>]
 
     init(_ rows: [Item], similarity: [GraphLink] = []) {
         let sorted = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -41,6 +44,10 @@ struct HomeMap {
                   !sorted[a].persona, !sorted[b].persona else { return nil }
             return Edge(a, b)
         }).subtracting(direct)
+
+        personas = Set(sorted.indices.filter { sorted[$0].persona })
+        directEdges = direct.map { SIMD2($0.a, $0.b) }
+        similarityEdges = related.map { SIMD2($0.a, $0.b) }
 
         let start = sorted.first?.date ?? .distantPast
         let duration = sorted.last?.date.timeIntervalSince(start) ?? 0
@@ -68,7 +75,7 @@ final class HomeMapModel: ObservableObject {
     private var request = UUID()
     private weak var loadedSession: VaultSession?
 
-    func load(router: VaultBackendRouter?, ai: AIService, refresh: Bool) async {
+    func load(router: VaultBackendRouter?, ai: AIService, refresh: Bool, publishToWidget: Bool = true) async {
         let token = UUID()
         request = token
         failed = false
@@ -170,7 +177,9 @@ final class HomeMapModel: ObservableObject {
                 throw VaultCatalogError.accountChanged
             }
             _ = try session.key()
-            map = HomeMap(rows, similarity: links ?? [])
+            let result = HomeMap(rows, similarity: links ?? [])
+            map = result
+            if publishToWidget { MirrorWidgetSync.homeDidLoad(result, session: session) }
             loadedSession = session
             loadedRevision = revision
         } catch {

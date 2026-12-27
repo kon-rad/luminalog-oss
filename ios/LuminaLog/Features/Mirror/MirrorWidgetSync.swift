@@ -17,6 +17,23 @@ enum MirrorWidgetSync {
         WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind)
     }
 
+    // Publish the actual Home projection on refresh, even between periodic widget reads.
+    static func homeDidLoad(_ map: HomeMap, session: VaultSession) {
+        guard !session.disposed, UserDefaults.standard.string(forKey: preference) == session.uid,
+              UserDefaults.standard.string(forKey: visualizationKey) == MirrorSnapshot.Visualization.map.rawValue,
+              let file = MirrorSnapshot.file, let previous = MirrorSnapshot.read(),
+              previous.visualization == .map else { return }
+        let snapshot = MirrorSnapshot(visualization: .map, personaIndices: map.personas.sorted(),
+                                      referenceCount: map.directEdges.count, pageGroup: previous.pageGroup,
+                                      expires: previous.expires, echoes: previous.echoes,
+                                      stars: map.points, edges: map.directEdges + map.similarityEdges)
+        do {
+            try JSONEncoder().encode(snapshot).write(to: file, options: [.atomic, .completeFileProtection])
+            lastGraph = Date()
+            WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind)
+        } catch { lastGraph = nil }
+    }
+
     static func refresh(_ services: AppServices, profile: UserProfile?) async {
         guard let uid = services.auth.currentUserId,
               UserDefaults.standard.string(forKey: preference) == uid,
@@ -32,12 +49,19 @@ enum MirrorWidgetSync {
         let enabled = UserDefaults.standard.object(forKey: EncouragementPrefs.enabledKey) as? Bool
             ?? EncouragementPrefs.defaultEnabled
         let batch = enabled ? try? await services.encouragements.messages(forDateKey: key) : []
-        let echoes = batch?.compactMap { message -> MirrorSnapshot.Echo? in
-            guard let date = message.deliveredAt, calendar.isDate(date, inSameDayAs: now),
-                  message.id == EncouragementIds.documentId(dateKey: key, timeOfDay: message.timeOfDay) else { return nil }
-            return .init(date: date, id: message.id, text: String(message.text.prefix(220)))
-        }.sorted { $0.date < $1.date }
+        let echoes = batch.map { messages in
+            EncouragementSlot.all.compactMap { slot -> MirrorSnapshot.Echo? in
+                let id = EncouragementIds.documentId(dateKey: key, timeOfDay: slot.timeOfDay)
+                guard let message = messages.first(where: { $0.id == id && $0.timeOfDay == slot.timeOfDay }),
+                      !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let date = calendar.date(bySettingHour: slot.hour, minute: slot.minute, second: 0, of: now)
+                else { return nil }
+                return .init(date: date, id: id, text: String(message.text.prefix(220)))
+            }
+        }
         let previous = MirrorSnapshot.read()
+        let sameDay = previous?.expires == expiry
+        let pageGroup = (sameDay ? previous?.pageGroup : nil) ?? UUID().uuidString
         let mode = UserDefaults.standard.string(forKey: visualizationKey)
             .flatMap(MirrorSnapshot.Visualization.init(rawValue:)) ?? .constellation
         let cached = (previous?.visualization ?? .constellation) == mode ? previous : nil
@@ -45,7 +69,8 @@ enum MirrorWidgetSync {
                      personas: [Int]? = nil, references: Int? = nil) {
             guard token == generation, services.auth.currentUserId == uid, !Task.isCancelled else { return }
             let snapshot = MirrorSnapshot(visualization: mode, personaIndices: personas,
-                                          referenceCount: references, expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
+                                          referenceCount: references, pageGroup: pageGroup, expires: expiry,
+                                          echoes: echoes ?? (sameDay ? previous?.echoes ?? [] : []),
                                           stars: points, edges: edges)
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -60,28 +85,13 @@ enum MirrorWidgetSync {
         if let lastGraph, now.timeIntervalSince(lastGraph) < 3600 { return }
         if mode == .map {
             let model = HomeMapModel()
-            await model.load(router: services.vaultRouter, ai: services.ai, refresh: false)
+            await model.load(router: services.vaultRouter, ai: services.ai, refresh: false, publishToWidget: false)
             guard token == generation, !Task.isCancelled, services.auth.currentUserId == uid,
                   let map = model.map else { return }
-            // Sample across the entire timeline, retaining both endpoints.
-            let count = min(72, map.points.count)
-            let indices = (0..<count).map { $0 * (map.points.count - 1) / max(1, count - 1) }
-            let lookup = Dictionary(uniqueKeysWithValues: indices.enumerated().map { ($1, $0) })
-            var edges = [SIMD2<Int>]()
-            func append(_ links: Set<HomeMap.Edge>) {
-                for link in links {
-                    if edges.count >= 120 { break }
-                    guard let a = lookup[link.a], let b = lookup[link.b] else { continue }
-                    edges.append(.init(a, b))
-                }
-            }
-            append(map.references)
-            let references = edges.count
-            append(map.related)
+            if let lastGraph, lastGraph > now { return }
             lastGraph = now
-            publish(indices.map { map.points[$0] }, edges,
-                    personas: indices.indices.filter { map.items[indices[$0]].persona },
-                    references: references)
+            publish(map.points, map.directEdges + map.similarityEdges,
+                    personas: map.personas.sorted(), references: map.directEdges.count)
             return
         }
         guard let graph = try? await services.ai.journalGraph(), token == generation else { return }

@@ -10,6 +10,7 @@ struct MirrorSnapshot: Codable {
     var visualization: Visualization? = nil
     var personaIndices: [Int]? = nil
     var referenceCount: Int? = nil
+    var pageGroup: String? = nil
     static let kind = "ArgoDailyMirror"
     static var file: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.konradgnat.luminalog")?
