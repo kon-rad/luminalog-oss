@@ -98,30 +98,19 @@ export async function generateEntryAI(params: {
 }): Promise<EntryAI & { model: string; generatedAt: string }> {
   const cfg = resolveSummaryConfig(params.userConfig)
 
-  // One full attempt against a single model, including the promptless double-try.
+  // Keep the first valid summary, even when a secondary section is missing.
+  // Only a failed or unusable summary should advance to another model.
   const generateWith = async (model: string): Promise<EntryAI | null> => {
-    const generate = async (): Promise<EntryAI | null> => {
-      const res = await chatCompletion(
-        [
-          { role: 'system', content: PROMPTS.entryAI(params.type, cfg) },
-          { role: 'user', content: params.content },
-        ],
-        { model, response_format: { type: 'json_object' } },
-      )
-      if (!res.ok) throw new Error(`AI error: ${res.status}`)
-      const data = (await res.json()) as { choices: Array<{ message: { content: string } }> }
-      return parseEntryAI(data.choices[0]?.message?.content ?? '')
-    }
-    let parsed = await generate()
-    // Retry once when the model returns a valid summary but no usable prompts —
-    // otherwise the entry persists with an empty Prompts tab (ADR-0081). Mirrors
-    // the daily-prompt double-try. If the retry is still promptless we keep the
-    // first result (summary + insights survive) rather than failing this model.
-    if (parsed && parsed.prompts.length === 0) {
-      const retry = await generate()
-      if (retry && retry.prompts.length > 0) parsed = retry
-    }
-    return parsed
+    const res = await chatCompletion(
+      [
+        { role: 'system', content: PROMPTS.entryAI(params.type, cfg) },
+        { role: 'user', content: params.content },
+      ],
+      { model, response_format: { type: 'json_object' } },
+    )
+    if (!res.ok) throw new Error(`AI error: ${res.status}`)
+    const data = (await res.json()) as { choices: Array<{ message: { content: string } }> }
+    return parseEntryAI(data.choices[0]?.message?.content ?? '')
   }
 
   const chain = chatModelChain()

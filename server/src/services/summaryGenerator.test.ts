@@ -112,30 +112,10 @@ describe('generateEntryAI', () => {
     ).rejects.toThrow()
   })
 
-  it('retries once when the first response has a valid summary but no prompts', async () => {
-    ;(chatCompletion as any)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{ message: { content: '{"summary":"s","insights":"i","prompts":[]}' } }],
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{ message: { content: '{"summary":"s2","insights":"i2","prompts":["What next?"]}' } }],
-        }),
-      })
-    const out = await generateEntryAI({ type: 'text', content: 'x', userConfig: undefined })
-    expect((chatCompletion as any).mock.calls.length).toBe(2)
-    expect(out.prompts).toEqual(['What next?'])
-    expect(out.summary).toBe('s2')
-  })
-
-  it('keeps the first result when the retry is also promptless', async () => {
+  it('keeps a valid summary without paying for a second completion to repair prompts', async () => {
     mockCompletion('{"summary":"s","insights":"i","prompts":[]}')
     const out = await generateEntryAI({ type: 'text', content: 'x', userConfig: undefined })
-    expect((chatCompletion as any).mock.calls.length).toBe(2)
+    expect(chatCompletion).toHaveBeenCalledTimes(1)
     expect(out.summary).toBe('s')
     expect(out.prompts).toEqual([])
   })

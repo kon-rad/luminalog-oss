@@ -88,22 +88,24 @@ final class EntryAIGenerator {
             // isn't suspended → aborted (the historical entry-AI 499s). Anything the
             // ~30s assertion can't cover is caught by the next launch sweep.
             try await backgroundActivity.run("entry-ai-generation") {
-                let bundle = try await AIRequestContext.$origin.withValue(origin) {
-                    try await self.ai.generateEntryAI(journalId: entryID)
+                try await Self.generateOnce(for: entry, ai: self.ai) {
+                    let bundle = try await AIRequestContext.$origin.withValue(origin) {
+                        try await self.ai.generateEntryAI(journalId: entryID)
+                    }
+                    let resolvedTitle = Self.resolvedGeneratedTitle(
+                        currentTitle: entry.title,
+                        createdAt: entry.createdAt,
+                        promptText: entry.promptText,
+                        generatedTitle: bundle.title
+                    )
+                    try await self.journals.updateAIFields(
+                        id: entryID,
+                        title: resolvedTitle,
+                        summary: bundle.summary,
+                        insights: bundle.insights,
+                        prompts: bundle.prompts
+                    )
                 }
-                let resolvedTitle = Self.resolvedGeneratedTitle(
-                    currentTitle: entry.title,
-                    createdAt: entry.createdAt,
-                    promptText: entry.promptText,
-                    generatedTitle: bundle.title
-                )
-                try await self.journals.updateAIFields(
-                    id: entryID,
-                    title: resolvedTitle,
-                    summary: bundle.summary,
-                    insights: bundle.insights,
-                    prompts: bundle.prompts
-                )
             }
             return true
         } catch {
@@ -218,15 +220,36 @@ final class EntryAIGenerator {
     /// In-flight / attempt key for a map generation, namespaced away from entry AI.
     private static func mapKey(_ entryID: String) -> String { "\(entryID)#map" }
 
-    /// True when the entry lacks a summary OR has empty insights/prompts. Mirrors
-    /// `JournalDetailViewModel.generateSummaryIfMissing` so the headless and lazy
-    /// paths agree on what "needs AI" means (all three come from one call, so a
-    /// summary-only entry, or one whose follow-up section came back empty,
-    /// self-heals rather than showing a stuck Insights/Prompts tab; ADR-0081).
-    static func needsAI(_ entry: JournalEntry) -> Bool {
-        entry.summary == nil
-            || (entry.insights?.text.isEmpty ?? true)
-            || (entry.prompts?.items.isEmpty ?? true)
+    // A valid summary completes automatic generation. Missing secondary fields
+    // can be requested explicitly without silently replacing a saved summary.
+    static func needsAI(_ entry: JournalEntry) -> Bool { entry.summary == nil }
+
+    // Detail screens, finalization and transcript recovery have distinct lifetimes.
+    // Share the work through the encrypted write, scoped to this account and content.
+    private struct Request: Hashable {
+        let service: ObjectIdentifier
+        let userID: String
+        let entryID: String
+        let content: String
+    }
+    private static var active: [Request: Task<Void, Error>] = [:]
+
+    static func generateOnce(for entry: JournalEntry, ai: AIService,
+                             work: @escaping @MainActor () async throws -> Void) async throws {
+        let key = Request(service: ObjectIdentifier(ai), userID: entry.userId,
+                          entryID: entry.id, content: entry.content)
+        if let existing = active[key] {
+            try await existing.value
+            return
+        }
+        let task = Task { @MainActor in try await work() }
+        active[key] = task
+        defer { active[key] = nil }
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     /// Returns a cleaned AI-generated title when the entry still carries a default

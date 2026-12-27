@@ -42,22 +42,24 @@ struct TranscriptBackfiller {
     func regenerateDerivedAI(for entry: JournalEntry, origin: AIRequestOrigin = .background) async {
         guard DevFlags.aiModel1 else { return }
         do {
-            let bundle = try await AIRequestContext.$origin.withValue(origin) {
-                try await ai.generateEntryAI(journalId: entry.id)
+            try await EntryAIGenerator.generateOnce(for: entry, ai: ai) {
+                let bundle = try await AIRequestContext.$origin.withValue(origin) {
+                    try await ai.generateEntryAI(journalId: entry.id)
+                }
+                let resolvedTitle = EntryAIGenerator.resolvedGeneratedTitle(
+                    currentTitle: entry.title,
+                    createdAt: entry.createdAt,
+                    promptText: entry.promptText,
+                    generatedTitle: bundle.title
+                )
+                try await journals.updateAIFields(
+                    id: entry.id,
+                    title: resolvedTitle,
+                    summary: bundle.summary,
+                    insights: bundle.insights,
+                    prompts: bundle.prompts
+                )
             }
-            let resolvedTitle = EntryAIGenerator.resolvedGeneratedTitle(
-                currentTitle: entry.title,
-                createdAt: entry.createdAt,
-                promptText: entry.promptText,
-                generatedTitle: bundle.title
-            )
-            try await journals.updateAIFields(
-                id: entry.id,
-                title: resolvedTitle,
-                summary: bundle.summary,
-                insights: bundle.insights,
-                prompts: bundle.prompts
-            )
         } catch {
             Self.logger.error("derived AI regen failed for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
