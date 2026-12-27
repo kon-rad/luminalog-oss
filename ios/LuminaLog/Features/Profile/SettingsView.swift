@@ -151,6 +151,7 @@ struct SettingsView: View {
     /// explanation sits next to the button that produced it.
     @State private var eoaWrapError: String?
 
+    @AppStorage(MirrorWidgetSync.visualizationKey) private var widgetVisualization = MirrorSnapshot.Visualization.constellation
     @AppStorage(MirrorWidgetSync.preference) private var widgetOwner = ""
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
 
@@ -970,12 +971,24 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Daily Mirror widget").font(.uiBody)
-                        Text("Show private reflections and your constellation on the Home Screen. Anyone looking at your screen can see them.")
+                        Text("Show private reflections and your selected view on the Home Screen. Anyone looking at your screen can see them.")
                             .font(.captionText).foregroundStyle(Color.textSecondary)
                     }
                 }
                 .tint(Color.accentWarm)
                 .padding(Spacing.m)
+                if !widgetOwner.isEmpty && widgetOwner == services.auth.currentUserId {
+                    rowDivider
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        Text("Widget view").font(.uiBody)
+                        UnderlineTabs(options: MirrorSnapshot.Visualization.allCases,
+                                      selection: $widgetVisualization) { $0.rawValue }
+                    }
+                    .padding(Spacing.m)
+                    .onChange(of: widgetVisualization) { _, _ in
+                        Task { await MirrorWidgetSync.refresh(services, profile: viewModel.profile) }
+                    }
+                }
             }
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)

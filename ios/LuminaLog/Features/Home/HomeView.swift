@@ -9,6 +9,7 @@ struct HomeView: View {
     @StateObject private var soulViewModel: SoulViewModel
     private enum Visualization: String, CaseIterable { case map = "Map", constellation = "Constellation" }
     @State private var visualization = Visualization.map
+    @Binding private var mapRequest: UUID?
     @StateObject private var mapModel = HomeMapModel()
     @State private var refreshID = 0
     @State private var lastRefresh = 0
@@ -44,6 +45,7 @@ struct HomeView: View {
     let onResumeDraft: (String) -> Void
 
     init(
+        mapRequest: Binding<UUID?> = .constant(nil),
         vaultRouter: VaultBackendRouter? = nil,
         speech: SpeechTranscriber? = nil,
         journals: JournalRepository,
@@ -64,6 +66,7 @@ struct HomeView: View {
         onRetryProcessing: ((String) -> Void)? = nil,
         onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
     ) {
+        _mapRequest = mapRequest
         self.vaultRouter = vaultRouter
         self.chats = chats
         self.speech = speech
@@ -179,6 +182,13 @@ struct HomeView: View {
                 )
                 .tracksInterruptionSurface(activity)
             }
+        }
+        .onChange(of: mapRequest, initial: true) { _, request in
+            guard request != nil else { return }
+            path = NavigationPath()
+            visualization = .map
+            showSoulFullScreen = true
+            mapRequest = nil
         }
         .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {

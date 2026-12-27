@@ -1,6 +1,15 @@
 import Foundation
 
 struct MirrorSnapshot: Codable {
+    enum Visualization: String, Codable, CaseIterable {
+        case map = "Map"
+        case constellation = "Constellation"
+    }
+
+    // Older snapshots contain the original constellation only.
+    var visualization: Visualization? = nil
+    var personaIndices: [Int]? = nil
+    var referenceCount: Int? = nil
     static let kind = "ArgoDailyMirror"
     static var file: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.konradgnat.luminalog")?
