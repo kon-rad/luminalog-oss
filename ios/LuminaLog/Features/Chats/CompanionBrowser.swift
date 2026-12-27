@@ -80,8 +80,9 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     // Older catalog responses contain an import label in prose and tags.
     // Keep the original document key for saved chats and favorites.
     private var imported: Bool { id.hasPrefix("wengf-") }
-    var portraitAsset: String {
-        "Persona-" + (imported ? "imported-" + id.dropFirst(6) : id)
+    var portraitAsset: String { Self.assetName(for: id) }
+    static func assetName(for id: String) -> String {
+        "Persona-" + (id.hasPrefix("wengf-") ? "imported-" + id.dropFirst(6) : id)
     }
 
     var displayCard: Self {
@@ -370,7 +371,7 @@ struct CompanionBrowser: View {
                 if failed {
                     Button("Couldn’t load personas. Retry") { Task { await load(reset: people == nil) } }
                 } else if loading {
-                    ProgressView()
+                    if people != nil { ProgressView().frame(maxWidth: .infinity) }
                 } else if more {
                     Button("Load more personas") { Task { await load(reset: false) } }
                         .onAppear { Task { await load(reset: false) } }
@@ -378,6 +379,9 @@ struct CompanionBrowser: View {
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
+        }
+        .overlay {
+            if loading && people == nil { ProgressView().allowsHitTesting(false) }
         }
         .scrollDismissesKeyboard(.interactively)
         .foregroundStyle(Color.textPrimary)
@@ -458,11 +462,12 @@ struct CompanionBrowser: View {
     }
 }
 
-private struct PersonaPhoto: View {
+struct PersonaPhoto: View {
     let person: JournalCompanion
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
     @State private var loaded: UIImage?
+    @State private var finished = false
 
     var body: some View {
         let avatar = fullSize == nil || fullSize == person.gallery.first
@@ -471,15 +476,23 @@ private struct PersonaPhoto: View {
             .overlay {
                 if let image = loaded ?? preview {
                     Image(uiImage: image).resizable()
-                        .aspectRatio(contentMode: fullSize == nil ? .fill : .fit)
+                        .scaledToFill()
                 } else {
-                    Text(initials)
-                        .font(.sectionHeader).foregroundStyle(Color.accentText)
+                    if !finished {
+                        ProgressView()
+                    } else if fullSize != nil {
+                        Image(systemName: "photo").foregroundStyle(Color.textSecondary)
+                    } else {
+                        Text(initials)
+                            .font(.sectionHeader).foregroundStyle(Color.accentText)
+                    }
                 }
             }
             .clipped()
             .accessibilityHidden(true)
             .task(id: self.request) {
+                finished = false
+                defer { if !Task.isCancelled { finished = true } }
                 loaded = nil
                 if let localURL = (fullSize ?? person.avatarURL ?? person.thumbnail), localURL.isFileURL {
                     loaded = UIImage(contentsOfFile: localURL.path)
@@ -513,6 +526,7 @@ private struct PersonaProfile: View {
     @State private var sharing = true
     @State private var saveHistory = true
     @State private var temporaryChat: Chat?
+    @State private var history: [Chat]?
     @State private var savedChat: ChatRoute?
     @EnvironmentObject private var chrome: AppChrome
     let call: (JournalCompanion) -> Void
@@ -620,6 +634,21 @@ private struct PersonaProfile: View {
                         .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                     Text(person.tags.joined(separator: " · ")).font(.captionText).foregroundStyle(Color.textSecondary)
                 }
+                Text("Past conversations").font(.sectionHeader)
+                if let history {
+                    if history.isEmpty {
+                        Text("No saved conversations yet.").foregroundStyle(Color.textSecondary)
+                    }
+                    LazyVStack(spacing: Spacing.m) {
+                        ForEach(history) { chat in
+                            NavigationLink(value: ChatRoute(chat: chat)) {
+                                ChatRow(chat: chat, repository: chats, person: person)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
@@ -628,6 +657,13 @@ private struct PersonaProfile: View {
         .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle(person.name)
+        .task(id: person.id) {
+            for await items in chats.chats() {
+                guard !Task.isCancelled else { return }
+                history = items.filter { !$0.isTemporary && $0.personaId == person.id }
+                    .sorted { $0.lastMessageAt > $1.lastMessageAt }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 PersonaStarButton(person: person, favorites: $favorites)
@@ -651,6 +687,8 @@ private struct PersonaProfile: View {
         .fullScreenCover(isPresented: $enlarged) {
             NavigationStack {
                 slides
+                    .ignoresSafeArea()
+                    .toolbarBackground(.hidden, for: .navigationBar)
                     .background(Color.appBackground)
                     .navigationTitle(person.name)
                     .navigationBarTitleDisplayMode(.inline)

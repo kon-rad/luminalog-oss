@@ -73,6 +73,7 @@ protocol ChatRepository {
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage]
 
     /// One-shot fetch of all messages for one chat, oldest first.
+    func messageCount(chatId: String) async throws -> Int
     func fetchMessages(chatId: String) async throws -> [ChatMessage]
 }
 
@@ -136,6 +137,10 @@ extension ChatRepository {
             return (list, false)
         }
         return ([], false)
+    }
+
+    func messageCount(chatId: String) async throws -> Int {
+        try await fetchMessages(chatId: chatId).count
     }
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {

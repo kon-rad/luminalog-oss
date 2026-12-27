@@ -39,6 +39,7 @@ struct ChatListView: View {
     private let profiles: ProfileRepository
     private let media: MediaUploader
 
+    @State private var portraits: [String: JournalCompanion] = [:]
     @State private var path = NavigationPath()
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
@@ -186,16 +187,16 @@ struct ChatListView: View {
     private var chatList: some View {
         List {
             ForEach(viewModel.chats) { chat in
-                NavigationLink(value: ChatRoute(chat: chat)) {
-                    ChatRow(chat: chat)
+                Button { path.append(ChatRoute(chat: chat)) } label: {
+                    ChatRow(chat: chat, repository: chats, person: chat.personaId.flatMap { portraits[$0] })
                 }
+                .buttonStyle(.plain)
                 .task(id: isActiveTab) {
                     if isActiveTab { await viewModel.loadMore(after: chat.id) }
                 }
                 .listRowBackground(Color.appBackground)
                 .listRowInsets(Self.rowInsets)
-                .listRowSeparatorTint(Color.line)
-                .alignmentGuide(.listRowSeparatorLeading) { _ in Spacing.screenMargin + 32 + Spacing.s }
+                .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         Task { await viewModel.delete(chat) }
@@ -203,6 +204,33 @@ struct ChatListView: View {
                         Label("Delete", systemImage: "trash")
                     }
                 }
+            }
+        }
+        .task(id: Set(viewModel.chats.compactMap(\.personaId))) {
+            var ids = Set(viewModel.chats.compactMap(\.personaId)).subtracting(portraits.keys)
+            if ids.remove(JournalCompanion.aiCloneId) != nil {
+                for await profile in services.profiles.profile() {
+                    var url = profile?.photoURL
+                    if let raw = url, !["https", "http"].contains(raw.scheme ?? "") {
+                        url = try? await services.media.localFileURL(for: raw.absoluteString)
+                    }
+                    guard !Task.isCancelled else { return }
+                    portraits[JournalCompanion.aiCloneId] = .aiClone(profile: profile, avatarURL: url, portraitSummary: nil)
+                    break
+                }
+            }
+            guard let api = services.api else { return }
+            struct Lookup: Encodable {
+                let filter = "Favorites"
+                let favorites: [String]
+            }
+            struct Page: Decodable { let people: [JournalCompanion] }
+            while !ids.isEmpty && !Task.isCancelled {
+                let batch = Array(ids.prefix(50))
+                ids.subtract(batch)
+                let page: Page? = try? await api.post(path: "/v1/personas/directory", body: Lookup(favorites: batch))
+                guard !Task.isCancelled, let page else { return }
+                for person in page.people where batch.contains(person.id) { portraits[person.id] = person }
             }
         }
         .listStyle(.plain)
@@ -335,32 +363,28 @@ struct ChatListView: View {
 // MARK: - Row
 
 /// One conversation row: kind icon, title, relative time of last activity.
-private struct ChatRow: View {
-
+struct ChatRow: View {
     let chat: Chat
-
+    var repository: ChatRepository? = nil
+    var person: JournalCompanion? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var count: Int?
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 52
     private var isVoice: Bool { chat.kind == .voice }
 
-    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 32
-
     var body: some View {
-        HStack(spacing: Spacing.s) {
-            Image(systemName: isVoice ? "waveform" : "bubble.left")
-                .font(.system(size: iconSize * 0.45, weight: .medium))
-                .foregroundStyle(isVoice ? Color.tintVoice : Color.accentWarm)
-                .frame(width: iconSize, height: iconSize)
-                .background(
-                    Circle().fill((isVoice ? Color.tintVoice : Color.accentWarm).opacity(0.14))
-                )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ChatListViewModel.displayTitle(for: chat))
-                    .font(.uiBody.weight(.semibold))
-                    .foregroundStyle(Color.textPrimary)
-                    .lineLimit(1)
-                Text(detailLabel)
+        HStack(alignment: .top, spacing: Spacing.s) {
+            avatar.frame(width: size, height: size).clipShape(Circle())
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                HStack(alignment: .top, spacing: Spacing.xs) {
+                    if !typeSize.isAccessibilitySize { name }
+                    Spacer(minLength: 0)
+                    Text(timestamp).font(.captionText).fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.right").font(.captionText).accessibilityHidden(true)
+                }
+                if typeSize.isAccessibilitySize { name }
+                Label(detailLabel, systemImage: isVoice ? "waveform" : "bubble.left")
                     .font(.captionText)
-                    .foregroundStyle(Color.textSecondary)
                 if let journalTitle = chat.journalTitle, !journalTitle.isEmpty,
                    let journalId = chat.journalId {
                     NavigationLink(value: JournalDetailRoute(entryId: journalId)) {
@@ -378,26 +402,54 @@ private struct ChatRow: View {
                     .buttonStyle(.plain)
                 }
             }
-
-            Spacer(minLength: 0)
-
-            Text(chat.lastMessageAt.formatted(.relative(presentation: .named)))
-                .font(.captionText)
-                .foregroundStyle(Color.textSecondary)
         }
-        .frame(minHeight: 44)
+        .foregroundStyle(Color.textSecondary)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .task(id: chat.lastMessageAt) {
+            guard !isVoice, let repository else { return }
+            count = try? await repository.messageCount(chatId: chat.id)
+        }
+    }
+
+    private var name: some View {
+        Text(person?.name ?? ChatListViewModel.displayTitle(for: chat))
+            .font(.uiBody.weight(.semibold)).foregroundStyle(Color.textPrimary)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+    }
+
+    @ViewBuilder private var avatar: some View {
+        if let companion = person {
+            PersonaPhoto(person: companion, fullSize: nil)
+        } else if let id = chat.personaId,
+                  let image = UIImage(named: JournalCompanion.assetName(for: id)) {
+            Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
+        } else {
+            Color.accentTint.overlay { Image(systemName: "person.fill").foregroundStyle(Color.accentText) }
+        }
+    }
+
+    private var timestamp: String {
+        let date = chat.lastMessageAt
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                            to: calendar.startOfDay(for: Date())).day ?? 0
+        switch days {
+        case 0: return date.formatted(date: .omitted, time: .shortened)
+        case 1: return "Yesterday"
+        case 2...7: return date.formatted(.dateTime.weekday(.wide))
+        default: return date.ISO8601Format(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        }
     }
 
     private var detailLabel: String {
         if isVoice {
-            let seconds = chat.recordingDurationSeconds ?? (chat.endedReason == nil ? nil : chat.lastMessageAt.timeIntervalSince(chat.createdAt))
-            guard let seconds, seconds > 0 else { return "Voice call" }
+            let seconds = chat.recordingDurationSeconds ?? (chat.endedReason == nil && chat.vapiCallId == nil ? nil : chat.lastMessageAt.timeIntervalSince(chat.createdAt))
+            guard let seconds, seconds > 0 else { return "Voice" }
             let total = Int(seconds.rounded())
-            return "Voice call · \(total / 60):\(String(format: "%02d", total % 60))"
+            return "Voice · \(total / 60):\(String(format: "%02d", total % 60))"
         }
-        return "Text chat"
+        guard let count else { return "Text" }
+        return "Text · \(count) \(count == 1 ? "message" : "messages")"
     }
 }
 

@@ -18,7 +18,7 @@ struct AboutMeView: View {
             AboutMeProfileFields(profile: profile)
             switch viewModel.loadState {
             case .loading:
-                ProgressView()
+                EmptyView()
             case .failed:
                 Button("Couldn’t load your profile. Retry") { Task { await reload() } }
             case .loaded:
@@ -49,6 +49,9 @@ struct AboutMeView: View {
                 }
             }
             if let error = viewModel.errorMessage { Text(error).foregroundStyle(.red) }
+        }
+        .overlay {
+            if viewModel.loadState == .loading { ProgressView().allowsHitTesting(false) }
         }
         .navigationTitle("About me")
         .toolbar {

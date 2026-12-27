@@ -91,6 +91,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         shareJournal: body.shareJournal as boolean | undefined,
         shareBiography: true,
       })
+      ;({ journalContext, focalEntry, todayContext, memoryContext, recentThreads } = shared)
       messages = aiCloneConversationMessages(
         history, opening ? undefined : message,
         shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
@@ -156,7 +157,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     }
 
     beginStream()
-    const reportModel = body.personaId === undefined && body.includePromptDetails === true
+    const reportModel = body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
       }, toolCalls), activeChatModel())
