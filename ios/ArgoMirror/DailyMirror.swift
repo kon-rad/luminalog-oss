@@ -75,27 +75,44 @@ private struct Provider: TimelineProvider {
 private struct ReflectionPanel: View {
     let entry: Moment
 
+    private func reflection(_ size: CGFloat) -> some View {
+        Text(entry.echo?.text ?? entry.snapshot?.emptyMessage ?? "Open Argo to refresh Daily Mirror.")
+            .font(.system(size: size, design: .serif))
+            .lineLimit(nil)
+            .multilineTextAlignment(.leading)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Link(destination: URL(string: "com.konradgnat.luminalog://mirror/" + (entry.echo?.id ?? ""))!) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Daily Mirror", systemImage: "sun.max.fill")
-                        .font(.caption.bold()).foregroundStyle(.orange)
-                    Text(entry.echo?.text ?? entry.snapshot?.emptyMessage ?? "Open Argo to refresh Daily Mirror.")
-                        .font(.system(.callout, design: .serif))
-                        .minimumScaleFactor(0.75)
-                        .multilineTextAlignment(.leading)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            }
-            if entry.echoes.count > 1 {
-                HStack(spacing: 4) {
-                    arrow(-1)
-                    Text("\(entry.index + 1) / \(entry.echoes.count)")
-                        .font(.caption.monospacedDigit())
-                        .frame(maxWidth: .infinity)
-                    arrow(1)
+        Link(destination: URL(string: "com.konradgnat.luminalog://mirror/" + (entry.echo?.id ?? ""))!) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Daily Mirror", systemImage: "sun.max.fill")
+                    .font(.caption2.bold()).foregroundStyle(.orange)
+                // Measure each size at its full wrapped height before accepting it.
+                ViewThatFits(in: .vertical) {
+                    reflection(16).fixedSize(horizontal: false, vertical: true)
+                    reflection(15).fixedSize(horizontal: false, vertical: true)
+                    reflection(14).fixedSize(horizontal: false, vertical: true)
+                    reflection(13).fixedSize(horizontal: false, vertical: true)
+                    reflection(12).minimumScaleFactor(0.9)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct ReflectionPager: View {
+    let entry: Moment
+
+    var body: some View {
+        HStack(spacing: 0) {
+            arrow(-1)
+            Text("\(entry.index + 1)/\(entry.echoes.count)")
+                .font(.caption2.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+            arrow(1)
         }
     }
 
@@ -104,8 +121,10 @@ private struct ReflectionPanel: View {
         let next = (entry.index + step + count) % count
         return Button(intent: PageMirrorIntent(target: entry.echoes[next].id)) {
             Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
-                .font(.caption.bold()).frame(width: 44, height: 32)
+                .font(.caption2.bold()).frame(width: 30, height: 22)
                 .background(.white.opacity(0.12), in: Capsule())
+                .frame(width: 40, height: 34)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(step < 0 ? "Previous reflection" : "Next reflection")
@@ -154,24 +173,32 @@ struct DailyMirror: Widget {
         StaticConfiguration(kind: MirrorSnapshot.kind, provider: Provider()) { entry in
             HStack(spacing: 8) {
                 ReflectionPanel(entry: entry)
-                Link(destination: URL(string: entry.mode == .map
-                     ? "com.konradgnat.luminalog://map" : "com.konradgnat.luminalog://constellation")!) {
-                    VStack(spacing: 2) {
-                        if entry.mode == .map {
-                            if let data = entry.snapshot?.mapPNG, let image = UIImage(data: data) {
-                                Image(uiImage: image).resizable().scaledToFit()
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(spacing: 0) {
+                    Link(destination: URL(string: entry.mode == .map
+                         ? "com.konradgnat.luminalog://map" : "com.konradgnat.luminalog://constellation")!) {
+                        VStack(spacing: 2) {
+                            if entry.mode == .map {
+                                if let data = entry.snapshot?.mapPNG, let image = UIImage(data: data) {
+                                    Image(uiImage: image).resizable().scaledToFit()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                } else {
+                                    Image(systemName: "map").font(.largeTitle).foregroundStyle(.orange)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
                             } else {
-                                Image(systemName: "map").font(.largeTitle).foregroundStyle(.orange)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                Sky(snapshot: entry.snapshot)
                             }
-                        } else {
-                            Sky(snapshot: entry.snapshot)
-                        }
-                        Text(entry.mode.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
-                    }.frame(maxWidth: 125)
-                }.accessibilityLabel(entry.mode == .map ? "Open journal map" : "Open 3D constellation")
+                            Text(entry.mode.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.accessibilityLabel(entry.mode == .map ? "Open journal map" : "Open 3D constellation")
+                    if entry.echoes.count > 1 {
+                        ReflectionPager(entry: entry)
+                    }
+                }
+                .frame(width: 106)
             }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
             .foregroundStyle(.white)
             .privacySensitive()
             .containerBackground(for: .widget) {
@@ -182,5 +209,6 @@ struct DailyMirror: Widget {
         .configurationDisplayName("Daily Mirror")
         .description("See your reflection and open your Map or Constellation. Enable previews in Argo Settings.")
         .supportedFamilies([.systemMedium])
+        .contentMarginsDisabled()
     }
 }
