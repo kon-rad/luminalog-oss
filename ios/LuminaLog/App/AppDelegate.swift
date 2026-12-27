@@ -27,7 +27,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         EncouragementRefreshTask.schedule()
         // An older build may have queued reflections without an explicit opt-in.
-        if !EncouragementPrefs.isEnabled() {
+        // Notification center IPC can block while the OS is starting its service.
+        DispatchQueue.global(qos: .utility).async {
+            guard !EncouragementPrefs.isEnabled() else { return }
             UNUserNotificationCenter.current().removePendingNotificationRequests(
                 withIdentifiers: EncouragementSlot.all.map(\.id)
             )
