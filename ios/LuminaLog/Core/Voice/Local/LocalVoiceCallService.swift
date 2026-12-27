@@ -875,7 +875,13 @@ final class LocalVoiceCallService: VoiceCallService {
         for attempt in 1...2 {
             guard isCurrent(turnGeneration) else { return nil }
             do {
-                let samples = try await engines.systemVoice.synthesize(speakable)
+                let samples: [Float]
+                if let locked = conversation?.lockedVoice {
+                    guard let system = engines.systemVoice as? SystemTextToSpeech else { return nil }
+                    samples = try await system.synthesize(speakable, matching: locked)
+                } else {
+                    samples = try await engines.systemVoice.synthesize(speakable)
+                }
                 guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else { throw LocalSpeechError.synthesisFailed }
                 return (samples, engines.systemVoice.modelIdentifier)
             } catch {
