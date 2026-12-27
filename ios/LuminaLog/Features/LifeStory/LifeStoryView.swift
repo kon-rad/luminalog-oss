@@ -109,7 +109,7 @@ struct LifeStoryView: View {
         if viewModel.passages.isEmpty {
             if completedInterviews.isEmpty {
                 if viewModel.isLoadingPassages {
-                    ProgressView("Loading your story")
+                    ProgressView("Loading your story").frame(maxWidth: .infinity)
                 } else {
                     Text("Your first passage will appear here after you finish an interview part.")
                         .font(.journalBody).foregroundStyle(Color.textSecondary)
@@ -119,7 +119,7 @@ struct LifeStoryView: View {
             Divider()
             Text("Interview passages").font(.sectionHeader).accessibilityAddTraits(.isHeader)
             if viewModel.isEditingStory {
-                ProgressView("Updating passages").font(.captionText).tint(Color.accentWarm)
+                ProgressView("Updating passages").frame(maxWidth: .infinity).font(.captionText).tint(Color.accentWarm)
             }
             ForEach(viewModel.interviews) { interview in
                 let passages = viewModel.passages.filter { $0.interviewId == interview.id }
@@ -167,9 +167,9 @@ struct LifeStoryView: View {
                 .foregroundStyle(Color.accentText).frame(minHeight: 44)
                 .accessibilityLabel("Retry story for interview \(interview.number)")
         } else if viewModel.generatingStoryIDs.contains(interview.id) {
-            ProgressView("Writing your interview story…").font(.uiBody).tint(Color.accentWarm)
+            ProgressView("Writing your interview story…").frame(maxWidth: .infinity).font(.uiBody).tint(Color.accentWarm)
         } else if viewModel.completedStories[interview.id] == nil {
-            ProgressView("Loading your completed interview…").font(.uiBody).tint(Color.accentWarm)
+            ProgressView("Loading your completed interview…").frame(maxWidth: .infinity).font(.uiBody).tint(Color.accentWarm)
         }
     }
 
@@ -505,7 +505,7 @@ private struct LifePartView: View {
             Button("Read in my life story", systemImage: "book", action: showStory)
                 .font(.captionText.weight(.semibold)).frame(minHeight: 44)
         } else if viewModel.isLoadingPassages {
-            ProgressView("Loading passage")
+            ProgressView("Loading passage").frame(maxWidth: .infinity)
         } else {
             Text(interview.progress(for: route.sectionKey) == .done
                  ? "There is no passage available for this part. You can still open the transcript or recording."
@@ -532,7 +532,7 @@ private struct LifePartView: View {
                     .frame(maxWidth: .infinity, alignment: user ? .trailing : .leading)
                     .id(message.id)
             }
-        } else { ProgressView("Loading transcript") }
+        } else { ProgressView("Loading transcript").frame(maxWidth: .infinity) }
     }
 
     @ViewBuilder private func recording(_ sitting: Chat) -> some View {
@@ -562,7 +562,7 @@ private struct LifeSittingPlayer: View {
                 Label("Recording unavailable", systemImage: "waveform.slash").font(.captionText)
                 Button("Retry recording") { attempt += 1 }
             } else {
-                if audio.loadState == .loading { ProgressView("Loading recording") }
+                if audio.loadState == .loading { ProgressView("Loading recording").frame(maxWidth: .infinity) }
                 if !levels.isEmpty {
                     WaveformView(levels: levels, color: Color.accentText)
                         .frame(height: 48)

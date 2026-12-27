@@ -16,7 +16,7 @@ import {
 /**
  * Persona catalogue and per-user favorites, backed exclusively by Postgres
  * (`personas`, `persona_favorites`). No persona data is read from or written
- * to Firebase. `systemPrompt` never leaves the server; hidden and review-held
+ * to Firebase. Directory responses exclude the system prompt; hidden and review-held
  * personas look like they do not exist.
  */
 export const personasRouter = Router()

@@ -32,6 +32,7 @@ struct ConversationPromptDetailsView: View {
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.vertical, Spacing.s)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Color.textPrimary)
@@ -53,8 +54,9 @@ struct ConversationPromptDetailsView: View {
                     section("Result", call.result)
                 }
             }
+            Text("Messages sent to the model").font(.uiBody.weight(.semibold))
             ForEach(Array(details.messages.enumerated()), id: \.offset) { _, item in
-                input(item, role: item.role == "user" ? "You" : item.role == "assistant" ? "Argo" : item.role)
+                input(item, role: item.role.capitalized)
             }
         } else {
             Text(reply.promptDetailsExceededStorageLimit == true
@@ -67,7 +69,8 @@ struct ConversationPromptDetailsView: View {
     @ViewBuilder
     private func input(_ item: PromptDetails.Message, role: String) -> some View {
         if item.role == "user", let evidence = WebEvidence(item.content) {
-            section("You", evidence.request)
+            section("User", evidence.request)
+            DisclosureGroup("Complete model input") { readable(item.content) }
             DisclosureGroup("Web results (\(evidence.results.count))") {
                 ForEach(Array(evidence.results.enumerated()), id: \.offset) { _, result in
                     VStack(alignment: .leading, spacing: Spacing.xs) {

@@ -22,6 +22,9 @@ struct LeaderboardView: View {
             }
             .padding(.vertical, Spacing.m)
         }
+        .overlay {
+            if case .loading = viewModel.state { ProgressView().allowsHitTesting(false) }
+        }
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Leaderboard")
         .navigationBarTitleDisplayMode(.inline)
@@ -32,8 +35,7 @@ struct LeaderboardView: View {
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            ProgressView()
-                .padding(.top, Spacing.xl)
+            EmptyView()
         case .failed(let message):
             VStack(spacing: Spacing.cardGap) {
                 Text("Couldn't load the leaderboard.")

@@ -136,6 +136,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
+    let shared: ReturnType<typeof applyShareFlags> | undefined
     let messages: { role: string; content: string }[]
     let markerParser: InterviewMarkerParser | null = null
     let validInterviewItems = new Set<string>()
@@ -163,7 +164,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       ]
       markerParser = new InterviewMarkerParser()
     } else if (isAiClone) {
-      const shared = applyShareFlags({
+      shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
         memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
@@ -184,7 +185,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         usage.feature = 'companion_voice'
         usage.personaId = persona.id
       }
-      const shared = applyShareFlags({
+      shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
         memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
@@ -259,8 +260,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
 
     beginStream()
-    const reportModel = body.personaId === undefined && body.includePromptDetails === true
-      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
+    const reportModel = body.includePromptDetails === true
+      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : shared ? {
+        retrieved: shared.journalContext, memory: shared.memoryContext, focal: shared.focalEntry,
+        today: shared.todayContext, threads: shared.recentThreads,
+      } : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
       }, toolCalls), provider.chatModel)

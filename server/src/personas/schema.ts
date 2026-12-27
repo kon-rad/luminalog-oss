@@ -93,7 +93,7 @@ export function validatePersonaVoice(
   }
 }
 
-/** One persona row in Postgres `personas`. `systemPrompt` never leaves the server. */
+/** One persona row in Postgres `personas`. Directory responses exclude the system prompt. */
 export const personaSchema = personaFields.superRefine((p, ctx) => {
   if ((p.kind === 'historical' || p.kind === 'living') && p.isFictional) {
     ctx.addIssue({ code: 'custom', path: ['isFictional'], message: 'Real people are not fictional' })

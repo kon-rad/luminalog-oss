@@ -118,6 +118,13 @@ final class VaultChatRepository: ChatRepository {
         (try await loadChats(), true)
     }
 
+    func messageCount(chatId: String) async throws -> Int {
+        guard let conversation = try await session.conversation(id: chatId) else {
+            throw ConversationHistoryError.incomplete
+        }
+        return conversation.messages.count
+    }
+
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
         try await loadMessages(chatId)
     }
