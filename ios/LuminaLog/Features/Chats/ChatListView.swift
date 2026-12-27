@@ -21,6 +21,7 @@ struct ChatRoute: Hashable {
 /// Chats tab (design §6): history of conversations with the AI companion,
 /// a new-chat menu (text or voice), and swipe-to-delete.
 struct ChatListView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isActiveTab) private var isActiveTab
 
     @StateObject private var viewModel: ChatListViewModel
@@ -76,7 +77,7 @@ struct ChatListView: View {
                 .overlay(alignment: .bottomTrailing) {
                     // The empty state surfaces its own centered start buttons, so
                     // the floating actions only appear once conversations exist.
-                    if !(viewModel.hasLoaded && viewModel.chats.isEmpty) {
+                    if !typeSize.isAccessibilitySize && !(viewModel.hasLoaded && viewModel.chats.isEmpty) {
                         floatingActions
                     }
                 }
@@ -88,6 +89,20 @@ struct ChatListView: View {
                     Button("OK") {}
                 } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
+                .toolbar {
+                    if typeSize.isAccessibilitySize && !viewModel.chats.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                Button("New chat", systemImage: "square.and.pencil") {
+                                    Task { await startTextChat() }
+                                }
+                                Button("New call", systemImage: "phone.fill") { isVoiceCallPresented = true }
+                            } label: {
+                                Label("New conversation", systemImage: "square.and.pencil")
+                            }
+                        }
+                    }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: ChatRoute.self) { route in
                     if route.kind == .voice {
@@ -369,7 +384,7 @@ struct ChatRow: View {
     var person: JournalCompanion? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var count: Int?
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 52
+    private let size: CGFloat = 52
     private var isVoice: Bool { chat.kind == .voice }
 
     var body: some View {
@@ -379,7 +394,7 @@ struct ChatRow: View {
                 HStack(alignment: .top, spacing: Spacing.xs) {
                     if !typeSize.isAccessibilitySize { name }
                     Spacer(minLength: 0)
-                    Text(timestamp).font(.captionText).fixedSize(horizontal: true, vertical: false)
+                    Text(timestamp).font(.captionText).multilineTextAlignment(.trailing)
                     Image(systemName: "chevron.right").font(.captionText).accessibilityHidden(true)
                 }
                 if typeSize.isAccessibilitySize { name }
