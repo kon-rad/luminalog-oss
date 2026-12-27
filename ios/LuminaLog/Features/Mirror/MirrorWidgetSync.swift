@@ -9,7 +9,11 @@ enum MirrorWidgetSync {
     private static var generation = 0
     private static var lastGraph: Date?
 
+    private static var mapRevision: Int?
+
     static func clear() {
+        MirrorSnapshot.selectedID = nil
+        mapRevision = nil
         generation += 1
         lastGraph = nil
         UserDefaults.standard.removeObject(forKey: preference)
@@ -32,20 +36,26 @@ enum MirrorWidgetSync {
         let enabled = UserDefaults.standard.object(forKey: EncouragementPrefs.enabledKey) as? Bool
             ?? EncouragementPrefs.defaultEnabled
         let batch = enabled ? try? await services.encouragements.messages(forDateKey: key) : []
-        let echoes = batch?.compactMap { message -> MirrorSnapshot.Echo? in
-            guard let date = message.deliveredAt, calendar.isDate(date, inSameDayAs: now),
-                  message.id == EncouragementIds.documentId(dateKey: key, timeOfDay: message.timeOfDay) else { return nil }
-            return .init(date: date, id: message.id, text: String(message.text.prefix(220)))
-        }.sorted { $0.date < $1.date }
+        // Notification scheduling can skip a slot. The day's saved batch is authoritative.
+        let echoes = batch.map { messages in
+            EncouragementSlot.all.compactMap { slot -> MirrorSnapshot.Echo? in
+                let id = EncouragementIds.documentId(dateKey: key, timeOfDay: slot.timeOfDay)
+                guard let message = messages.first(where: { $0.id == id }),
+                      !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                let date = calendar.date(bySettingHour: slot.hour, minute: slot.minute, second: 0, of: now)
+                return .init(date: date ?? now, id: id, text: String(message.text.prefix(220)))
+            }
+        }
         let previous = MirrorSnapshot.read()
         let mode = UserDefaults.standard.string(forKey: visualizationKey)
             .flatMap(MirrorSnapshot.Visualization.init(rawValue:)) ?? .constellation
         let cached = (previous?.visualization ?? .constellation) == mode ? previous : nil
         func publish(_ points: [SIMD3<Double>], _ edges: [SIMD2<Int>],
-                     personas: [Int]? = nil, references: Int? = nil) {
+                     mapPNG: Data? = nil) {
             guard token == generation, services.auth.currentUserId == uid, !Task.isCancelled else { return }
-            let snapshot = MirrorSnapshot(visualization: mode, personaIndices: personas,
-                                          referenceCount: references, expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
+            let empty = enabled ? "No reflections yet today. Open Mirror history." : "Turn on Mirror in Argo Settings."
+            let snapshot = MirrorSnapshot(visualization: mode, mapPNG: mapPNG, emptyMessage: empty,
+                                          expires: expiry, echoes: echoes ?? (previous?.expires == expiry ? previous?.echoes ?? [] : []),
                                           stars: points, edges: edges)
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -55,35 +65,23 @@ enum MirrorWidgetSync {
         }
         guard token == generation, services.auth.currentUserId == uid else { return }
         if cached == nil { lastGraph = nil }
-        publish(cached?.stars ?? [], cached?.edges ?? [],
-                personas: cached?.personaIndices, references: cached?.referenceCount)
-        if let lastGraph, now.timeIntervalSince(lastGraph) < 3600 { return }
+        publish(cached?.stars ?? [], cached?.edges ?? [], mapPNG: cached?.mapPNG)
+        let fresh = lastGraph.map { now.timeIntervalSince($0) < 3600 } ?? false
         if mode == .map {
+            let revision = try? services.vaultRouter?.vaultNow().session.mapRevision
+            if fresh, revision != nil, revision == mapRevision, cached?.mapPNG != nil { return }
             let model = HomeMapModel()
             await model.load(router: services.vaultRouter, ai: services.ai, refresh: false)
             guard token == generation, !Task.isCancelled, services.auth.currentUserId == uid,
                   let map = model.map else { return }
-            // Sample across the entire timeline, retaining both endpoints.
-            let count = min(72, map.points.count)
-            let indices = (0..<count).map { $0 * (map.points.count - 1) / max(1, count - 1) }
-            let lookup = Dictionary(uniqueKeysWithValues: indices.enumerated().map { ($1, $0) })
-            var edges = [SIMD2<Int>]()
-            func append(_ links: Set<HomeMap.Edge>) {
-                for link in links {
-                    if edges.count >= 120 { break }
-                    guard let a = lookup[link.a], let b = lookup[link.b] else { continue }
-                    edges.append(.init(a, b))
-                }
-            }
-            append(map.references)
-            let references = edges.count
-            append(map.related)
+            let image = HomeMapPanel.widgetImage(map)
+            guard image != nil || map.items.isEmpty else { return }
             lastGraph = now
-            publish(indices.map { map.points[$0] }, edges,
-                    personas: indices.indices.filter { map.items[indices[$0]].persona },
-                    references: references)
+            mapRevision = revision
+            publish([], [], mapPNG: image)
             return
         }
+        if fresh { return }
         guard let graph = try? await services.ai.journalGraph(), token == generation else { return }
         let (points, edges) = await layout(graph)
         guard token == generation, !Task.isCancelled else { return }

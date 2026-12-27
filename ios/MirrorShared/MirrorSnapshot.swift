@@ -8,11 +8,16 @@ struct MirrorSnapshot: Codable {
 
     // Older snapshots contain the original constellation only.
     var visualization: Visualization? = nil
-    var personaIndices: [Int]? = nil
-    var referenceCount: Int? = nil
+    var mapPNG: Data? = nil
+    var emptyMessage: String? = nil
+    static let group = "group.com.konradgnat.luminalog"
+    static var selectedID: String? {
+        get { UserDefaults(suiteName: group)?.string(forKey: "mirrorPage") }
+        set { UserDefaults(suiteName: group)?.set(newValue, forKey: "mirrorPage") }
+    }
     static let kind = "ArgoDailyMirror"
     static var file: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.konradgnat.luminalog")?
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
             .appendingPathComponent("Library/Caches/ArgoDailyMirror")
     }
 
