@@ -21,7 +21,7 @@ final class AllowanceModelTests: XCTestCase {
           "backgroundReserveCredits": 300,
           "periodStartMs": 1765756800000,
           "resetsAtMs": 1768435200000,
-          "catalog": { "pro": { "allowanceCredits": 2000 }, "pro_plus": { "allowanceCredits": 6000, "remainingCredits": 6000 } }
+          "catalog": { "pro": { "allowanceCredits": 2000 }, "pro_plus": { "allowanceCredits": 6000 } }
         }
         """)
         XCTAssertEqual(allowance.tier, .pro)
@@ -51,7 +51,7 @@ final class AllowanceModelTests: XCTestCase {
     }
 
     func testProPlusTierDecodes() throws {
-        let allowance: Allowance = try decode(#"{ "tier": "pro_plus", "allowanceCredits": 6000 }"#)
+        let allowance: Allowance = try decode(#"{ "tier": "pro_plus", "allowanceCredits": 6000, "remainingCredits": 6000 }"#)
         XCTAssertEqual(allowance.tier, .proPlus)
         XCTAssertTrue(allowance.hasSubscription)
         // Fields a server leaves out read as zero and an empty catalog.
