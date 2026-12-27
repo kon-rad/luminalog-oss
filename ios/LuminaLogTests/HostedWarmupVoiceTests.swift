@@ -3,6 +3,34 @@ import XCTest
 
 final class HostedWarmupVoiceTests: XCTestCase {
 
+    @MainActor
+    func testLocalReadinessReleasesSlowNetwork() async {
+        let result = await HostedWarmupVoice.whileLoading {} fetch: {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            return [1]
+        }
+        XCTAssertNil(result)
+    }
+
+    @MainActor
+    func testServerCanSpeakBeforeWarmup() async {
+        let result = await HostedWarmupVoice.whileLoading {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        } fetch: { [0.5] }
+        XCTAssertEqual(result, [0.5])
+    }
+
+    func testStartupVoices() {
+        for choice in CallVoiceChoice.allCases {
+            switch choice {
+            case .device, .personal: XCTAssertNil(choice.startupVoice)
+            case .michael, .puck, .fable, .george: XCTAssertEqual(choice.startupVoice, .adam)
+            case .nicole, .sarah, .isabella: XCTAssertEqual(choice.startupVoice, .heart)
+            default: XCTAssertEqual(choice.startupVoice, choice)
+            }
+        }
+    }
+
     func testPCMBytesBecomeFloatsInRange() {
         // 0, +16384, -16384, +32767, -32768 as signed 16-bit little-endian.
         let data = Data([0x00, 0x00, 0x00, 0x40, 0x00, 0xC0, 0xFF, 0x7F, 0x00, 0x80])

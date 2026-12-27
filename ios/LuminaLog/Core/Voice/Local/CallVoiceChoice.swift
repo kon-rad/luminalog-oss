@@ -49,6 +49,14 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
     // Only the four voices supported by the speech API have a hosted copy.
     var hasHostedCopy: Bool { [.heart, .bella, .adam, .emma].contains(self) }
 
+    var startupVoice: Self? {
+        switch self {
+        case .personal, .device: return nil
+        case .heart, .bella, .adam, .emma: return self
+        default: return isMaleKokoro ? .adam : .heart
+        }
+    }
+
     static func saved(in defaults: UserDefaults) -> Self {
         Self(rawValue: defaults.string(forKey: storageKey) ?? "") ?? .heart
     }
