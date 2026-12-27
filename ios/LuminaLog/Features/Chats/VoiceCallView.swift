@@ -195,6 +195,12 @@ struct VoiceCallView: View {
         return viewModel.speakingState.caption
     }
 
+    private var canUseDeviceVoice: Bool {
+        guard voicePreference.allowsDeviceVoice else { return false }
+        guard let person = viewModel.companion, !person.isUserClone else { return true }
+        return SystemTextToSpeech.matchingVoice(for: person.resolvedCallVoice) != nil
+    }
+
     private var activeContent: some View {
         VStack(spacing: 0) {
             callHeader
@@ -208,7 +214,7 @@ struct VoiceCallView: View {
                         .accessibilityAddTraits(.updatesFrequently)
                     HStack {
                         Button("Retry") { voicePreference.retryVoice() }
-                        if voicePreference.allowsDeviceVoice {
+                        if canUseDeviceVoice {
                             Button("Use Device voice for this call") { voicePreference.useDeviceForCall() }
                         }
                     }
@@ -220,7 +226,7 @@ struct VoiceCallView: View {
                         ProgressView().tint(Color.callActionText)
                         Text("Preparing \(warming.title)…").font(.captionText).foregroundStyle(Color.textPrimary)
                     }
-                    if voicePreference.allowsDeviceVoice {
+                    if canUseDeviceVoice {
                         Button {
                             voicePreference.useDeviceForCall()
                         } label: {
