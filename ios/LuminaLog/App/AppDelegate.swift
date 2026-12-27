@@ -26,6 +26,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             try? await Task.sleep(for: EncouragementRefreshTask.handlerBudget)
         }
         EncouragementRefreshTask.schedule()
+        // An older build may have queued reflections without an explicit opt-in.
+        if !EncouragementPrefs.isEnabled() {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(
+                withIdentifiers: EncouragementSlot.all.map(\.id)
+            )
+        }
         return true
     }
 

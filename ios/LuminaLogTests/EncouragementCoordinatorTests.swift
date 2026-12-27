@@ -120,6 +120,7 @@ final class EncouragementCoordinatorTests: XCTestCase {
         super.setUp()
         UserDefaults().removePersistentDomain(forName: suiteName)
         defaults = UserDefaults(suiteName: suiteName)
+        defaults.set(true, forKey: EncouragementPrefs.enabledKey) // Existing opt-in
     }
 
     override func tearDown() {
@@ -272,17 +273,15 @@ final class EncouragementCoordinatorTests: XCTestCase {
         XCTAssertEqual(scheduler.requestAuthorizationCallCount, 0)
     }
 
-    /// The feature defaults to enabled and its Settings toggle is rarely
-    /// touched, so the cycle itself must be the thing that requests OS
-    /// permission the first time it runs on a device that has never been
-    /// asked. Without this, the whole feature silently never activates.
-    func testRequestsPermissionWhenNotYetDetermined() async {
+    func testExplicitOptInRequestsPermissionAndGenerates() async {
         let ai = StubAI(); let repo = InMemoryRepo(); let scheduler = SpyScheduler()
         scheduler.status = .notDetermined
         scheduler.authorized = true
         let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
 
-        await coordinator.runCycle(profile: utcProfile())
+        defaults.removeObject(forKey: EncouragementPrefs.enabledKey)
+        await coordinator.setEnabled(true, profile: utcProfile())
+        XCTAssertEqual(coordinator.isEnabled, scheduler.authorized)
 
         XCTAssertEqual(scheduler.requestAuthorizationCallCount, 1)
         XCTAssertEqual(ai.callCount, 1)
@@ -295,7 +294,9 @@ final class EncouragementCoordinatorTests: XCTestCase {
         scheduler.authorized = false
         let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
 
-        await coordinator.runCycle(profile: utcProfile())
+        defaults.removeObject(forKey: EncouragementPrefs.enabledKey)
+        await coordinator.setEnabled(true, profile: utcProfile())
+        XCTAssertEqual(coordinator.isEnabled, scheduler.authorized)
 
         XCTAssertEqual(scheduler.requestAuthorizationCallCount, 1)
         XCTAssertEqual(ai.callCount, 0)
@@ -387,8 +388,56 @@ final class EncouragementCoordinatorTests: XCTestCase {
         }
     }
 
-    func testIsEnabledDefaultsToOn() {
-        let coordinator = makeCoordinator(ai: StubAI(), repo: InMemoryRepo(), scheduler: SpyScheduler())
+    func testNoChoiceDoesNotPromptOrGenerateEvenWithWidgetOrReminderPermission() async {
+        defaults.removeObject(forKey: EncouragementPrefs.enabledKey)
+        let ai = StubAI(), repo = InMemoryRepo(), scheduler = SpyScheduler()
+        let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
+        XCTAssertFalse(coordinator.isEnabled)
+        scheduler.status = .notDetermined
+        await coordinator.runCycle(profile: utcProfile())
+        scheduler.status = .authorized
+        defaults.set(utcProfile().id, forKey: MirrorWidgetSync.preference)
+        await coordinator.runCycle(profile: utcProfile())
+        XCTAssertEqual(scheduler.requestAuthorizationCallCount, 0)
+        XCTAssertEqual(ai.callCount, 0)
+        XCTAssertTrue(repo.stored.isEmpty)
+        XCTAssertFalse(scheduler.scheduled.contains { $0.date != nil })
+    }
+
+    func testWidgetNeedsExplicitMirrorOptInEvenWhenNotificationsDenied() async {
+        defaults.removeObject(forKey: EncouragementPrefs.enabledKey)
+        defaults.set(utcProfile().id, forKey: MirrorWidgetSync.preference)
+        let ai = StubAI(), repo = InMemoryRepo(), scheduler = SpyScheduler()
+        scheduler.status = .denied
+        scheduler.authorized = false
+        let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
+        await coordinator.runCycle(profile: utcProfile())
+        XCTAssertEqual(ai.callCount, 0)
+        await coordinator.setEnabled(true, profile: utcProfile())
         XCTAssertTrue(coordinator.isEnabled)
+        XCTAssertEqual(ai.callCount, 1)
+        XCTAssertFalse(scheduler.scheduled.contains { $0.date != nil })
+    }
+
+    func testAutomaticRefreshNeverRequestsPermission() async {
+        let ai = StubAI(), repo = InMemoryRepo(), scheduler = SpyScheduler()
+        scheduler.status = .notDetermined
+        let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
+        await coordinator.runCycle(profile: utcProfile())
+        XCTAssertEqual(scheduler.requestAuthorizationCallCount, 0)
+        XCTAssertEqual(ai.callCount, 0)
+    }
+
+    func testDisabledPreferenceSurvivesRecreationAndKeepsHistory() async {
+        let ai = StubAI(), repo = InMemoryRepo(), scheduler = SpyScheduler()
+        let first = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
+        await first.runCycle(profile: utcProfile())
+        XCTAssertEqual(ai.callCount, 1)
+        await first.setEnabled(false, profile: utcProfile())
+        let next = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler, now: "2026-08-25T05:00:00Z")
+        await next.runCycle(profile: utcProfile())
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertEqual(ai.callCount, 1)
+        XCTAssertEqual(repo.stored.count, 3)
     }
 }
