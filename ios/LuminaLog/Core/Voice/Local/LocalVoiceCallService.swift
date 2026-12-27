@@ -485,7 +485,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
             if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
-            terminalReason = selectedModelFailure(error)
+            terminalReason = Self.selectedModelFailure(error)
         }
 
         if !receivedAny && isCurrent(turnGeneration) {
@@ -615,7 +615,7 @@ final class LocalVoiceCallService: VoiceCallService {
             }
             if isCurrent(turnGeneration), let rest = chunker.flush() { sentenceFeed.yield(rest) }
         } catch {
-            terminalReason = selectedModelFailure(error)
+            terminalReason = Self.selectedModelFailure(error)
             if case ProxyAPIError.httpError(let status, _) = error {
                 if status == 413 {
                     terminalReason = "The full conversation is too long for the model. Your words are saved."
@@ -660,7 +660,7 @@ final class LocalVoiceCallService: VoiceCallService {
         finishTurn(generation: turnGeneration)
     }
 
-    private func selectedModelFailure(_ error: Error) -> String? {
+    static func selectedModelFailure(_ error: Error) -> String? {
         if let error = error as? AIModelSettingsError { return error.localizedDescription }
         if case ProxyAPIError.selectedVoiceUnavailable = error { return error.localizedDescription }
         // No subscription, or the month's credits are used: end the call with

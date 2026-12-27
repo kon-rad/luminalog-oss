@@ -21,7 +21,7 @@ final class AllowanceModelTests: XCTestCase {
           "backgroundReserveCredits": 300,
           "periodStartMs": 1765756800000,
           "resetsAtMs": 1768435200000,
-          "catalog": { "pro": { "allowanceCredits": 2000 }, "pro_plus": { "allowanceCredits": 6000 } }
+          "catalog": { "pro": { "allowanceCredits": 2000 }, "pro_plus": { "allowanceCredits": 6000, "remainingCredits": 6000 } }
         }
         """)
         XCTAssertEqual(allowance.tier, .pro)
@@ -60,9 +60,33 @@ final class AllowanceModelTests: XCTestCase {
     }
 
     func testAnUnknownTierReadsAsFree() throws {
-        let allowance: Allowance = try decode(#"{ "tier": "team", "allowanceCredits": 9000 }"#)
+        let allowance: Allowance = try decode(#"{ "tier": "team", "allowanceCredits": 9000, "remainingCredits": 9000 }"#)
         XCTAssertEqual(allowance.tier, .free)
         XCTAssertFalse(allowance.hasSubscription)
+    }
+
+    func testMissingBalanceIsNotExhaustion() {
+        XCTAssertThrowsError(try JSONDecoder().decode(Allowance.self, from: Data(#"{"tier":"pro"}"#.utf8)))
+    }
+
+    func testThresholdsAndFractionalCredits() {
+        for total: Double in [10, 30, 600, 2200] {
+            var value = Allowance(allowanceCredits: total, remainingCredits: total * 0.1 + 0.01)
+            XCTAssertEqual(value.level, .available)
+            XCTAssertNil(value.guidance)
+            value.remainingCredits = total * 0.1
+            XCTAssertEqual(value.level, .low)
+            XCTAssertNotNil(value.guidance)
+            value.remainingCredits = 0.001
+            XCTAssertTrue(value.balanceText.hasPrefix("<"))
+            XCTAssertEqual(value.level, .low)
+            for amount: Double in [0, -1] {
+                value.remainingCredits = amount
+                XCTAssertEqual(value.level, .empty)
+                XCTAssertEqual(value.balanceText, "0 credits left")
+                XCTAssertTrue(value.guidance?.contains("journal") == true)
+            }
+        }
     }
 
     func testUsedFractionIsClamped() {
@@ -139,7 +163,7 @@ final class AllowanceModelTests: XCTestCase {
         )
         XCTAssertEqual(exhausted.allowanceRefusal?.reason, .allowanceExhausted)
         XCTAssertFalse(exhausted.localizedDescription.contains("402"))
-        XCTAssertTrue(exhausted.localizedDescription.hasPrefix("This month's AI credits are used."))
+        XCTAssertTrue(exhausted.localizedDescription.hasPrefix("No AI credits are available."))
 
         let proRequired = ProxyAPIError.httpError(statusCode: 402, body: #"{"error":"pro_required"}"#)
         XCTAssertEqual(proRequired.localizedDescription, "This needs an Argo Pro subscription.")

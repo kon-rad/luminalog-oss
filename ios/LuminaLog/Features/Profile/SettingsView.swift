@@ -2,16 +2,15 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
-/// The "AI credits" row of the Settings card, with its divider. Renders nothing
-/// until `GET /v1/credits` has answered with a paid tier, so an account without
-/// a subscription and an older server both see the card exactly as before.
+/// Shared by Home and Menu after a metered account loads.
 struct AllowanceSettingsRow: View {
 
     @ObservedObject var service: AllowanceService
+    var showGuidance = false
     let onOpen: () -> Void
 
     static func detail(for allowance: Allowance) -> String {
-        "\(AllowanceFormat.credits(allowance.remainingCredits)) credits available"
+        allowance.balanceText
     }
 
     var body: some View {
@@ -28,13 +27,20 @@ struct AllowanceSettingsRow: View {
                                 .fill(Color.accentWarm.opacity(0.12))
                         )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("AI credits")
+                        Text(allowance.balanceTitle)
                             .font(.uiBody)
                             .foregroundStyle(Color.textPrimary)
                         Text(Self.detail(for: allowance))
                             .font(.captionText)
                             .foregroundStyle(Color.textSecondary)
+                        if showGuidance, let message = allowance.guidance {
+                            Text(message)
+                                .font(.captionText)
+                                .foregroundStyle(Color.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
@@ -45,9 +51,16 @@ struct AllowanceSettingsRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("AI credits, \(Self.detail(for: allowance))")
+            .accessibilityElement(children: .combine)
             Divider()
                 .padding(.leading, Spacing.m + 30 + Spacing.m)
+        } else if service.balanceUnavailable && !showGuidance {
+            Button("AI credits · Balance unavailable. Retry") {
+                Task { await service.refresh() }
+            }
+            .font(.uiBody)
+            .frame(minHeight: 44)
+            .padding(.horizontal, Spacing.m)
         }
     }
 }

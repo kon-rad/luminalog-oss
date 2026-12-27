@@ -23,9 +23,7 @@ enum AllowancePrompt: Identifiable, Equatable {
 /// nothing with it. The server is the only authority: this class fetches,
 /// publishes and never computes a balance.
 ///
-/// The meter is shown only after `GET /v1/credits` answered with a paid tier.
-/// A failed request, a 404 from a server that predates the endpoint, and the
-/// `free` tier all leave `allowance` nil, and the app carries on silently.
+/// Free accounts with a monthly grant or a top-up also have a meter.
 @MainActor
 final class AllowanceService: ObservableObject {
 
@@ -62,6 +60,7 @@ final class AllowanceService: ObservableObject {
 
     /// The allowance to show, or nil when nothing should be shown.
     @Published private(set) var allowance: Allowance?
+    @Published private(set) var balanceUnavailable = false
     /// The last successful answer whatever its tier, for the catalog amounts in
     /// paywall copy. Nil until one request has succeeded.
     @Published private(set) var lastResponse: Allowance?
@@ -105,14 +104,31 @@ final class AllowanceService: ObservableObject {
 
     // MARK: - Loading
 
+    private var refreshID = UUID()
+    private var pendingRefresh: Task<Void, Never>?
+
+    func scheduleRefresh() {
+        guard pendingRefresh == nil else { return }
+        pendingRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.pendingRefresh = nil
+            await self?.refresh()
+        }
+    }
+
     /// Fetches the allowance. Never throws and never shows an error.
     func refresh() async {
+        let id = UUID()
+        refreshID = id
         do {
             let response = try await transport.fetchAllowance()
+            guard refreshID == id else { return }
+            balanceUnavailable = false
             lastResponse = response
             allowance = (response.hasSubscription || response.allowanceCredits > 0 || response.remainingCredits > 0) ? response : nil
         } catch {
-            // Failed or 404: hide the meter and carry on.
+            guard refreshID == id else { return }
+            balanceUnavailable = true
             allowance = nil
         }
         let hidden = allowance == nil
@@ -126,7 +142,11 @@ final class AllowanceService: ObservableObject {
 
     /// Forgets everything about the previous account (sign-out, account switch).
     func reset() {
+        refreshID = UUID()
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
         allowance = nil
+        balanceUnavailable = false
         lastResponse = nil
         prompt = nil
         meterKnownHidden.withLock { $0 = false }

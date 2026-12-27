@@ -153,6 +153,7 @@ final class ProxyAPIClient {
     /// `allowance_reserved`, or for a call that opted out. May run off the main
     /// actor. Settable after init like `consentRecovery`; nil raises nothing.
     var onRefusal: ((AllowanceRefusal) -> Void)?
+    var onAICompletion: (() -> Void)?
 
     /// True while the person has automatic processing switched off. Settable
     /// after init; nil (tests, mocks) never pauses.
@@ -208,6 +209,7 @@ final class ProxyAPIClient {
             reportRefusal(statusCode: 402, body: String(data: data, encoding: .utf8) ?? "", tag: tag)
         }
         try Self.validate(response: response, data: data)
+        if let path = response.url?.path, Self.isAIRoute(path: path) { onAICompletion?() }
     }
 
     private let encoder: JSONEncoder = {
@@ -513,6 +515,7 @@ final class ProxyAPIClient {
                         }
                         if !payload.isEmpty { continuation.yield(payload) }
                     }
+                    if Self.isAIRoute(path: path) { self.onAICompletion?() }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

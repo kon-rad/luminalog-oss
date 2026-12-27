@@ -3,6 +3,8 @@ import SwiftUI
 /// Home screen (design §2): wordmark + greeting, daily prompt hero,
 /// word stat cards, and the latest 10 entries.
 struct HomeView: View {
+    @Environment(\.allowanceService) private var allowanceService
+    @State private var showBalance = false
     @Environment(\.isActiveTab) private var isActiveTab
 
     @StateObject private var viewModel: HomeViewModel
@@ -111,6 +113,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.cardGap) {
                     header
+                    if let allowanceService {
+                        AllowanceSettingsRow(service: allowanceService, showGuidance: true) {
+                            showBalance = true
+                        }
+                    }
                     columns {
                         VStack(spacing: Spacing.cardGap) {
                             if !expanded { soulSection }
@@ -189,6 +196,18 @@ struct HomeView: View {
             visualization = .map
             showSoulFullScreen = true
             mapRequest = nil
+        }
+        .sheet(isPresented: $showBalance) {
+            if let allowanceService {
+                NavigationStack {
+                    AllowanceView(service: allowanceService)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showBalance = false }
+                            }
+                        }
+                }
+            }
         }
         .onChange(of: tabResetToken) { _, _ in path = NavigationPath() }
         .task {
