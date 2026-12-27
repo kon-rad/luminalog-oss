@@ -625,8 +625,13 @@ struct JournalDetailView: View {
             EmptyStateView(
                 systemImage: "sparkles",
                 title: "No insights yet",
-                message: "Insights appear automatically once your AI companion has reflected on this entry."
+                message: "You can request a fresh summary, insights and prompts together."
             )
+            if !entry.content.isEmpty && !EntryAIGenerator.awaitingTranscript(entry) {
+                Button("Regenerate summary and details") {
+                    Task { await viewModel.generateSummary() }
+                }
+            }
         }
     }
 
@@ -672,8 +677,13 @@ struct JournalDetailView: View {
             EmptyStateView(
                 systemImage: "lightbulb",
                 title: "No prompts yet",
-                message: "Follow-up prompts appear automatically once your AI companion has reflected on this entry."
+                message: "You can request a fresh summary, insights and prompts together."
             )
+            if !entry.content.isEmpty && !EntryAIGenerator.awaitingTranscript(entry) {
+                Button("Regenerate summary and details") {
+                    Task { await viewModel.generateSummary() }
+                }
+            }
         }
     }
 }
