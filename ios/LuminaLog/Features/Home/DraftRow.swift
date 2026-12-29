@@ -47,85 +47,36 @@ struct DraftRow: View {
     }
 }
 
-/// A saved local entry uses the same row as an uploaded entry. Its original
-/// attachments are available directly from the durable draft until sync finishes.
+/// The same navigation path stays open as the repository publishes the saved entry.
 struct LocalSavedEntryRow: View {
     let draft: DraftEntry
-    let store: DraftStore
     var showsTime = false
-    @State private var showingEntry = false
 
     var body: some View {
         if let entry = draft.savedEntry {
-            Button { showingEntry = true } label: {
+            NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                 EntryRow(entry: entry, showsTime: showsTime)
             }
             .buttonStyle(.plain)
-            .sheet(isPresented: $showingEntry) {
-                LocalSavedEntryDetail(entry: entry, draft: draft, store: store)
-            }
         }
     }
 }
 
-private struct LocalSavedEntryDetail: View {
-    @ObservedObject private var progress = EntryProcessingProgress.shared
-    @ObservedObject private var connectivity = ConnectivityMonitor.shared
-    let entry: JournalEntry
+struct PendingEntryMedia: View {
     let draft: DraftEntry
     let store: DraftStore
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.m) {
-                    Text(entry.title).font(.entryTitle)
-                    Text(entry.createdAt.formatted(date: .long, time: .shortened))
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                    if draft.attachments.contains(where: { $0.kind == .audio }) {
-                        if connectivity.isOnline {
-                            if let stage = progress.labels[draft.draftId] {
-                                ProgressView { Text(stage) }
-                                    .tint(Color.accentWarm)
-                                    .accessibilityElement(children: .combine)
-                            } else {
-                                Label("Saved on this device. Waiting to sync.", systemImage: "icloud.and.arrow.up")
-                            }
-                        } else {
-                            Label("Saved on this device. Sync resumes when you’re back online.", systemImage: "icloud.slash")
-                        }
+        ForEach(draft.attachments.filter { $0.kind != .audio }, id: \.id) { attachment in
+            if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
+                if attachment.kind == .document {
+                    Label(attachment.displayName ?? "Document", systemImage: "doc")
+                } else if attachment.kind == .photo {
+                    if let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image).resizable().scaledToFit()
                     }
-                    if !entry.content.isEmpty { Text(entry.content).font(.uiBody) }
-                    ForEach(draft.attachments, id: \.id) { attachment in
-                        if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
-                            if attachment.kind == .document {
-                                Label(attachment.displayName ?? "Document", systemImage: "doc")
-                            } else if attachment.kind == .photo {
-                                if let image = UIImage(contentsOfFile: url.path) {
-                                    Image(uiImage: image).resizable().scaledToFit()
-                                }
-                            } else {
-                                if attachment.kind == .audio {
-                                    Label(attachment.displayName ?? "Audio recording", systemImage: "waveform")
-                                        .font(.uiBody)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                LocalRecordingPlayer(url: url, isVideo: attachment.kind == .video)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Spacing.screenMargin)
-            }
-            .background(Color.appBackground)
-            .navigationTitle("Journal entry")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                } else if attachment.kind == .video {
+                    LocalRecordingPlayer(url: url)
                 }
             }
         }
@@ -134,12 +85,11 @@ private struct LocalSavedEntryDetail: View {
 
 private struct LocalRecordingPlayer: View {
     let url: URL
-    let isVideo: Bool
     @State private var player: AVPlayer?
 
     var body: some View {
         VideoPlayer(player: player)
-            .frame(height: isVideo ? 240 : 90)
+            .frame(height: 240)
             .task { if player == nil { player = AVPlayer(url: url) } }
             .onDisappear { player?.pause() }
     }

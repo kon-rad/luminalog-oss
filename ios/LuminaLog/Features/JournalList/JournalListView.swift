@@ -91,6 +91,8 @@ struct JournalListView: View {
             .navigationDestination(for: JournalDetailRoute.self) { route in
                 JournalDetailView(
                     entryId: route.entryId,
+                    pendingDraft: pendingDrafts.first { $0.draftId == route.entryId },
+                    draftStore: localDrafts,
                     journals: journals,
                     profiles: profiles,
                     ai: ai,
@@ -203,7 +205,7 @@ struct JournalListView: View {
                       spacing: Spacing.cardGap) {
                 ForEach(section.entries) { entry in
                     if let draft = pendingDrafts.first(where: { $0.draftId == entry.id }) {
-                        LocalSavedEntryRow(draft: draft, store: localDrafts, showsTime: true)
+                        LocalSavedEntryRow(draft: draft, showsTime: true)
                     } else {
                         NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                             EntryRow(entry: entry, showsTime: true, media: media)
