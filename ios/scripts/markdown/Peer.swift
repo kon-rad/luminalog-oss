@@ -1,6 +1,10 @@
 // Synthetic wire interoperability driver. No network or account access.
 import Foundation
 
+// Only the protocol signatures are needed on macOS.
+enum AIServiceError: Error { case unavailable }
+struct VoiceCallRecording { let fileURL: URL; let durationSeconds: Double }
+
 @main struct Peer {
     @MainActor static func main() async throws {
         let input = try VaultJSON.parse(FileHandle.standardInput.readDataToEndOfFile())
@@ -28,6 +32,60 @@ import Foundation
             }
         }
         let repo = try make()
+        if let doc = input["expectedDoc"] {
+            let chats = MarkdownChats(MarkdownJournalRepository(files: repo, uid: "fixture"))
+            let base = try await repo.refresh().values.first { $0.file.header["id"] == doc["id"] }!
+            let rows = try MarkdownTurn.read(base.file.body)
+            let expected = doc["messages"]!.arrayValue!
+            precondition(base.file.assets == doc["assets"]!.arrayValue! && base.file.header["meta"] == doc["meta"])
+            precondition(rows.count == expected.count)
+            for (row, value) in zip(rows, expected) {
+                var marker = value.objectValue!
+                marker["text"] = nil
+                precondition(row.marker == marker && row.text.utf8.elementsEqual(value["text"]!.stringValue!.utf8))
+            }
+            let id = doc["id"]!.stringValue!
+            let chat = try await chats.fetchChat(id: id)
+            precondition(chat?.personaId == "sage" && chat?.recordingPath == "users/fixture/audio")
+            let turns = try await chats.fetchMessages(chatId: id)
+            precondition(turns.count == expected.count)
+            if input["append"] == true {
+                offline = true
+                let turn = ChatMessage(id: "swift", role: .user, text: "Swift\r\n<!--argo-message:\n",
+                                       createdAt: Date(timeIntervalSince1970: 5))
+                do { try await chats.appendMessage(turn, to: id); fatalError("offline append") } catch {}
+                let ops = try make().pending()
+                precondition(ops.count == 1)
+                offline = false
+                let reopened = MarkdownChats(MarkdownJournalRepository(files: try make(), uid: "fixture"))
+                let restored = try await reopened.fetchMessages(chatId: id)
+                precondition(restored.last == turn)
+                let voice = try await reopened.createCompanionChat(kind: .voice, name: "voice", personaId: "p2",
+                                                                   sharing: false, save: true)
+                for i in (0..<113).reversed() {
+                    try reopened.stageVoiceTurn(ChatMessage(id: "t\(i)", role: i % 2 == 0 ? .user : .assistant,
+                        text: "voice \(i)\n\\<!--argo-message:📝", createdAt: Date(timeIntervalSince1970: Double(200-i)),
+                        voiceSequence: i), chatId: voice.id)
+                }
+                let audio = dir.appendingPathComponent("synthetic.m4a")
+                try Data([3, 9, 255]).write(to: audio)
+                try await reopened.finishLiveCall(voice, recording: VoiceCallRecording(fileURL: audio, durationSeconds: 2))
+            } else {
+                let voice = try await chats.fetchAllChatsWithSource().chats.first { $0.personaId == "p2" }!
+                let messages = try await chats.fetchMessages(chatId: voice.id)
+                precondition(messages.count == 114 && messages.last?.id == "web-voice")
+                for (i, m) in messages.prefix(113).enumerated() {
+                    precondition(m.id == "t\(i)" && m.voiceSequence == i && m.text == "voice \(i)\n\\<!--argo-message:📝")
+                }
+                let bytes = try await repo.media(String(voice.recordingPath!.dropFirst("users/fixture/".count)))
+                precondition(bytes == Data([3, 9, 255]))
+                try await chats.deleteChat(id: voice.id)
+                let removed = try await chats.fetchChat(id: voice.id)
+                precondition(removed == nil)
+            }
+            FileHandle.standardOutput.write(Data(VaultJSON.object(store).encodedString().utf8))
+            return
+        }
         let base = try await repo.refresh().values.first!
         precondition(base.file.body.utf8.elementsEqual(input["body"]!.stringValue!.utf8))
         precondition(base.file.assets.count == 4)

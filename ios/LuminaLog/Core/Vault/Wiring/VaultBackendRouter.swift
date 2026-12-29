@@ -59,6 +59,23 @@ final class VaultBackendRouter {
         return try await stack(uid, backend).journals
     }
 
+    func chats() async throws -> ChatRepository {
+        guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
+        let backend = await resolver.resolve()
+        guard uid == currentUid() else { throw VaultCatalogError.accountChanged }
+        if case .vault(let account) = backend, account.documentFormat != nil {
+            return MarkdownChats(try runtime.markdownJournals(uid: uid, account: account))
+        }
+        return try await stack(uid, backend).chats
+    }
+
+    func chatsNow() throws -> ChatRepository {
+        if let uid = currentUid(), case .vault(let account) = resolver.peek(), account.documentFormat != nil {
+            return MarkdownChats(try runtime.markdownJournals(uid: uid, account: account))
+        }
+        return try vaultNow().chats
+    }
+
     func vault() async throws -> VaultStack {
         guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
         let backend = await resolver.resolve()
@@ -95,7 +112,7 @@ final class VaultBackendRouter {
     }
 
     func stream<T>(vault: @escaping @MainActor (VaultStack) -> AsyncStream<T>,
-                   markdown: (@MainActor (JournalRepository) -> AsyncStream<T>)? = nil,
+                   markdown: (@MainActor (MarkdownJournalRepository) -> AsyncStream<T>)? = nil,
                    unavailable: (@MainActor () -> AsyncStream<T>)? = nil) -> AsyncStream<T> {
         guard let uid = currentUid() else { return AsyncStream { $0.finish() } }
         return AsyncStream { continuation in

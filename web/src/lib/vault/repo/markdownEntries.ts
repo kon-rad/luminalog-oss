@@ -15,7 +15,7 @@ function content(doc: Entry) {
 }
 
 export class MarkdownEntries {
-  constructor(private readonly uid: string, private readonly files: MarkdownRepository) {}
+  constructor(readonly uid: string, readonly files: MarkdownRepository) {}
 
   private async model(doc: Entry): Promise<JournalEntry> {
     const source = doc.meta?.source as Partial<EntryRecord> | undefined

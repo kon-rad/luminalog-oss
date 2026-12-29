@@ -37,6 +37,7 @@ export interface CreateChatInput {
 
 // Only the tab that created this chat may start its opening turn.
 let freshTextChat: { id: string; uid: string } | undefined
+export function markFresh(id: string, uid: string) { freshTextChat = { id, uid } }
 export function takeFreshTextChat(id: string, uid: string): boolean {
   if (freshTextChat?.id !== id || freshTextChat.uid !== uid) return false
   freshTextChat = undefined

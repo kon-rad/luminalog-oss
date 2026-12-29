@@ -41,6 +41,7 @@ struct MarkdownFile {
               let created = header["createdAtMs"]?.safeInt, created >= 0,
               let updated = header["updatedAtMs"]?.safeInt, updated >= created,
               header["assets"]?.arrayValue != nil, assets.count <= 128 else { throw Self.invalid }
+        if header["kind"] == "conversation" { _ = try MarkdownTurn.read(body) }
         for asset in assets {
             guard VaultHash.isHex64(asset["digest"]), let size = asset["bytes"]?.safeInt, size >= 0,
                   let name = asset["name"]?.stringValue, !["", ".", ".."].contains(name),
@@ -88,7 +89,7 @@ final class MarkdownRepository {
 
     private let documents = "vault/markdown/v1/documents/"
     private let assets = "vault/markdown/v1/assets/"
-    private let directory: URL
+    let directory: URL
     private let vault: String
     private let generation: Int
     private let unlocked: () throws -> VaultKey
