@@ -15,8 +15,10 @@ The Firebase binary Firestore package does not include visionOS.
 Open Journal → Constellation for Connections, Timeline and Entries. Enter space
 opens the mixed RealityKit scene. Select a point to return to its inspector.
 The same control in the persona call animation opens the spatial portrait.
-Apple and email sign-in and media import are the headset paths. Google Sign-In,
-WalletConnect and direct iPhone camera capture are currently iOS-only.
+On visionOS, Debug builds skip onboarding without writing its completion flag.
+The development sign-in screen offers Apple and Google. Google uses the system
+browser with the registered native client, PKCE and Firebase Auth. Release
+builds also offer email. WalletConnect and direct camera capture are iOS-only.
 
 ## What's implemented
 

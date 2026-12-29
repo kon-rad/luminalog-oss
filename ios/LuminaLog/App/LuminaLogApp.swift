@@ -27,6 +27,14 @@ struct LuminaLogApp: App {
     /// full-screen cover over `RootView`. Temporary — deleted after the cutover.
     @State private var migrationPresentation: ZKMigrationPresentation?
 
+    private var needsOnboarding: Bool {
+        #if os(visionOS) && DEBUG
+        false
+        #else
+        !onboardingCompleted
+        #endif
+    }
+
     /// Shared onboarding store: the gate reads/writes the flag and the buffered
     /// draft; SessionStore reads the same draft to merge it after sign-in.
     private let onboardingStore = OnboardingStore()
@@ -158,7 +166,7 @@ struct LuminaLogApp: App {
                 case .signedOut:
                     // New users walk onboarding first; once completed (or for a
                     // returning user who has finished it) we route to sign-in.
-                    if onboardingCompleted {
+                    if !needsOnboarding {
                         SignInView()
                     } else {
                         OnboardingView(
@@ -168,7 +176,7 @@ struct LuminaLogApp: App {
                         )
                     }
                 case .signedIn(let uid):
-                    if !onboardingCompleted {
+                    if needsOnboarding {
                         // Signed in but onboarding not yet done (new user who
                         // signed in before completing the pre-auth flow, or
                         // reinstall). Merge the draft into their profile when

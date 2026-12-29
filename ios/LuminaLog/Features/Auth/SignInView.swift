@@ -44,10 +44,10 @@ struct SignInView: View {
                     }
 
                     appleButton
-                    #if !os(visionOS)
                     googleButton
-                    #endif
+                    #if !os(visionOS) || !DEBUG
                     EmailSignInButton(isWorking: isWorking) { showingEmail = true }
+                    #endif
                     #if !os(visionOS)
                     if AppConfig.reownProjectId != nil {
                         WalletConnectButton(isWorking: isWorking) {
@@ -56,6 +56,9 @@ struct SignInView: View {
                     }
                     #endif
                 }
+                #if os(visionOS)
+                .frame(maxWidth: 380)
+                #endif
                 .padding(.horizontal, Spacing.l)
                 .padding(.bottom, Spacing.xl)
                 .animation(.default, value: errorMessage)
