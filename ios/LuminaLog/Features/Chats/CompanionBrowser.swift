@@ -126,7 +126,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
         if isUserClone {
             return PersonalCallVoice.exists ? .personal : defaultGenderVoice
         }
-        if let voiceId, let choice = CallVoiceChoice(rawValue: voiceId),
+        if let voiceId, let choice = CallVoiceChoice.resolve(voiceId),
            choice != .device, choice != .personal {
             // Older directory responses may pair a supported speaker with the wrong profile.
             switch gender?.lowercased() {
