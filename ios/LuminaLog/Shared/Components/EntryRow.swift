@@ -33,10 +33,10 @@ struct EntryRow: View {
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
 
-                Text(entry.title)
+                Text(entry.displayTitle)
                     .font(.entryTitle)
                     .foregroundStyle(Color.textPrimary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if !contentPreview.isEmpty {
                     Text(contentPreview)

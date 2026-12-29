@@ -95,9 +95,9 @@ final class RoutedChatRepository: ChatRepository {
         router.stream(vault: { $0.chats.messages(chatId: chatId) }, markdown: { MarkdownChats($0).messages(chatId: chatId) })
     }
 
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
         let repository = try await router.chats()
-        return try await repository.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
+        return try await repository.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save, journalId: journalId, journalTitle: journalTitle)
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {

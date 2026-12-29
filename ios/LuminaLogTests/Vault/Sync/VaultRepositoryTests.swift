@@ -28,6 +28,30 @@ private func first<T>(_ stream: AsyncStream<T>) async -> T? {
 @MainActor
 final class VaultRepositoryConformanceTests: XCTestCase {
 
+    func testJournalPersonaContext() async throws {
+        let harness = try await VaultSyncHarness(uid: MockData.userId)
+        let device = try await harness.device("a")
+        let session = await harness.session(device)
+        let chats = VaultChatRepository(session: session)
+        for kind in [ChatKind.text, .voice] {
+            let chat = try await chats.createCompanionChat(
+                kind: kind, name: "Guide", personaId: "guide", sharing: true, save: true,
+                journalId: "entry-1", journalTitle: "River walk"
+            )
+            XCTAssertEqual(chat.journalTitle, "River walk")
+            let rows = try await chats.fetchAllChatsWithSource().chats
+            let stored = try XCTUnwrap(rows.first { $0.id == chat.id })
+            XCTAssertEqual(stored.journalId, "entry-1")
+            XCTAssertEqual(stored.personaId, "guide")
+            let privateChat = try await chats.createCompanionChat(
+                kind: kind, name: "Guide", personaId: "guide", sharing: false, save: false,
+                journalId: "entry-1", journalTitle: "River walk"
+            )
+            XCTAssertNil(privateChat.journalId)
+            XCTAssertNil(privateChat.journalTitle)
+        }
+    }
+
     private struct Subject {
         let name: String
         let journal: JournalRepository

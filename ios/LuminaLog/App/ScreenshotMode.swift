@@ -428,15 +428,13 @@ struct ScreenshotHost: View {
                     failedReports: services.failedReports, activity: services.activity,
                     drafts: services.drafts, chats: services.chats, currentUserId: services.auth.currentUserId,
                     onStartJournaling: { _ in }, onShowMore: {},
-                    onPrompt: noPrompt, onResumeDraft: { _ in }, onRetryProcessing: { _ in },
-                    onStartJournalChat: { _, _, _ in })
+                    onPrompt: noPrompt, onResumeDraft: { _ in }, onRetryProcessing: { _ in })
             case .journal:
                 JournalListView(
                     journals: services.journals, profiles: services.profiles, ai: services.ai,
                     media: services.media, drafts: services.drafts,
                     currentUserId: services.auth.currentUserId,
-                    onPrompt: noPrompt, onRetryProcessing: { _ in },
-                    onStartJournalChat: { _, _, _ in })
+                    onPrompt: noPrompt, onRetryProcessing: { _ in })
             case .chats:
                 ChatListView(
                     chats: services.chats, ai: services.ai, speech: services.speech,

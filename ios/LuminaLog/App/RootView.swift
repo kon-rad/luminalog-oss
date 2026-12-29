@@ -44,12 +44,6 @@ struct RootView: View {
     /// Latest profile snapshot, used to re-arm the reminder on scene-active.
     @State private var latestProfile: UserProfile?
 
-    private var onStartJournalChat: (String, String, ChatKind) -> Void {
-        { journalId, journalTitle, kind in
-            journalChatRequest = JournalChatRequest(journalId: journalId, journalTitle: journalTitle, kind: kind)
-        }
-    }
-
     private struct MirrorRoute: Identifiable { let id: String }
 
     /// A sheet can't present over a full-screen cover, so a tap that lands
@@ -127,8 +121,7 @@ struct RootView: View {
                     onResumeDraft: { draftId in
                         createRequest = CreateEntryRequest(resumeDraftId: draftId)
                     },
-                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) },
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) }
                 )
             }
             tabContent(for: .journal) {
@@ -142,8 +135,7 @@ struct RootView: View {
                     onPrompt: { request in
                         createRequest = request
                     },
-                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) },
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) }
                 )
             }
             tabContent(for: .chats) {

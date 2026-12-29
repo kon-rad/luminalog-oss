@@ -194,10 +194,11 @@ final class VoiceCallViewModel: ObservableObject {
                     section: interview.section.key,
                     item: interview.startItem
                 )
-            } else if let companion {
-                chat = try await chats.createCompanionChat(kind: .voice, name: companion.name, personaId: companion.id, sharing: companion.sharing, save: companion.saveHistory)
             } else {
-                chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+                chat = try await chats.startConversation(
+                    kind: .voice, companion: companion, journalId: journalId,
+                    journalTitle: journalTitle, mirrorId: mirrorId
+                )
             }
             self.chat = chat
             let conversation = VoiceCallConversation(chat: chat, lockedVoice: companion?.resolvedCallVoice)

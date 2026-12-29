@@ -96,7 +96,7 @@ final class EntryAIGenerator {
                         currentTitle: entry.title,
                         createdAt: entry.createdAt,
                         promptText: entry.promptText,
-                        generatedTitle: bundle.title
+                        generatedTitle: bundle.title, fallback: entry.displayTitle
                     )
                     try await self.journals.updateAIFields(
                         id: entryID,
@@ -259,35 +259,17 @@ final class EntryAIGenerator {
         currentTitle: String,
         createdAt: Date,
         promptText: String?,
-        generatedTitle: String?
+        generatedTitle: String?, fallback: String? = nil
     ) -> String? {
         guard promptText == nil else { return nil }
-        guard let candidate = generatedTitle?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !candidate.isEmpty
-        else { return nil }
+        let generated = generatedTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let candidate = generated.isEmpty ? fallback : generated, !candidate.isEmpty else { return nil }
         let trimmedCurrent = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedCurrent.isEmpty || isDefaultDateTitle(trimmedCurrent, createdAt: createdAt) else {
+        guard trimmedCurrent.isEmpty || JournalEntry.isDefaultDateTitle(trimmedCurrent, createdAt: createdAt) else {
             return nil
         }
         guard candidate.count > 80 else { return candidate }
         return String(candidate.prefix(79)).trimmingCharacters(in: .whitespaces) + "…"
-    }
-
-    /// True when `title` matches the automatic date title format for `createdAt`
-    /// (for example "December 2, 2026" or "December 2, 2026 2").
-    nonisolated static func isDefaultDateTitle(_ title: String, createdAt: Date) -> Bool {
-        let longBase = createdAt.formatted(date: .long, time: .omitted)
-        if title == longBase { return true }
-        if title.hasPrefix(longBase + " ") {
-            let suffix = title.dropFirst(longBase.count + 1)
-            if !suffix.isEmpty, suffix.allSatisfy(\.isNumber) {
-                return true
-            }
-        }
-        let abbrevDateTime = createdAt.formatted(date: .abbreviated, time: .shortened)
-        if title == abbrevDateTime { return true }
-        return false
     }
 
     /// First value emitted by a stream, then let it terminate.
