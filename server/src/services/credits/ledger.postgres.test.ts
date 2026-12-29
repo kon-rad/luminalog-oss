@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { grant, history, release, settle, wallet } from './ledger'
+import { grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
 import { MULTIPLIER } from './catalog'
 
 let pool: Pool
@@ -37,6 +37,25 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
     await pool?.end()
     if (started) execFileSync(pgCtl, ['-D', dir + '/data', '-m', 'fast', '-w', 'stop'])
     if (dir) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('measures real usage without a debit and isolates users, months, failures and personal keys', async () => {
+    const uid = 'measure'
+    const now = new Date('2026-12-20T10:00:00Z')
+    const record = {
+      context: { uid, route: '/v1/ai/chat', feature: 'chat', origin: 'user' as const },
+      atMs: now.getTime(), provider: 'test', model: 'test', reportedCostUsd: 0.01,
+      characters: null, audioSeconds: null, inputTokens: null, outputTokens: null, failed: false,
+    }
+    await settle(record)
+    await settle({ ...record, context: { ...record.context, origin: 'background' } })
+    await settle({ ...record, failed: true })
+    await settle({ ...record, context: { ...record.context, payer: 'user_key' } })
+    await settle({ ...record, atMs: Date.UTC(2026, 10, 30) })
+    expect(await periodUsage(uid, now)).toMatchObject({ manual: 3.5, automatic: 3.5 })
+    expect(await periodUsage('other', now)).toMatchObject({ manual: 0, automatic: 0 })
+    expect((await history(uid, 10, undefined, true)).reduce((n, r) => n + r.credits, 0)).toBe(10.5)
+    expect((await wallet(uid)).usedCredits).toBe(0)
   })
 
   const manual = { feature: 'chat', background: false }
@@ -105,7 +124,11 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
     expect((await wallet(sku)).remainingCredits).toBe(total * 0.15 + 300)
     const last = await wallet(sku, undefined, manual)
     await charge(sku, last.hold!, total * 0.15 + 1)
-    expect(await wallet(sku)).toMatchObject({ remainingCredits: 299, purchasedCredits: 299 })
+    const current = await wallet(sku)
+    expect(current).toMatchObject({ remainingCredits: 299, purchasedCredits: 299 })
+    expect(await purchasedUsage(sku, current.periodStartMs, current.resetsAtMs)).toBe(1)
+    expect(await purchasedUsage(sku, 0, now - 1000)).toBe(0)
+    expect(await purchasedUsage('different-account', current.periodStartMs, current.resetsAtMs)).toBe(0)
   })
 
   it('allows retry after cancellation but prevents replay after a successful debit', async () => {

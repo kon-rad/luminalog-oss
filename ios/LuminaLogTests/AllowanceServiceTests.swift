@@ -309,6 +309,22 @@ final class AllowanceServiceTests: XCTestCase {
 
     // MARK: - Usage list view model
 
+    func testProductionUsageDoesNotRequireAPurchasableBalance() async {
+        let box = StubBox()
+        box.stub.allowance = .failure(ProxyAPIError.httpError(statusCode: 404, body: ""))
+        let period = MeasuredCreditPeriod(startMs: 1, endMs: 2, manual: 3.5, automatic: 0.75)
+        box.stub.pages[nil] = .success(.init(measuredPeriod: period, items: [item("call")], nextBefore: nil))
+        let model = AllowanceViewModel(service: makeService(box))
+        await model.load()
+        XCTAssertNil(model.service.allowance)
+        XCTAssertEqual(model.measuredPeriod?.total, 4.25)
+        XCTAssertEqual(model.items.count, 1)
+        box.stub.pages[nil] = .failure(URLError(.notConnectedToInternet))
+        await model.loadUsage()
+        XCTAssertNil(model.measuredPeriod)
+        XCTAssertEqual(model.usageState, .failed)
+    }
+
     func testUsageLoadsAndPages() async {
         let box = StubBox()
         box.stub.pages[nil] = .success(AllowanceUsagePage(items: [item("a"), item("b", origin: "background")], nextBefore: 100))

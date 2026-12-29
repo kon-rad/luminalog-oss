@@ -345,7 +345,7 @@ async function transcribeAudioVenice(
     throw new Error(`Venice transcribe error ${res.status}: [upstream response omitted]`)
   }
   const data = await res.json() as VeniceTranscriptionResponse & { duration?:number; cost?:{usd?:number} }
-  if (['shadow','live'].includes(process.env.ARGO_AI_BILLING ?? '') && !data.duration && data.cost?.usd == null) {
+  if (['usage','shadow','live'].includes(process.env.ARGO_AI_BILLING ?? '') && !data.duration && data.cost?.usd == null) {
     const seconds = await import('./audioExtractor.js').then(m => m.measuredAudioSeconds(buffer)).catch(()=>null)
     if (seconds) data.duration = seconds
   }

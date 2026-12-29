@@ -1,4 +1,4 @@
-import { mode, history, wallet, packs } from '../services/credits/ledger'
+import { mode, history, wallet, packs, purchasedUsage, periodUsage } from '../services/credits/ledger'
 import { Router, Request, Response } from 'express'
 import admin from 'firebase-admin'
 import { db, firebaseAuth } from '../middleware/firebaseAuth'
@@ -44,7 +44,8 @@ export async function creditsHandler(req: Request, res: Response, deps: CreditsD
     if (!deps.database) {
       const balance = await wallet(uid,entitlement.period)
       if (balance.legacy) { res.sendStatus(404); return }
-      res.json({...balance, catalog:CATALOG, catalogVersion:CATALOG_VERSION, packs:Object.fromEntries(packs)})
+      const purchasedUsedCredits = await purchasedUsage(uid, balance.periodStartMs, balance.resetsAtMs)
+      res.json({...balance, purchasedUsedCredits, catalog:CATALOG, catalogVersion:CATALOG_VERSION, packs:Object.fromEntries(packs)})
       return
     }
     if (!entitlement.isPro || entitlement.tier === 'free') {
@@ -91,10 +92,12 @@ export async function creditsUsageHandler(req: Request, res: Response, deps: Cre
   const before = wholeNumber(req.query?.before)
   try {
     if (!deps.database) {
-      if (mode() !== 'live') { res.sendStatus(404); return }
-      const items = await history(uid,limit,before)
+      const usageOnly = mode() === 'usage'
+      if (mode() !== 'live' && !usageOnly) { res.sendStatus(404); return }
+      const items = await history(uid, limit, before, usageOnly)
+      const measuredPeriod = usageOnly && before == null ? await periodUsage(uid) : undefined
       res.setHeader('Cache-Control','no-store')
-      res.json({items,nextBefore:items.length===limit ? items[items.length-1].atMs : null})
+      res.json({items, measuredPeriod, nextBefore:items.length===limit ? items[items.length-1].atMs : null})
       return
     }
     // Usage ids sort newest first within a user, so a page is a plain id range.

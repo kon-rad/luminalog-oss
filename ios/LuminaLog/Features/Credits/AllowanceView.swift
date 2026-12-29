@@ -2,9 +2,6 @@ import SwiftUI
 
 /// Menu > AI credits: how much of the month's allowance is left, when it
 /// resets, what used it, and the switch for automatic processing.
-///
-/// Reached only while `AllowanceService.isVisible` is true. If the allowance
-/// stops being available while the screen is open it says so in one line.
 struct AllowanceView: View {
 
     @ObservedObject var service: AllowanceService
@@ -24,8 +21,9 @@ struct AllowanceView: View {
                         .font(.uiBody)
                         .foregroundStyle(Color.textSecondary)
                 }
-                AICreditPacks(service: service)
                 splitSection(allowance)
+                usageSection
+                AICreditPacks(service: service)
                 automaticSection
                 if service.canOfferProPlus {
                     ProPlusOfferCard(
@@ -46,20 +44,45 @@ struct AllowanceView: View {
                         .foregroundStyle(Color.textTertiary)
                         .padding(.horizontal, Spacing.xs)
                 }
+            } else if let period = viewModel.measuredPeriod {
+                ThemedSection(header: "This month · UTC",
+                              footer: "Usage is measured in AI credits. No credits are deducted from your balance.") {
+                    ThemedRow {
+                        Text("\(AllowanceFormat.balance(period.total)) credits used")
+                            .font(.statValue)
+                            .foregroundStyle(Color.textPrimary)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        splitRow(title: "You asked", detail: "Requests you started", credits: period.manual)
+                    }
+                    ThemedDivider()
+                    ThemedRow {
+                        splitRow(title: "Automatic", detail: "Background processing", credits: period.automatic)
+                    }
+                }
                 usageSection
+            } else if viewModel.usageState == .idle || viewModel.usageState == .loading {
+                ProgressView("Loading usage").frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 ThemedSection {
                     ThemedRow {
-                        Text("AI credits are not available right now.")
+                        VStack(spacing: Spacing.s) {
+                            Text("Your credit balance is unavailable.")
+                            Button("Refresh usage") { Task { await viewModel.load() } }
+                                .frame(minHeight: 44)
+                        }
+                            .frame(maxWidth: .infinity)
                             .font(.uiBody)
                             .foregroundStyle(Color.textSecondary)
                     }
                 }
+                usageSection
             }
             // Clear the persistent bottom navigation.
             Color.clear.frame(height: AppTabBar.scrollBottomPadding)
         }
-        .navigationTitle("AI credits")
+        .navigationTitle("AI credits and usage")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
@@ -82,7 +105,7 @@ struct AllowanceView: View {
                             .foregroundStyle(Color.textSecondary)
                     }
                     if allowance.allowanceCredits > 0 {
-                        Text("Monthly usage · \(AllowanceFormat.preciseCredits(allowance.usedCredits)) of \(AllowanceFormat.credits(allowance.allowanceCredits))")
+                        Text("Monthly allowance used · \(AllowanceFormat.preciseCredits(allowance.usedCredits)) of \(AllowanceFormat.credits(allowance.allowanceCredits))")
                             .font(.captionText)
                         AllowanceMeterBar(usedFraction: allowance.usedFraction)
                     }
@@ -103,12 +126,18 @@ struct AllowanceView: View {
 
     private func splitSection(_ allowance: Allowance) -> some View {
         ThemedSection(
-            header: "Used this month",
+            header: "Used this period · \(AllowanceFormat.balance(allowance.totalUsedCredits)) credits",
             footer: "\(AllowanceFormat.credits(allowance.backgroundReserveCredits)) credits are always kept for what you ask for. Automatic processing stops before it reaches them."
         ) {
             ThemedRow {
                 splitRow(title: "You asked", detail: "Chats, calls and anything you tap",
-                         credits: allowance.userUsedCredits)
+                         credits: allowance.userUsedCredits + allowance.purchasedUsedCredits)
+            }
+            if allowance.purchasedUsedCredits > 0 {
+                ThemedRow {
+                    splitRow(title: "From purchased credits", detail: "Included in You asked",
+                             credits: allowance.purchasedUsedCredits)
+                }
             }
             ThemedDivider()
             ThemedRow {
@@ -125,12 +154,12 @@ struct AllowanceView: View {
                 Text(detail).font(.captionText).foregroundStyle(Color.textSecondary)
             }
             Spacer(minLength: Spacing.s)
-            Text(AllowanceFormat.credits(credits))
+            Text(AllowanceFormat.balance(credits))
                 .font(.uiBody.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(AllowanceFormat.credits(credits)) credits")
+        .accessibilityLabel("\(title), \(AllowanceFormat.balance(credits)) credits")
     }
 
     // MARK: - Automatic processing
@@ -166,7 +195,7 @@ struct AllowanceView: View {
 
             ThemedSection(
                 header: "Recent use",
-                footer: "Only the feature, the time and the credits are recorded here. Never what you wrote or what Argo answered."
+                footer: "Each row shows one AI call. One action can make several calls. Amounts are in credits."
             ) {
                 switch viewModel.usageState {
                 case .idle, .loading:
@@ -174,7 +203,7 @@ struct AllowanceView: View {
                         HStack(spacing: Spacing.s) {
                             ProgressView()
                             Text("Loading").font(.uiBody).foregroundStyle(Color.textSecondary)
-                        }
+                        }.frame(maxWidth: .infinity)
                     }
                 case .failed:
                     ThemedRow {
@@ -221,6 +250,9 @@ struct AllowanceView: View {
     private func usageRow(_ item: AllowanceUsageItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
             VStack(alignment: .leading, spacing: 2) {
+                if let model = item.model, !model.isEmpty {
+                    Text(model).font(.captionText).foregroundStyle(Color.textSecondary)
+                }
                 Text(AllowanceViewModel.featureTitle(item.feature))
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
@@ -229,14 +261,14 @@ struct AllowanceView: View {
                     .foregroundStyle(Color.textSecondary)
             }
             Spacer(minLength: Spacing.s)
-            Text(AllowanceFormat.preciseCredits(item.credits))
+            Text(AllowanceFormat.balance(item.credits))
                 .font(.uiBody.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(AllowanceViewModel.featureTitle(item.feature)), \(item.isAutomatic ? "automatic" : "you asked"), "
-                + "\(AllowanceFormat.preciseCredits(item.credits)) credits, \(AllowanceFormat.dayAndTime(item.at))"
+            "\(item.model ?? ""), \(AllowanceViewModel.featureTitle(item.feature)), \(item.isAutomatic ? "automatic" : "you asked"), "
+                + "\(AllowanceFormat.balance(item.credits)) credits, \(AllowanceFormat.dayAndTime(item.at))"
         )
     }
 }
@@ -333,99 +365,3 @@ struct AICreditPacks: View {
         }
     }
 }
-
-#if DEBUG
-/// Deliberately ephemeral. No StoreKit, RevenueCat, credentials or journal data.
-/// Actual Xcode purchases are exercised separately in JournalStoreKitTests.
-struct CreditLab: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var plan: SubscriptionTier = .free
-    @State private var monthly = 30
-    @State private var spent = 0
-    @State private var packs = 0
-    @State private var lastChange = "Welcome credits added"
-
-    private var simulatedBalance: Allowance {
-        Allowance(tier: plan, allowanceCredits: Double(monthly), usedCredits: Double(spent),
-                  remainingCredits: Double(included + packs))
-    }
-
-    private var included: Int { max(0, monthly - spent) }
-
-    private func select(_ tier: SubscriptionTier, renewal: Bool = false) {
-        if renewal || plan == .free || tier == .free { spent = 0 }
-        plan = tier
-        monthly = Int(ProPlusCatalog.fallbackAllowanceCredits[tier] ?? 10)
-        lastChange = "\(plan.displayName) · \(monthly) credits per month"
-    }
-
-    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
-        ThemedRow {
-            Button(action: perform) {
-                Text(title).font(.uiBody)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ThemedScroll {
-                ThemedSection(header: "Local simulation · \(plan.displayName)",
-                              footer: "No charges. Your real balance stays separate. Closing this screen resets the simulation.") {
-                    ThemedRow {
-                        VStack(alignment: .leading, spacing: Spacing.s) {
-                            Text(simulatedBalance.balanceTitle).font(.uiBody)
-                            Text(simulatedBalance.balanceText).font(.statValue)
-                            if let message = simulatedBalance.guidance {
-                                Text(message).font(.captionText)
-                            }
-                            AllowanceMeterBar(usedFraction: min(1, Double(spent) / Double(monthly)))
-                            Text("\(included) included · \(packs) purchased").font(.uiBody)
-                            Text(lastChange).font(.captionText)
-                        }
-                    }
-                }
-                ThemedSection(header: "Plans") {
-                    action("Pro · USD 8.99 / month") { select(.pro) }.disabled(plan != .free)
-                    action("Max · USD 24.99 / month") { select(.proPlus) }.disabled(plan == .proPlus)
-                    action("Start next month") { select(plan, renewal: true) }
-                    action("Expire subscription") { select(.free) }.disabled(plan == .free)
-                }
-                ThemedSection(header: "Usage and packs") {
-                    action("Leave one credit") {
-                        spent = monthly - 1
-                        packs = 0
-                        lastChange = "Simulated low balance"
-                    }
-                    action("Use all credits") {
-                        spent = monthly
-                        packs = 0
-                        lastChange = "Simulated empty balance"
-                    }
-                    action("Use remaining monthly credits") {
-                        spent = monthly
-                        lastChange = packs == 0 ? "Out of credits. Add a pack or wait for renewal." : "Monthly credits used"
-                    }
-                    action("Use 25 credits") {
-                        guard included + packs >= 25 else {
-                            lastChange = "Insufficient credits. Add a pack or wait for renewal."
-                            return
-                        }
-                        let draw = min(included, 25)
-                        spent += draw
-                        packs -= 25 - draw
-                        lastChange = "Used \(draw) included and \(25 - draw) purchased"
-                    }
-                    action("Add 300 credits · USD 4.99") { packs += 300; lastChange = "Added 300 credits" }
-                    action("Add 1,000 credits · USD 14.99") { packs += 1000; lastChange = "Added 1,000 credits" }
-                }
-                Color.clear.frame(height: AppTabBar.scrollBottomPadding)
-            }
-            .navigationTitle("Test AI credits")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-    }
-}
-#endif

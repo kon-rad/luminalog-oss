@@ -23,6 +23,7 @@ final class AllowanceViewModel: ObservableObject {
         }
     }
 
+    @Published private(set) var measuredPeriod: MeasuredCreditPeriod?
     @Published private(set) var items: [AllowanceUsageItem] = []
     @Published private(set) var usageState: UsageState = .idle
     @Published private(set) var isLoadingMore = false
@@ -51,8 +52,8 @@ final class AllowanceViewModel: ObservableObject {
     /// Refreshes the allowance and the store products, then the first usage page.
     func load() async {
         await service.refresh()
-        await service.loadProducts()
         await loadUsage()
+        if service.allowance != nil { await service.loadProducts() }
     }
 
     func loadUsage() async {
@@ -60,10 +61,12 @@ final class AllowanceViewModel: ObservableObject {
         usageState = .loading
         do {
             let page = try await service.usage(before: nil)
+            measuredPeriod = page.measuredPeriod
             items = page.items
             nextBefore = page.nextBefore
             usageState = .loaded
         } catch {
+            measuredPeriod = nil
             usageState = .failed
         }
     }
@@ -107,6 +110,10 @@ final class AllowanceViewModel: ObservableObject {
         case "voice_speech", "speech": return "Hosted voice"
         case "rag_index", "index": return "Search indexing"
         case "rag_search", "search", "search_plan": return "Search"
+        case "transcription": return "Audio transcription"
+        case "handwriting": return "Handwriting transcription"
+        case "summary": return "Entry summary"
+        case "info_answer": return "Information request"
         case "entry_ai": return "Entry insights"
         case "entry_map": return "Entry map"
         case "user_facts", "facts": return "Memory"
