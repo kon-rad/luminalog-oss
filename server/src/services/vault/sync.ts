@@ -187,6 +187,7 @@ export function accountResponse(uid: string, account: AccountState | null): Reco
   if (!account) return { ...FIRESTORE_ACCOUNT }
   return {
     ...(account.fileMode ? { fileMode: true } : {}),
+    ...(account.documentFormat ? { documentFormat: account.documentFormat } : {}),
     backend: account.backend,
     migrationState: account.migrationState,
     storageGeneration: account.storageGeneration,

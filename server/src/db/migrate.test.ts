@@ -30,6 +30,7 @@ describe('journal migration runner', () => {
   it('ships the numbered migration files', () => {
     expect(readdirSync(JOURNAL_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()).toEqual([
       '0001_accounts.sql', '0002_catalog.sql', '0003_migration_and_security.sql', '0004_item_files.sql', '0005_file_links.sql', '0006_enrollment_check.sql', '0007_persona_popularity.sql', '0008_personas.sql', '0009_ai_billing.sql',
+      '0010_markdown.sql',
     ])
   })
 

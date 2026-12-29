@@ -31,6 +31,12 @@ import type { JournalStoreFence } from '../services/vault/migrationState'
 import { _setVaultCatalogForTests, accountBackend } from '../services/vault/accountBackend'
 
 const servers: Server[] = []
+
+it('requires authentication and a Markdown-capable catalog', async () => {
+  const { call } = await harness()
+  expect((await call('POST', '/markdown', null, {})).status).toBe(401)
+  expect((await call('POST', '/markdown', 'u1', {})).status).toBe(503)
+})
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))))
 })

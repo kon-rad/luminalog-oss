@@ -22,6 +22,7 @@ export const JOURNAL_CATALOG_TABLES = [
   'persona_conversation_stats',
   'vault_items',
   'vault_file_receipts',
+  'vault_markdown_heads',
   'vault_revisions',
   'vault_migration_runs',
   'journal_accounts',
@@ -48,21 +49,15 @@ async function withUid<T>(pool: Pool, uid: string, fn: (db: PoolClient, tables: 
   let broken = false
   try {
     await client.query('BEGIN')
-    // Optional tables arrive in later migrations (0004 receipts, 0006 personas).
+    const optional = JOURNAL_CATALOG_TABLES.filter(table => table.startsWith('ai_') ||
+      table.startsWith('persona_') || table === 'vault_file_receipts' || table === 'vault_markdown_heads')
     // Existing vaults must remain deletable before those migrations are installed.
     const { rows } = await client.query(
       `SELECT set_config('app.uid', $1, true),
-              to_regclass('vault_file_receipts') IS NOT NULL AS receipts,
-              to_regclass('persona_favorites') IS NOT NULL AS persona_favs,
-              to_regclass('persona_conversation_stats') IS NOT NULL AS persona_stats`,
+              ${optional.map(table => `to_regclass('${table}') IS NOT NULL AS ${table}`).join(', ')}`,
       [uid],
     )
-    const tables = JOURNAL_CATALOG_TABLES.filter(t => {
-      if (t === 'vault_file_receipts') return rows[0].receipts !== false
-      if (t === 'persona_favorites') return rows[0].persona_favs !== false
-      if (t === 'persona_conversation_stats') return rows[0].persona_stats !== false
-      return true
-    })
+    const tables = JOURNAL_CATALOG_TABLES.filter(table => rows[0][table] !== false)
     const result = await fn(client, tables)
     await client.query('COMMIT')
     return result
