@@ -27,10 +27,11 @@ final class RecordingSession: ObservableObject {
     private var recordingGeneration = UUID()
     private var recordingName: String?
 
-    var preciseElapsedLabel: String {
-        let ms = Int(cumulativeElapsed * 1000)
-        return String(format: "%02d:%02d:%02d.%03d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
+    var recordingTime: String {
+        let seconds = Int(cumulativeElapsed)
+        return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
+
     var isRecording: Bool { state == .recording }
     var isActive: Bool { state != .idle }
 
@@ -48,6 +49,7 @@ final class RecordingSession: ObservableObject {
     /// The in-flight background merge started by `finishAndBeginMerge()`, if any.
     /// `awaitPendingMerge()` awaits its result; multiple awaiters share it.
     private var mergeTask: Task<AudioAttachment?, Never>?
+    var isMerging: Bool { mergeTask != nil }
 
     /// Ordered finalized segment filenames (mirrors the persisted manifest).
     private var segmentFileNames: [String] = []

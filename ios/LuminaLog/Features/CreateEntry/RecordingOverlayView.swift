@@ -8,38 +8,43 @@ struct RecordingOverlayView: View {
     @State private var resumeFailed = false
 
     var body: some View {
-        ZStack {
-            SignalScope(levels: recorder.levels)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-
-            VStack(spacing: 12) {
+        VStack(spacing: Spacing.s) {
+            VStack(spacing: Spacing.xs) {
                 Text(recorder.isRecording ? "Recording" : "Paused")
-                    .font(.headline)
-                Text(recorder.preciseElapsedLabel)
-                    .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                    .font(.uiBody)
+                    .foregroundStyle(Color.textSecondary)
+                Text(recorder.recordingTime)
+                    .font(.largeTitle.weight(.medium))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                     .accessibilityLabel("Elapsed time")
-                    .accessibilityValue(recorder.preciseElapsedLabel)
-                Spacer(minLength: 8)
-                if resumeFailed {
-                    Text("Couldn’t resume. Try again or tap Stop to keep the audio.")
-                        .font(.callout)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { controls }.fixedSize(horizontal: true, vertical: false)
-                    VStack(spacing: 8) { controls }
-                }
-                .buttonStyle(.plain)
-                .disabled(resuming)
+                    .accessibilityValue(recorder.recordingTime)
             }
-            .foregroundStyle(.white)
-            .padding(24)
+            .foregroundStyle(Color.textPrimary)
+
+            SignalScope(levels: recorder.levels)
+                .frame(maxHeight: 184)
+                .frame(maxHeight: .infinity)
+                .accessibilityHidden(true)
+
+            if resumeFailed {
+                Text("Couldn’t resume. Try again or tap Stop to keep the audio.")
+                    .font(.callout)
+                    .foregroundStyle(Color.textPrimary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.m) { controls }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: Spacing.s) { controls }
+            }
+            .buttonStyle(.plain)
+            .disabled(resuming)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.018, green: 0.052, blue: 0.078).ignoresSafeArea())
+        .padding(.vertical, Spacing.m)
+        .padding(.horizontal, Spacing.m)
+        .frame(maxWidth: 640, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .background(Color.appBackground.ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -59,18 +64,20 @@ struct RecordingOverlayView: View {
         } label: {
             Label(recorder.isRecording ? "Pause" : "Resume",
                   systemImage: recorder.isRecording ? "pause.fill" : "play.fill")
-                .font(.headline)
+                .font(.sectionHeader)
                 .padding(.horizontal, 22)
                 .frame(minHeight: 56)
-                .background(.white.opacity(0.2), in: Capsule())
+                .foregroundStyle(Color.accentText)
+                .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
         }
 
         Button(action: onStop) {
             Label("Stop", systemImage: "stop.fill")
-                .font(.headline)
+                .font(.sectionHeader)
                 .padding(.horizontal, 34)
                 .frame(minHeight: 56)
-                .background(Color(red: 0.76, green: 0.10, blue: 0.16), in: Capsule())
+                .foregroundStyle(Color.onAccent)
+                .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
         }
     }
 }
@@ -82,31 +89,6 @@ struct SignalScope: View {
     var body: some View {
         Canvas { context, size in
             let mid = size.height / 2
-            let step = max(8, size.width / 40)
-            var grid = Path()
-            var major = Path()
-            for i in 0...Int(size.width / step) {
-                let x = CGFloat(i) * step
-                grid.move(to: CGPoint(x: x, y: 0))
-                grid.addLine(to: CGPoint(x: x, y: size.height))
-                if i.isMultiple(of: 5) {
-                    major.move(to: CGPoint(x: x, y: 0))
-                    major.addLine(to: CGPoint(x: x, y: size.height))
-                }
-            }
-            let rows = Int(mid / step)
-            for i in -rows...rows {
-                let y = mid + CGFloat(i) * step
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: size.width, y: y))
-                if i.isMultiple(of: 5) {
-                    major.move(to: CGPoint(x: 0, y: y))
-                    major.addLine(to: CGPoint(x: size.width, y: y))
-                }
-            }
-            context.stroke(grid, with: .color(.cyan.opacity(0.09)), lineWidth: 0.5)
-            context.stroke(major, with: .color(.cyan.opacity(0.18)), lineWidth: 0.8)
-
             var trace = Path()
             trace.move(to: CGPoint(x: 0, y: mid))
             let count = levels.count / 2
@@ -120,9 +102,7 @@ struct SignalScope: View {
                 }
             }
             trace.addLine(to: CGPoint(x: size.width, y: mid))
-            let ink = Color(red: 0.31, green: 0.98, blue: 0.81)
-            context.stroke(trace, with: .color(ink.opacity(0.12)), lineWidth: 4)
-            context.stroke(trace, with: .color(ink), lineWidth: 1)
+            context.stroke(trace, with: .color(Color.accentText), lineWidth: 1)
         }
     }
 }
