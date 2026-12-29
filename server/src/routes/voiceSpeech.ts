@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
+import { KOKORO_VOICE_IDS } from '../personas/schema'
 import { config } from '../config'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
@@ -14,8 +15,8 @@ import { emitUsage } from '../services/usageLog'
  * A local voice call synthesizes speech on the device with Kokoro. Loading
  * that model can take a while on a cold start, so until it is ready the phone
  * posts each reply sentence here and plays the returned audio. The upstream
- * model is the hosted Kokoro with the same voice ids the app offers, so the
- * voice does not change when the phone takes over.
+ * model receives the exact speaker ID. The phone normally switches engines
+ * between replies, since rendering can differ even for the same speaker.
  *
  * Only the assistant's reply text is sent. It was produced by the managed
  * provider one step earlier, so a user who runs calls on their own provider
@@ -30,7 +31,7 @@ import { emitUsage } from '../services/usageLog'
 export const voiceSpeechRouter = Router()
 
 export const VOICE_SPEECH_MODEL = 'tts-kokoro'
-export const VOICE_SPEECH_VOICES = ['af_heart', 'af_bella', 'am_adam', 'bf_emma'] as const
+export const VOICE_SPEECH_VOICES = KOKORO_VOICE_IDS
 export const VOICE_SPEECH_SAMPLE_RATE = 24_000
 /** Venice list price for hosted Kokoro, used for the logged estimate only. */
 export const VOICE_SPEECH_USD_PER_MILLION_CHARS = 3.5

@@ -727,7 +727,7 @@ final class LocalVoiceCallService: VoiceCallService {
             defer { clipFeed.finish() }
             var replyVoice: CallVoiceChoice?
             var firstClip = true
-            var remote = startup ? selected.startupVoice : nil
+            var hostedReply = false
             for await sentence in sentences {
                 guard let self, self.isCurrent(turnGeneration) else { break }
                 guard !VoiceTurnText.sanitizeForSpeech(sentence).isEmpty else { continue }
@@ -740,20 +740,31 @@ final class LocalVoiceCallService: VoiceCallService {
                     // Resolve hosted speech before replyVoice, which waits for Core ML.
                     let preference = CallVoicePreference.shared
                     let text = VoiceTurnText.sanitizeForSpeech(sentence)
-                    if let voice = remote, preference.warming == selected, !preference.deviceForCall,
+                    if startup, let voice = selected.startupVoice,
+                       hostedReply || preference.warming == selected, !preference.deviceForCall,
                        text.utf16.count <= HostedWarmupVoice.maxCharacters,
                        let owner = self.conversation?.chat.userId {
-                        let samples = await HostedWarmupVoice.whileLoading {
-                            _ = await preference.replyVoice(for: selected)
-                        } fetch: { [api = self.api] in
-                            try await HostedWarmupVoice.synthesize(text, voice: voice, timeoutSeconds: 25) { request in
+                        // Race only the first phrase. Once hosted audio is queued, local
+                        // readiness should take effect on the next reply.
+                        let timeout = hostedReply ? HostedWarmupVoice.timeoutSeconds : 25
+                        let fetch: @MainActor () async throws -> [Float] = { [api = self.api] in
+                            try await HostedWarmupVoice.synthesize(text, voice: voice, timeoutSeconds: timeout) { request in
                                 try await ProxyAPIClient.$retrievalAccount.withValue(owner) {
                                     try await api.postForData(path: HostedWarmupVoice.path, body: request)
                                 }
                             }
                         }
+                        let samples: [Float]?
+                        if hostedReply {
+                            samples = try? await fetch()
+                        } else {
+                            samples = await HostedWarmupVoice.whileLoading {
+                                _ = await preference.replyVoice(for: selected)
+                            } fetch: { try await fetch() }
+                        }
                         guard !Task.isCancelled, self.isCurrent(turnGeneration) else { return }
                         if let samples, !preference.deviceForCall {
+                            hostedReply = true
                             clipFeed.yield((sentence, samples, HostedWarmupVoice.voiceID(for: voice)))
                             if firstClip, let audioReady {
                                 firstClip = false
@@ -765,7 +776,6 @@ final class LocalVoiceCallService: VoiceCallService {
                         }
                     }
                     // Retry this unplayed phrase locally and stay local for this reply.
-                    remote = nil
                     replyVoice = await preference.replyVoice(for: selected)
                 }
                 while let voice = replyVoice, !Task.isCancelled, self.isCurrent(turnGeneration) {

@@ -13,7 +13,6 @@ export const KOKORO_FEMALE_VOICES = [
   'af_nicole',
   'af_sarah',
   'bf_emma',
-  'bf_isabella',
 ] as const
 
 export const KOKORO_MALE_VOICES = [

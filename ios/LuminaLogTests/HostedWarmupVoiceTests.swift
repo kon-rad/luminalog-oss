@@ -24,8 +24,6 @@ final class HostedWarmupVoiceTests: XCTestCase {
         for choice in CallVoiceChoice.allCases {
             switch choice {
             case .device, .personal: XCTAssertNil(choice.startupVoice)
-            case .michael, .puck, .fable, .george: XCTAssertEqual(choice.startupVoice, .adam)
-            case .nicole, .sarah, .isabella: XCTAssertEqual(choice.startupVoice, .heart)
             default: XCTAssertEqual(choice.startupVoice, choice)
             }
         }
@@ -62,7 +60,8 @@ final class HostedWarmupVoiceTests: XCTestCase {
 
     func testHostedVoiceChoicesMatchServerAllowlist() {
         XCTAssertEqual(Set(CallVoiceChoice.allCases.filter(\.hasHostedCopy).map(\.rawValue)),
-                       ["af_heart", "af_bella", "am_adam", "bf_emma"])
+                       ["af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma",
+                        "am_adam", "am_michael", "am_puck", "bm_george", "bm_fable"])
     }
 
     func testEmptyAudioIsAFailure() async {
