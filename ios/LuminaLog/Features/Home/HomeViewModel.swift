@@ -259,6 +259,13 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
+    func savedDraft(id: String) -> DraftEntry? {
+        guard let currentUserId else { return nil }
+        return drafts.drafts.first {
+            $0.draftId == id && $0.handedOff && $0.ownerUserId == currentUserId
+        }
+    }
+
     /// Merges entries and drafts into one list, newest first.
     static func mergeListItems(entries: [JournalEntry], drafts: [DraftEntry], currentUserId: String? = nil) -> [HomeListItem] {
         let entryIds = Set(entries.map(\.id))

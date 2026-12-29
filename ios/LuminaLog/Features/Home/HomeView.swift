@@ -176,6 +176,8 @@ struct HomeView: View {
             .navigationDestination(for: JournalDetailRoute.self) { route in
                 JournalDetailView(
                     entryId: route.entryId,
+                    pendingDraft: viewModel.savedDraft(id: route.entryId),
+                    draftStore: drafts,
                     journals: journals,
                     profiles: profiles,
                     ai: ai,
@@ -470,7 +472,7 @@ struct HomeView: View {
                         }
                     case .draft(let draft):
                         if draft.handedOff {
-                            LocalSavedEntryRow(draft: draft, store: drafts)
+                            LocalSavedEntryRow(draft: draft)
                         } else {
                             Button { onResumeDraft(draft.draftId) } label: {
                                 DraftRow(draft: draft)

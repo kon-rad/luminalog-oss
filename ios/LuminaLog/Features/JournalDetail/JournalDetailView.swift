@@ -15,6 +15,9 @@ struct JournalDetailView: View {
     @ObservedObject private var processingProgress = EntryProcessingProgress.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
+    // Keep the local snapshot across draft cleanup until the live entry arrives.
+    @State private var pendingDraft: DraftEntry?
+    private let draftStore: DraftStore?
     private let journals: JournalRepository
     private let profiles: ProfileRepository
     private let ai: AIService
@@ -36,6 +39,8 @@ struct JournalDetailView: View {
 
     init(
         entryId: String,
+        pendingDraft: DraftEntry? = nil,
+        draftStore: DraftStore? = nil,
         journals: JournalRepository,
         profiles: ProfileRepository,
         ai: AIService,
@@ -44,6 +49,8 @@ struct JournalDetailView: View {
         onRetryProcessing: ((String) -> Void)? = nil,
         initialTab: JournalDetailTab = .main
     ) {
+        _pendingDraft = State(initialValue: pendingDraft)
+        self.draftStore = draftStore
         _viewModel = StateObject(
             wrappedValue: JournalDetailViewModel(
                 entryId: entryId,
@@ -63,12 +70,24 @@ struct JournalDetailView: View {
         _selectedTab = State(initialValue: initialTab)
     }
 
+    private var displayedEntry: JournalEntry? {
+        viewModel.entry ?? pendingDraft?.savedEntry
+    }
+
+    private var awaitingSave: Bool {
+        guard let entry = viewModel.entry else { return pendingDraft != nil }
+        switch entry.processingStatus {
+        case .processing, .uploading, .saving: return true
+        default: return false
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.appBackground
                 .ignoresSafeArea()
 
-            if let entry = viewModel.entry {
+            if let entry = displayedEntry {
                 loadedBody(entry)
             } else if viewModel.hasLoaded {
                 EmptyStateView(
@@ -84,13 +103,13 @@ struct JournalDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let entry = viewModel.entry {
+                if let entry = displayedEntry {
                     TypePill(type: entry.type, iconOnly: true)
                 }
             }
             .hidesToolbarGlassBackground()
             ToolbarItem(placement: .topBarTrailing) {
-                if viewModel.entry != nil {
+                if viewModel.entry != nil && !awaitingSave {
                     Button {
                         isShowingOptions = true
                     } label: {
@@ -99,6 +118,9 @@ struct JournalDetailView: View {
                     .accessibilityLabel("Entry options")
                 }
             }
+        }
+        .onChange(of: viewModel.entry?.id) { _, id in
+            if id != nil { pendingDraft = nil }
         }
         .task {
             await viewModel.start()
@@ -116,8 +138,11 @@ struct JournalDetailView: View {
             processingBanner(entry)
 
             DetailTabBar(selection: $selectedTab)
+                .disabled(awaitingSave)
 
-            if selectedTab == .map {
+            if awaitingSave {
+                pendingContent(entry)
+            } else if selectedTab == .map {
                 // The map lives OUTSIDE the ScrollView: it needs the full remaining
                 // height, and it owns its own pan/zoom gestures, which would fight a
                 // parent scroll view.
@@ -199,34 +224,50 @@ struct JournalDetailView: View {
         }
     }
 
-    /// Surfaces the background upload/save pipeline (before server
-    /// transcription, which the transcript section handles). Shows progress for
-    /// in-flight phases and a retry affordance when an upload/save failed.
-    @ViewBuilder
-    private func processingBanner(_ entry: JournalEntry) -> some View {
-        switch entry.processingStatus {
-        case .processing, .uploading, .saving:
-            HStack(spacing: Spacing.s) {
-                if connectivity.isOnline {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Color.accentWarm)
-                } else {
-                    Image(systemName: "icloud.and.arrow.up")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentWarm)
-                }
-                Text(connectivity.isOnline
-                     ? (processingProgress.labels[entry.id] ?? entry.statusBadgeText ?? "Working…")
-                     : "Saved on this device. Sync resumes when you’re back online.")
+    private func pendingContent(_ entry: JournalEntry) -> some View {
+        let stage = processingProgress.labels[entry.id] ?? entry.statusBadgeText
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                Text(entry.createdAt.formatted(date: .long, time: .shortened))
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
-                Spacer()
-            }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.bottom, Spacing.s)
+                if !entry.content.isEmpty && entry.content != entry.displayTitle {
+                    Text(entry.content).font(.uiBody).foregroundStyle(Color.textPrimary)
+                }
+                VStack(spacing: Spacing.s) {
+                    if connectivity.isOnline, let stage {
+                        ProgressView()
+                            .tint(Color.accentWarm)
+                        Text(stage)
+                    } else {
+                        Image(systemName: connectivity.isOnline ? "icloud.and.arrow.up" : "icloud.slash")
+                            .foregroundStyle(Color.accentWarm)
+                        Text(connectivity.isOnline
+                             ? "Saved on this device. Waiting to sync."
+                             : "Saved on this device. Sync resumes when you’re back online.")
+                    }
+                }
+                .font(.captionText)
+                .foregroundStyle(Color.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.l)
+                .accessibilityElement(children: .combine)
 
-        case .failed:
+                if let pendingDraft, let draftStore {
+                    PendingEntryMedia(draft: pendingDraft, store: draftStore)
+                }
+            }
+            .padding(Spacing.screenMargin)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
+        }
+    }
+
+    @ViewBuilder
+    private func processingBanner(_ entry: JournalEntry) -> some View {
+        if entry.processingStatus == .failed {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -252,9 +293,6 @@ struct JournalDetailView: View {
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, Spacing.s)
-
-        case .transcribing, .ready, .none:
-            EmptyView()
         }
     }
 
