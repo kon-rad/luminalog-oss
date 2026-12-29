@@ -6,6 +6,7 @@ import RealityKit
 final class JournalSpace: ObservableObject {
     enum Content {
         case graph(JournalGraph, Bool, (String) -> Void)
+        case spheres(JournalGraph, JournalRepository, MediaUploader, (String) -> Void)
         case call(VoiceCallViewModel, JournalCompanion)
     }
     @Published var content: Content?
@@ -74,6 +75,14 @@ struct JournalSpaceView: View {
                         await close()
                         space.content = nil
                         select(id)
+                    }
+                }
+            case let .spheres(graph, journals, media, select):
+                JournalSpheres(graph: graph, journals: journals, media: media) { id in
+                    Task {
+                        await close()
+                        space.content = nil
+                        if let id { select(id) }
                     }
                 }
             case let .call(model, person):

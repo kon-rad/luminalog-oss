@@ -13,7 +13,10 @@ after quitting any running Xcode instance. For command-line builds use
 The Firebase binary Firestore package does not include visionOS.
 
 Open Journal → Constellation for Connections, Timeline and Entries. Enter space
-opens the mixed RealityKit scene. Select a point to return to its inspector.
+opens the mixed RealityKit scene. On visionOS, Spheres displays twelve entries
+at a time, newest first. Select the voice play label to listen or select the
+sphere to read and scrub without starting playback. Image and video previews
+load through the same authenticated media service as entry detail. Select a point to return to its inspector.
 The same control in the persona call animation opens the spatial portrait.
 On visionOS, Debug builds skip onboarding without writing its completion flag.
 The development sign-in screen offers Apple and Google. Google uses the system
