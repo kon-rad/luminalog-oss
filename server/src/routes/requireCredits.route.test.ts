@@ -1,4 +1,7 @@
-import { vi, describe, it, expect } from 'vitest'
+import express from 'express'
+import { once } from 'node:events'
+import type { Server } from 'node:http'
+import { vi, describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 
 // Proves the credits gate (`requireCredits`) is WIRED onto every route that
 // makes a hosted AI call, and equally that it is NOT wired onto routes that
@@ -16,10 +19,11 @@ import { vi, describe, it, expect } from 'vitest'
 // service graph (providers, ffmpeg, S3, the Base/CDP chain stack, Firestore)
 // purely to be importable, and none of it matters for reading route stacks.
 
-import { usageContext } from '../services/usageLog'
+import { usageContext, usageFieldsFromHeaders } from '../services/usageLog'
+const readWallet = vi.hoisted(() => vi.fn())
 vi.mock('../services/credits/ledger', () => ({
   mode: () => 'live',
-  wallet: async () => ({tier:'free',remainingCredits:0,resetsAtMs:null}),
+  wallet: (...args: unknown[]) => readWallet(...args) ?? Promise.resolve({tier:'free',remainingCredits:0,resetsAtMs:null}),
 }))
 vi.mock('../middleware/firebaseAuth', () => ({
   firebaseAuth: (req: any, _res: any, next: any) => { req.uid = 'u'; next() },
@@ -189,7 +193,7 @@ describe('the credits gate is wired onto every hosted AI route', () => {
 
 // Job polling and graph reads spend no credits, even at zero.
 const consuming = GATED.filter(g => !['/entry-map/:jobId','/graph'].includes(g[3]))
-describe('an exhausted free wallet is refused on each consuming route', () => {
+describe('a wallet with no grant is refused on each consuming route', () => {
   it.each(consuming)('%s answers 402 pro_required to a new build', async (_id, router, method, path) => {
     const { res, passed } = await runGate(routeStack(router, method, path), { 'x-argo-capabilities': 'credits' })
     expect(passed).toBe(false)
@@ -243,5 +247,70 @@ describe('routes that make no hosted AI call are not gated', () => {
 
   it('deleting an entry\'s chunks is not gated', () => {
     expect(names(routeStack(ragRouter as any, 'delete', '/:entryId'))).not.toContain('requireCredits')
+  })
+})
+
+describe('hosted requests with a depleted monthly grant', () => {
+  let server: Server
+  let base: string
+  const resetsAtMs = 1900000000000
+  beforeAll(async () => {
+    readWallet.mockClear()
+    const app = express()
+    app.use((req, _res, next) => {
+      usageContext.run({ uid: 'u', route: req.path, ...usageFieldsFromHeaders(req.headers) }, next)
+    })
+    app.use('/v1/ai/voice-turn', voiceTurnRouter)
+    app.use('/v1/ai/voice-speech', voiceSpeechRouter)
+    app.use('/v1/ai/chat', chatRouter)
+    app.use('/v1/ai/info-answer', infoAnswerRouter)
+    app.use('/v1/ai', aiRouter)
+    app.use('/v1/rag', ragRouter)
+    server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing HTTP listener')
+    base = 'http://127.0.0.1:' + address.port
+  })
+  afterAll(() => { server.close() })
+  afterEach(() => { readWallet.mockReset() })
+
+  const request = (id: string, headers: Record<string, string> = {}) => {
+    const [method, path] = id.split(' ')
+    return fetch(base + path, { method, headers: { 'x-argo-capabilities': 'credits', ...headers } })
+  }
+
+  for (const [tier, allowanceCredits] of [['free', 10], ['pro', 600], ['pro_plus', 2200]] as const) {
+    it.each(consuming)(tier + ' at zero on %s', async id => {
+      readWallet.mockResolvedValue({ tier, allowanceCredits, remainingCredits: 0, resetsAtMs })
+      const response = await request(id)
+      expect(response.status).toBe(402)
+      expect(await response.json()).toEqual({
+        error: 'allowance_exhausted', tier, remainingCredits: 0, resetsAtMs,
+        upgradeTier: tier === 'pro' ? 'pro_plus' : null,
+      })
+      expect(readWallet).toHaveBeenCalledTimes(1)
+    })
+  }
+
+  it.each(consuming)('protects the manual reserve on %s', async id => {
+    readWallet.mockResolvedValue({ tier: 'pro', allowanceCredits: 600, remainingCredits: 90, resetsAtMs })
+    const response = await request(id, { 'x-argo-ai-origin': 'background' })
+    expect(response.status).toBe(402)
+    expect(await response.json()).toMatchObject({ error: 'allowance_reserved', remainingCredits: 90 })
+    expect(readWallet.mock.calls[0][2].background).toBe(true)
+  })
+
+  it.each([['23505', 409], ['unavailable', 503]] as const)('distinguishes %s from exhaustion', async (code, status) => {
+    readWallet.mockRejectedValue({ code })
+    const response = await request('POST /v1/ai/chat')
+    expect(response.status).toBe(status)
+    expect(readWallet).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(GATED.filter(g => !consuming.includes(g)))('does not reserve funds for %s', async (_, router, method, path) => {
+    const { passed } = await runGate(routeStack(router, method, path), { 'x-argo-capabilities': 'credits' })
+    expect(passed).toBe(true)
+    expect(readWallet).not.toHaveBeenCalled()
   })
 })
