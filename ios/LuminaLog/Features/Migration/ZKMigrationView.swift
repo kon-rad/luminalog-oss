@@ -223,7 +223,7 @@ struct ZKMigrationView: View {
                     RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm.opacity(disabled ? 0.4 : 1))
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(disabled)
     }
 }

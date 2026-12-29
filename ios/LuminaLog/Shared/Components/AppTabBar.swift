@@ -112,7 +112,7 @@ struct AppTabBar: View {
         } label: {
             tabLabel(tab, isSelected: isSelected)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityShowsLargeContentViewer {
@@ -141,7 +141,7 @@ struct AppTabBar: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .frame(maxWidth: .infinity)
         .offset(y: -Self.barHeight / 2)
         .accessibilityLabel("Create journal entry")

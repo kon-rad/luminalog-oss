@@ -108,7 +108,7 @@ struct TranscriptEditorView: View {
                         .foregroundStyle(Color.textSecondary)
                         .padding(Spacing.s)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Clear text")
             }
         }
@@ -136,7 +136,7 @@ struct TranscriptEditorView: View {
                         .frame(minHeight: 44)
                         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.record))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
         } else if viewModel.transcribeState == .loading {
             HStack(spacing: Spacing.s) {
@@ -161,7 +161,7 @@ struct TranscriptEditorView: View {
                         .stroke(Color.accentWarm, lineWidth: 1.5)
                 )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         }
     }
 
@@ -194,7 +194,7 @@ struct TranscriptEditorView: View {
                             .foregroundStyle(Color.accentWarm)
                             .frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                     } else {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(Color.accentWarm)

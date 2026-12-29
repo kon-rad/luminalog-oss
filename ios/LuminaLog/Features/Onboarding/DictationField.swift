@@ -83,7 +83,7 @@ struct DictationField: View {
                     Circle().fill(isListening ? Color.record : Color.accentWarm.opacity(0.12))
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel(isListening ? "Stop dictation" : "Start dictation")
     }
 
@@ -100,7 +100,7 @@ struct DictationField: View {
                     Circle().fill(Color.secondaryBackground.opacity(0.8))
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel("Paste transcript from clipboard")
     }
 

@@ -444,7 +444,7 @@ struct VoiceCallView: View {
                     .frame(width: 52, height: 52)
                     .background(Circle().fill(Color.record))
             }
-            .buttonStyle(.plain)
+            .argoPlainButton(Capsule())
             .accessibilityLabel("End call")
         }
         .frame(maxWidth: .infinity)
@@ -466,7 +466,7 @@ struct VoiceCallView: View {
                         .overlay(Circle().strokeBorder(isActive ? Color.accentWarm : Color.callControlOutline, lineWidth: 1.5))
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel(label)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
@@ -513,7 +513,7 @@ struct VoiceCallView: View {
                                     .fill(Color.accentWarm)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
 
                 if let chat = viewModel.chat, !chat.isTemporary {
@@ -529,7 +529,7 @@ struct VoiceCallView: View {
                                     .fill(Color.accentWarm)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
 
                 Button {
@@ -546,7 +546,7 @@ struct VoiceCallView: View {
                                     .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
             .padding(.horizontal, Spacing.xl)
         }
@@ -585,7 +585,7 @@ struct VoiceCallView: View {
                                 .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                     )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .padding(.horizontal, Spacing.xl)
         }
         .padding(Spacing.l)
@@ -603,7 +603,7 @@ struct VoiceCallView: View {
                 .background(Circle().fill(Color.cardBackground)
                     .overlay(Circle().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel("Cancel call")
     }
 
@@ -618,7 +618,7 @@ struct VoiceCallView: View {
                 .background(Capsule().fill(Color.cardBackground)
                     .overlay(Capsule().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")
         .accessibilityHint("Choose the voice for the next reply")
     }

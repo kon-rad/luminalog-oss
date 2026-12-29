@@ -100,7 +100,7 @@ struct SummaryCard: View {
             .frame(minHeight: 32, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isRegenerating)
         .accessibilityLabel(isRegenerating ? "Regenerating summary" : "Regenerate summary")
     }
@@ -151,7 +151,7 @@ struct SummaryRetryRow: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Retry summary")
 
             Spacer()

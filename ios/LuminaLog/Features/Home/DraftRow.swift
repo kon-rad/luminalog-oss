@@ -59,7 +59,7 @@ struct LocalSavedEntryRow: View {
             Button { showingEntry = true } label: {
                 EntryRow(entry: entry, showsTime: showsTime)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .sheet(isPresented: $showingEntry) {
                 LocalSavedEntryDetail(entry: entry, draft: draft, store: store)
             }

@@ -48,7 +48,7 @@ struct CopyButton: View {
             .foregroundStyle(tint)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(text.isEmpty)
         .accessibilityLabel(didCopy ? "Copied" : accessibilityText)
     }

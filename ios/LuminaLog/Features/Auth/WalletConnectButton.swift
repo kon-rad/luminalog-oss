@@ -26,7 +26,7 @@ struct WalletConnectButton: View {
                     .strokeBorder(Color.line, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isWorking)
         .opacity(isWorking ? 0.5 : 1)
     }

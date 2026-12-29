@@ -40,7 +40,7 @@ struct TranscriptBlock: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .accessibilityLabel("Edit transcript")
                 }
             }

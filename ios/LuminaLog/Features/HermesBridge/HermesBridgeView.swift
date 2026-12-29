@@ -225,7 +225,7 @@ private struct PairingFormView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(baseURLString.isEmpty || code.isEmpty || isPairing)
             }
         }
@@ -251,7 +251,7 @@ private struct HermesSegmented<T: Hashable>: View {
                         .background(selected ? Color.accentWarm : Color.clear,
                                     in: RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -277,7 +277,7 @@ private struct HermesButton: View {
                 .background(filled ? Color.accentWarm : Color.clear,
                             in: RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .opacity(disabled ? 0.4 : 1)
         .disabled(disabled)
     }

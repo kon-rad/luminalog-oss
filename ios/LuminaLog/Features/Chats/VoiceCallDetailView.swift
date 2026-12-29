@@ -146,7 +146,7 @@ struct VoiceCallDetailView: View {
                             .font(.system(size: 44))
                             .foregroundStyle(Color.accentWarm)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
 
                     VStack(alignment: .leading, spacing: 4) {
                         Slider(
@@ -174,7 +174,7 @@ struct VoiceCallDetailView: View {
                                 .font(.system(size: 28))
                                 .foregroundStyle(Color.accentWarm)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                     }
                 }
             }
@@ -325,7 +325,7 @@ private struct SourcesDisclosure: View {
                     NavigationLink(value: JournalDetailRoute(entryId: source.journalId)) {
                         SourceChunkRow(source: source)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
             }
             .padding(.top, Spacing.xs)

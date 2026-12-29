@@ -84,7 +84,7 @@ struct VaultMigrationSheet: View {
         Button(action: action) {
             Text(text).font(.uiBody).foregroundStyle(Color.accentText).frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 }
 
@@ -155,7 +155,7 @@ struct VaultMigrationStorageSection: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
             }
         }

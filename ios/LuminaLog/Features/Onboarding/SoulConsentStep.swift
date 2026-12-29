@@ -76,7 +76,7 @@ struct SoulConsentStep: View {
                                     .fill(Color.accentWarm)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
 
                     Button {
                         onDecision(false)
@@ -87,7 +87,7 @@ struct SoulConsentStep: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, Spacing.s)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
             }
             .padding(.horizontal, Spacing.l)

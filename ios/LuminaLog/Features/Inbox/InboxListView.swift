@@ -43,7 +43,7 @@ struct InboxListView: View {
                     } label: {
                         InboxRowView(request: request)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)

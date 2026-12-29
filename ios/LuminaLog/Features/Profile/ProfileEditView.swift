@@ -102,7 +102,7 @@ struct ProfileEditView: View {
                     .overlay(Circle().strokeBorder(Color.appBackground, lineWidth: 2))
             }
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .disabled(viewModel.isUploadingPhoto)
         .accessibilityLabel("Change profile photo")
     }

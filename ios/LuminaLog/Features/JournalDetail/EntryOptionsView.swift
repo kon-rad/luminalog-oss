@@ -66,7 +66,7 @@ struct EntryOptionsView: View {
                                 .foregroundStyle(Color.accentText)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
 
                     ThemedDivider()
 
@@ -79,7 +79,7 @@ struct EntryOptionsView: View {
                                 .foregroundStyle(Color.danger)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
             }
             .navigationTitle("Options")

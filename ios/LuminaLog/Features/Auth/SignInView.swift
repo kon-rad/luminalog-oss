@@ -88,6 +88,7 @@ struct SignInView: View {
                 } label: {
                     Color.clear.contentShape(Rectangle())
                 }
+                .argoPlainButton()
                 .accessibilityLabel("Sign in with Apple")
             }
             .disabled(isWorking)
@@ -115,7 +116,7 @@ struct SignInView: View {
                     .strokeBorder(Color.line, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isWorking)
         .opacity(isWorking ? 0.5 : 1)
     }

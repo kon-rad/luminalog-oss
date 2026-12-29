@@ -61,17 +61,17 @@ struct DailyReflectionsScrollView: View {
                                 Button { retryTarget = RetryTarget(id: today) } label: {
                                     PendingReflectionCard(date: today, badge: "TODAY")
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                             } else if showGenerateCard {
                                 Button { onTapToday() } label: {
                                     GenerateInsightsCard()
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                             } else {
                                 Button { showGenerateNew = true } label: {
                                     GenerateInsightsCard(title: "Generate\nnew", systemImage: "plus.circle")
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                             }
 
                             // Past failed dates remain available without a warning surface.
@@ -79,7 +79,7 @@ struct DailyReflectionsScrollView: View {
                                 Button { retryTarget = RetryTarget(id: failedDate) } label: {
                                     PendingReflectionCard(date: failedDate)
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                             }
 
                             // Every saved report, newest first.
@@ -90,7 +90,7 @@ struct DailyReflectionsScrollView: View {
                                         badge: report.date == today ? "TODAY" : nil
                                     )
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                                 .contextMenu {
                                     Button {
                                         Task { await share(report) }

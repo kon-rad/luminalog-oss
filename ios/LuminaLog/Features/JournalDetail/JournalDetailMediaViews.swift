@@ -53,7 +53,7 @@ struct HandImageThumbnail: View {
                     .strokeBorder(Color.line, lineWidth: 1)
             }
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
         .accessibilityLabel("Handwritten page \(pageNumber)")
         .accessibilityHint("Opens the page full screen")
         .task(id: item.s3Key) {
@@ -167,7 +167,7 @@ struct EntryImageView: View {
                 .font(.system(size: 22))
                 .foregroundStyle(fullURL == nil ? Color.textSecondary.opacity(0.4) : Color.accentWarm)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(fullURL == nil)
         .accessibilityLabel("Download photo")
     }
@@ -289,7 +289,7 @@ struct AudioPlayerCard: View {
                     Circle().fill(isUnavailable ? Color.textSecondary.opacity(0.4) : Color.accentWarm)
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .disabled(isUnavailable)
         .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
     }
@@ -312,7 +312,7 @@ struct AudioPlayerCard: View {
                         : Color.accentWarm)
             }
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(resolvedURL == nil || isUnavailable || isDownloading)
         .accessibilityLabel("Download audio")
     }
@@ -420,7 +420,7 @@ struct VideoPlayerCard: View {
                 .font(.system(size: 22))
                 .foregroundStyle(Color.accentWarm)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Download video")
     }
 

@@ -183,7 +183,7 @@ struct RecordingsRecoveryView: View {
                     .font(.system(size: 30))
                     .foregroundStyle(Color.accentWarm)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
             Slider(

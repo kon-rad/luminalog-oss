@@ -38,7 +38,7 @@ struct EmptyStateView: View {
                                 .fill(Color.accentWarm)
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .padding(.top, Spacing.s)
             }
         }

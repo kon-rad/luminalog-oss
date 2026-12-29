@@ -250,7 +250,7 @@ struct JournalDetailView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .accessibilityLabel("Retry upload")
                 }
             }
@@ -302,7 +302,7 @@ struct JournalDetailView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel(label)
     }
 
@@ -511,7 +511,7 @@ struct JournalDetailView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Retry transcription")
             }
         }
@@ -559,7 +559,7 @@ struct JournalDetailView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Retry transcription")
             }
 

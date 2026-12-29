@@ -28,7 +28,7 @@ struct SegmentedChoice<Value: Hashable>: View {
                         )
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }

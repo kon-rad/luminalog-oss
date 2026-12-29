@@ -169,7 +169,7 @@ struct ProfileDetailView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Dismiss error")
         }
         .padding(.horizontal, Spacing.cardPaddingH)

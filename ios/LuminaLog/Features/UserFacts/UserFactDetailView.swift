@@ -140,7 +140,7 @@ struct UserFactDetailView: View {
                 Text(title).font(.uiBody).foregroundStyle(color)
             }
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     @ViewBuilder
@@ -167,7 +167,7 @@ struct UserFactDetailView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             if source.ref.kind == .journal && source.hasCognitiveMap {
                 ThemedDivider()
                 NavigationLink(value: UserFactsRoute.entry(id: source.ref.id, initialTab: .map)) {
@@ -193,7 +193,7 @@ struct UserFactDetailView: View {
                         .padding(.leading, 30)
                     }
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
         } else {
             ThemedRow {

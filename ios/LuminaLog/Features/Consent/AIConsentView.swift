@@ -52,7 +52,7 @@ struct AIConsentView: View {
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("I Agree and Continue")
             }
             .padding(Spacing.l)

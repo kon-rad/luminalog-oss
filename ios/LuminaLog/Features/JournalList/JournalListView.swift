@@ -212,7 +212,7 @@ struct JournalListView: View {
                         NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                             EntryRow(entry: entry, showsTime: true, media: media)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                         .onAppear {
                             guard isActiveTab else { return }
                             Task { await viewModel.loadNextPageIfNeeded(after: entry) }

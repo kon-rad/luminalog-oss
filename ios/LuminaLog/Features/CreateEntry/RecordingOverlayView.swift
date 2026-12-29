@@ -53,7 +53,7 @@ struct RecordingOverlayView: View {
                                 .font(.system(size: 22)).foregroundStyle(Color.onRecord)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton(Capsule())
                     .accessibilityLabel("Resume recording")
                 } else {
                     Button(action: onStop) {
@@ -63,7 +63,7 @@ struct RecordingOverlayView: View {
                                 .font(.system(size: 22)).foregroundStyle(Color.onRecord)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton(Capsule())
                     .accessibilityLabel("Stop recording")
                 }
 
@@ -77,7 +77,7 @@ struct RecordingOverlayView: View {
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Color.secondaryBackground))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton(Capsule())
                 .accessibilityLabel("Stop recording")
                 .padding(.trailing, Spacing.m)
             }

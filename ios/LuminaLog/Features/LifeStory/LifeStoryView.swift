@@ -50,7 +50,7 @@ struct LifeStoryView: View {
                             .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                             .foregroundStyle(Color.onAccent)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .disabled(viewModel.script == nil)
                 }
                 storyTabs(StoryTab.allCases, selection: $tab)
@@ -228,7 +228,7 @@ struct LifeStoryView: View {
                     if interview.id != viewModel.interviews.last?.id { Divider() }
                 }
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .modifier(StoryCard())
         }
     }
@@ -297,7 +297,7 @@ private func storyTabButtons<T: RawRepresentable & Hashable>(_ options: [T], sel
                 .foregroundStyle(active ? Color.appBackground : Color.textSecondary)
                 .background(active ? Color.textPrimary : Color.clear, in: RoundedRectangle(cornerRadius: CornerRadius.small))
                 .frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        }.argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)).accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -379,7 +379,7 @@ private struct LifeInterviewDetailView: View {
                 }.font(.captionText.weight(.semibold)).foregroundStyle(Color.accentText)
                     .frame(minWidth: 44, minHeight: 44)
             }.accessibilityLabel("\(action) \(sectionTitle(viewModel, interviewId: interviewId, key: key))")
-        }.buttonStyle(.plain).padding(.horizontal, Spacing.m).padding(.vertical, Spacing.xs)
+        }.argoPlainButton().padding(.horizontal, Spacing.m).padding(.vertical, Spacing.xs)
     }
 
     private func openPart(_ key: String) {
@@ -586,7 +586,7 @@ private struct LifeSittingPlayer: View {
                             .background(Color.accentWarm, in: Circle())
                     }.accessibilityLabel(audio.isPlaying ? "Pause" : "Play")
                     skipButton(15)
-                }.buttonStyle(.plain).disabled(audio.loadState != .ready)
+                }.argoPlainButton().disabled(audio.loadState != .ready)
             }
         }.frame(maxWidth: .infinity).padding(Spacing.m).modifier(StoryCard())
         .task(id: attempt) {

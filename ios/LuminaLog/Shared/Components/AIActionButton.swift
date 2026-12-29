@@ -47,7 +47,7 @@ struct AIActionButton: View {
                         .fill(Color.accentWarm.opacity(state == .loading ? 0.6 : 1.0))
                 )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .disabled(state == .loading)
             .accessibilityLabel(state == .loading ? loadingTitle : (state == .failed ? "Try again" : title))
         }

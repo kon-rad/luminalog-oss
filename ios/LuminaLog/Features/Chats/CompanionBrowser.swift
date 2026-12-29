@@ -233,7 +233,7 @@ private struct PersonaStarButton: View {
                 .foregroundStyle(isFavorite ? Color.accentWarm : Color.textSecondary)
                 .frame(width: 44, height: 44)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityValue(person.name)
         .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
     }
@@ -356,7 +356,7 @@ struct CompanionBrowser: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .argoPlainButton()
                             PersonaStarButton(person: person, favorites: favoriteBinding)
                         }
                         Divider().overlay(Color.line)
@@ -761,7 +761,7 @@ private struct PersonaProfile: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .disabled(previewingVoice)
 
                     Button {
@@ -773,7 +773,7 @@ private struct PersonaProfile: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Color.appBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .disabled(previewingVoice)
                 }
                 Button("Delete Cloned Voice", role: .destructive) {
@@ -792,7 +792,7 @@ private struct PersonaProfile: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
             if let voicePreviewError {
                 Text(voicePreviewError)
@@ -898,7 +898,7 @@ private struct PersonaProfile: View {
         }
         .foregroundStyle(Color.onAccent)
         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-        .buttonStyle(.plain)
+        .argoPlainButton()
         Button {
             if person.isUserClone && !hasClonedVoice && neuralAvailable {
                 promptVoiceBeforeCall = true
@@ -911,7 +911,7 @@ private struct PersonaProfile: View {
         }
         .foregroundStyle(Color.accentText)
         .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     private func startCallNow() {

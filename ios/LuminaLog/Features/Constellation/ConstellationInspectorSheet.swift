@@ -59,7 +59,7 @@ struct ConstellationInspectorSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             } else if loadFailed {
                 Text("Couldn't load this entry.")
                     .foregroundStyle(Color.textSecondary)

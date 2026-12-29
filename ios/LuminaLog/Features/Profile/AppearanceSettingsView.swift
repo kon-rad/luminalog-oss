@@ -261,7 +261,7 @@ private struct ThemeSwatchCard: View {
                     .stroke(isSelected ? Color.accentWarm : Color.line, lineWidth: isSelected ? 2 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("\(theme.name) theme, \(theme.isDark ? "dark" : "light")\(isSelected ? ", selected" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

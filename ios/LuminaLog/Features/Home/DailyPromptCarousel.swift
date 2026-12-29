@@ -181,7 +181,7 @@ struct DailyPromptCarousel: View {
                 )
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -199,7 +199,7 @@ struct DailyPromptCarousel: View {
                         .fill(Color.accentWarm)
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityHint("Opens a new entry seeded with the \(current.area) prompt")
     }
 

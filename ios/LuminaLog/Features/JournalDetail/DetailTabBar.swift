@@ -65,7 +65,7 @@ struct DetailTabBar: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("\(tab.rawValue) tab")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

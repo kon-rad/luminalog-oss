@@ -125,7 +125,7 @@ struct EntryMoreTabView: View {
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(factsViewModel == nil)
     }
 
@@ -189,7 +189,7 @@ struct EntryMemoriesListView: View {
                                         }
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .argoPlainButton()
                             }
                         }
                     }

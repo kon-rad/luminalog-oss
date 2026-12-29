@@ -234,7 +234,7 @@ struct CreateEntryView: View {
                         .frame(width: 38, height: 38)
                         .background(Circle().fill(Color.secondaryBackground))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton(Capsule())
                 .accessibilityLabel("Cancel")
 
                 Spacer()
@@ -263,7 +263,7 @@ struct CreateEntryView: View {
                             )
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(saveDisabled)
                 .accessibilityLabel("Save entry")
             }
@@ -320,7 +320,7 @@ struct CreateEntryView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Dismiss notice")
         }
         .padding(.horizontal, Spacing.m)

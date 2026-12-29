@@ -161,7 +161,7 @@ struct AttachmentStrip: View {
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.white, .black.opacity(0.65)) // fixed: remove button over a photo thumbnail
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isDisabled)
         .offset(x: 6, y: -6)
         .accessibilityLabel("Remove attachment")
@@ -209,7 +209,7 @@ struct MediaRow: View {
                     mediaIcon("mic.fill", label: "Record")
                 }
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel(isRecording ? "Stop recording" : "Record voice entry")
             .accessibilityValue(isRecording ? recordingLabel : "")
 
@@ -226,18 +226,18 @@ struct MediaRow: View {
                     }
                     .frame(width: 48)
                 }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .accessibilityLabel("Add handwritten pages")
                 Button(action: onPhoto) {
                     mediaIcon("photo.on.rectangle", label: "Photo")
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Add photos")
 
                 Button(action: onVideo) {
                     mediaIcon("video.fill", label: "Video")
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Add a video")
 
                 let isListening = dictationState == .listening
@@ -253,13 +253,13 @@ struct MediaRow: View {
                     }
                     .frame(width: 48)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel(isListening ? "Stop dictation" : "Start dictation")
 
                 Button(action: onUpload) {
                     mediaIcon("square.and.arrow.up", label: "Upload")
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Upload a file")
             }
         }

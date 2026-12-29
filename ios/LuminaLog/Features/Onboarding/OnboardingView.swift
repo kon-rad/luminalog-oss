@@ -228,7 +228,7 @@ struct OnboardingView: View {
                     viewModel.back()
                 }
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .foregroundStyle(Color.textSecondary)
 
             Spacer()

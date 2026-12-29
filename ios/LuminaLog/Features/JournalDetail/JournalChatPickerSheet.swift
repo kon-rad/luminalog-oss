@@ -58,7 +58,7 @@ struct JournalChatPickerSheet: View {
                                 .fill(Color.accentWarm)
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
 
                 Button {
                     dismiss()
@@ -73,7 +73,7 @@ struct JournalChatPickerSheet: View {
                                 .fill(Color.accentTint)
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
         }
         .padding(.horizontal, Spacing.m)

@@ -30,7 +30,7 @@ struct WalletLinkCard: View {
                         .font(.uiBody.weight(.medium))
                         .foregroundStyle(Color.accentWarm)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(isWorking)
                 // Two separate wallet-app round trips happen back to back
                 // (approve the connection, then approve a sign-in message);

@@ -92,7 +92,7 @@ struct SearchView: View {
                     .foregroundStyle(Color.accentText)
                     .frame(minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .disabled(!viewModel.canSearch)
         }
         .padding(.horizontal, Spacing.m)
@@ -174,7 +174,7 @@ struct SearchView: View {
                     NavigationLink(value: JournalDetailRoute(entryId: result.journalId)) {
                         SearchResultRow(result: result)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     Rectangle().fill(Color.line).frame(height: 1)
                         .padding(.leading, Spacing.screenMargin)
                 }

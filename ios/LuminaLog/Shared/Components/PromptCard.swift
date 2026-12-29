@@ -60,7 +60,7 @@ struct PromptCard: View {
                             .fill(Color.accentWarm)
                     )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
         }
         .padding(.vertical, Spacing.cardPaddingV)
         .padding(.horizontal, Spacing.cardPaddingH)
@@ -106,7 +106,7 @@ struct PromptCard: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Journal about this prompt: \(question)")
 
                 Spacer()
