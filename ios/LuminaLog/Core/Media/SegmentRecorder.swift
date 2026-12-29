@@ -147,7 +147,10 @@ final class SegmentRecorder: NSObject, SegmentRecording {
             throw SegmentRecorderError.sessionFailed
         }
 
-        guard !AVAudioApplication.shared.isInputMuted, !session.currentRoute.inputs.isEmpty else {
+        if #available(visionOS 26, *), AVAudioApplication.shared.isInputMuted {
+            throw SegmentRecorderError.sessionFailed
+        }
+        guard !session.currentRoute.inputs.isEmpty else {
             throw SegmentRecorderError.sessionFailed
         }
         engine = AVAudioEngine()

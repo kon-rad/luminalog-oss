@@ -18,7 +18,7 @@ enum MirrorWidgetSync {
         lastGraph = nil
         UserDefaults.standard.removeObject(forKey: preference)
         if let file = MirrorSnapshot.file { try? FileManager.default.removeItem(at: file) }
-        WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind)
+        if #available(visionOS 26, *) { WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind) }
     }
 
     static func refresh(_ services: AppServices, profile: UserProfile?) async {
@@ -59,7 +59,7 @@ enum MirrorWidgetSync {
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try JSONEncoder().encode(snapshot).write(to: file, options: [.atomic, .completeFileProtection])
-                WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind)
+                if #available(visionOS 26, *) { WidgetCenter.shared.reloadTimelines(ofKind: MirrorSnapshot.kind) }
             } catch { lastGraph = nil }
         }
         guard token == generation, services.auth.currentUserId == uid else { return }
