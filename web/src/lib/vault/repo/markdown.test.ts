@@ -8,17 +8,21 @@ import { parseAccount, type VaultAccount } from '../sync/catalogClient'
 import { MarkdownEntries } from './markdownEntries'
 import { MarkdownRepository } from './markdown'
 
+import { projectMarkdown, emptyState, messagesBatchId, seal, type ConversationRecord, type MessagesRecord } from '@argo/vault'
+import { buildConversationRecord, buildMessage } from './recordCodec'
+import { MarkdownChats } from './markdownChats'
+
 const vaultId = 'd16dbe9b-33f7-49a1-b8ad-e7e6e320f2e5'
 const account = parseAccount({ backend: 'vault', storageKind: 'argo_s3', documentFormat: 'argo-md/1',
   vaultId, storageGeneration: 3, headRevision: 0 }) as VaultAccount
 
-async function fixture() {
+async function fixture(stageEntry = true) {
   const raw = crypto.getRandomValues(new Uint8Array(32))
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
   const uid = crypto.randomUUID()
   const store: Record<string, { bytes: string; etag: string }> = {}
   let loseReply = false
-  const make = (generation = 3) => new MarkdownRepository(uid, { ...account, storageGeneration: generation }, () => key, async body => {
+  const make = (generation = 3, client: string = uid) => new MarkdownRepository(client, { ...account, storageGeneration: generation }, () => key, async body => {
     expect(body).toMatchObject({ format: 'argo-md/1', storageGeneration: 3, vaultId })
     const r = body as Record<string, string>
     const old = store[r.key]
@@ -37,7 +41,7 @@ async function fixture() {
   const body = '  東京 e\u0301\r\n[chat](../conversations/missing.md)\n![photo](../assets/' + files[0].asset.digest + ')\n\n'
   const doc: MarkdownDocument = { kind: 'entry', id: 'web', body, title: 'private synthetic title',
     createdAtMs: 1, updatedAtMs: 2, meta: { custom: { nested: ['β', false] } }, assets: files.map(f => f.asset) }
-  const id = await repo.stage(doc, undefined, files.map(f => f.upload))
+  const id = stageEntry ? await repo.stage(doc, undefined, files.map(f => f.upload)) : ''
   return { make, store, raw, doc, id, repo, lose: () => { loseReply = true } }
 }
 
@@ -82,14 +86,7 @@ it.runIf(process.platform === 'darwin')('exchanges real Swift and browser reposi
   await repo.retry(id)
   const dir = mkdtempSync(tmpdir() + '/argo-peer-')
   try {
-    const core = '../ios/LuminaLog/Core/'
-    execFileSync('swiftc', [
-      ...['VaultJSON','VaultEnvelope','VaultError','VaultFormat','VaultRecord','VaultState','VaultRecordViews'].map(f => core+'Vault/Format/'+f+'.swift'),
-      ...['FieldCipher','EncryptedField','WrappedKey','MediaCipher','RecoveryCode'].map(f => core+'Crypto/'+f+'.swift'),
-      ...['AIGeneration','Chat','ChatMessage','CognitiveMap','EmotionScore','JournalEntry','WordCount'].map(f => core+'Models/'+f+'.swift'),
-      ...['MarkdownRepository','MarkdownJournalRepository','VaultRecordMapping'].map(f => core+'Vault/Repositories/'+f+'.swift'),
-      core+'Persistence/JournalRepository.swift', '../ios/scripts/markdown/Peer.swift', '-o', dir+'/peer',
-    ])
+    compilePeer(dir)
     const input = JSON.stringify({ key: toBase64(raw), vault: vaultId, store, body: doc.body })
     Object.assign(store, JSON.parse(execFileSync(dir+'/peer', [], { input, encoding: 'utf8' })))
     const heads = await make().refresh()
@@ -150,4 +147,105 @@ it('keeps both revisions until explicit resolution against the current head', as
   const saved = await make().resolve(conflict, { ...doc, title: 'reviewed' })
   expect(saved.revision).toBe(3)
   expect(await repo.pending()).toEqual([])
+})
+
+it('preserves every batch, persona and recording through Swift append, browser append and Swift reopen', async () => {
+  const { repo, store, raw, make } = await fixture(false)
+  const state = emptyState()
+  const key = repo.key()
+  const id = 'companion-long'
+  const audio = await repo.attachment('voice.m4a', 'audio/mp4', new Uint8Array([91,0,255]))
+  const photo = await repo.attachment('photo.jpg', 'image/jpeg', new Uint8Array([17,1]))
+  const media = new Map([['audio', audio.asset], ['photo', photo.asset]])
+  const parent = { ...await buildConversationRecord({ id, kind: 'voice', personaId: 'sage', title: '長', nowMs: 1 }, key),
+    rev: 1, batchCount: 3, sessions: [{ sessionId: 's', mode: 'voice', startedAtMs: 1,
+      recording: { ref: 'audio', cipher: 'LLM1', durationSec: 3, sha256: null, bytes: null } }] } as ConversationRecord
+  state.latest.set(id, parent)
+  const expected = Array.from({ length: 137 }, (_, i) => ({ id: 'm'+i, atMs: 1000-i,
+    text: i === 0 ? '' : 'é e\u0301 🐦 '+i+'\r\n<!--argo-message:fake\n\\<!--argo-message:\n\n', author: i%2 ? 'user' : 'assistant' } as const))
+  for (let batch = 0; batch < 3; batch++) {
+    const bid = messagesBatchId(id, batch)
+    const messages = await Promise.all(expected.slice(batch*50,batch*50+50).map(async m => ({
+      ...await buildMessage(m.id, m.author, m.text, m.atMs, key), extension: '-->β',
+      modelUsage: await seal(key, '{"textModelID":"abc"}', 'messages.modelUsage'),
+    })))
+    state.latest.set(bid, { id: bid, t: 'messages', rev: 2, batch, conversationId: id, messages, custom: batch } as MessagesRecord)
+  }
+  const last = state.latest.get(messagesBatchId(id, 2)) as MessagesRecord
+  last.messages[0].attachments = [{ ref: 'photo' } as typeof last.messages[0]['attachments'][number]]
+  state.latest.delete(last.id)
+  await expect(projectMarkdown(key, state, id, media)).rejects.toThrow()
+  state.latest.set(last.id, last)
+  await expect(projectMarkdown(key, state, id, new Map())).rejects.toThrow()
+  const doc = await projectMarkdown(key, state, id, media)
+  if (doc.kind !== 'conversation') throw Error()
+  expect(doc.messages.map(({meta, ...m}) => m)).toEqual(expected)
+  expect(doc.messages[101].meta?.extension).toBe('-->β')
+  await repo.retry(await repo.stage(doc, undefined, [audio.upload, photo.upload]))
+  const chats = new MarkdownChats('fixture', make())
+  expect((await chats.get(id))?.personaId).toBe('sage')
+  if (process.platform !== 'darwin') return
+  const dir = mkdtempSync(tmpdir()+'/argo-thread-')
+  try {
+    compilePeer(dir)
+    const exchange = (expectedDoc: typeof doc, append: boolean) => {
+      const input = JSON.stringify({ key: toBase64(raw), vault: vaultId, store, expectedDoc, append })
+      Object.assign(store, JSON.parse(execFileSync(dir+'/peer', [], { input, encoding: 'utf8' })))
+    }
+    exchange(doc, true)
+    const updated = (await make().refresh()).find(h => h.id === id)!.document!
+    if (updated.kind !== 'conversation') throw Error()
+    expect(updated.messages.slice(0,137)).toEqual(doc.messages)
+    expect(updated.messages[137]).toMatchObject({ id: 'swift', author: 'user', text: 'Swift\r\n<!--argo-message:\n', atMs: 5000 })
+    expect(updated.assets).toEqual(doc.assets)
+    expect(updated.meta).toEqual(doc.meta)
+    await chats.append(id, { id: 'web', author: 'assistant', atMs: 6000, text: 'web' })
+    const final = (await make().reopen()).find(h => h.id === id)!.document!
+    if (final.kind !== 'conversation') throw Error()
+    expect(final.messages).toEqual([...updated.messages, { id: 'web', author: 'assistant', atMs: 6000, text: 'web' }])
+    const voice = (await make().reopen()).find(h => h.id !== id)!.document!
+    if (voice.kind !== 'conversation') throw Error()
+    expect(voice.meta?.source).toMatchObject({ personaId: 'p2', companionSharing: false })
+    expect(voice.messages.map(({ id, author, atMs, text, meta }) => [id, author, atMs, text, meta?.voiceSequence]))
+      .toEqual(Array.from({length: 113}, (_, i) => ['t'+i, i%2 ? 'assistant' : 'user', (200-i)*1000, 'voice '+i+'\n\\<!--argo-message:📝', i]))
+    expect(await repo.download(voice.assets[0])).toEqual(new Uint8Array([3,9,255]))
+    await chats.append(voice.id, { id: 'web-voice', author: 'assistant', atMs: 7000, text: 'reply' })
+    exchange(final, false)
+    expect((await make().refresh()).find(h => h.id === voice.id)?.document).toBeNull()
+    expect(Object.keys(store).filter(k => k.includes('/documents/'))).toHaveLength(2)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}, 120000)
+
+function compilePeer(dir: string) {
+    const core = '../ios/LuminaLog/Core/'
+    execFileSync('swiftc', [
+      ...['VaultJSON','VaultEnvelope','VaultError','VaultFormat','VaultRecord','VaultState','VaultRecordViews'].map(f => core+'Vault/Format/'+f+'.swift'),
+      ...['FieldCipher','EncryptedField','WrappedKey','MediaCipher','RecoveryCode'].map(f => core+'Crypto/'+f+'.swift'),
+      ...['AIGeneration','Chat','ChatMessage','CognitiveMap','EmotionScore','JournalEntry','WordCount'].map(f => core+'Models/'+f+'.swift'),
+      ...['MarkdownChats','MarkdownRepository','MarkdownJournalRepository','VaultRecordMapping'].map(f => core+'Vault/Repositories/'+f+'.swift'),
+      core+'Persistence/ChatRepository.swift', core+'Persistence/JournalRepository.swift', '../ios/scripts/markdown/Peer.swift', '-o', dir+'/peer',
+    ])
+}
+
+it('rebases independent appends, recovers exact ciphertext and refuses stale resurrection', async () => {
+  const { repo, make, lose } = await fixture(false)
+  const phone = make(3, crypto.randomUUID())
+  const a = new MarkdownChats('fixture', repo), b = new MarkdownChats('fixture', phone)
+  const id = await a.create({ personaId: 'sage' })
+  await b.get(id)
+  const first = { id: 'first', atMs: 77, text: 'one', author: 'user' }
+  await a.append(id, first)
+  await b.append(id, { ...first, id: 'second', text: 'two', atMs: 1 })
+  expect((await a.messages(id)).map(m => m.id)).toEqual(['first','second'])
+  await a.append(id, { ...first, atMs: 100 })
+  await expect(a.append(id, { ...first, text: 'changed' })).rejects.toThrow()
+  lose()
+  await expect(a.append(id, { ...first, id: 'third' })).rejects.toThrow('timeout')
+  expect(await make().pending()).toHaveLength(1)
+  expect((await new MarkdownChats('fixture', make()).messages(id)).map(m => m.id)).toEqual(['first','second','third'])
+  expect(await make().pending()).toHaveLength(0)
+  await a.change(id, null)
+  await expect(b.append(id, { ...first, id: 'late' })).rejects.toMatchObject({ current: { document: null } })
+  expect(await phone.pending()).toHaveLength(1)
+  expect(await a.get(id)).toBeNull()
 })

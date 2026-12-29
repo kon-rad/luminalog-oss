@@ -106,7 +106,7 @@ final class ProxyMediaUploader: MediaUploader {
         let owner = auth?.currentUserId
         try requireOwner(owner)
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
-        if reserveKey == nil, let journals = try await markdownRoute?() {
+        if let journals = try await markdownRoute?() {
             let size = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
             guard let size, size <= 7 * 1024 * 1024 else { throw MarkdownFile.invalid }
             let mime = UTType(filenameExtension: fileURL.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
@@ -114,6 +114,7 @@ final class ProxyMediaUploader: MediaUploader {
             let item = await Self.mediaItem(s3Key: VaultRecordMapping.storageKey(forRef: ref, uid: journals.uid),
                                             kind: kind, fileURL: fileURL)
             try requireOwner(owner)
+            try await reserveKey?(item.s3Key)
             return item
         }
         let cipher = MediaCipher(key: dek)
