@@ -11,11 +11,32 @@ struct EntryOptionsView: View {
     let onDelete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var services: AppServices
+    @State private var path = NavigationPath()
     @State private var isConfirmingDelete = false
 
+    private func discussionLink(_ kind: ChatKind) -> some View {
+        NavigationLink(value: kind) {
+            ThemedRow {
+                Label(kind == .text ? "Text chat" : "Call",
+                      systemImage: kind == .text ? "bubble.left" : "phone.fill")
+                    .font(.uiBody)
+                    .foregroundStyle(Color.accentText)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ThemedScroll {
+                if services.api != nil {
+                    ThemedSection(header: "Discuss this entry") {
+                        discussionLink(.text)
+                        ThemedDivider()
+                        discussionLink(.voice)
+                    }
+                }
                 ThemedSection(header: "Details") {
                     ThemedRow {
                         HStack {
@@ -80,6 +101,13 @@ struct EntryOptionsView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+            }
+            .navigationDestination(for: ChatKind.self) { kind in
+                if let api = services.api {
+                    MenuPersonas(api: api, path: $path, journal: JournalChatRequest(
+                        journalId: entry.id, journalTitle: entry.displayTitle, kind: kind
+                    ))
                 }
             }
             .navigationTitle("Options")

@@ -18,7 +18,6 @@ struct JournalListView: View {
     private let ai: AIService
     private let media: MediaUploader
     private let onRetryProcessing: ((String) -> Void)?
-    private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
 
     init(
         journals: JournalRepository,
@@ -28,8 +27,7 @@ struct JournalListView: View {
         drafts: DraftStore? = nil,
         currentUserId: String? = nil,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
-        onRetryProcessing: ((String) -> Void)? = nil,
-        onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
+        onRetryProcessing: ((String) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: JournalListViewModel(journals: journals))
         _localDrafts = ObservedObject(wrappedValue: drafts ?? DraftStore())
@@ -40,7 +38,6 @@ struct JournalListView: View {
         self.media = media
         self.onPrompt = onPrompt
         self.onRetryProcessing = onRetryProcessing
-        self.onStartJournalChat = onStartJournalChat
     }
 
     @State private var isSearchPresented = false
@@ -99,8 +96,7 @@ struct JournalListView: View {
                     ai: ai,
                     media: media,
                     onPrompt: onPrompt,
-                    onRetryProcessing: onRetryProcessing,
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: onRetryProcessing
                 )
             }
             .fullScreenCover(isPresented: $isSearchPresented) {

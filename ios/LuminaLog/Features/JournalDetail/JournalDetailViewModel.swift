@@ -390,7 +390,7 @@ final class JournalDetailViewModel: ObservableObject {
             currentTitle: updated.title,
             createdAt: updated.createdAt,
             promptText: updated.promptText,
-            generatedTitle: bundle.title
+            generatedTitle: bundle.title, fallback: updated.displayTitle
         )
         do {
             try await journals.updateAIFields(

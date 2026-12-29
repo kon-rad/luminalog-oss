@@ -44,8 +44,6 @@ struct ChatListView: View {
     @State private var path = NavigationPath()
     @State private var isVoiceCallPresented = false
     @State private var isCreditsPresented = false
-    @State private var pendingVoiceJournalId: String? = nil
-    @State private var pendingVoiceJournalTitle: String? = nil
 
     init(
         chats: ChatRepository,
@@ -127,19 +125,7 @@ struct ChatListView: View {
                         profiles: profiles,
                         ai: ai,
                         media: media,
-                        onPrompt: { _ in },
-                        onStartJournalChat: { journalId, journalTitle, kind in
-                            if kind == .voice {
-                                pendingVoiceJournalId = journalId
-                                pendingVoiceJournalTitle = journalTitle
-                                isVoiceCallPresented = true
-                            } else {
-                                Task {
-                                    guard let chat = await viewModel.startTextChat(journalId: journalId, journalTitle: journalTitle) else { return }
-                                    path.append(ChatRoute(chat: chat, isNew: true))
-                                }
-                            }
-                        }
+                        onPrompt: { _ in }
                     )
                 }
         }
@@ -156,16 +142,11 @@ struct ChatListView: View {
         .onDisappear {
             chrome.tabBarHidden = false
         }
-        .fullScreenCover(isPresented: $isVoiceCallPresented, onDismiss: {
-            pendingVoiceJournalId = nil
-            pendingVoiceJournalTitle = nil
-        }) {
+        .fullScreenCover(isPresented: $isVoiceCallPresented) {
             VoiceCallView(
                 voice: voice,
                 chats: chats,
                 credits: credits,
-                journalId: pendingVoiceJournalId,
-                journalTitle: pendingVoiceJournalTitle,
                 onViewTranscript: { chat in
                     isVoiceCallPresented = false
                     path.append(ChatRoute(chat: chat))

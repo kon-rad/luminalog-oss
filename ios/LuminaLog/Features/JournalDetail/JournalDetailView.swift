@@ -24,9 +24,6 @@ struct JournalDetailView: View {
     /// Retries a background upload/save that failed after dismissal. Nil in
     /// previews (the retry affordance is then hidden).
     private let onRetryProcessing: ((String) -> Void)?
-    /// Called when the user picks text or voice from the journal chat picker.
-    /// Nil when the caller doesn't support journal-linked chats.
-    private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
 
     @State private var selectedTab: JournalDetailTab
     /// Page the handwriting gallery is open on; nil while closed.
@@ -45,7 +42,6 @@ struct JournalDetailView: View {
         media: MediaUploader,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
         onRetryProcessing: ((String) -> Void)? = nil,
-        onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil,
         initialTab: JournalDetailTab = .main
     ) {
         _viewModel = StateObject(
@@ -64,7 +60,6 @@ struct JournalDetailView: View {
         self.media = media
         self.onPrompt = onPrompt
         self.onRetryProcessing = onRetryProcessing
-        self.onStartJournalChat = onStartJournalChat
         _selectedTab = State(initialValue: initialTab)
     }
 
@@ -264,47 +259,11 @@ struct JournalDetailView: View {
     }
 
     private func titleHeader(_ entry: JournalEntry) -> some View {
-        HStack(spacing: Spacing.xs) {
-            Text(entry.title)
-                .font(.journalDetailTitle)
-                .foregroundStyle(Color.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: Spacing.xs)
-            if let onStartJournalChat {
-                journalChatButton(
-                    entry: entry, kind: .text, systemImage: "bubble.left",
-                    label: "Chat about this entry", action: onStartJournalChat
-                )
-                journalChatButton(
-                    entry: entry, kind: .voice, systemImage: "phone.fill",
-                    label: "Call about this entry", action: onStartJournalChat
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func journalChatButton(
-        entry: JournalEntry,
-        kind: ChatKind,
-        systemImage: String,
-        label: String,
-        action: @escaping (String, String, ChatKind) -> Void
-    ) -> some View {
-        Button {
-            action(entry.id, entry.title, kind)
-        } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.accentWarm)
-                .frame(width: 36, height: 36)
-                .background(Color.accentTint, in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        Text(entry.displayTitle)
+            .font(.journalDetailTitle)
+            .foregroundStyle(Color.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Main tab

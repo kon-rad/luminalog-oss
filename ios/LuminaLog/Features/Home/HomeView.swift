@@ -39,7 +39,6 @@ struct HomeView: View {
     private let dailyReports: DailyReportRepository
     private let failedReports: FailedReportStore
     private let onRetryProcessing: ((String) -> Void)?
-    private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
     private let activity: AppActivityMonitor
     /// Used on launch to sweep up crash/dismiss-mid-recording drafts.
     private let drafts: DraftStore
@@ -65,8 +64,7 @@ struct HomeView: View {
         onShowMore: @escaping () -> Void,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
         onResumeDraft: @escaping (String) -> Void,
-        onRetryProcessing: ((String) -> Void)? = nil,
-        onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
+        onRetryProcessing: ((String) -> Void)? = nil
     ) {
         _mapRequest = mapRequest
         self.vaultRouter = vaultRouter
@@ -90,7 +88,6 @@ struct HomeView: View {
         self.onPrompt = onPrompt
         self.onResumeDraft = onResumeDraft
         self.onRetryProcessing = onRetryProcessing
-        self.onStartJournalChat = onStartJournalChat
     }
 
     /// Changes when the user taps this tab's icon; the stack returns to its first page.
@@ -184,8 +181,7 @@ struct HomeView: View {
                     ai: ai,
                     media: media,
                     onPrompt: onPrompt,
-                    onRetryProcessing: onRetryProcessing,
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: onRetryProcessing
                 )
                 .tracksInterruptionSurface(activity)
             }

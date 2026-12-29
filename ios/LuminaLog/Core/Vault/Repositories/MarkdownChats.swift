@@ -199,13 +199,15 @@ final class MarkdownChats: ChatRepository {
         NotificationCenter.default.post(name: Self.changed, object: nil)
         return chat
     }
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
         let now = Date()
         let prefix = !save ? "temporary-companion-" : (kind == .voice ? "live-" : "companion-")
         var chat = Chat(id: prefix + UUID().uuidString.lowercased(), userId: uid,
                         kind: kind, title: name, createdAt: now, lastMessageAt: now)
         chat.personaId = personaId
         chat.companionSharing = sharing
+        chat.journalId = sharing ? journalId : nil
+        chat.journalTitle = sharing ? journalTitle : nil
         guard save else { return chat }
         return try await create(chat)
     }

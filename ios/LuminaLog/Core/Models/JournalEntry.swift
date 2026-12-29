@@ -140,6 +140,43 @@ struct JournalEntry: Codable, Equatable, Identifiable, Sendable {
     var userId: String
     var type: JournalType
     var title: String
+
+    /// True when `title` matches the automatic date title format for `createdAt`
+    /// (for example "December 2, 2026" or "December 2, 2026 2").
+    nonisolated static func isDefaultDateTitle(_ title: String, createdAt: Date) -> Bool {
+        let longBase = createdAt.formatted(date: .long, time: .omitted)
+        if title == longBase { return true }
+        if title.hasPrefix(longBase + " ") {
+            let suffix = title.dropFirst(longBase.count + 1)
+            if !suffix.isEmpty, suffix.allSatisfy(\.isNumber) {
+                return true
+            }
+        }
+        let abbrevDateTime = createdAt.formatted(date: .abbreviated, time: .shortened)
+        if title == abbrevDateTime { return true }
+        return false
+    }
+
+    // Show a usable heading while generation is pending or an older bundle lacks a title.
+    var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty || Self.isDefaultDateTitle(trimmed, createdAt: createdAt) else {
+            return title
+        }
+        let firstLine = content.split(whereSeparator: \.isNewline).lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        if let firstLine {
+            return firstLine.count <= 80 ? firstLine : String(firstLine.prefix(79)) + "…"
+        }
+        switch type {
+        case .text: return "Journal entry"
+        case .voice: return "Voice note"
+        case .video: return "Video entry"
+        case .image: return "Photo entry"
+        case .hand: return "Handwritten entry"
+        }
+    }
     var createdAt: Date
     var updatedAt: Date
     /// Canonical text: typed body, voice/video transcript, or image OCR text.

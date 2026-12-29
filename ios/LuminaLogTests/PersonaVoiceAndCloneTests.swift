@@ -99,6 +99,18 @@ final class PersonaVoiceAndCloneTests: XCTestCase {
         XCTAssertEqual(clone.group, "Your Clone")
     }
 
+    func testArgoUsesRegularJournalConversationAndPreferredVoice() async throws {
+        let chats = MockChatRepository()
+        XCTAssertEqual(JournalCompanion.argo.resolvedCallVoice, CallVoicePreference.shared.selected)
+        for kind in [ChatKind.text, .voice] {
+            let chat = try await chats.startConversation(kind: kind, companion: .argo,
+                                                         journalId: "river", journalTitle: "River walk")
+            XCTAssertNil(chat.personaId)
+            XCTAssertEqual(chat.journalId, "river")
+            XCTAssertEqual(chat.kind, kind)
+        }
+    }
+
     func testOnlyArgoCanChangeCallVoice() {
         let chats = MockChatRepository()
         let argoVM = VoiceCallViewModel(

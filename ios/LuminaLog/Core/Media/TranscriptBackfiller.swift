@@ -50,7 +50,7 @@ struct TranscriptBackfiller {
                     currentTitle: entry.title,
                     createdAt: entry.createdAt,
                     promptText: entry.promptText,
-                    generatedTitle: bundle.title
+                    generatedTitle: bundle.title, fallback: entry.displayTitle
                 )
                 try await journals.updateAIFields(
                     id: entry.id,
