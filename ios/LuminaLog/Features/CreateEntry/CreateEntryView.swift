@@ -12,11 +12,9 @@ struct CreateEntryView: View {
     @StateObject private var viewModel: CreateEntryViewModel
     @StateObject private var recorder = RecordingSession()
 
-    /// Fired the instant Save is tapped, before the screen dismisses, so a
-    /// parent still on screen (e.g. `RootView`) can surface a "Saving…" toast.
-    /// The actual save (and any pending audio merge) continues in the
-    /// background after this view is gone.
-    var onSaveStarted: () -> Void = {}
+    var onSaveFinished: (Bool) -> Void = { _ in }
+    @State private var finishingSave = false
+    @State private var recordingAttachment: Task<Bool, Never>?
 
     // Local presentation state.
     @State private var startingRecording = false
@@ -40,20 +38,20 @@ struct CreateEntryView: View {
     @State private var showUploadPicker = false
     @FocusState private var editorFocused: Bool
 
-    init(request: CreateEntryRequest, services: AppServices, onSaveStarted: @escaping () -> Void = {}) {
+    init(request: CreateEntryRequest, services: AppServices, onSaveFinished: @escaping (Bool) -> Void = { _ in }) {
         self.init(
             viewModel: CreateEntryViewModel(
                 request: request,
                 dependencies: CreateEntryDependencies(services: services)
             ),
-            onSaveStarted: onSaveStarted
+            onSaveFinished: onSaveFinished
         )
     }
 
     /// Internal init for previews/tests that pre-seed the view model.
-    init(viewModel: CreateEntryViewModel, onSaveStarted: @escaping () -> Void = {}) {
+    init(viewModel: CreateEntryViewModel, onSaveFinished: @escaping (Bool) -> Void = { _ in }) {
         _viewModel = StateObject(wrappedValue: viewModel)
-        self.onSaveStarted = onSaveStarted
+        self.onSaveFinished = onSaveFinished
     }
 
     var body: some View {
@@ -78,7 +76,7 @@ struct CreateEntryView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar.frame(maxWidth: 640)
         }
-        .disabled(isRecorderPresented || startingRecording)
+        .disabled(isRecorderPresented || startingRecording || finishingSave)
         .accessibilityHidden(isRecorderPresented)
         .overlay {
             if isRecorderPresented {
@@ -104,6 +102,7 @@ struct CreateEntryView: View {
             }
         }
         .onDisappear {
+            guard !finishingSave else { return }
             if isDiscarding {
                 recorder.cancel()                 // explicit discard → drop segments
             } else {
@@ -111,9 +110,6 @@ struct CreateEntryView: View {
                 viewModel.persistDraftNow()
             }
             viewModel.stopDictation()
-        }
-        .onChange(of: viewModel.didSave) { _, didSave in
-            if didSave { dismiss() }
         }
         .interactiveDismissDisabled(importing)
         .modifier(CreateEntryPickersModifier(
@@ -246,20 +242,7 @@ struct CreateEntryView: View {
 
                 Spacer()
 
-                Button {
-                    // Close instantly and let the parent surface a "Saving…" toast;
-                    // the actual save (including any still-merging audio) finishes
-                    // in the background via `EntryProcessor`, which is built to
-                    // survive this screen going away.
-                    Task {
-                        // Keep the editor visible until the recording merge and the
-                        // local durable save have both succeeded.
-                        if await attachPendingRecording() {
-                            viewModel.save()
-                            if viewModel.didSave { onSaveStarted() }
-                        }
-                    }
-                } label: {
+                Button(action: saveEntry) {
                     Text("Save")
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.onAccent)
@@ -279,11 +262,33 @@ struct CreateEntryView: View {
         .padding(.vertical, Spacing.s)
     }
 
+    private func saveEntry() {
+        guard !saveDisabled else { return }
+        if let recordingAttachment, recorder.isMerging || viewModel.pendingRecordingDuration != nil {
+            guard let owner = viewModel.prepareRecordingSave() else { return }
+            finishingSave = true
+            dismiss()
+            // Retain the editor model through the same merge started by Stop.
+            Task { @MainActor [viewModel, onSaveFinished] in
+                if await recordingAttachment.value {
+                    viewModel.save(expectedOwner: owner)
+                }
+                onSaveFinished(viewModel.didSave)
+            }
+        } else {
+            viewModel.save()
+            guard viewModel.didSave else { return }
+            finishingSave = true
+            dismiss()
+            onSaveFinished(true)
+        }
+    }
+
     private var saveDisabled: Bool {
         // `isActive` (recording OR paused), not just `isRecording`: a paused
         // recording still has unmerged segments on disk. Saving would delete the
         // draft media dir and lose them: the user must Stop (merge) first.
-        importing || !viewModel.canSave || recorder.isActive
+        finishingSave || startingRecording || importing || !viewModel.canSave || recorder.isActive
     }
 
     // MARK: - Banners
@@ -462,7 +467,7 @@ struct CreateEntryView: View {
             // draft manifest are reused by the next recording, so the merge must
             // land (and attach) before a new one starts, or the earlier recording
             // would be overwritten.
-            guard await attachPendingRecording() else { return }
+            guard await attachPendingRecording(recorder: recorder, viewModel: viewModel) else { return }
             let started = await recorder.start()
             if started {
                 viewModel.attachmentNotice = nil
@@ -485,18 +490,20 @@ struct CreateEntryView: View {
             viewModel.beginPendingRecording(durationSec: pendingDuration)
         }
         let notice = recorder.captureNotice ?? (interrupted ? "Recording was interrupted." : nil)
-        Task {
-            if await attachPendingRecording(), let notice { viewModel.attachmentNotice = notice }
+        recordingAttachment = Task { [recorder, viewModel] in
+            let attached = await attachPendingRecording(recorder: recorder, viewModel: viewModel)
+            if attached, let notice { viewModel.attachmentNotice = notice }
+            return attached
         }
     }
 
     /// Awaits any background merge and attaches the resulting clip. If the merge
     /// failed the recorder returns to `.paused`, so we re-present the panel with a
     /// notice rather than silently dropping the audio. Idempotent: safe to call
-    /// from both `stopAndAttach` and the Save handler (they share one merge task).
+    /// from both Stop and a later recording start.
     /// Returns true when there is nothing left to finalize (ready to save).
     @discardableResult
-    private func attachPendingRecording() async -> Bool {
+    private func attachPendingRecording(recorder: RecordingSession, viewModel: CreateEntryViewModel) async -> Bool {
         if let audio = await recorder.awaitPendingMerge() {
             viewModel.attachAudio(audio)   // swaps the instant chip for the real clip
         }

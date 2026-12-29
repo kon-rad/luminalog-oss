@@ -37,9 +37,10 @@ struct RootView: View {
     @State private var mapRequest: UUID?
     @State private var mirrorRoute: MirrorRoute?
     @State private var isKeyboardVisible = false
-    /// Shown the instant Save is tapped in the Create flow, which now dismisses
-    /// immediately while the entry finishes saving in the background.
+    @State private var editorVisible = false
+    @State private var pendingSaveResult: Bool?
     @State private var toastMessage: String?
+    @State private var saveSucceeded = false
     /// Latest profile snapshot, used to re-arm the reminder on scene-active.
     @State private var latestProfile: UserProfile?
 
@@ -65,6 +66,15 @@ struct RootView: View {
             return
         }
         mirrorRoute = MirrorRoute(id: id)
+    }
+
+    private func showSaveResult(_ success: Bool) {
+        guard !editorVisible else {
+            pendingSaveResult = success
+            return
+        }
+        saveSucceeded = success
+        toastMessage = success ? "Entry saved" : "Couldn’t finish saving. Reopen the draft to retry."
     }
 
     /// A cover's onDismiss fires after UIKit has finished dismissing it, so a
@@ -189,16 +199,26 @@ struct RootView: View {
             services.activity.setOnHomeTab(tab == .home)
         }
         .onAppear { services.activity.setOnHomeTab(selectedTab == .home) }
-        .fullScreenCover(item: $createRequest, onDismiss: presentPendingAfterCover) { request in
+        .fullScreenCover(item: $createRequest, onDismiss: {
+            editorVisible = false
+            if let result = pendingSaveResult {
+                pendingSaveResult = nil
+                showSaveResult(result)
+            }
+            presentPendingAfterCover()
+        }) { request in
             CreateEntryView(
                 request: request,
                 services: services,
-                onSaveStarted: { toastMessage = "Journal entry saved" }
+                onSaveFinished: showSaveResult
             )
+            .onAppear { editorVisible = true }
             .tracksInterruptionSurface(services.activity)
             .allowancePrompts(services.allowance, auth: services.auth)
         }
-        .toast(message: $toastMessage)
+        .toast(message: $toastMessage, duration: saveSucceeded ? .seconds(1.8) : .seconds(5),
+               symbol: saveSucceeded ? "checkmark.circle.fill" : "exclamationmark.circle",
+               bottomInset: AppTabBar.scrollBottomPadding)
         .fullScreenCover(item: $journalChatRequest, onDismiss: presentPendingAfterCover) { request in
             switch request.kind {
             case .text:

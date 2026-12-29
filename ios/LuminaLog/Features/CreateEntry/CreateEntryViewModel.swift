@@ -501,16 +501,25 @@ final class CreateEntryViewModel: ObservableObject {
 
     // MARK: - Save (hand off to the background processor)
 
-    /// Packages the draft and hands it to the `EntryProcessor`, then dismisses
-    /// immediately. Upload, OCR, the Firestore write, and transcription all run
-    /// in the background; progress surfaces via the entry's `processingStatus`.
-    func save() {
+    /// Checkpoint edits before leaving while the recording is still being merged.
+    func prepareRecordingSave() -> String? {
+        guard let owner = deps.auth.currentUserId else {
+            attachmentNotice = "Your account is unavailable. Your draft is still on this device."
+            return nil
+        }
+        stopDictation()
+        guard persistDraftNow() else { return nil }
+        autosaveCancellable = nil
+        return owner
+    }
+
+    func save(expectedOwner: String? = nil) {
         guard canSave, !didSave else { return }
         guard pendingRecordingDuration == nil, !hasInProgressRecording else {
             attachmentNotice = "Finish the recording before saving."
             return
         }
-        guard let userId = deps.auth.currentUserId else {
+        guard let userId = deps.auth.currentUserId, expectedOwner == nil || expectedOwner == userId else {
             attachmentNotice = "Your account is unavailable. Your draft is still on this device."
             return
         }
@@ -528,8 +537,8 @@ final class CreateEntryViewModel: ObservableObject {
             text: text,
             createdAt: createdAt
         )
-        // Do not enqueue or dismiss until all media and the account-bound handoff
-        // manifest are durable. A failed write leaves the editor open for retry.
+        // Do not enqueue until all media and the account-bound handoff
+        // manifest are durable. A failed write leaves the draft available for retry.
         guard persistDraftNow(), var draft = deps.drafts.load(draftId) else { return }
         draft.handedOff = true
         draft.ownerUserId = userId
