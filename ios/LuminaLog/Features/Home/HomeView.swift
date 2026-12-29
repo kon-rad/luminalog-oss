@@ -460,7 +460,7 @@ struct HomeView: View {
                         NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                             EntryRow(entry: entry, showsTime: false, media: media)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                         .contextMenu {
                             if entry.processingStatus == .failed, let onRetryProcessing {
                                 Button {
@@ -477,7 +477,7 @@ struct HomeView: View {
                             Button { onResumeDraft(draft.draftId) } label: {
                                 DraftRow(draft: draft)
                             }
-                            .buttonStyle(.plain)
+                            .argoPlainButton()
                             .contextMenu {
                                 Button(role: .destructive) {
                                     viewModel.discardDraft(draft.draftId)
@@ -515,7 +515,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Show more entries")
         .accessibilityHint("Opens the Journal tab")
     }

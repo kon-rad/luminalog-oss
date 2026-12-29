@@ -78,7 +78,7 @@ struct DailyMessagesHistoryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     private var emptyState: some View {

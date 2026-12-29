@@ -57,7 +57,7 @@ struct LocalSavedEntryRow: View {
             NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                 EntryRow(entry: entry, showsTime: showsTime)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
         }
     }
 }

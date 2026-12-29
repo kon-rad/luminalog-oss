@@ -2,6 +2,27 @@
 
 A private journaling app with an AI companion that remembers everything you said and challenges you.
 
+## Building for Apple Vision Pro
+
+The LuminaLog scheme shares its SwiftUI sources with visionOS 2.5 and later.
+Use the same local Firebase configuration described below. From this directory
+run `xcodegen generate`, then launch Xcode with
+`env FIREBASE_SOURCE_FIRESTORE=1 open --env FIREBASE_SOURCE_FIRESTORE=1 LuminaLog.xcodeproj`
+after quitting any running Xcode instance. For command-line builds use
+`env FIREBASE_SOURCE_FIRESTORE=1 xcodebuild -project LuminaLog.xcodeproj -scheme LuminaLog -destination 'generic/platform=visionOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`.
+The Firebase binary Firestore package does not include visionOS.
+
+Open Journal → Constellation for Connections, Timeline and Entries. Enter space
+opens the mixed RealityKit scene. On visionOS, Spheres displays twelve entries
+at a time, newest first. Select the voice play label to listen or select the
+sphere to read and scrub without starting playback. Image and video previews
+load through the same authenticated media service as entry detail. Select a point to return to its inspector.
+The same control in the persona call animation opens the spatial portrait.
+On visionOS, Debug builds skip onboarding without writing its completion flag.
+The development sign-in screen offers Apple and Google. Google uses the system
+browser with the registered native client, PKCE and Firebase Auth. Release
+builds also offer email. WalletConnect and direct camera capture are iOS-only.
+
 ## What's implemented
 
 - **Auth** — Sign in with Apple + Google Sign-In (Firebase Auth), session

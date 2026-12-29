@@ -38,7 +38,7 @@ struct EOAKeyWrapCard: View {
                         .foregroundStyle(Color.accentWarm)
                         .multilineTextAlignment(.leading)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(isWorking)
                 // This asks the wallet to sign twice in a row (spec §6.2's
                 // determinism gate); say so up front so the second app

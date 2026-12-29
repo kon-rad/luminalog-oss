@@ -93,9 +93,9 @@ final class MockAIService: AIService {
         try await Task.sleep(nanoseconds: 200_000_000)
         return JournalGraph(
             nodes: [
-                GraphNode(id: "mock-1", title: "A quiet morning", date: "2026-06-01", type: "text", degree: 2),
-                GraphNode(id: "mock-2", title: "On the trail again", date: "2026-06-03", type: "text", degree: 1),
-                GraphNode(id: "mock-3", title: "Hard conversation", date: "2026-06-05", type: "text", degree: 1),
+                GraphNode(id: "mock-1", title: "A quiet morning", date: "2026-06-01", type: "text", degree: 2, timestamp: 1780272000),
+                GraphNode(id: "mock-2", title: "On the trail again", date: "2026-06-03", type: "text", degree: 1, timestamp: 1780444800),
+                GraphNode(id: "mock-3", title: "Hard conversation", date: "2026-06-05", type: "text", degree: 1, timestamp: 1780617600),
             ],
             links: [
                 GraphLink(source: "mock-1", target: "mock-2", value: 0.88),

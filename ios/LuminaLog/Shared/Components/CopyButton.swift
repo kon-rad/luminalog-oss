@@ -23,8 +23,10 @@ struct CopyButton: View {
     var body: some View {
         Button {
             UIPasteboard.general.string = text
+            #if !os(visionOS)
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
+            #endif
             withAnimation(.easeInOut(duration: 0.15)) {
                 didCopy = true
             }
@@ -46,7 +48,7 @@ struct CopyButton: View {
             .foregroundStyle(tint)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(text.isEmpty)
         .accessibilityLabel(didCopy ? "Copied" : accessibilityText)
     }

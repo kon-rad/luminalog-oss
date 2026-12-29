@@ -81,7 +81,7 @@ struct CreditsView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .padding(.top, Spacing.s)
         }
         .padding(Spacing.xl)
@@ -97,7 +97,7 @@ struct CreditsView: View {
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(Color.secondaryBackground))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .padding(Spacing.m)
         .accessibilityLabel("Close credit store")
     }

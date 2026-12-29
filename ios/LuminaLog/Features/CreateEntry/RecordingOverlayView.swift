@@ -37,7 +37,7 @@ struct RecordingOverlayView: View {
                 HStack(spacing: Spacing.m) { controls }.fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: Spacing.s) { controls }
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .disabled(resuming)
         }
         .padding(.vertical, Spacing.m)

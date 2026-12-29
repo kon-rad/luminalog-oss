@@ -74,7 +74,7 @@ struct UnderlineTabs<Option: Hashable>: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("\(title(tab)) tab")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

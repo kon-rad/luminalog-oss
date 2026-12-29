@@ -66,7 +66,7 @@ struct StorageSettingsView: View {
                         .foregroundStyle(Color.danger)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .padding(.horizontal, Spacing.m)
             }
 
@@ -128,7 +128,7 @@ struct StorageSettingsView: View {
                                 .foregroundStyle(Color.danger)
                                 .frame(width: 44, height: 32)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                         .accessibilityLabel("Delete \(item.category.title)")
                     }
                 }

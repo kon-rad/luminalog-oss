@@ -114,7 +114,7 @@ struct MirrorDetailView: View {
                 .foregroundStyle(Color.textPrimary)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityHint("Shows what went into this reflection")
 
             if showDetails {
@@ -156,7 +156,7 @@ struct MirrorDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(onOpenEntry == nil)
             }
         }
@@ -194,7 +194,7 @@ struct MirrorDetailView: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     private func message(_ text: String) -> some View {

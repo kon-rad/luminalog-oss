@@ -94,7 +94,7 @@ final class AppleSpeechTranscriber: NSObject, SpeechTranscriber {
                 try session.setCategory(
                     .playAndRecord,
                     mode: .measurement,
-                    options: [.duckOthers, .defaultToSpeaker]
+                    options: Self.dictationOptions
                 )
                 try session.setActive(true, options: .notifyOthersOnDeactivation)
 
@@ -346,5 +346,15 @@ private final class ResumeGuard: @unchecked Sendable {
         guard !claimed else { return false }
         claimed = true
         return true
+    }
+}
+
+extension AppleSpeechTranscriber {
+    private static var dictationOptions: AVAudioSession.CategoryOptions {
+        #if os(visionOS)
+        [.duckOthers]
+        #else
+        [.duckOthers, .defaultToSpeaker]
+        #endif
     }
 }

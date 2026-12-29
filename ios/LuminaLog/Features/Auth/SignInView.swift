@@ -45,13 +45,20 @@ struct SignInView: View {
 
                     appleButton
                     googleButton
+                    #if !os(visionOS) || !DEBUG
                     EmailSignInButton(isWorking: isWorking) { showingEmail = true }
+                    #endif
+                    #if !os(visionOS)
                     if AppConfig.reownProjectId != nil {
                         WalletConnectButton(isWorking: isWorking) {
                             run { try await services.auth.signInWithWallet() }
                         }
                     }
+                    #endif
                 }
+                #if os(visionOS)
+                .frame(maxWidth: 380)
+                #endif
                 .padding(.horizontal, Spacing.l)
                 .padding(.bottom, Spacing.xl)
                 .animation(.default, value: errorMessage)
@@ -81,6 +88,7 @@ struct SignInView: View {
                 } label: {
                     Color.clear.contentShape(Rectangle())
                 }
+                .argoPlainButton()
                 .accessibilityLabel("Sign in with Apple")
             }
             .disabled(isWorking)
@@ -108,7 +116,7 @@ struct SignInView: View {
                     .strokeBorder(Color.line, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isWorking)
         .opacity(isWorking ? 0.5 : 1)
     }

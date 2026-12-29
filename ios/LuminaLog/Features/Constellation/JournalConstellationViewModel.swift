@@ -13,6 +13,11 @@ final class JournalConstellationViewModel: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
+    var graph: JournalGraph? {
+        if case .loaded(let graph) = state { return graph }
+        return nil
+    }
+
     private let ai: AIService
 
     init(ai: AIService) {
@@ -23,8 +28,7 @@ final class JournalConstellationViewModel: ObservableObject {
         state = .loading
         do {
             let graph = try await ai.journalGraph()
-            // Need at least 2 nodes to form any connection worth showing.
-            state = graph.nodes.count < 2 ? .empty : .loaded(graph)
+            state = graph.nodes.isEmpty ? (graph.incomplete == true ? .failed : .empty) : .loaded(graph)
         } catch {
             state = .failed
         }

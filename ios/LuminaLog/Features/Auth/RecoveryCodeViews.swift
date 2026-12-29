@@ -173,7 +173,7 @@ struct KeyGatePrimaryButton: View {
                 .frame(minHeight: 50)
                 .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm.opacity(disabled ? 0.4 : 1)))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(disabled)
     }
 }

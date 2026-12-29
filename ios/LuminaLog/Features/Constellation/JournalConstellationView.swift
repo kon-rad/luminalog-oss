@@ -13,6 +13,13 @@ struct JournalConstellationView: View {
     private let onPrompt: (CreateEntryRequest) -> Void
     private let onRetryProcessing: ((String) -> Void)?
 
+    enum Layout: String, CaseIterable {
+        case map = "Connections", timeline = "Timeline", list = "Entries"
+        #if os(visionOS)
+        case spheres = "Spheres"
+        #endif
+    }
+    @State private var layout = Layout.map
     @State private var path: [JournalDetailRoute] = []
     @State private var selectedEntryId: String?
     @Environment(\.dismiss) private var dismiss
@@ -65,6 +72,7 @@ struct JournalConstellationView: View {
             ConstellationInspectorSheet(
                 entryId: wrapper.value,
                 journals: journals,
+                graph: viewModel.graph,
                 onOpenEntry: { id in path.append(JournalDetailRoute(entryId: id)) }
             )
         }
@@ -80,8 +88,25 @@ struct JournalConstellationView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.appBackground.ignoresSafeArea())
         case .loaded(let graph):
-            GraphWebView(graph: graph) { id in selectedEntryId = id }
-                .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 0) {
+                UnderlineTabs(options: Layout.allCases, selection: $layout, title: \.rawValue)
+                if graph.incomplete == true || graph.localOnly == true {
+                    HStack {
+                        Text(graph.incomplete == true ? "Some entries may be missing." : "Showing local subject links only.")
+                            .font(.caption)
+                        Button("Retry") { Task { await viewModel.retry() } }
+                    }
+                }
+                #if os(visionOS)
+                if layout == .spheres {
+                    SphereLaunch(graph: graph, journals: journals, media: media) { selectedEntryId = $0 }
+                } else {
+                    standardLayout(graph)
+                }
+                #else
+                standardLayout(graph)
+                #endif
+            }
         case .empty:
             EmptyStateView(
                 systemImage: "sparkles",
@@ -96,6 +121,38 @@ struct JournalConstellationView: View {
                 actionTitle: "Retry",
                 action: { Task { await viewModel.retry() } }
             )
+        }
+    }
+
+    @ViewBuilder
+    private func standardLayout(_ graph: JournalGraph) -> some View {
+        if layout == .list {
+            List(graph.nodes) { node in
+                Button {
+                    selectedEntryId = node.id
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(node.title.isEmpty ? node.type.capitalized : node.title)
+                        Text("\(node.date) · \(node.degree) connections").font(.caption)
+                    }
+                }
+            }
+        } else {
+            GraphWebView(graph: JournalGraph(nodes: graph.nodes, links: graph.links, timeline: layout == .timeline)) {
+                selectedEntryId = $0
+            }.id(layout)
+            if layout == .timeline {
+                HStack {
+                    Text(graph.nodes.first?.date ?? "")
+                    Image(systemName: "arrow.right").frame(maxWidth: .infinity)
+                    Text(graph.nodes.last?.date ?? "")
+                }.font(.caption.monospacedDigit()).padding(.horizontal)
+            }
+            Text("\(graph.nodes.count) entries · Gold: shared subject · Blue: similar theme")
+                .font(.caption).padding(8)
+            #if os(visionOS)
+            JournalSpaceButton(graph: graph, timeline: layout == .timeline) { selectedEntryId = $0 }
+            #endif
         }
     }
 }

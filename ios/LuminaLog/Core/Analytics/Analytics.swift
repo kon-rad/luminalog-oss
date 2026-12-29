@@ -18,6 +18,7 @@ enum Analytics {
     /// a no-op in any build without `POSTHOG_API_KEY`, which includes every
     /// developer checkout that has not filled in `Local.xcconfig`.
     static func start() {
+        #if !os(visionOS)
         guard !started, let key = AppConfig.posthogAPIKey else { return }
         let config = PostHogConfig(apiKey: key, host: AppConfig.posthogHost.absoluteString)
         config.captureApplicationLifecycleEvents = false
@@ -26,6 +27,7 @@ enum Analytics {
         config.sessionReplay = false
         PostHogSDK.shared.setup(config)
         started = true
+        #endif
     }
 
     /// Ties events to the Firebase uid, which is already declared as a linked

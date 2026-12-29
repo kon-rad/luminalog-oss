@@ -332,12 +332,20 @@ struct VoiceCallView: View {
 
     private var animationMode: some View {
         VStack(spacing: Spacing.xl) {
-            VoiceWavelengthView(
-                state: viewModel.speakingState,
-                audioLevel: viewModel.audioLevel,
-                waveformSamples: viewModel.waveformSamples,
-                activeSource: viewModel.activeWaveformSource
-            )
+            if let person = viewModel.companion {
+                PersonaOrb(person: person, model: viewModel)
+                    .frame(maxWidth: 270, maxHeight: 270)
+                #if os(visionOS)
+                EnterJournalSpace(content: .call(viewModel, person))
+                #endif
+            } else {
+                VoiceWavelengthView(
+                    state: viewModel.speakingState,
+                    audioLevel: viewModel.audioLevel,
+                    waveformSamples: viewModel.waveformSamples,
+                    activeSource: viewModel.activeWaveformSource
+                )
+            }
 
             VStack(spacing: Spacing.s) {
                 Text(callStatusCaption)
@@ -417,11 +425,13 @@ struct VoiceCallView: View {
                 isActive: viewModel.isMuted
             ) { viewModel.toggleMute() }
 
+            #if !os(visionOS)
             controlButton(
                 systemImage: viewModel.isSpeakerOn ? "speaker.wave.2.fill" : "speaker.fill",
                 label: viewModel.isSpeakerOn ? "Switch to earpiece" : "Switch to speaker",
                 isActive: viewModel.isSpeakerOn
             ) { viewModel.toggleSpeaker() }
+            #endif
 
             controlButton(
                 systemImage: viewModel.displayMode == .animation ? "text.bubble" : "waveform",
@@ -440,7 +450,7 @@ struct VoiceCallView: View {
                     .frame(width: 52, height: 52)
                     .background(Circle().fill(Color.record))
             }
-            .buttonStyle(.plain)
+            .argoPlainButton(Capsule())
             .accessibilityLabel("End call")
         }
         .frame(maxWidth: .infinity)
@@ -462,7 +472,7 @@ struct VoiceCallView: View {
                         .overlay(Circle().strokeBorder(isActive ? Color.accentWarm : Color.callControlOutline, lineWidth: 1.5))
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel(label)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
@@ -509,7 +519,7 @@ struct VoiceCallView: View {
                                     .fill(Color.accentWarm)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
 
                 if let chat = viewModel.chat, !chat.isTemporary {
@@ -525,7 +535,7 @@ struct VoiceCallView: View {
                                     .fill(Color.accentWarm)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 }
 
                 Button {
@@ -542,7 +552,7 @@ struct VoiceCallView: View {
                                     .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
             .padding(.horizontal, Spacing.xl)
         }
@@ -581,7 +591,7 @@ struct VoiceCallView: View {
                                 .strokeBorder(Color.callControlOutline, lineWidth: 1.5))
                     )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .padding(.horizontal, Spacing.xl)
         }
         .padding(Spacing.l)
@@ -599,7 +609,7 @@ struct VoiceCallView: View {
                 .background(Circle().fill(Color.cardBackground)
                     .overlay(Circle().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel("Cancel call")
     }
 
@@ -614,7 +624,7 @@ struct VoiceCallView: View {
                 .background(Capsule().fill(Color.cardBackground)
                     .overlay(Capsule().strokeBorder(Color.callControlOutline, lineWidth: 1.5)))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .accessibilityLabel("Call voice, \(voicePreference.effective?.title ?? voicePreference.selected.title)")
         .accessibilityHint("Choose the voice for the next reply")
     }
@@ -895,3 +905,30 @@ private struct VoiceCallPreview: View {
 }
 
 #endif
+
+struct PersonaOrb: View {
+    let person: JournalCompanion
+    @ObservedObject var model: VoiceCallViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        let speaking = model.activeWaveformSource == .assistant
+        let power: CGFloat = speaking && !reduce ? model.audioLevel : 0
+        let tint = speaking ? Color.accentWarm : Color.cyan
+        ZStack {
+            Circle().fill(tint.opacity(0.28)).blur(radius: 18)
+                .scaleEffect(0.85 + power * 0.24)
+            Circle().stroke(tint.opacity(0.5), lineWidth: 2)
+                .scaleEffect(0.83 + power * 0.17)
+            PersonaPhoto(person: person, fullSize: nil)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(LinearGradient(colors: [.white, tint, tint.opacity(0.35)],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3))
+                .shadow(color: tint, radius: 8 + power * 20)
+                .scaleEffect(0.77)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(person.name), \(model.speakingState.caption)")
+    }
+}

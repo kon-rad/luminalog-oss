@@ -28,7 +28,7 @@ struct ReportCardShareBar: View {
                     Button { handlePlatform(platform) } label: {
                         PlatformTile(platform: platform)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel(platform.accessibilityName)
                 }
@@ -42,7 +42,7 @@ struct ReportCardShareBar: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentTint))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
 
                 Button { onShareSheet(currentImage()) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
@@ -51,7 +51,7 @@ struct ReportCardShareBar: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
         }
         .toast(message: $toastMessage)

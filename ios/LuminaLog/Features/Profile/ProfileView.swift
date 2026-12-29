@@ -22,7 +22,9 @@ struct ProfileDetailView: View {
         }
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Profile")
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Edit") { showEdit = true }
@@ -167,7 +169,7 @@ struct ProfileDetailView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Dismiss error")
         }
         .padding(.horizontal, Spacing.cardPaddingH)

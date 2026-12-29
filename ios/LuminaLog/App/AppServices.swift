@@ -2,7 +2,9 @@ import Foundation
 import Combine
 import FirebaseAuth
 import FirebaseFirestore
+#if !os(visionOS)
 import ReownAppKit
+#endif
 import UIKit
 
 /// Dependency container holding one implementation per service protocol.
@@ -328,6 +330,10 @@ final class AppServices: ObservableObject {
             tokenProvider: FirebaseTokenProvider(),
             modelSettings: AIModelSettingsStore(currentUserID: { Auth.auth().currentUser?.uid })
         )
+        #if os(visionOS)
+        let wallet: WalletConnectService? = nil
+        let auth = FirebaseAuthService(walletFlow: nil)
+        #else
         // Reown (WalletConnect) must be configured exactly once, before any
         // `LiveWalletConnectService` instance touches `AppKit.instance` (a
         // lazy static that `fatalError`s if `.configure` was never called).
@@ -358,6 +364,7 @@ final class AppServices: ObservableObject {
                 authClient: LiveSIWEAuthClient(baseURL: AppConfig.proxyBaseURL, authenticatedClient: api)
             )
         )
+        #endif
         // Zero-knowledge key path: the DEK is loaded ON DEVICE from KEK_icloud (iCloud
         // Keychain) + the server's opaque client wraps (which the server cannot open).
         // There is NO server fallback. The legacy /bootstrap path (which handed the
@@ -515,10 +522,14 @@ final class AppServices: ObservableObject {
         // the wallet's signature over a fixed message. Purely opt-in, and it
         // never touches the icloud/recovery pair above.
         let eoaWrapTransport = ProxyEOAWrapTransport(api: api)
+        #if os(visionOS)
+        let eoaKeyEnroller: EOAKeyEnroller? = nil
+        #else
         let eoaKeyEnroller = EOAKeyEnroller(
             wallet: wallet, eoaCheck: RPCEOACheck(), transport: eoaWrapTransport
         )
 
+        #endif
         // The Soul Constellation is now computed SERVER-side (from the indexed chunk
         // vectors, on `/v1/rag/index`); the Soul UI reads it via `GET /v1/soul`. No
         // on-device rebuild/sync remains.

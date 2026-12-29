@@ -53,7 +53,7 @@ struct LeaderboardView: View {
                         .frame(minHeight: 44)
                         .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(Color.accentWarm))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
             .padding(Spacing.l)
         case .loaded:

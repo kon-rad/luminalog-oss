@@ -4,7 +4,9 @@ import AuthenticationServices
 import CryptoKit
 import FirebaseAuth
 import FirebaseCore
+#if !os(visionOS)
 import GoogleSignIn
+#endif
 
 /// `AuthService` backed by Firebase Auth, with interactive Sign in with
 /// Apple (ASAuthorizationController) and Google Sign-In handshakes.
@@ -13,9 +15,9 @@ final class FirebaseAuthService: AuthService {
 
     /// SIWE connect->sign->verify/link orchestration, extracted so it is
     /// testable without a live `Auth.auth()` (see `WalletSignInFlowTests`).
-    private let walletFlow: WalletSignInFlow
+    private let walletFlow: WalletSignInFlow?
 
-    init(walletFlow: WalletSignInFlow) {
+    init(walletFlow: WalletSignInFlow?) {
         self.walletFlow = walletFlow
     }
 
@@ -89,6 +91,10 @@ final class FirebaseAuthService: AuthService {
     // MARK: - Google Sign-In
 
     func signInWithGoogle() async throws {
+        #if os(visionOS)
+        let credential = try await googleCredential()
+        try await Auth.auth().signIn(with: credential)
+        #else
         guard let clientID = FirebaseApp.app()?.options.clientID else {
             throw AuthServiceError.notImplemented("Google Sign-In (no Firebase client ID)")
         }
@@ -114,11 +120,13 @@ final class FirebaseAuthService: AuthService {
             accessToken: result.user.accessToken.tokenString
         )
         try await Auth.auth().signIn(with: credential)
+        #endif
     }
 
     // MARK: - Sign in with wallet (SIWE)
 
     func signInWithWallet() async throws {
+        guard let walletFlow else { throw WalletConnectError.notConfigured }
         let token = try await walletFlow.signIn()
         try await Auth.auth().signIn(withCustomToken: token)
     }
@@ -177,13 +185,16 @@ final class FirebaseAuthService: AuthService {
     }
 
     func linkWallet() async throws -> String {
-        try await walletFlow.link()
+        guard let walletFlow else { throw WalletConnectError.notConfigured }
+        return try await walletFlow.link()
     }
 
     // MARK: - Sign out / delete
 
     func signOut() throws {
+        #if !os(visionOS)
         GIDSignIn.sharedInstance.signOut()
+        #endif
         try Auth.auth().signOut()
     }
 
@@ -212,6 +223,9 @@ final class FirebaseAuthService: AuthService {
                   let data = apple.identityToken, let token = String(data: data, encoding: .utf8) else { throw AuthServiceError.invalidCredential }
             credential = OAuthProvider.appleCredential(withIDToken: token, rawNonce: rawNonce, fullName: apple.fullName)
         } else if providers.contains("google.com") {
+        #if os(visionOS)
+            credential = try await googleCredential()
+        #else
             guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.keyWindow()?.rootViewController else { throw AuthServiceError.missingPresenter }
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
             let result: GIDSignInResult
@@ -219,7 +233,9 @@ final class FirebaseAuthService: AuthService {
             catch let error as NSError where error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue { throw AuthServiceError.cancelled }
             guard let token = result.user.idToken?.tokenString else { throw AuthServiceError.invalidCredential }
             credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
+        #endif
         } else if providers.isEmpty {
+            guard let walletFlow else { throw WalletConnectError.notConfigured }
             let proof = try await walletFlow.deletionProof()
             guard Auth.auth().currentUser?.uid == uid else { throw AuthServiceError.notSignedIn }
             return proof
@@ -339,3 +355,91 @@ final class FirebaseTokenProvider: TokenProvider {
         }
     }
 }
+
+#if os(visionOS)
+extension FirebaseAuthService {
+    /// Use the system browser with the registered Google native client. Firebase
+    /// validates the returned identity and owns the resulting account session.
+    private func googleCredential() async throws -> AuthCredential {
+        guard let client = FirebaseApp.app()?.options.clientID, !client.isEmpty,
+              let window = Self.keyWindow() else { throw AuthServiceError.missingPresenter }
+        let scheme = client.split(separator: ".").reversed().joined(separator: ".")
+        let redirect = scheme + ":/oauthredirect"
+        let state = Self.randomNonceString()
+        let verifier = Self.randomNonceString(length: 64)
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        var auth = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        auth.queryItems = [
+            URLQueryItem(name: "client_id", value: client),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "prompt", value: "select_account"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256")
+        ]
+        guard let url = auth.url else { throw AuthServiceError.invalidCredential }
+        let callback = try await GoogleBrowser(anchor: window).authorize(url, scheme: scheme)
+        guard callback.scheme == scheme, callback.host == nil, callback.path == "/oauthredirect",
+              let query = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems,
+              query.filter({ $0.name == "state" }).map({ $0.value }) == [state]
+        else { throw AuthServiceError.invalidCredential }
+        if query.contains(where: { $0.name == "error" && $0.value == "access_denied" }) {
+            throw AuthServiceError.cancelled
+        }
+        guard let code = query.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+            throw AuthServiceError.invalidCredential
+        }
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "client_id", value: client),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "code_verifier", value: verifier),
+            URLQueryItem(name: "grant_type", value: "authorization_code")
+        ]
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        struct Tokens: Decodable { let id_token: String; let access_token: String }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let tokens = try? JSONDecoder().decode(Tokens.self, from: data) else {
+            throw AuthServiceError.invalidCredential
+        }
+        return GoogleAuthProvider.credential(withIDToken: tokens.id_token, accessToken: tokens.access_token)
+    }
+}
+
+@MainActor
+private final class GoogleBrowser: NSObject, ASWebAuthenticationPresentationContextProviding {
+    let anchor: UIWindow
+    init(anchor: UIWindow) { self.anchor = anchor }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor }
+
+    func authorize(_ url: URL, scheme: String) async throws -> URL {
+        defer { withExtendedLifetime(self) {} }
+        return try await withCheckedThrowingContinuation { continuation in
+            let browser = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { result, error in
+                if let result {
+                    continuation.resume(returning: result)
+                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                    continuation.resume(throwing: AuthServiceError.cancelled)
+                } else {
+                    continuation.resume(throwing: AuthServiceError.invalidCredential)
+                }
+            }
+            browser.presentationContextProvider = self
+            if !browser.start() { continuation.resume(throwing: AuthServiceError.missingPresenter) }
+        }
+    }
+}
+#endif

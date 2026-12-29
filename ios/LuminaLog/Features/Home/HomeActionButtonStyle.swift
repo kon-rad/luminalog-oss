@@ -17,6 +17,7 @@ struct HomeActionButtonStyle: ButtonStyle {
             .overlay(shape.strokeBorder(stroke, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(shape)
+            .argoButtonHighlight(shape)
     }
 
     private var foreground: Color {

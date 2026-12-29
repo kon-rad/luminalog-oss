@@ -76,6 +76,7 @@ targets:
       - path: MirrorShared
     dependencies:
       - target: ArgoMirror
+        platformFilter: iOS
         embed: true
       - package: GRDB
         product: GRDB
@@ -92,21 +93,28 @@ targets:
       - package: RevenueCat
         product: RevenueCatUI
       - package: GoogleSignIn
+        platformFilter: iOS
         product: GoogleSignIn
       - package: FluidAudio
         product: FluidAudio
       - package: PostHog
         product: PostHog
       - package: Reown
+        platformFilter: iOS
         product: ReownAppKit
       - package: Reown
+        platformFilter: iOS
         product: WalletConnectNetworking
       - package: CryptoSwift
         product: CryptoSwift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.konradgnat.luminalog
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,7"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator xros xrsimulator"
+        XROS_DEPLOYMENT_TARGET: "2.5"
+        "GENERATE_INFOPLIST_FILE[sdk=xr*]": YES
+        "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=xr*]": YES
         ENABLE_USER_SCRIPT_SANDBOXING: false
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # GOOGLE_REVERSED_CLIENT_ID is supplied by Local.xcconfig (gitignored),

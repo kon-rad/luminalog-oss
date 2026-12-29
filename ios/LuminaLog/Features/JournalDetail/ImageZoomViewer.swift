@@ -99,7 +99,7 @@ struct ImageZoomViewer: View {
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(.white.opacity(0.15))) // fixed: photo viewer chrome
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .padding(Spacing.m)
         .accessibilityLabel("Close photo viewer")
     }

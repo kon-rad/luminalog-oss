@@ -236,7 +236,7 @@ struct CreateEntryView: View {
                         .frame(width: 38, height: 38)
                         .background(Circle().fill(Color.secondaryBackground))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(importing)
                 .accessibilityLabel("Cancel")
 
@@ -253,7 +253,7 @@ struct CreateEntryView: View {
                             )
                         )
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .disabled(saveDisabled)
                 .accessibilityLabel("Save entry")
             }
@@ -332,7 +332,7 @@ struct CreateEntryView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Dismiss notice")
         }
         .padding(.horizontal, Spacing.m)
@@ -680,6 +680,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if !os(visionOS)
             .fullScreenCover(isPresented: $showPhotoCamera) {
                 MultiPhotoCameraView(
                     remainingSlots: remainingPhotoSlots,
@@ -694,6 +695,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
                 CameraPicker(mode: .video, onVideo: onVideoURL)
                     .ignoresSafeArea()
             }
+            #endif
             .photosPicker(
                 isPresented: $showPhotoLibrary,
                 selection: $photoPickerItems,

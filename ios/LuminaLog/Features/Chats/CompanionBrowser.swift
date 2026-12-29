@@ -266,7 +266,7 @@ private struct PersonaStarButton: View {
                 .foregroundStyle(isFavorite ? Color.accentWarm : Color.textSecondary)
                 .frame(width: 44, height: 44)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityValue(person.name)
         .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
     }
@@ -393,7 +393,7 @@ struct CompanionBrowser: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .argoPlainButton()
                             PersonaStarButton(person: person, favorites: favoriteBinding)
                         }
                         Divider().overlay(Color.line)
@@ -414,7 +414,9 @@ struct CompanionBrowser: View {
         .overlay {
             if loading && people == nil { ProgressView().allowsHitTesting(false) }
         }
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .foregroundStyle(Color.textPrimary)
         .tint(Color.accentWarm)
         .background(Color.appBackground)
@@ -681,7 +683,7 @@ private struct PersonaProfile: View {
                         ForEach(history) { chat in
                             NavigationLink(value: ChatRoute(chat: chat)) {
                                 ChatRow(chat: chat, repository: chats, person: person)
-                            }.buttonStyle(.plain)
+                            }.argoPlainButton()
                         }
                     }
                 } else {
@@ -852,7 +854,7 @@ private struct PersonaProfile: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .disabled(previewingVoice)
 
                     Button {
@@ -864,7 +866,7 @@ private struct PersonaProfile: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Color.appBackground, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .disabled(previewingVoice)
                 }
                 Button("Delete Cloned Voice", role: .destructive) {
@@ -883,7 +885,7 @@ private struct PersonaProfile: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
             if let voicePreviewError {
                 Text(voicePreviewError)
@@ -991,7 +993,7 @@ private struct PersonaProfile: View {
             .disabled(starting)
             .foregroundStyle(Color.onAccent)
             .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-            .buttonStyle(.plain)
+            .argoPlainButton()
         }
         if journal?.kind != .text {
             Button {
@@ -1006,7 +1008,7 @@ private struct PersonaProfile: View {
             }
             .foregroundStyle(Color.accentText)
             .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-            .buttonStyle(.plain)
+            .argoPlainButton()
         }
     }
 

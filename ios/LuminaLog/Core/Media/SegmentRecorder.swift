@@ -135,7 +135,11 @@ final class SegmentRecorder: NSObject, SegmentRecording {
 
         let session = AVAudioSession.sharedInstance()
         do {
+            #if os(visionOS)
+            try session.setCategory(.playAndRecord)
+            #else
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            #endif
             mark("setCategory done")
             try session.setActive(true)
             mark("setActive(true) done")
@@ -143,7 +147,10 @@ final class SegmentRecorder: NSObject, SegmentRecording {
             throw SegmentRecorderError.sessionFailed
         }
 
-        guard !AVAudioApplication.shared.isInputMuted, !session.currentRoute.inputs.isEmpty else {
+        if #available(visionOS 26, *), AVAudioApplication.shared.isInputMuted {
+            throw SegmentRecorderError.sessionFailed
+        }
+        guard !session.currentRoute.inputs.isEmpty else {
             throw SegmentRecorderError.sessionFailed
         }
         engine = AVAudioEngine()

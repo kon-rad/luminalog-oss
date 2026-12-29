@@ -137,7 +137,7 @@ struct SubscriptionPaywall: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .accessibilityLabel("Sign out")
                 } else {
                     // Dismissible sheet: the hosted paywall already renders the
@@ -216,7 +216,7 @@ struct PaywallLegalFooter: View {
                 .underline()
                 .foregroundStyle(Color.textSecondary)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel(title)
         .accessibilityHint("Opens in Safari")
     }

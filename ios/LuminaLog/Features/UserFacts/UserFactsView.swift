@@ -432,6 +432,7 @@ private struct ProposalButtonStyle: ButtonStyle {
                     .strokeBorder(Color.line, lineWidth: prominent ? 0 : 1)
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
+            .argoButtonHighlight(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
     }
 }
 

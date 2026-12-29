@@ -294,7 +294,7 @@ struct ChatListView: View {
                         .fill(prominent ? Color.accentWarm : Color.accentTint)
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     // MARK: - New chat
@@ -346,7 +346,7 @@ struct ChatListView: View {
                         .strokeBorder(Color.line, lineWidth: 1)
                 )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel(title)
     }
 
@@ -395,7 +395,7 @@ struct ChatRow: View {
                                     .fill(Color.accentTint)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous))
                 }
             }
         }

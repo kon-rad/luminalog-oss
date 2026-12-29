@@ -176,7 +176,9 @@ struct ChatView: View {
                         }
                     )
                 }
+                #if !os(visionOS)
                 .scrollDismissesKeyboard(.interactively)
+                #endif
                 .onPreferenceChange(BottomDistancePreferenceKey.self) { distance in
                     isNearBottom = distance < 120
                 }
@@ -332,7 +334,7 @@ struct ChatInputBar: View {
                         .frame(width: 32, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel(isListening ? "Stop dictation" : "Dictate a message")
             }
             .padding(.horizontal, Spacing.m)
@@ -356,7 +358,7 @@ struct ChatInputBar: View {
                             .fill(canSend ? Color.accentWarm : Color.textTertiary)
                     )
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .disabled(!canSend)
             .accessibilityLabel("Send message")
         }

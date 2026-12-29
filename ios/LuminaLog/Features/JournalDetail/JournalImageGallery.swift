@@ -69,7 +69,7 @@ struct JournalImageGallery: View {
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(.white.opacity(0.15))) // fixed: photo viewer chrome
             }
-            .buttonStyle(.plain)
+            .argoPlainButton(Capsule())
             .accessibilityLabel("Close photo viewer")
         }
         .padding(.horizontal, Spacing.m)
@@ -96,7 +96,7 @@ struct JournalImageGallery: View {
                                 }
                                 .opacity(index == selection ? 1 : 0.6)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                         .id(index)
                         .accessibilityLabel("Page \(index + 1)")
                         .accessibilityAddTraits(index == selection ? .isSelected : [])

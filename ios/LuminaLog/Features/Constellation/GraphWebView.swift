@@ -17,6 +17,7 @@ struct GraphWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "inspect")
         controller.add(context.coordinator, name: "log")
@@ -57,7 +58,7 @@ struct GraphWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         // Re-inject if the graph identity changed (e.g. after a retry).
-        guard context.coordinator.lastRenderedNodeCount != graph.nodes.count else { return }
+        guard context.coordinator.pendingGraph != graph else { return }
         context.coordinator.pendingGraph = graph
         context.coordinator.renderIfReady(in: webView)
     }
@@ -66,7 +67,6 @@ struct GraphWebView: UIViewRepresentable {
         private let onSelectNode: (String) -> Void
         var didLoad = false
         var pendingGraph: JournalGraph?
-        var lastRenderedNodeCount = -1
 
         init(onSelectNode: @escaping (String) -> Void) {
             self.onSelectNode = onSelectNode
@@ -90,7 +90,6 @@ struct GraphWebView: UIViewRepresentable {
             guard let data = try? JSONEncoder().encode(graph),
                   let json = String(data: data, encoding: .utf8) else { return }
             webView.evaluateJavaScript("window.renderGraph(\(json));", completionHandler: nil)
-            lastRenderedNodeCount = graph.nodes.count
         }
 
         func userContentController(_ controller: WKUserContentController,
@@ -100,7 +99,7 @@ struct GraphWebView: UIViewRepresentable {
                 guard let id = message.body as? String else { return }
                 onSelectNode(id)
             case "log":
-                graphLog.error("Constellation JS: \(String(describing: message.body), privacy: .public)")
+                graphLog.error("Constellation renderer reported an error")
             default:
                 break
             }

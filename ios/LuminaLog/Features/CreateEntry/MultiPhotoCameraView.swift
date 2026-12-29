@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -390,3 +391,5 @@ extension MultiPhotoCameraController: AVCapturePhotoCaptureDelegate {
         }
     }
 }
+
+#endif

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Screenshot and compile-only simulator builds can omit Firebase.
 set -eu
-if [[ "${PLATFORM_NAME:-}" != "iphoneos" ]]; then
+if [[ "${PLATFORM_NAME:-}" != "iphoneos" && "${PLATFORM_NAME:-}" != "xros" ]]; then
   exit 0
 fi
 

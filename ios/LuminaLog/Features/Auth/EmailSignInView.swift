@@ -82,7 +82,7 @@ struct EmailSignInView: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(RoundedRectangle(cornerRadius: CornerRadius.medium).fill(Color.accentWarm))
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                         .disabled(isWorking || email.isEmpty || password.isEmpty)
                         .opacity(isWorking || email.isEmpty || password.isEmpty ? 0.5 : 1)
                         .accessibilityIdentifier("email-auth-submit")
@@ -186,7 +186,7 @@ struct EmailSignInButton: View {
             .background(RoundedRectangle(cornerRadius: CornerRadius.medium).fill(Color.cardBackground))
             .overlay(RoundedRectangle(cornerRadius: CornerRadius.medium).strokeBorder(Color.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isWorking)
         .opacity(isWorking ? 0.5 : 1)
         .accessibilityIdentifier("continue-with-email")

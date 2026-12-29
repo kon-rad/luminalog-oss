@@ -25,7 +25,7 @@ struct RelatedTabView: View {
                         NavigationLink(value: JournalDetailRoute(entryId: entry.journalId)) {
                             row(entry)
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton()
                     }
                 }
             case .failed:

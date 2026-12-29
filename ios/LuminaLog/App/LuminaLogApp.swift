@@ -3,11 +3,16 @@ import FluidAudio
 import OSLog
 import CryptoKit
 import FirebaseCore
+#if !os(visionOS)
 import GoogleSignIn
+#endif
 
 @main
 struct LuminaLogApp: App {
 
+    #if os(visionOS)
+    @StateObject private var space = JournalSpace()
+    #endif
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var services: AppServices
     @StateObject private var session: SessionStore
@@ -21,6 +26,14 @@ struct LuminaLogApp: App {
     /// OFF by default) needs to run for the signed-in user; presented as a
     /// full-screen cover over `RootView`. Temporary, deleted after the cutover.
     @State private var migrationPresentation: ZKMigrationPresentation?
+
+    private var needsOnboarding: Bool {
+        #if os(visionOS) && DEBUG
+        false
+        #else
+        !onboardingCompleted
+        #endif
+    }
 
     /// Shared onboarding store: the gate reads/writes the flag and the buffered
     /// draft; SessionStore reads the same draft to merge it after sign-in.
@@ -105,6 +118,19 @@ struct LuminaLogApp: App {
 
     var body: some Scene {
         WindowGroup {
+            appWindow
+                #if os(visionOS)
+                .environmentObject(space)
+                #endif
+        }
+        #if os(visionOS)
+        ImmersiveSpace(id: "journal-space") {
+            JournalSpaceView(space: space)
+        }.immersionStyle(selection: .constant(.mixed), in: .mixed)
+        #endif
+    }
+
+    @ViewBuilder private var appWindow: some View {
             #if DEBUG
             if ScreenshotMode.isEnabled {
                 ScreenshotHost()
@@ -118,7 +144,6 @@ struct LuminaLogApp: App {
             #else
             liveContent
             #endif
-        }
     }
 
     #if DEBUG
@@ -142,7 +167,7 @@ struct LuminaLogApp: App {
                 case .signedOut:
                     // New users walk onboarding first; once completed (or for a
                     // returning user who has finished it) we route to sign-in.
-                    if onboardingCompleted {
+                    if !needsOnboarding {
                         SignInView()
                     } else {
                         OnboardingView(
@@ -152,7 +177,7 @@ struct LuminaLogApp: App {
                         )
                     }
                 case .signedIn(let uid):
-                    if !onboardingCompleted {
+                    if needsOnboarding {
                         // Signed in but onboarding not yet done (new user who
                         // signed in before completing the pre-auth flow, or
                         // reinstall). Merge the draft into their profile when
@@ -292,10 +317,15 @@ struct LuminaLogApp: App {
             .appearanceRoot()
             .onOpenURL { url in
                 if !MirrorRouter.shared.openWidget(url) {
+                    #if !os(visionOS)
                     _ = GIDSignIn.sharedInstance.handle(url)
+                    #endif
                 }
             }
             .onChange(of: session.state) { previous, _ in
+                #if os(visionOS)
+                space.content = nil
+                #endif
                 if case .signedIn(let uid) = previous {
                     MirrorWidgetSync.clear()
                     services.releaseLifeStoryReader(owner: uid)
@@ -317,6 +347,9 @@ struct LuminaLogApp: App {
                     // cold-launch-only count answers it badly.
                     Analytics.capture(.appOpened)
                 case .background:
+                    #if os(visionOS)
+                    space.content = nil
+                    #endif
                     guard let start = foregroundStart else { return }
                     foregroundStart = nil
                     let minutes = max(1, Int(Date().timeIntervalSince(start) / 60))

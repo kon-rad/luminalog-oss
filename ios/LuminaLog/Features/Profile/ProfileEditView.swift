@@ -38,7 +38,9 @@ struct ProfileEditView: View {
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Edit Profile")
         .navigationBarTitleDisplayMode(.inline)
+        #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         .task { viewModel.start() }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -56,12 +58,14 @@ struct ProfileEditView: View {
                 .disabled(viewModel.isSaving || !viewModel.isDirty)
             }
         }
+        #if !os(visionOS)
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker(mode: .photo, onImage: { data in
                 Task { await viewModel.uploadAvatar(imageData: data) }
             })
             .ignoresSafeArea()
         }
+        #endif
         .photosPicker(isPresented: $showLibrary, selection: $photoPickerItem, matching: .images)
         .onChange(of: photoPickerItem) { _, item in
             guard let item else { return }
@@ -98,7 +102,7 @@ struct ProfileEditView: View {
                     .overlay(Circle().strokeBorder(Color.appBackground, lineWidth: 2))
             }
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(Capsule())
         .disabled(viewModel.isUploadingPhoto)
         .accessibilityLabel("Change profile photo")
     }

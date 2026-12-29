@@ -142,7 +142,7 @@ struct BeatInspectorSheet: View {
                     NavigationLink(value: UserFactsRoute.fact(fact.id)) {
                         connectedMemoryCard(fact)
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                 } else {
                     connectedMemoryCard(fact)
                 }

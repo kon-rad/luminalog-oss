@@ -287,7 +287,7 @@ struct JournalDetailView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .argoPlainButton()
                     .accessibilityLabel("Retry upload")
                 }
             }
@@ -520,7 +520,7 @@ struct JournalDetailView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Retry transcription")
             }
         }
@@ -568,7 +568,7 @@ struct JournalDetailView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
                 .accessibilityLabel("Retry transcription")
             }
 
@@ -749,11 +749,15 @@ private extension ToolbarContent {
     /// light envelope). No-op on earlier OS versions.
     @ToolbarContentBuilder
     func hidesToolbarGlassBackground() -> some ToolbarContent {
+        #if os(visionOS)
+        self
+        #else
         if #available(iOS 26, *) {
             self.sharedBackgroundVisibility(.hidden)
         } else {
             self
         }
+        #endif
     }
 }
 

@@ -23,7 +23,7 @@ struct SectionHeader: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .argoPlainButton()
             }
         }
     }

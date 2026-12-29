@@ -21,7 +21,7 @@ struct FilterChip: View {
             .background(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous).fill(isSelected ? tint : tint.opacity(0.15)))
             .contentShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Filter: \(title)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

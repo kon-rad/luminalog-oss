@@ -80,11 +80,16 @@ final class VoiceAudioIO: VoiceCallAudio, @unchecked Sendable {
 
     func start() throws {
         let session = AVAudioSession.sharedInstance()
+        #if os(visionOS)
+        try session.setCategory(.playAndRecord, mode: .voiceChat)
+        try session.setActive(true)
+        #else
         // `.voiceChat` selects the voice-processing route and allows Bluetooth
         // headsets; default to speaker until proximity/earpiece routing overrides it.
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .allowBluetoothA2DP])
         try session.setActive(true)
         try session.overrideOutputAudioPort(.speaker)
+        #endif
 
         // Must be set before the engine starts and before formats are read.
         try engine.inputNode.setVoiceProcessingEnabled(true)

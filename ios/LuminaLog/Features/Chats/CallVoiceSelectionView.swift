@@ -186,7 +186,7 @@ struct CallVoiceSelectionView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .disabled(preference.preparing != nil || (choice.isNeural && !neuralAvailable))
             .accessibilityLabel("\(choice.title), \(preference.selected == choice ? "selected" : "select voice")")
 

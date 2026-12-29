@@ -273,7 +273,7 @@ struct SettingsView: View {
                             }
                             .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                         }
-                        .buttonStyle(.plain)
+                        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
                     }
                     AnyView(leaderboardRow)
                     if DevFlags.userFacts {
@@ -316,7 +316,9 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Menu")
+            #if !os(visionOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .navigationDestination(for: SettingsRoute.self) { route in
                 settingsDestination(for: route)
             }
@@ -508,7 +510,7 @@ struct SettingsView: View {
                     .fill(Color.cardBackground)
             )
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("Profile, \(viewModel.profile?.displayName ?? "")")
         .accessibilityHint("Opens your full profile")
     }
@@ -547,7 +549,7 @@ struct SettingsView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the words and prompts leaderboard")
     }
@@ -586,7 +588,7 @@ struct SettingsView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("Life story")
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
     }
@@ -627,7 +629,7 @@ struct SettingsView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel(title)
         .accessibilityHint(subtitle)
     }
@@ -664,7 +666,7 @@ struct SettingsView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("Inbox")
         .accessibilityHint("Opens pending info requests from other agents")
     }
@@ -938,7 +940,7 @@ struct SettingsView: View {
                 .padding(.vertical, Spacing.cardPaddingV)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
                     .fill(Color.cardBackground)
@@ -1078,7 +1080,7 @@ struct SettingsView: View {
             }
             .padding(Spacing.m)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     // MARK: - Settings
@@ -1170,7 +1172,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel(label)
         .accessibilityHint("Opens in Safari")
     }
@@ -1232,7 +1234,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Hermes Bridge, pair with your Hermes agent runtime")
     }
 
@@ -1269,7 +1271,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isGeneratingReport)
         .accessibilityLabel("Generate Daily Report, append a fresh insights card to Home")
     }
@@ -1327,7 +1329,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isReindexing)
         .accessibilityLabel("Re-index all entries into the server RAG index")
     }
@@ -1429,7 +1431,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(isBackfillingMirrors)
         .accessibilityLabel("Backfill 3 Days of Mirrors, seed the last 3 days into Mirror History")
     }
@@ -1499,7 +1501,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(mirrorNotificationsFiredToday.count >= EncouragementSlot.all.count)
         .accessibilityLabel("Send Next Mirror Notification, \(mirrorNotificationStatus)")
     }
@@ -1559,7 +1561,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Show Onboarding, replay the full onboarding sequence")
     }
     #endif
@@ -1587,7 +1589,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Storage, files kept on this iPhone and how to clear them")
     }
 
@@ -1615,7 +1617,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Recordings, audio and video not yet in the cloud")
     }
 
@@ -1639,7 +1641,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Speech personalization, terms, local history and backups")
     }
 
@@ -1677,7 +1679,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Subscription, \(viewModel.subscriptionLabel)")
     }
 
@@ -1706,7 +1708,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Username, \(viewModel.profile?.username ?? "not set")")
         .sheet(isPresented: $showUsernameEditor) {
             // The saved name reaches the row through the live `users/{uid}`
@@ -1744,7 +1746,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("AI Summary Config, length and system prompt")
     }
 
@@ -1773,7 +1775,7 @@ struct SettingsView: View {
             .padding(.horizontal, Spacing.m)
             .frame(minHeight: 56)
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Voice Credits, \(viewModel.creditBalance) credits, buy minutes for voice conversations")
     }
 
@@ -1797,7 +1799,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .accessibilityLabel("Call voice, choose how Argo speaks")
         .sheet(isPresented: $showCallVoice) {
             CallVoiceSelectionView(inCall: false)
@@ -1824,7 +1826,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
     }
 
     private var deleteAccountRow: some View {
@@ -1845,7 +1847,7 @@ struct SettingsView: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(viewModel.isDeletingAccount)
         .accessibilityLabel("Delete account")
         .accessibilityHint("Permanently deletes your account and all journal data")
@@ -1884,7 +1886,7 @@ struct SettingsView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textSecondary)
             }
-            .buttonStyle(.plain)
+            .argoPlainButton()
             .accessibilityLabel("Dismiss error")
         }
         .padding(.horizontal, Spacing.cardPaddingH)
@@ -2037,7 +2039,7 @@ struct PrepareCallsRow: View {
             .padding(Spacing.m)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .argoPlainButton()
         .disabled(loading)
         .onChange(of: preference.selected) { _, _ in preparation.invalidate() }
         .alert("Prepare for calls?", isPresented: $confirm) {
