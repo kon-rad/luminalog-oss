@@ -50,3 +50,10 @@ describe('AIRefusalNotice', () => {
     expect(screen.queryByText('pro-plus-upgrade')).toBeNull()
   })
 })
+
+it('gives an exhausted Free account both a top-up and a plan comparison', () => {
+  render(<AIRefusalNotice refusal={{ kind: 'allowance_used', body: { ...body, tier: 'free', upgradeTier: null } }} />)
+  expect(screen.getByRole('link', { name: 'Add credits in Settings' }).getAttribute('href')).toBe('/settings')
+  expect(screen.getByRole('link', { name: 'Compare Pro and Max' }).getAttribute('href')).toBe('/pricing')
+  expect(screen.queryByText('pro-plus-upgrade')).toBeNull()
+})
