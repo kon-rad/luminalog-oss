@@ -359,6 +359,7 @@ export class VaultSyncEngine {
     if (account.storageGeneration !== this.storageGeneration) {
       throw new StaleGenerationError(account.storageGeneration)
     }
+    if (account.documentFormat) throw new ClientUpdateRequiredError(account.minFormatVersion)
     if (account.fileMode) {
       if (account.minFormatVersion !== 2 || account.vaultId !== this.vaultId || !this.catalog.saveFiles)
         throw new ClientUpdateRequiredError(account.minFormatVersion)

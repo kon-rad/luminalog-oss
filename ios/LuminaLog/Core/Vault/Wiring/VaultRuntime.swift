@@ -56,12 +56,14 @@ struct VaultOpenedSession {
 
 @MainActor
 protocol VaultSessionFactory: AnyObject {
+    func markdown(uid: String, account: VaultAccount) throws -> MarkdownRepository?
     func open(uid: String, account: VaultAccount) async throws -> VaultOpenedSession
     /// Changes of an account that are staged on this device, counted without opening a session.
     func stagedCount(uid: String) async -> Int
 }
 
 extension VaultSessionFactory {
+    func markdown(uid: String, account: VaultAccount) throws -> MarkdownRepository? { nil }
     func stagedCount(uid: String) async -> Int { 0 }
 }
 
@@ -126,10 +128,16 @@ final class VaultRuntime {
         self.status = status
     }
 
+    func markdownJournals(uid: String, account: VaultAccount) throws -> MarkdownJournalRepository {
+        guard let files = try factory.markdown(uid: uid, account: account) else { throw VaultCatalogError.vaultMismatch }
+        return MarkdownJournalRepository(files: files, uid: uid)
+    }
+
     /// The stack already open for an account, without waiting.
     func existing(_ uid: String) -> VaultStack? { stacks[uid] }
 
     func stack(uid: String, account: VaultAccount) async throws -> VaultStack {
+        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
         if let stack = stacks[uid], stack.account.vaultId == account.vaultId {
             await stack.adopt(account)
             return stack
@@ -211,6 +219,30 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
             token: token)
     }
 
+    /// Shared entry and conversation route. Only a legacy account returns nil.
+    func markdown(uid: String, account: VaultAccount) throws -> MarkdownRepository? {
+        guard let format = account.documentFormat else { return nil }
+        guard format == "argo-md/1", account.isVault, account.storageKind == "argo_s3",
+              !account.fileMode, !account.writesPaused, currentAccount() == uid else {
+            throw VaultCatalogError.vaultMismatch
+        }
+        let client = accountClient(uid: uid)
+        let key: () throws -> VaultKey = { [keys, currentAccount] in
+            guard currentAccount() == uid, keys.ownerID == uid, let raw = keys.currentDataKey else {
+                throw VaultSyncEngineError.locked
+            }
+            return try VaultKey(raw)
+        }
+        _ = try key()
+        return try MarkdownRepository(owner: uid, vault: account.vaultId, generation: account.storageGeneration,
+            directory: VaultPendingOperationStore.defaultDirectory(), unlocked: key) { body in
+                do { return try await client.markdown(body) }
+                catch VaultCatalogError.http(let status, let code) where status == 412 || (status == 409 && code == "markdown_conflict") {
+                    throw VaultError.preconditionFailed(key: body["key"]?.stringValue ?? "", status: status)
+                }
+            }
+    }
+
     /// The client that starts and follows the move of a Firestore account to its vault.
     func migrationClient(uid: String) async -> VaultMigrationAPI? {
         guard let directory = try? VaultPendingOperationStore.defaultDirectory(),
@@ -228,6 +260,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
 
     func open(uid: String, account: VaultAccount) async throws -> VaultOpenedSession {
         let gate = VaultAccountGate(account: uid, currentAccount: currentAccount)
+        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
         let generation = VaultAtomic(account.storageGeneration)
         let store = SignedURLVaultObjectStore(
             endpoint: vaultURL.appendingPathComponent("object-urls"), gate: gate,

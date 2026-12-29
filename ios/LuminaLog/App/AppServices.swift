@@ -411,6 +411,7 @@ final class AppServices: ObservableObject {
             runtime: VaultRuntime(factory: vaultFactory, profileBase: firestoreProfiles, status: VaultSyncStatusModel()),
             currentUid: { auth.currentUserId })
         // New media of a vault account is written under `vault/objects/` through the vault object route.
+        media.markdownRoute = { try await vaultRouter.journals() as? MarkdownJournalRepository }
         media.vaultRoute = { try await vaultRouter.vault().opened.media }
         Task { @MainActor in
             for await uid in auth.authStateStream() { await vaultRouter.accountChanged(to: uid) }

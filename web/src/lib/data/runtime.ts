@@ -3,7 +3,8 @@
 
 import { onAuthStateChanged } from 'firebase/auth'
 import { auth } from '@/lib/firebase'
-import { browserVaultSession } from '@/lib/vault/repo/browserSession'
+import { MarkdownEntries } from '@/lib/vault/repo/markdownEntries'
+import { browserDocumentRepository, browserVaultSession } from '@/lib/vault/repo/browserSession'
 import type { VaultSession } from '@/lib/vault/repo/session'
 import { CATALOG_BASE_PATH, catalogErrorFor, parseAccount, type AccountResponse } from '@/lib/vault/sync/catalogClient'
 import { PendingOperationStore } from '@/lib/vault/sync/pendingStore'
@@ -61,11 +62,20 @@ export function setBackendResolver(resolver: BackendResolver | null): void {
   active = resolver
 }
 
-export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T> | T): Promise<T> {
+async function markdownEntries(state: Extract<BackendState, { kind: 'vault' }>) {
+  const uid = auth.currentUser?.uid
+  if (!uid || backendResolver().peek() !== state) throw new JournalUnavailableError('unreachable')
+  const files = await browserDocumentRepository(uid, state.account)
+  if (!('stage' in files && 'reopen' in files)) throw new JournalUnavailableError('unreachable')
+  return new MarkdownEntries(uid, files)
+}
+
+export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T> | T, markdown?: (entries: MarkdownEntries) => Promise<T> | T): Promise<T> {
   const resolver = backendResolver()
   const state: BackendState = resolver.peek() ?? (await resolver.resolve())
   if (state.kind === 'firestore') throw new JournalUnavailableError('account_missing')
   if (state.kind === 'unavailable') throw new JournalUnavailableError(state.reason)
+  if (state.account.documentFormat && markdown) return markdown(await markdownEntries(state))
   return vault(await resolver.session(state))
 }
 
@@ -75,6 +85,7 @@ export async function vaultRoute<T>(vault: (session: VaultSession) => Promise<T>
 export function vaultStream(
   vault: (session: VaultSession) => () => void,
   onError?: (e: unknown) => void,
+  markdown?: (entries: MarkdownEntries) => () => void,
 ): () => void {
   const resolver = backendResolver()
   let stopped = false
@@ -85,7 +96,10 @@ export function vaultStream(
       if (stopped) return
       if (state.kind === 'firestore') onError?.(new JournalUnavailableError('account_missing'))
       else if (state.kind === 'unavailable') onError?.(new JournalUnavailableError(state.reason))
-      else {
+      else if (state.account.documentFormat && markdown) {
+        const entries = await markdownEntries(state)
+        if (!stopped) unsubscribe = markdown(entries)
+      } else {
         const session = await resolver.session(state)
         if (stopped) return
         unsubscribe = vault(session)
