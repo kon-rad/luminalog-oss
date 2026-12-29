@@ -7,7 +7,7 @@ import { CATALOG_VERSION, MULTIPLIER, TIER_ALLOWANCE_CREDITS, resolveProviderCos
 
 export function mode() {
   const state = process.env.ARGO_AI_BILLING
-  return state === 'shadow' || state === 'live' ? state : 'off'
+  return state === 'usage' || state === 'shadow' || state === 'live' ? state : 'off'
 }
 export const plans = new Map<string, 'pro' | 'pro_plus'>([
   ['com.luminalog.pro.monthly.v2', 'pro'], ['com.luminalog.max.monthly', 'pro_plus'],
@@ -206,9 +206,37 @@ export async function settle(record:UsageRecord) {
   })
 }
 
-export async function history(uid:string,limit:number,before:number|undefined) {
+// Usage-only deployments report metered work without spending wallet funds.
+// Rows charged under enforcement retain their actual debit, including caps.
+const measured = "CASE WHEN measurements->>'hold' IS NULL THEN coalesce((measurements->>'requested')::numeric(22,12),0) ELSE (included+extra)::float8 END"
+
+export async function periodUsage(uid: string, now = new Date()) {
+  const pool = journalPool()
+  if (!pool) throw new Error('Billing unavailable')
+  const startMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  const endMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  const { rows } = await pool.query(
+    `SELECT coalesce(sum(${measured}) FILTER (WHERE origin='user'),0) AS manual,
+            coalesce(sum(${measured}) FILTER (WHERE origin='background'),0) AS automatic
+       FROM ai_usage WHERE uid=$1 AND at_ms >= $2 AND at_ms < $3`, [uid, startMs, endMs])
+  return { startMs, endMs, manual: rows[0].manual, automatic: rows[0].automatic }
+}
+
+export async function history(uid:string,limit:number,before:number|undefined, usageOnly = false) {
   const pool=journalPool()
   if (!pool) throw new Error('Billing unavailable')
-  return (await pool.query(`SELECT id,at_ms::float8 AS "atMs",feature,origin,model,(included+extra)::float8 AS credits
+  return (await pool.query(`SELECT id,at_ms::float8 AS "atMs",feature,origin,model,${usageOnly ? measured : "(included+extra)::float8"} AS credits
     FROM ai_usage WHERE uid=$1 AND at_ms<$2 ORDER BY at_ms DESC,id LIMIT $3`,[uid,before??Number.MAX_SAFE_INTEGER,limit])).rows
+}
+
+/** The monthly wallet counter excludes debits from permanent packs. */
+export async function purchasedUsage(uid: string, start: number | null, end: number | null): Promise<number> {
+  if (start == null || end == null) return 0
+  const pool = journalPool()
+  if (!pool) throw new Error('Billing unavailable')
+  const result = await pool.query(
+    'SELECT coalesce(sum(extra), 0)::float8 AS spent FROM ai_usage WHERE uid=$1 AND at_ms >= $2 AND at_ms < $3',
+    [uid, start, end],
+  )
+  return result.rows[0].spent
 }

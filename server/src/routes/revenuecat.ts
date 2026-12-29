@@ -153,7 +153,7 @@ export async function revenueCatWebhookHandler(
     res.json({ok:true}); return
   }
   if (packs.has(event.product_id) || plans.has(event.product_id)) {
-    if (mode() === 'off') { res.status(503).json({error:'Billing inactive'}); return }
+    if (mode() === 'off' || mode() === 'usage') { res.status(503).json({error:'Billing inactive'}); return }
     if (event.environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) { res.json({ok:true}); return }
     try {
       if (await grant(event)) { res.json({ok:true}); return }

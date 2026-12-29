@@ -9,6 +9,12 @@ final class AllowanceModelTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    func testPeriodTotalAddsPackSpendingWithoutCountingUnspentCredits() throws {
+        let balance: Allowance = try decode(#"{"tier":"free","remainingCredits":299.75,"usedCredits":10,"purchasedUsedCredits":0.25,"purchasedCredits":299.75}"#)
+        XCTAssertEqual(balance.totalUsedCredits, 10.25)
+        XCTAssertEqual(balance.purchasedUsedCredits, 0.25)
+    }
+
     func testDecodesTheCreditsResponse() throws {
         let allowance: Allowance = try decode("""
         {
@@ -27,6 +33,7 @@ final class AllowanceModelTests: XCTestCase {
         XCTAssertEqual(allowance.tier, .pro)
         XCTAssertEqual(allowance.allowanceCredits, 2000)
         XCTAssertEqual(allowance.usedCredits, 412.5)
+        XCTAssertEqual(allowance.totalUsedCredits, 412.5)
         XCTAssertEqual(allowance.remainingCredits, 1587.5)
         XCTAssertEqual(allowance.userUsedCredits, 300.25)
         XCTAssertEqual(allowance.backgroundUsedCredits, 112.25)
@@ -92,6 +99,11 @@ final class AllowanceModelTests: XCTestCase {
     func testUsedFractionIsClamped() {
         XCTAssertEqual(Allowance(tier: .pro, allowanceCredits: 2000, usedCredits: 2600).usedFraction, 1)
         XCTAssertEqual(Allowance(tier: .pro, allowanceCredits: 2000, usedCredits: -5).usedFraction, 0)
+    }
+
+    func testMeasuredPeriodDoesNotDependOnVisibleHistoryPage() throws {
+        let page: AllowanceUsagePage = try decode(#"{"measuredPeriod":{"startMs":1,"endMs":2,"manual":1.25,"automatic":2},"items":[]}"#)
+        XCTAssertEqual(page.measuredPeriod?.total, 3.25)
     }
 
     func testDecodesTheUsagePage() throws {

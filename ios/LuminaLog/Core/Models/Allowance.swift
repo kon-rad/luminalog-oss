@@ -30,6 +30,8 @@ struct Allowance: Decodable, Equatable, Sendable {
     var tier: SubscriptionTier
     var allowanceCredits: Double
     var purchasedCredits: Double = 0
+    var purchasedUsedCredits: Double = 0
+    var totalUsedCredits: Double { usedCredits + purchasedUsedCredits }
     var usedCredits: Double
     var remainingCredits: Double
     /// Credits used by things the person asked for.
@@ -69,7 +71,7 @@ struct Allowance: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case tier, purchasedCredits, allowanceCredits, usedCredits, remainingCredits, userUsedCredits
+        case tier, purchasedCredits, purchasedUsedCredits, allowanceCredits, usedCredits, remainingCredits, userUsedCredits
         case backgroundUsedCredits, backgroundReserveCredits, periodStartMs, resetsAtMs, catalog
     }
 
@@ -81,6 +83,7 @@ struct Allowance: Decodable, Equatable, Sendable {
         tier = SubscriptionTier(rawValue: rawTier) ?? .free
         allowanceCredits = try c.decodeIfPresent(Double.self, forKey: .allowanceCredits) ?? 0
         purchasedCredits = try c.decodeIfPresent(Double.self, forKey: .purchasedCredits) ?? 0
+        purchasedUsedCredits = try c.decodeIfPresent(Double.self, forKey: .purchasedUsedCredits) ?? 0
         usedCredits = try c.decodeIfPresent(Double.self, forKey: .usedCredits) ?? 0
         remainingCredits = try c.decode(Double.self, forKey: .remainingCredits)
         userUsedCredits = try c.decodeIfPresent(Double.self, forKey: .userUsedCredits) ?? 0
@@ -151,7 +154,16 @@ struct AllowanceUsageItem: Decodable, Equatable, Identifiable, Sendable {
     var isAutomatic: Bool { origin == AIRequestOrigin.background.rawValue }
 }
 
+struct MeasuredCreditPeriod: Decodable, Equatable, Sendable {
+    let startMs: Int64
+    let endMs: Int64
+    let manual: Double
+    let automatic: Double
+    var total: Double { manual + automatic }
+}
+
 struct AllowanceUsagePage: Decodable, Equatable, Sendable {
+    var measuredPeriod: MeasuredCreditPeriod? = nil
     var items: [AllowanceUsageItem]
     /// Pass as `before` to load the next page; nil when there is no more.
     var nextBefore: Int64?
