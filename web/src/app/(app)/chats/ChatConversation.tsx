@@ -10,8 +10,10 @@ import { getCachedDEK } from '@/lib/crypto/dek'
 import * as journalChats from '@/lib/data/chats'
 import * as journalTurns from '@/lib/data/conversation'
 import { streamChat } from '@/lib/api/chat'
+import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
-import { CallControls, speakReply } from './CallControls'
+import { CallControls, loadSpeaker, speakReply } from './CallControls'
 import EmptyState from '@/components/app/EmptyState'
 
 interface PendingUser {
@@ -60,8 +62,13 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   const [failedSend, setFailedSend] = useState<FailedSend | null>(null)
 
   const [openingFailed, setOpeningFailed] = useState(false)
+  // Set when the server declined the request (no subscription, or this
+  // month's AI allowance is used) instead of failing.
+  const [refusal, setRefusal] = useState<AIRefusal | null>(null)
   const [isOpening, setIsOpening] = useState(false)
   // One-shot guard for the auto-title fire-and-forget, per mount.
+  const speakerRef = useRef<{ id: string; speaker: 'male' | 'female' } | null>(null)
+  const [voiceMissing, setVoiceMissing] = useState(false)
   const titledRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -159,6 +166,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       journalTurns.checkOwner(chat, key)
     }
     setOpeningFailed(false)
+    setRefusal(null)
     setResponding(true)
     setIsOpening(text === undefined)
     setAwaitingFirstToken(true)
@@ -170,6 +178,10 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       if (text !== undefined) await saveMessage(chat, key, messageId, 'user', text)
       const context = store ? undefined : await conversationContext(chat, key, text, history)
       checkSession()
+      const persona = store && chat.kind === 'voice' ? chat.personaId : undefined
+      const speaker = persona && speakerRef.current?.id === persona
+        ? speakerRef.current.speaker
+        : persona ? loadSpeaker(persona, controller.signal).catch(() => null) : null
       let reply = ''
       await streamChat(chatId, text, chat.journalId, {
         onSearch: active => {
@@ -184,6 +196,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         },
         signal: controller.signal,
         messageId: text === undefined ? undefined : messageId,
+        operationId: text === undefined ? undefined : messageId,
         history: history.filter(m => m.id !== messageId).map(m => ({ role: m.role, content: m.text })),
         context,
         companion: store && chat.personaId ? { id: chat.personaId, voice: chat.kind === 'voice' } : undefined,
@@ -194,10 +207,18 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       checkSession()
       if (store && chat.kind === 'voice') {
         // Playback failure must never retry a reply that is already saved.
-        try { speakReply(reply) } catch { /* The transcript remains available. */ }
+        try {
+          const selected = await speaker
+          checkSession()
+          if (persona && selected) speakerRef.current = { id: persona, speaker: selected }
+          setVoiceMissing(!speakReply(reply, selected))
+        } catch {
+          if (!controller.signal.aborted) setVoiceMissing(true)
+        }
       }
-    } catch {
+    } catch (err) {
       if (!controller.signal.aborted && chat.userId === auth.currentUser?.uid) {
+        setRefusal(aiRefusal(err))
         if (text === undefined) setOpeningFailed(true)
         else setFailedSend({ text, id: messageId })
       }
@@ -253,6 +274,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   }
 
   function handleDiscard() {
+    setRefusal(null)
     setFailedSend(null)
   }
 
@@ -307,6 +329,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
             router.push('/chats/companions')
           }} />
       )}
+      {store && chat?.kind === 'voice' && voiceMissing && (
+        <p role="status">No matching voice is available. You can still read the reply below.</p>
+      )}
       {chat?.journalId && chat?.journalTitle && (
         <div
           className="rounded-2xl px-4 py-2.5 font-sans text-xs font-medium"
@@ -338,13 +363,15 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
 
         {pendingUser && <div className="bubble-user whitespace-pre-wrap">{pendingUser.text}</div>}
 
+        {refusal && <AIRefusalNotice refusal={refusal} feature="Chat" />}
+
         {failedSend && (
           <div
             className="flex flex-col items-end gap-2 rounded-2xl px-4 py-3"
             style={{ background: 'var(--surfaceAlt)', border: '1px solid var(--hairline)' }}
           >
             <p className="font-sans text-xs" style={{ color: 'var(--danger)' }}>
-              Couldn&rsquo;t send. Please try again.
+              {refusal ? 'Your message was not sent.' : <>Couldn&rsquo;t send. Please try again.</>}
             </p>
             <div className="flex gap-2">
               <button

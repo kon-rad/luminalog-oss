@@ -32,7 +32,7 @@ protocol ChatRepository {
 
     /// Create a new chat owned by the current user. Pass `journalId`/`journalTitle`
     /// to anchor the chat to a specific entry, or `mirrorId` for a Mirror reflection.
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat
 
     /// Append a message and advance the chat's `lastMessageAt`.
@@ -66,22 +66,42 @@ protocol ChatRepository {
     /// Stage a finalized spoken turn on disk before acknowledging it to the caller.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws
 
+    func fetchChat(id: String) async throws -> Chat?
+    func prepareHostedChat(chatId: String) async throws
+
     /// A verified history for hosted inference. An interview includes its earlier hosted sittings.
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage]
 
     /// One-shot fetch of all messages for one chat, oldest first.
+    func messageCount(chatId: String) async throws -> Int
     func fetchMessages(chatId: String) async throws -> [ChatMessage]
 }
 
 enum ConversationHistoryError: LocalizedError {
     case incomplete
+    case pendingSync
     var errorDescription: String? {
-        "The full conversation could not be restored. Unlock your journal and check your connection, then try again."
+        if case .pendingSync = self {
+            return "This chat is still syncing. Check your connection and retry in this conversation."
+        }
+        return "The full conversation could not be restored. Unlock your journal and check your connection, then try again."
     }
 }
 
 extension ChatRepository {
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+    func fetchChat(id: String) async throws -> Chat? {
+        try await fetchAllChatsWithSource().chats.first { $0.id == id }
+    }
+
+    func prepareHostedChat(chatId: String) async throws {}
+
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String,
+                             sharing: Bool, save: Bool) async throws -> Chat {
+        try await createCompanionChat(kind: kind, name: name, personaId: personaId,
+                                      sharing: sharing, save: save, journalId: nil, journalTitle: nil)
+    }
+
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
         throw AIServiceError.unavailable
     }
 
@@ -123,6 +143,10 @@ extension ChatRepository {
             return (list, false)
         }
         return ([], false)
+    }
+
+    func messageCount(chatId: String) async throws -> Int {
+        try await fetchMessages(chatId: chatId).count
     }
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {

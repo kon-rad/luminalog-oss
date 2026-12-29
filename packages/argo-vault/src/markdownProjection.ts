@@ -2,7 +2,7 @@
 // The caller must reconcile legacy media to verified Markdown assets first.
 import { open } from './envelope.ts'
 import { IntegrityError } from './errors.ts'
-import { encodeMarkdown, type AssetRef, type MarkdownDocument, type MarkdownMessage } from './markdown.ts'
+import { encodeMarkdown, markdownLink, type AssetRef, type MarkdownDocument, type MarkdownMessage } from './markdown.ts'
 import { mediaRefs, openEntry, openFields } from './plaintext.ts'
 import { isConversation, isEntry, isMessages, messagesBatchId, type VaultRecord } from './records.ts'
 import type { VaultState } from './resolve.ts'
@@ -38,11 +38,18 @@ export async function projectMarkdown(
   } else {
     const { title = '', ...extra } = await openFields(key, parent.fields)
     const { fields: _fields, ...source } = parent
+    if (parent.id !== id || !Number.isSafeInteger(parent.batchCount) || parent.batchCount < 0 ||
+        parent.batchCount > state.latest.size) throw new IntegrityError('Incomplete conversation')
+    const batches = []
     const messages: MarkdownMessage[] = []
     for (let batch = 0; batch < parent.batchCount; batch++) {
       const record = state.latest.get(messagesBatchId(id, batch))
-      if (!record || !isMessages(record) || record.conversationId !== id || record.batch !== batch)
+      if (!record || !isMessages(record) || record.id !== messagesBatchId(id, batch) || record.conversationId !== id || record.batch !== batch)
         throw new IntegrityError('Incomplete conversation')
+      // Preserve batch boundaries, revisions and extensions for recovery without
+      // storing a second copy of the transcript or any legacy field ciphertext.
+      const { messages: rows, ...fields } = record
+      batches.push({ fields, count: rows.length })
       collect(record)
       for (const { id: messageId, author, atMs, text, ...meta } of record.messages) {
         const sources = await Promise.all(meta.sources.map(async s => ({
@@ -56,7 +63,7 @@ export async function projectMarkdown(
       }
     }
     result = { kind: 'conversation', id, createdAtMs, updatedAtMs, title, assets, messages,
-      meta: { source, extra, media: Object.fromEntries(media) } }
+      meta: { source, extra, batches, media: Object.fromEntries(media), assetLinks: assets.map(a => markdownLink(a, a.name)) } }
   }
   encodeMarkdown(result)
   return result

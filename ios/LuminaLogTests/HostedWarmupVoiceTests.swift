@@ -3,6 +3,32 @@ import XCTest
 
 final class HostedWarmupVoiceTests: XCTestCase {
 
+    @MainActor
+    func testLocalReadinessReleasesSlowNetwork() async {
+        let result = await HostedWarmupVoice.whileLoading {} fetch: {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            return [1]
+        }
+        XCTAssertNil(result)
+    }
+
+    @MainActor
+    func testServerCanSpeakBeforeWarmup() async {
+        let result = await HostedWarmupVoice.whileLoading {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        } fetch: { [0.5] }
+        XCTAssertEqual(result, [0.5])
+    }
+
+    func testStartupVoices() {
+        for choice in CallVoiceChoice.allCases {
+            switch choice {
+            case .device, .personal: XCTAssertNil(choice.startupVoice)
+            default: XCTAssertEqual(choice.startupVoice, choice)
+            }
+        }
+    }
+
     func testPCMBytesBecomeFloatsInRange() {
         // 0, +16384, -16384, +32767, -32768 as signed 16-bit little-endian.
         let data = Data([0x00, 0x00, 0x00, 0x40, 0x00, 0xC0, 0xFF, 0x7F, 0x00, 0x80])
@@ -34,7 +60,8 @@ final class HostedWarmupVoiceTests: XCTestCase {
 
     func testHostedVoiceChoicesMatchServerAllowlist() {
         XCTAssertEqual(Set(CallVoiceChoice.allCases.filter(\.hasHostedCopy).map(\.rawValue)),
-                       ["af_heart", "af_bella", "am_adam", "bf_emma"])
+                       ["af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma",
+                        "am_adam", "am_michael", "am_puck", "bm_george", "bm_fable"])
     }
 
     func testEmptyAudioIsAFailure() async {

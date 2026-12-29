@@ -152,6 +152,7 @@ protocol AIService: AnyObject {
 
     /// The whole-corpus similarity graph (entries = nodes, summary-vector
     /// similarity = edges) for the global constellation map.
+    func journalSimilarityLinks() async throws -> [GraphLink]
     func journalGraph() async throws -> JournalGraph
 
     /// Best-effort server-side purge of an entry's remote artifacts: S3 media
@@ -179,6 +180,7 @@ protocol AIService: AnyObject {
 }
 
 extension AIService {
+    func journalSimilarityLinks() async throws -> [GraphLink] { try await journalGraph().links }
     func streamChatOpening(
         chatId: String, onPromptDetails: @escaping @MainActor @Sendable (PromptDetails) -> Void
     ) -> AsyncThrowingStream<String, Error> {

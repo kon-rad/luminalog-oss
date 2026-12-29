@@ -34,7 +34,7 @@ struct EntryProcessingJob {
     let promptText: String?
     var attachments: AttachmentSet
     var text: String
-    /// When the user tapped Save — becomes the entry's `createdAt` so it sorts
+    /// When the user tapped Save, becomes the entry's `createdAt` so it sorts
     /// into the list at the moment of saving, not when uploads finish.
     let createdAt: Date
 
@@ -92,7 +92,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         let journal: UploadJournal
         let uploadManager: UploadManager
         let finalizer: EntryFinalizer
-        /// Durable draft store — the cross-launch retry source. `retry` rebuilds a
+        /// Durable draft store, the cross-launch retry source. `retry` rebuilds a
         /// whole job from the retained (handed-off) draft when the in-memory job and
         /// any upload-journal record are gone (the "Try again after relaunch" fix).
         let drafts: DraftStore
@@ -185,7 +185,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         // Cross-launch: the in-memory job is gone, but a durable voice/video upload
         // record may survive. Its not-yet-uploaded attachments were CAPPED at
         // `maxAttempts` when they failed, so a bare `startAll` would re-attempt each
-        // once and instantly re-cap — the "Retry does nothing" symptom. Give them a
+        // once and instantly re-cap, the "Retry does nothing" symptom. Give them a
         // FRESH attempt budget (reset attemptCount/backoff/state) and flip the entry
         // back to `.uploading` for visible progress, then restart.
         if let pending = deps.journal.entry(draftId: draftId) {
@@ -207,7 +207,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         }
         // Cross-launch with no upload record (text/image, or a voice/video whose
         // record was already cleaned up): rebuild the whole job from the retained
-        // handed-off draft — `process` re-marks `.uploading` for feedback.
+        // handed-off draft, `process` re-marks `.uploading` for feedback.
         if let draft = deps.drafts.load(draftId) {
             guard rebuildingDrafts.insert(draftId).inserted else { return }
             tasks[draftId] = Task { [weak self] in
@@ -220,7 +220,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             return
         }
         // Nothing to retry: no in-session job, no durable upload record, no retained
-        // draft. The media is genuinely unrecoverable — e.g. a pre-durable-staging
+        // draft. The media is genuinely unrecoverable, e.g. a pre-durable-staging
         // entry whose ciphertext was purged before it ever reached S3. There is
         // nothing to re-upload; log it so this is diagnosable rather than a silent
         // no-op. The entry stays `.failed` and the user's recourse is to re-record.
@@ -259,7 +259,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         }
         let hydrated = DraftMediaHydrator.hydrate(draft: draft, store: deps.drafts)
         let rebuiltCount = hydrated.attachments.photos.count + hydrated.attachments.audios.count
-            + (hydrated.attachments.video == nil ? 0 : 1)
+            + hydrated.attachments.documents.count + (hydrated.attachments.video == nil ? 0 : 1)
         guard hydrated.hydratedDescriptorIds.count == draft.attachments.count,
               rebuiltCount == draft.attachments.count else {
             Self.logger.error("retry: retained draft has an unreadable or missing attachment")
@@ -402,7 +402,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         )
 
         // Pure-text entries settle instantly, so they skip the placeholder and
-        // intermediate writes — one write, like the old synchronous path. Media
+        // intermediate writes, one write, like the old synchronous path. Media
         // entries write a placeholder first so they appear in the list while the
         // upload/transcribe runs.
         let needsBackgroundWork = !job.attachments.isEmpty
@@ -489,6 +489,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
             if case .httpError(let status, _) = problem {
                 switch status {
                 case 401: return "Sign-in expired (HTTP 401). Sign in again."
+                case 402: return problem.localizedDescription
                 case 403: return "AI access or consent was denied (HTTP 403)."
                 case 413: return "The image is too large (HTTP 413)."
                 case 429: return "The service is busy (HTTP 429). Try again later."
@@ -540,9 +541,32 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
             // 2) Stage encrypted ciphertext + mint stable keys, and SEED the display
             //    cache with each plaintext original so the player card can render &
-            //    play LOCALLY the instant `entry.media` is written — no upload wait.
+            //    play LOCALLY the instant `entry.media` is written, no upload wait.
             var uploads: [PendingUpload] = []
+            var handedOff = false
+            defer {
+                // A later attachment can fail before the journal takes ownership.
+                if !handedOff {
+                    for upload in uploads { try? FileManager.default.removeItem(at: upload.encryptedURL) }
+                }
+            }
             var mediaItems: [MediaItem] = []
+            var extras = job.attachments.documents.map { ($0.id, MediaKind.document, $0.url) }
+            for photo in job.attachments.photos {
+                let url = try photo.writeToTemporaryFile()
+                track(url, draftId: job.draftId)
+                extras.append((photo.id, .image, url))
+            }
+            for (id, kind, url) in extras {
+                guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
+                let prepared = try await deps.media.prepareUpload(fileURL: url, kind: kind, journalId: job.draftId)
+                await deps.media.cacheLocalOriginal(url, for: prepared.s3Key)
+                let item = prepared.mediaItem
+                mediaItems.append(item)
+                uploads.append(PendingUpload(attachmentId: id, kind: kind, journalId: job.draftId,
+                    s3Key: prepared.s3Key, encryptedPath: prepared.encryptedFileURL.path,
+                    durationSec: nil, width: item.width, height: item.height, thumbnailS3Key: nil))
+            }
 
             if let video = job.attachments.video {
                 guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
@@ -621,6 +645,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                 createdAtEpoch: job.createdAt.timeIntervalSince1970,
                 promptText: job.promptText, uploads: uploads)
             try deps.journal.upsert(pending)
+            handedOff = true
 
             // 6) Upload in the background; finalize runs inside via onFinalize.
             await deps.uploadManager.startAll(for: pending)
@@ -710,7 +735,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
     /// Safety net for entries stranded in a non-terminal state with no work
     /// backing them. The canonical case: the app was killed while the pre-upload
     /// transcription ran (before the durable journal record was written), leaving
-    /// the entry stuck at `.processing` forever — `resumePendingJobs()` can't
+    /// the entry stuck at `.processing` forever, `resumePendingJobs()` can't
     /// recover it (no record) and the Retry button never shows (it's gated on
     /// `.failed`). We flip such entries to `.failed` so the user can retry/re-record.
     ///
@@ -845,7 +870,8 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     var spokenPieces: [String] = []
                     var plausible = true
                     let localEnabled = UserDefaults.standard.bool(forKey: "argospeech.localFilePilot")
-                    for audio in clips {
+                    for (index, audio) in clips.enumerated() {
+                        EntryProcessingProgress.shared.set("Transcribing audio \(index + 1) of \(clips.count)…", for: job.draftId)
                         let recognized: String
                         if localEnabled, let speech = deps.speech {
                             // A resumed draft must never use a different account's terms.
@@ -875,7 +901,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
                     if joined.isEmpty { return (joined, .failed) }
                     return (joined, plausible ? .ready : .failed)
                 } catch {
-                    // A payload-too-large (413) is deterministic — mark it terminal
+                    // A payload-too-large (413) is deterministic, mark it terminal
                     // (`.unsupported`) so the on-launch backfill doesn't re-upload the
                     // same oversized clip forever. Manual Retry still forces a re-run.
                     if (error as? ProxyAPIError)?.isPayloadTooLarge == true {
@@ -904,6 +930,13 @@ final class BackgroundEntryProcessor: EntryProcessor {
 
         var items: [MediaItem] = []
 
+        for document in job.attachments.documents {
+            guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
+            if let cached = cache[document.id] { items.append(cached); continue }
+            let item = try await deps.media.upload(fileURL: document.url, kind: .document, journalId: draftId)
+            cache[document.id] = item
+            items.append(item)
+        }
         for (index, photo) in job.attachments.photos.enumerated() {
             EntryProcessingProgress.shared.set("Uploading image \(index + 1) of \(job.attachments.photos.count)…", for: draftId)
             guard deps.auth == nil || deps.auth?.currentUserId == job.userId else { throw AIModelSettingsError.accountChanged }
@@ -974,6 +1007,7 @@ final class BackgroundEntryProcessor: EntryProcessor {
         if cleanup {
             var urls = stagedTempURLs[job.draftId] ?? []
             if let video = job.attachments.video { urls.insert(video.url) }
+            for document in job.attachments.documents { urls.insert(document.url) }
             for audio in job.attachments.audios { urls.insert(audio.url) }
             for url in urls { try? FileManager.default.removeItem(at: url) }
         }

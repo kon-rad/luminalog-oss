@@ -59,7 +59,8 @@ function rowToPersona(row: PersonaRow): Persona {
     ...(row.thumbnail ? { thumbnail: row.thumbnail } : {}),
     images: Array.isArray(row.images) ? row.images : [],
     ...(credits ? { credits } : {}),
-    voiceId: row.voice_id,
+    // Older catalogs can still contain the retired local-only speaker.
+    voiceId: row.voice_provider === 'kokoro' && row.voice_id === 'bf_isabella' ? 'bf_emma' : row.voice_id,
     voiceProvider: row.voice_provider,
     reviewRequired: row.review_required,
     visible: row.visible,

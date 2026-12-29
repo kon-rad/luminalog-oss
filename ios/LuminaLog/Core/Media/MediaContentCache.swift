@@ -16,7 +16,7 @@ actor MediaContentCache {
     private let directory: URL
     private let fetch: Fetch
     private var inFlight: [String: Task<URL, Error>] = [:]
-    private static let extensions = ["m4a", "mp4", "mov", "jpg", "jpeg", "png", "heic", "heif",
+    private static let extensions = ["argodoc", "m4a", "mp4", "mov", "jpg", "jpeg", "png", "heic", "heif",
                                      "gif", "webp", "avif", "tiff", "bmp", "caf", "wav", "mp3", "aac", "flac"]
 
     static var defaultDirectory: URL {
@@ -184,6 +184,7 @@ actor MediaContentCache {
     /// Bounded signature detection. ISO BMFF uses brands for M4A, QuickTime,
     /// HEIF and AVIF; other MP4 containers play with the .mp4 suffix.
     private static func mediaExtension(_ data: Data) -> String? {
+        if data.starts(with: DocumentFile.magic) { return "argodoc" }
         let bytes = [UInt8](data)
         if bytes.starts(with: [0xff, 0xd8, 0xff]) { return "jpg" }
         if bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) { return "png" }

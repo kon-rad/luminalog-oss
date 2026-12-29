@@ -289,3 +289,42 @@ describe('a vault account', () => {
     expect(seen[0].biography).toBe('')
   })
 })
+
+it('routes negotiated persona capture, retry, history and deletion exclusively through Markdown', async () => {
+  const { MarkdownRepository } = await import('@/lib/vault/repo/markdown')
+  const browser = await import('@/lib/vault/repo/browserSession')
+  const account: VaultAccount = { ...((await createWorld({uid: 'alice'})).catalog.user('alice').account as VaultAccount), backend: 'vault', storageKind: 'argo_s3',
+    vaultId: 'd16dbe9b-33f7-49a1-b8ad-e7e6e320f2e5', storageGeneration: 3, documentFormat: 'argo-md/1', fileMode: false }
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  mocks.dek = key
+  const store = new Map<string, { bytes: string; etag: string }>()
+  const files = new MarkdownRepository('alice', account, () => key, async body => {
+    const put = body as Record<string, string>
+    if (put.op === 'list') return { keys: [...store.keys()] }
+    if (put.op === 'get') return store.get(put.key)
+    expect(put.ifMatch).toBe(store.get(put.key)?.etag)
+    const etag = crypto.randomUUID()
+    store.set(put.key, { bytes: put.bytes, etag })
+    return { etag }
+  })
+  const api = vi.spyOn(browser, 'browserDocumentRepository').mockResolvedValue(files)
+  const openSession = vi.fn(async (): Promise<VaultSession> => { throw Error('legacy access') })
+  setBackendResolver(new BackendResolver({ currentUid: () => mocks.uid, fetchAccount: async () => account,
+    lastKnown: { get: async () => undefined, set: async () => {} }, openSession }))
+  try {
+    const id = await chats.createChat({ personaId: 'sage', title: 'Private journal' })
+    expect(chats.takeFreshTextChat(id, 'alice')).toBe(true)
+    const chat = (await chats.getChat(id))!
+    expect(chat.personaId).toBe('sage')
+    await conversation.saveMessage(chat, key, 'm1', 'user', 'first')
+    await conversation.saveMessage(chat, key, 'm1', 'user', 'first')
+    expect((await conversation.readHistory(chat, key)).map(row => row.text)).toEqual(['first'])
+    await expect(conversation.conversationContext(chat, key)).rejects.toThrow()
+    await chats.updateChatTitle(id, 'Renamed')
+    expect((await chats.getChat(id))?.title).toBe('Renamed')
+    await chats.deleteChat(id)
+    expect(await chats.getChat(id)).toBeNull()
+    expect(store.size).toBe(1)
+    expect(openSession).not.toHaveBeenCalled()
+  } finally { api.mockRestore() }
+})

@@ -47,7 +47,7 @@ struct CallVoiceSelectionView: View {
                     }
                 }
                 ThemedSection(footer: neuralAvailable
-                              ? "Sets the voice for Argo, your journaling companion. Other personas use their predefined voice. Speech is recognized and spoken on this iPhone; AI replies use Argo online."
+                              ? "Sets the voice for Argo, your journaling companion. Other personas use their predefined voice. Your iPhone recognizes speech. While voices load, Argo may send the greeting and first answer to Venice for speech. Some voices start as Heart or Adam. My Voice and Device voice stay on this iPhone."
                               : "This iPhone needs Device voice for spoken replies. Enable it in Settings → Call voice.") {
                     ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }

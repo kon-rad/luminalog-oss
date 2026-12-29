@@ -10,7 +10,6 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
     case sarah = "af_sarah"
     case michael = "am_michael"
     case puck = "am_puck"
-    case isabella = "bf_isabella"
     case george = "bm_george"
     case fable = "bm_fable"
     case personal = "pocket-personal"
@@ -29,7 +28,6 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
         case .sarah: return "Sarah"
         case .michael: return "Michael"
         case .puck: return "Puck"
-        case .isabella: return "Isabella"
         case .george: return "George"
         case .fable: return "Fable"
         case .personal: return "My Voice"
@@ -37,13 +35,25 @@ enum CallVoiceChoice: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    var isMaleKokoro: Bool {
+        switch self {
+        case .adam, .michael, .puck, .george, .fable: return true
+        case .heart, .bella, .emma, .nicole, .sarah, .personal, .device: return false
+        }
+    }
+
     var isNeural: Bool { self != .device }
 
-    // Only the four voices supported by the speech API have a hosted copy.
-    var hasHostedCopy: Bool { [.heart, .bella, .adam, .emma].contains(self) }
+    var hasHostedCopy: Bool { self != .device && self != .personal }
+    var startupVoice: Self? { hasHostedCopy ? self : nil }
+
+    // Resolve old preferences and cached persona cards before preparing either engine.
+    static func resolve(_ id: String) -> Self? {
+        id == "bf_isabella" ? .emma : Self(rawValue: id)
+    }
 
     static func saved(in defaults: UserDefaults) -> Self {
-        Self(rawValue: defaults.string(forKey: storageKey) ?? "") ?? .heart
+        Self.resolve(defaults.string(forKey: storageKey) ?? "") ?? .heart
     }
 }
 
@@ -70,7 +80,7 @@ final class CallVoicePreference: ObservableObject {
 
     private static func previousVoice(in defaults: UserDefaults) -> CallVoiceChoice {
         guard let id = defaults.string(forKey: previousVoiceKey),
-              let choice = CallVoiceChoice(rawValue: id), choice != .device, choice != .personal else { return .heart }
+              let choice = CallVoiceChoice.resolve(id), choice != .device, choice != .personal else { return .heart }
         return choice
     }
 

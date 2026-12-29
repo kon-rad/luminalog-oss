@@ -62,7 +62,7 @@ describe('persona seed data', () => {
     }
     const usedFemale = new Set(allSeed.filter(p => p.gender === 'female').map(p => p.voiceId))
     const usedMale = new Set(allSeed.filter(p => p.gender === 'male').map(p => p.voiceId))
-    expect(usedFemale.size).toBe(6)
+    expect(usedFemale.size).toBe(KOKORO_FEMALE_VOICES.length)
     expect(usedMale.size).toBe(5)
     const byId = new Map(allSeed.map(p => [p.id, p]))
     expect(maleVoices.has(byId.get('abraham-lincoln')!.voiceId)).toBe(true)

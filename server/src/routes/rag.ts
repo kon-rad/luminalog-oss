@@ -5,7 +5,7 @@ import { permitsHostedConversation } from '../services/hostedConversation'
 import { Router, Request, Response } from 'express'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { requirePro } from '../middleware/requirePro'
+import { creditsGate } from '../middleware/requireCredits'
 import {
   indexEntryChunks, deleteEntryChunks, searchChunks, getEntryDay, CHAT_ENTRY_PREFIX, SearchOptions,
 } from '../services/ragStore'
@@ -195,7 +195,9 @@ export async function graphHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-ragRouter.put('/index', requireAiConsent, indexHandler)
-ragRouter.post('/search', requirePro, requireAiConsent, searchHandler)
-ragRouter.post('/graph', requirePro, requireAiConsent, graphHandler)
+// Embeddings always run on Argo's key. Deleting an entry's chunks stays ungated.
+ragRouter.put('/index', creditsGate({ feature: 'rag_index', ownKey: false }), requireAiConsent, indexHandler)
+ragRouter.post('/search', creditsGate({ feature: 'rag_search', ownKey: false }), requireAiConsent, searchHandler)
+// The graph is computed from stored vectors, with no provider call: subscription only.
+ragRouter.post('/graph', creditsGate({ feature: 'rag_graph', ownKey: false, check: 'subscription' }), requireAiConsent, graphHandler)
 ragRouter.delete('/:entryId', deleteHandler)

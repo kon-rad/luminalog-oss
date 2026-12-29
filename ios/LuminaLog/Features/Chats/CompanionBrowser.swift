@@ -9,6 +9,14 @@ struct PersonaCredit: Decodable, Hashable {
 }
 
 struct JournalCompanion: Decodable, Identifiable, Hashable {
+    static let argo = JournalCompanion(
+        id: "argo-companion", name: "Argo AI Companion", tagline: "Your journal companion",
+        description: "Reflect on your entries with Argo using your preferred voice.",
+        openingLine: "What would you like to explore?", kind: "original", tags: ["Journal"],
+        avatarURL: nil, thumbnail: nil, images: []
+    )
+    var isArgo: Bool { id == Self.argo.id }
+
     static let aiCloneId = "ai-clone"
 
     let id: String
@@ -80,8 +88,9 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     // Older catalog responses contain an import label in prose and tags.
     // Keep the original document key for saved chats and favorites.
     private var imported: Bool { id.hasPrefix("wengf-") }
-    var portraitAsset: String {
-        "Persona-" + (imported ? "imported-" + id.dropFirst(6) : id)
+    var portraitAsset: String { Self.assetName(for: id) }
+    static func assetName(for id: String) -> String {
+        "Persona-" + (id.hasPrefix("wengf-") ? "imported-" + id.dropFirst(6) : id)
     }
 
     var displayCard: Self {
@@ -100,6 +109,7 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 
     var group: String {
+        if isArgo { return "Argo" }
         if isUserClone { return "Your Clone" }
         switch kind {
         case "historical": return "Historical"
@@ -122,12 +132,19 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     /// where `companion == nil`) allows choosing a voice.
     @MainActor
     var resolvedCallVoice: CallVoiceChoice {
+        if isArgo { return CallVoicePreference.shared.selected }
         if isUserClone {
             return PersonalCallVoice.exists ? .personal : defaultGenderVoice
         }
-        if let voiceId, let choice = CallVoiceChoice(rawValue: voiceId),
+        if let voiceId, let choice = CallVoiceChoice.resolve(voiceId),
            choice != .device, choice != .personal {
-            return choice
+            // Older directory responses may pair a supported speaker with the wrong profile.
+            switch gender?.lowercased() {
+            case "male" where !choice.isMaleKokoro, "female" where choice.isMaleKokoro:
+                return defaultGenderVoice
+            default:
+                return choice
+            }
         }
         return defaultGenderVoice
     }
@@ -174,12 +191,28 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     }
 }
 
-// Keep the Menu navigation stack intact when returning from a chat or transcript.
+extension ChatRepository {
+    func startConversation(kind: ChatKind, companion: JournalCompanion?,
+                           journalId: String?, journalTitle: String?, mirrorId: String? = nil) async throws -> Chat {
+        if let companion, !companion.isArgo {
+            return try await createCompanionChat(
+                kind: kind, name: companion.name, personaId: companion.id,
+                sharing: companion.sharing, save: companion.saveHistory,
+                journalId: journalId, journalTitle: journalTitle
+            )
+        }
+        return try await createChat(kind: kind, title: kind == .voice ? "Voice call" : "New chat",
+                                    journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+    }
+}
+
+// Keep the calling navigation stack intact when returning from a chat or transcript.
 struct MenuPersonas: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
     let api: ProxyAPIClient
     @Binding var path: NavigationPath
+    var journal: JournalChatRequest? = nil
     @State private var caller: JournalCompanion?
 
     var body: some View {
@@ -189,16 +222,14 @@ struct MenuPersonas: View {
     }
 
     private func browser(owner: String) -> some View {
-        CompanionBrowser(owner: owner, api: api, chats: services.chats) { chat in
-            path.append(ChatRoute(chat: chat, isNew: true))
-        } call: { caller = $0 }
+        CompanionBrowser(owner: owner, api: api, chats: services.chats, journal: journal) { caller = $0 }
         .navigationDestination(for: ChatRoute.self) { route in
             Group {
                 if route.kind == .voice {
                     VoiceCallDetailView(chatId: route.chatId, repository: services.chats, media: services.media)
                 } else {
                     ChatView(chatId: route.chatId, kind: route.kind, title: route.title,
-                             journalTitle: nil, isNew: route.isNew, chats: services.chats,
+                             journalTitle: route.journalTitle, isNew: route.isNew, chats: services.chats,
                              ai: services.ai, speech: services.speech)
                 }
             }
@@ -207,7 +238,9 @@ struct MenuPersonas: View {
         }
         .fullScreenCover(item: $caller) { person in
             VoiceCallView(voice: services.voice, chats: services.chats, credits: services.credits,
-                          companion: person, onViewTranscript: { chat in
+                          journalId: person.sharing ? journal?.journalId : nil,
+                          journalTitle: person.sharing ? journal?.journalTitle : nil,
+                          companion: person.isArgo ? nil : person, onViewTranscript: { chat in
                 caller = nil
                 path.append(ChatRoute(chat: chat))
             })
@@ -243,8 +276,8 @@ struct CompanionBrowser: View {
     @EnvironmentObject private var services: AppServices
     let api: ProxyAPIClient
     let chats: ChatRepository
-    let open: (Chat) -> Void
     let call: (JournalCompanion) -> Void
+    let journal: JournalChatRequest?
     @AppStorage private var favoriteData: Data
     private var favorites: Set<String> {
         get { (try? JSONDecoder().decode(Set<String>.self, from: favoriteData)) ?? [] }
@@ -254,12 +287,13 @@ struct CompanionBrowser: View {
     }
 
     init(owner: String, api: ProxyAPIClient, chats: ChatRepository,
-         open: @escaping (Chat) -> Void, call: @escaping (JournalCompanion) -> Void) {
+         journal: JournalChatRequest? = nil, call: @escaping (JournalCompanion) -> Void) {
         _favoriteData = AppStorage(wrappedValue: Data(), "personaFavorites.v1." + owner)
         self.api = api
         self.chats = chats
-        self.open = open
         self.call = call
+        self.journal = journal
+        if journal != nil { _filter = State(initialValue: "All") }
     }
 
     private var favoriteBinding: Binding<Set<String>> {
@@ -267,9 +301,10 @@ struct CompanionBrowser: View {
     }
 
     @State private var people: [JournalCompanion]?
-    @State private var userClone: JournalCompanion?
+    @State private var userClone = JournalCompanion.aiClone(profile: nil, avatarURL: nil, portraitSummary: nil)
+    @State private var cloneLoaded = false
     @State private var query = ""
-    @State private var filter = "All"
+    @State private var filter = "Favorites"
     @State private var failed = false
     @State private var loading = false
 
@@ -292,21 +327,21 @@ struct CompanionBrowser: View {
                   favorites: filter == "Favorites" ? favorites.sorted() : [])
     }
 
-    private var showUserClone: Bool {
-        guard let clone = userClone else { return false }
-        let filterAllows = filter == "All" || (filter == "Favorites" && favorites.contains(clone.id))
+    private func matches(_ person: JournalCompanion) -> Bool {
+        let filterAllows = filter == "All" || (filter == "Favorites" && favorites.contains(person.id))
         guard filterAllows else { return false }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return true }
-        let fields = [clone.name, clone.tagline, clone.description, clone.group] + clone.tags
+        let fields = [person.name, person.tagline, person.description, person.group] + person.tags
         return fields.joined(separator: " ").localizedStandardContains(term)
     }
 
     private var displayedRows: [JournalCompanion] {
         var list = people ?? []
-        if showUserClone, let userClone {
+        if matches(userClone) {
             list.insert(userClone, at: 0)
         }
+        if matches(.argo) { list.insert(.argo, at: 0) }
         return list
     }
 
@@ -316,7 +351,7 @@ struct CompanionBrowser: View {
                 ThemedSearchField(placeholder: "Name, place or interest", text: $query)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
-                        ForEach(["All", "Favorites", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
+                        ForEach(["Favorites", "All", "Fictional", "Historical", "Public figures", "Literary"], id: \.self) { option in
                             FilterChip(title: option, tint: filter == option ? .accentWarm : .accentText, isSelected: filter == option) { filter = option }
                                 .frame(minHeight: 44)
                         }
@@ -329,11 +364,13 @@ struct CompanionBrowser: View {
                             .frame(minHeight: 44)
                     }
                 }
-                if people != nil || userClone != nil {
+                if people != nil || matches(userClone) || matches(.argo) {
                     let rows = displayedRows
-                    let displayedTotal = total + (showUserClone ? 1 : 0)
-                    Text("\(rows.count) of \(max(displayedTotal, rows.count)) personas")
-                        .font(.captionText).foregroundStyle(Color.textSecondary)
+                    if people != nil {
+                        let displayedTotal = total + rows.count - (people?.count ?? 0)
+                        Text("\(rows.count) of \(max(displayedTotal, rows.count)) personas")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
                     if rows.isEmpty {
                         Text(filter == "Favorites" && query.isEmpty
                              ? "Tap the star on a persona to keep it here on this device."
@@ -365,7 +402,7 @@ struct CompanionBrowser: View {
                 if failed {
                     Button("Couldn’t load personas. Retry") { Task { await load(reset: people == nil) } }
                 } else if loading {
-                    ProgressView()
+                    if people != nil { ProgressView().frame(maxWidth: .infinity) }
                 } else if more {
                     Button("Load more personas") { Task { await load(reset: false) } }
                         .onAppear { Task { await load(reset: false) } }
@@ -374,18 +411,21 @@ struct CompanionBrowser: View {
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, AppTabBar.scrollBottomPadding)
         }
+        .overlay {
+            if loading && people == nil { ProgressView().allowsHitTesting(false) }
+        }
         #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
         #endif
         .foregroundStyle(Color.textPrimary)
         .tint(Color.accentWarm)
         .background(Color.appBackground)
-        .navigationTitle("Personas")
+        .navigationTitle(journal.map { $0.kind == .voice ? "Call with" : "Chat with" } ?? "Personas")
         .navigationDestination(for: JournalCompanion.self) { person in
-            PersonaProfile(person: person, favorites: favoriteBinding, chats: chats, open: open, call: call)
+            PersonaProfile(person: person.isUserClone ? userClone : person, favorites: favoriteBinding, chats: chats, call: call, journal: journal)
         }
         .task {
-            if userClone == nil { await loadUserClone() }
+            if !cloneLoaded { await loadUserClone() }
         }
         .task(id: selection) {
             if people != nil && selection == loadedSelection { return }
@@ -404,6 +444,7 @@ struct CompanionBrowser: View {
             break
         }
         guard !Task.isCancelled else { return }
+        userClone = .aiClone(profile: loadedProfile, avatarURL: userClone.avatarURL, portraitSummary: nil)
         var resolvedAvatar: URL?
         if let rawURL = loadedProfile?.photoURL {
             if rawURL.scheme == "http" || rawURL.scheme == "https" {
@@ -412,11 +453,14 @@ struct CompanionBrowser: View {
                 resolvedAvatar = try? await services.media.localFileURL(for: rawURL.absoluteString)
             }
         }
+        guard !Task.isCancelled else { return }
+        userClone = .aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: nil)
         let facts = (try? await services.userFacts.all()) ?? []
         let portraitLines = UserFactsMemory.portrait(facts, now: Date()).prefix(4).map(\.statement)
         let summary = portraitLines.isEmpty ? nil : portraitLines.joined(separator: " ")
         guard !Task.isCancelled else { return }
         userClone = JournalCompanion.aiClone(profile: loadedProfile, avatarURL: resolvedAvatar, portraitSummary: summary)
+        cloneLoaded = true
     }
 
     @State private var loadedSelection: Selection?
@@ -441,7 +485,7 @@ struct CompanionBrowser: View {
                                   favorites: current.favorites, seen: previous.map(\.id))
             let page: Page = try await api.post(path: "/v1/personas/directory", body: request)
             guard token == requestID, current == selection, !Task.isCancelled else { return }
-            people = previous + page.people.filter { $0.included && !$0.isUserClone }.map(\.displayCard)
+            people = previous + page.people.filter { $0.included && !$0.isUserClone && !$0.isArgo }.map(\.displayCard)
             total = page.total
             more = page.more
             loadedSelection = current
@@ -456,6 +500,7 @@ struct PersonaPhoto: View {
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
     @State private var loaded: UIImage?
+    @State private var finished = false
 
     var body: some View {
         let avatar = fullSize == nil || fullSize == person.gallery.first
@@ -464,15 +509,23 @@ struct PersonaPhoto: View {
             .overlay {
                 if let image = loaded ?? preview {
                     Image(uiImage: image).resizable()
-                        .aspectRatio(contentMode: fullSize == nil ? .fill : .fit)
+                        .scaledToFill()
                 } else {
-                    Text(initials)
-                        .font(.sectionHeader).foregroundStyle(Color.accentText)
+                    if !finished {
+                        ProgressView()
+                    } else if fullSize != nil {
+                        Image(systemName: "photo").foregroundStyle(Color.textSecondary)
+                    } else {
+                        Text(initials)
+                            .font(.sectionHeader).foregroundStyle(Color.accentText)
+                    }
                 }
             }
             .clipped()
             .accessibilityHidden(true)
             .task(id: self.request) {
+                finished = false
+                defer { if !Task.isCancelled { finished = true } }
                 loaded = nil
                 if let localURL = (fullSize ?? person.avatarURL ?? person.thumbnail), localURL.isFileURL {
                     loaded = UIImage(contentsOfFile: localURL.path)
@@ -506,8 +559,11 @@ private struct PersonaProfile: View {
     @State private var sharing = true
     @State private var saveHistory = true
     @State private var temporaryChat: Chat?
-    let open: (Chat) -> Void
+    @State private var history: [Chat]?
+    @State private var savedChat: ChatRoute?
+    @EnvironmentObject private var chrome: AppChrome
     let call: (JournalCompanion) -> Void
+    var journal: JournalChatRequest? = nil
     @State private var page = 0
     @State private var enlarged = false
     @State private var starting = false
@@ -568,6 +624,10 @@ private struct PersonaProfile: View {
                     }
                     .font(.uiBody.bold())
                 }
+                if let journal, sharing {
+                    Label(journal.journalTitle, systemImage: "book.closed")
+                        .font(.uiBody).foregroundStyle(Color.accentText)
+                }
                 Group {
                     if typeSize.isAccessibilitySize {
                         VStack(spacing: Spacing.s) { actions }
@@ -582,28 +642,30 @@ private struct PersonaProfile: View {
                 } else {
                     predefinedVoiceCard
                 }
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    Toggle("Share my journal context", isOn: $sharing)
-                        .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
-                    Text(sharing
-                         ? (person.isUserClone
-                            ? "Your profile defines your AI clone. Also share your recent journal entries and memories."
-                            : "Allow access to your profile, memories and relevant journal entries.")
-                         : (person.isUserClone
-                            ? "Your profile still defines your AI clone, without sharing recent journal entries."
-                            : "Only messages in this conversation go to the companion. You’re still signed in."))
-                    Divider().overlay(Color.line)
-                    Toggle("Save this conversation", isOn: $saveHistory)
-                        .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
-                    Text(saveHistory ? "Keep chat history and call recordings. Your words can update your memories."
-                                     : "Temporary. No saved chat, recording or new memories. Closing discards the conversation.")
+                if !person.isArgo {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        Toggle("Share my journal context", isOn: $sharing)
+                            .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
+                        Text(sharing
+                             ? (person.isUserClone
+                                ? "Your profile defines your AI clone. Also share your recent journal entries and memories."
+                                : "Allow access to your profile, memories and relevant journal entries.")
+                             : (person.isUserClone
+                                ? "Your profile still defines your AI clone, without sharing recent journal entries."
+                                : "Only messages in this conversation go to the companion. You’re still signed in."))
+                        Divider().overlay(Color.line)
+                        Toggle("Save this conversation", isOn: $saveHistory)
+                            .font(.uiBody.bold()).foregroundStyle(Color.textPrimary).frame(minHeight: 44)
+                        Text(saveHistory ? "Keep chat history and call recordings. Your words can update your memories."
+                                         : "Temporary. No saved chat, recording or new memories. Closing discards the conversation.")
+                    }
+                    .font(.captionText)
+                    .foregroundStyle(Color.textSecondary)
+                    .tint(Color.accentWarm)
+                    .padding(Spacing.m)
+                    .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+                    .disabled(starting)
                 }
-                .font(.captionText)
-                .foregroundStyle(Color.textSecondary)
-                .tint(Color.accentWarm)
-                .padding(Spacing.m)
-                .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
-                .disabled(starting)
                 if person.isUserClone {
                     CloneAboutMe()
                 } else {
@@ -611,6 +673,21 @@ private struct PersonaProfile: View {
                         .padding(Spacing.m).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
                     Text(person.tags.joined(separator: " · ")).font(.captionText).foregroundStyle(Color.textSecondary)
+                }
+                Text("Past conversations").font(.sectionHeader)
+                if let history {
+                    if history.isEmpty {
+                        Text("No saved conversations yet.").foregroundStyle(Color.textSecondary)
+                    }
+                    LazyVStack(spacing: Spacing.m) {
+                        ForEach(history) { chat in
+                            NavigationLink(value: ChatRoute(chat: chat)) {
+                                ChatRow(chat: chat, repository: chats, person: person)
+                            }.argoPlainButton()
+                        }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)
@@ -620,6 +697,13 @@ private struct PersonaProfile: View {
         .tint(Color.accentWarm)
         .background(Color.appBackground)
         .navigationTitle(person.name)
+        .task(id: person.id) {
+            for await items in chats.chats() {
+                guard !Task.isCancelled else { return }
+                history = items.filter { !$0.isTemporary && ($0.personaId == (person.isArgo ? nil : person.id)) && (journal == nil || $0.journalId == journal?.journalId) }
+                    .sorted { $0.lastMessageAt > $1.lastMessageAt }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 PersonaStarButton(person: person, favorites: $favorites)
@@ -643,6 +727,8 @@ private struct PersonaProfile: View {
         .fullScreenCover(isPresented: $enlarged) {
             NavigationStack {
                 slides
+                    .ignoresSafeArea()
+                    .toolbarBackground(.hidden, for: .navigationBar)
                     .background(Color.appBackground)
                     .navigationTitle(person.name)
                     .navigationBarTitleDisplayMode(.inline)
@@ -683,9 +769,15 @@ private struct PersonaProfile: View {
         } message: {
             Text("Existing call recordings will remain in your journal.")
         }
+        .navigationDestination(item: $savedChat) { route in
+            ChatView(chatId: route.chatId, kind: route.kind, title: route.title, journalTitle: route.journalTitle, isNew: true,
+                     chats: chats, ai: services.ai, speech: services.speech)
+                .onAppear { chrome.tabBarHidden = true }
+                .onDisappear { chrome.tabBarHidden = false }
+        }
         .fullScreenCover(item: $temporaryChat) { chat in
             NavigationStack {
-                ChatView(chatId: chat.id, kind: .text, title: chat.title, isNew: true,
+                ChatView(chatId: chat.id, kind: .text, title: chat.title, journalTitle: chat.journalTitle, isNew: true,
                          chats: chats, ai: services.ai, speech: services.speech, temporaryChat: chat)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
@@ -700,6 +792,7 @@ private struct PersonaProfile: View {
     }
 
     private var roleLabel: String {
+        if person.isArgo { return "Journal companion" }
         switch person.group {
         case "Historical": return "AI portrayal of a historical figure"
         case "Public figures": return "Public figure portrayal"
@@ -715,7 +808,7 @@ private struct PersonaProfile: View {
                 Text("Voice: \(person.resolvedCallVoice.title)")
                     .font(.uiBody.bold())
                     .foregroundStyle(Color.textPrimary)
-                Text("Predefined voice for this persona. Only Argo’s voice can be changed.")
+                Text(person.isArgo ? "You can change this voice during a call." : "Predefined voice for this persona.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }
@@ -892,44 +985,56 @@ private struct PersonaProfile: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button(action: startChat) {
-            Label("Start chat", systemImage: "message.fill")
-                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-        }
-        .foregroundStyle(Color.onAccent)
-        .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-        .argoPlainButton()
-        Button {
-            if person.isUserClone && !hasClonedVoice && neuralAvailable {
-                promptVoiceBeforeCall = true
-            } else {
-                startCallNow()
+        if journal?.kind != .voice {
+            Button(action: startChat) {
+                Label(starting ? "Starting chat…" : "Start chat", systemImage: "message.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
             }
-        } label: {
-            Label("Start call", systemImage: "phone.fill")
-                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+            .disabled(starting)
+            .foregroundStyle(Color.onAccent)
+            .background(Color.accentWarm, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+            .argoPlainButton()
         }
-        .foregroundStyle(Color.accentText)
-        .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
-        .argoPlainButton()
+        if journal?.kind != .text {
+            Button {
+                if person.isUserClone && !hasClonedVoice && neuralAvailable {
+                    promptVoiceBeforeCall = true
+                } else {
+                    startCallNow()
+                }
+            } label: {
+                Label("Start call", systemImage: "phone.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+            }
+            .foregroundStyle(Color.accentText)
+            .background(Color.accentTint, in: RoundedRectangle(cornerRadius: CornerRadius.medium))
+            .argoPlainButton()
+        }
     }
 
-    private func startCallNow() {
+    private var selectedCompanion: JournalCompanion {
         var selected = person
         selected.sharing = sharing
         selected.saveHistory = saveHistory
-        call(selected)
+        return selected
+    }
+
+    private func startCallNow() {
+        call(selectedCompanion)
     }
 
     private func startChat() {
         guard !starting else { return }
         starting = true
-        Task { [sharing, saveHistory] in
+        let selected = selectedCompanion
+        Task {
             defer { starting = false }
             do {
-                let chat = try await chats.createCompanionChat(kind: .text, name: person.name, personaId: person.id,
-                                                               sharing: sharing, save: saveHistory)
-                if chat.isTemporary { temporaryChat = chat } else { open(chat) }
+                let chat = try await chats.startConversation(
+                    kind: .text, companion: selected, journalId: journal?.journalId,
+                    journalTitle: journal?.journalTitle
+                )
+                if chat.isTemporary { temporaryChat = chat } else { savedChat = ChatRoute(chat: chat, isNew: true) }
             } catch { chatFailed = true }
         }
     }

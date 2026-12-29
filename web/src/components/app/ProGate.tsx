@@ -1,6 +1,7 @@
 'use client'
 
 import { ReactNode } from 'react'
+import { useCredits } from '@/lib/credits/useCredits'
 import { useSession } from '@/lib/session/session-context'
 import { useEntitlement } from '@/lib/billing/useEntitlement'
 import { BILLING_ENABLED } from '@/lib/billing/revenuecat'
@@ -35,15 +36,16 @@ interface ProGateProps {
 
 export default function ProGate({ children, feature, blurb, silent = false }: ProGateProps) {
   const { uid } = useSession()
+  const allowance = useCredits(BILLING_ENABLED ? uid : null)
   const ent = useEntitlement(BILLING_ENABLED ? uid : null)
 
   // Kill-switch: while billing is off the whole app behaves exactly as shipped.
-  if (!BILLING_ENABLED) return <>{children}</>
+  if (!BILLING_ENABLED || (allowance?.remainingCredits ?? 0)>0) return <>{children}</>
 
   // Render children while resolving rather than flashing an upsell at a
   // subscriber on every navigation. The server is the real gate, so an
   // optimistic moment here costs nothing.
-  if (ent.status === 'loading' || ent.status === 'active') return <>{children}</>
+  if (allowance || ent.status === 'loading' || ent.status === 'active') return <>{children}</>
 
   if (silent) return null
 

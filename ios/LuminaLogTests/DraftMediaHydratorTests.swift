@@ -20,6 +20,31 @@ final class DraftMediaHydratorTests: XCTestCase {
         XCTAssertTrue(result.hydratedDescriptorIds.isEmpty)
     }
 
+    func testMixedDraftRestoresAllKindsAsVoice() throws {
+        let store = DraftStore(directory: tempDir())
+        let id = UUID().uuidString
+        let src = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        try Data([1, 2]).write(to: src)
+        defer { try? FileManager.default.removeItem(at: src) }
+        let kinds: [DraftAttachment.Kind] = [.photo, .audio, .video, .document]
+        let descriptors = try kinds.enumerated().map { index, kind in
+            let name = "\(UUID()).\(kind.rawValue)"
+            _ = try store.importMedia(draftId: id, fileName: name, from: src)
+            return DraftAttachment(id: UUID(), kind: kind, fileName: name, order: index)
+        }
+        var draft = DraftEntry(draftId: id, text: "", promptText: nil, createdAtEpoch: 0,
+                               updatedAtEpoch: 0, attachments: descriptors)
+        draft.handedOff = true
+        draft.ownerUserId = "user"
+        XCTAssertEqual(draft.savedEntry?.type, .voice)
+        let restored = DraftMediaHydrator.hydrate(draft: draft, store: store).attachments
+        XCTAssertEqual(restored.entryType, .voice)
+        XCTAssertEqual(restored.documents.count, 1)
+        XCTAssertEqual(restored.photos.count, 1)
+        XCTAssertNotNil(restored.video)
+        XCTAssertEqual(restored.audios.count, 1)
+    }
+
     func testHydrateAudioDraftProducesAudioAttachmentFromTempCopy() throws {
         let store = DraftStore(directory: tempDir())
         let draftId = "d2"

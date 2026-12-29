@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { CognitiveMapView } from '@/lib/cognitive-map/react'
 import type { Beat } from '@/lib/cognitive-map'
 import { ensureCognitiveMap } from '@/lib/ai/entryMap'
+import type { AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import { useTheme } from '@/lib/theme'
 import type { JournalEntry } from '@/lib/firestore/models'
 
@@ -20,6 +22,7 @@ export function CognitiveMapPanel({ entry }: { entry: JournalEntry }) {
   const { resolvedMode } = useTheme()
   const [generating, setGenerating] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [refusal, setRefusal] = useState<AIRefusal | null>(null)
   const [selected, setSelected] = useState<Beat | null>(null)
 
   const map = entry.cognitiveMap?.map
@@ -29,7 +32,9 @@ export function CognitiveMapPanel({ entry }: { entry: JournalEntry }) {
   const generate = useCallback(async () => {
     setGenerating(true)
     setFailed(false)
-    const ok = await ensureCognitiveMap(entry)
+    setRefusal(null)
+    // Opening the Map tab is the person asking for the map, so this is a user action.
+    const ok = await ensureCognitiveMap(entry, { onRefused: setRefusal })
     setGenerating(false)
     // The live entry subscription delivers the map, so a false result here just means
     // nothing landed. Offer the retry.
@@ -66,6 +71,10 @@ export function CognitiveMapPanel({ entry }: { entry: JournalEntry }) {
         )}
       </div>
     )
+  }
+
+  if (!generating && refusal) {
+    return <AIRefusalNotice refusal={refusal} feature="The entry map" />
   }
 
   return (

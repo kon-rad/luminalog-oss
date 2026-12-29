@@ -66,3 +66,6 @@ export {
 } from './plaintext.ts'
 export * from './markdown.ts'
 export { projectMarkdown } from './markdownProjection.ts'
+
+export * from './portable.ts'
+export * from './documentFile.ts'

@@ -109,7 +109,7 @@ struct SearchView: View {
             Spacer()
         case .loading:
             Spacer()
-            ProgressView()
+            ProgressView().frame(maxWidth: .infinity)
                 .tint(Color.accentWarm)
             Spacer()
         case .results(_, let mayBeIncomplete):

@@ -76,6 +76,14 @@ final class IndexingChatRepository: ChatRepository {
         try base.stageVoiceTurn(message, chatId: chatId)
     }
 
+    func fetchChat(id: String) async throws -> Chat? {
+        try await base.fetchChat(id: id)
+    }
+
+    func prepareHostedChat(chatId: String) async throws {
+        try await base.prepareHostedChat(chatId: chatId)
+    }
+
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
         try await base.conversationHistory(chatId: chatId, interviewId: interviewId)
     }
@@ -86,8 +94,8 @@ final class IndexingChatRepository: ChatRepository {
 
     // MARK: - Writes
 
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
-        try await base.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
+        try await base.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save, journalId: journalId, journalTitle: journalTitle)
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {

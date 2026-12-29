@@ -1,5 +1,7 @@
 'use client'
 
+import VaultExport from '@/components/app/VaultExport'
+
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -9,6 +11,7 @@ import { useSession } from '@/lib/session/session-context'
 import { ThemeToggle } from '@/lib/theme'
 import AISettingsCard from '@/components/app/AISettingsCard'
 import SubscriptionCard from '@/components/app/SubscriptionCard'
+import AllowanceCard from '@/components/app/AllowanceCard'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 
 // Settings tab root: Appearance, Subscription, Encryption, and Sign Out. The
@@ -85,8 +88,11 @@ export default function SettingsPage() {
 
       <SubscriptionCard />
 
+      <AllowanceCard />
+
       <AISettingsCard />
 
+      <VaultExport />
       <DeleteAccountCard />
 
       {/* Later milestones: Profile, Leaderboard, User Information, Daily

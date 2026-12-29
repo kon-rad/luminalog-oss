@@ -12,6 +12,8 @@ import Link from 'next/link'
 import { Loader2, Search, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { searchJournal, type JournalSearchItem } from '@/lib/search/journalSearch'
+import type { AIRefusal } from '@/lib/credits/refusal'
+import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import TypePill from '@/components/app/TypePill'
 import EmptyState from '@/components/app/EmptyState'
 import { SkeletonRow } from '@/components/app/Skeleton'
@@ -24,6 +26,7 @@ type SearchState =
   | { status: 'unavailable' }
   | { status: 'consent' }
   | { status: 'plan' }
+  | { status: 'refused'; refusal: AIRefusal }
 
 const MAX_QUERY_LENGTH = 500
 
@@ -195,6 +198,10 @@ function SearchResults({
         <SkeletonRow />
       </div>
     )
+  }
+
+  if (state.status === 'refused') {
+    return <AIRefusalNotice refusal={state.refusal} feature="Search" />
   }
 
   if (state.status === 'unavailable') {

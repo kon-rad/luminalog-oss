@@ -47,7 +47,13 @@ describe('indexEntryChunks over the wire', () => {
     expect(path).toBe('/api/rag/index')
     expect(init.method).toBe('PUT')
     expect(JSON.parse(init.body)).toEqual({ entryId: 'e1', type: 'text', dayIndex: 20644, wordCount: 2, chunks: ['two words'] })
-    expect(init.headers).toEqual({ authorization: 'Bearer token-alice', 'content-type': 'application/json' })
+    expect(init.headers).toMatchObject({
+      authorization: 'Bearer token-alice',
+      'content-type': 'application/json',
+      'X-Argo-Capabilities': 'credits',
+      'X-Argo-AI-Origin': 'background',
+      'X-Argo-Operation-Id': expect.any(String),
+    })
     expect(Object.keys(init.headers).join(' ').toLowerCase()).not.toContain('consent')
     expect(aiRequestHeaders('/api/rag/index', 'alice')).toEqual({})
   })

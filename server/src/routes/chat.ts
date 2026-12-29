@@ -5,8 +5,9 @@ import { permitsHostedConversation, permitsTemporaryCompanion } from '../service
 import { Router, Request, Response } from 'express'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
-import { requirePro } from '../middleware/requirePro'
+import { creditsGate } from '../middleware/requireCredits'
 import { activeChatModel, chatCompletion } from '../services/aiClient'
+import { usageContext } from '../services/usageLog'
 import { aiCloneConversationMessages, conversationMessages, personaConversationMessages } from '../services/prompts'
 import { AI_CLONE_PERSONA_ID } from '../personas/schema'
 import { applyShareFlags, loadAvailablePersona } from '../personas/turn'
@@ -90,6 +91,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         shareJournal: body.shareJournal as boolean | undefined,
         shareBiography: true,
       })
+      ;({ journalContext, focalEntry, todayContext, memoryContext, recentThreads } = shared)
       messages = aiCloneConversationMessages(
         history, opening ? undefined : message,
         shared.name, shared.bio, shared.profile, shared.journalContext, shared.focalEntry,
@@ -105,6 +107,11 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       if (!persona) {
         res.status(404).json({ error: 'Persona not found' })
         return
+      }
+      const usage = usageContext.getStore()
+      if (usage) {
+        usage.feature = 'companion_chat'
+        usage.personaId = persona.id
       }
       const shared = applyShareFlags({ name, bio, profile, journalContext, focalEntry, todayContext, memoryContext, recentThreads }, {
         shareMemories: body.shareMemories as boolean | undefined,
@@ -150,7 +157,7 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     }
 
     beginStream()
-    const reportModel = body.personaId === undefined && body.includePromptDetails === true
+    const reportModel = body.includePromptDetails === true
       ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, {
         retrieved: journalContext, memory: memoryContext, focal: focalEntry, today: todayContext, threads: recentThreads,
       }, toolCalls), activeChatModel())
@@ -205,4 +212,4 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-chatRouter.post('/', firebaseAuth, requirePro, requireAiConsent, chatHandler)
+chatRouter.post('/', firebaseAuth, creditsGate({ feature: 'chat' }), requireAiConsent, chatHandler)

@@ -3,6 +3,9 @@ import admin from 'firebase-admin'
 import { db, firebaseAuth } from '../middleware/firebaseAuth'
 import { config } from '../config'
 import { capturePostHog, SERVER_EVENTS, type ServerEventName } from '../services/posthog'
+import { grant, mode, plans, packs } from '../services/credits/ledger'
+import { applyGrant, type GrantReason } from '../services/credits/accounts'
+import { isPaidTier, tierFromEntitlementIds } from '../services/credits/catalog'
 
 export const revenueCatRouter = Router()
 
@@ -106,6 +109,22 @@ export function proExpiryFromEvent(
 }
 
 /**
+ * The allowance change a subscription event calls for, or null. RevenueCat
+ * reports a refund as a CANCELLATION whose `cancel_reason` is CUSTOMER_SUPPORT.
+ */
+export function grantReasonFromEvent(
+  event: Record<string, any>,
+): Exclude<GrantReason, 'monthly_rollover'> | null {
+  switch (event?.type) {
+    case 'INITIAL_PURCHASE': return 'purchase'
+    case 'RENEWAL': return 'renewal'
+    case 'PRODUCT_CHANGE': return 'product_change'
+    case 'CANCELLATION': return event?.cancel_reason === 'CUSTOMER_SUPPORT' ? 'refund' : null
+    default: return null
+  }
+}
+
+/**
  * RevenueCat webhook. Auth = shared secret passed as the `?secret=` URL query
  * param (configured in the RevenueCat dashboard webhook URL, sent verbatim),
  * falling back to the `Authorization` header
@@ -130,6 +149,17 @@ export async function revenueCatWebhookHandler(
   const uidAny = event.app_user_id as string | undefined
   const eventIdAny = event.id as string | undefined
 
+  if (event.environment && event.environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) {
+    res.json({ok:true}); return
+  }
+  if (packs.has(event.product_id) || plans.has(event.product_id)) {
+    if (mode() === 'off' || mode() === 'usage') { res.status(503).json({error:'Billing inactive'}); return }
+    if (event.environment !== (process.env.ARGO_AI_STORE_ENV ?? 'PRODUCTION')) { res.json({ok:true}); return }
+    try {
+      if (await grant(event)) { res.json({ok:true}); return }
+    } catch { res.status(503).json({error:'Grant pending'}); return }
+  }
+
   // Analytics mirror, before the branching so trials (which carry no entitlement
   // expiry and therefore never reach the pro branch) are still measured.
   // Awaited rather than floated: `capturePostHog` has its own 2s timeout and
@@ -142,6 +172,8 @@ export async function revenueCatWebhookHandler(
   if (proUpdate && uidAny && eventIdAny) {
     const userRef = database.collection('users').doc(uidAny)
     const eventRef = database.collection('revenuecatEvents').doc(eventIdAny)
+    // Pro Plus products unlock both entitlements, so the ids decide the tier.
+    const tier = tierFromEntitlementIds(event.entitlement_ids)
     await database.runTransaction(async (tx) => {
       // Firestore requires ALL reads before ANY writes in a transaction.
       const [seen, userSnap] = await Promise.all([tx.get(eventRef), tx.get(userRef)])
@@ -150,12 +182,25 @@ export async function revenueCatWebhookHandler(
       // retried older event (smaller proExpiresAtMs, distinct event id so dedup
       // misses it) must not clobber a newer expiry already on the user doc.
       const storedExpiry = userSnap.exists ? (userSnap.data() as any)?.entitlement?.proExpiresAtMs : undefined
-      const isNewer = typeof storedExpiry !== 'number' || proUpdate.proExpiresAtMs >= storedExpiry
+      const prior = userSnap.exists ? userSnap.data()?.entitlement : undefined
+      const sameProduct = event.product_id && event.product_id === prior?.productId
+      const ending = event.type === 'EXPIRATION' || (event.type === 'CANCELLATION' && event.cancel_reason === 'CUSTOMER_SUPPORT')
+      // A new paid month can end before an older annual receipt. A delayed
+      // cancellation for the replaced product must not cancel that month.
+      const dated = Number.isSafeInteger(event.purchased_at_ms) && Number.isSafeInteger(event.event_timestamp_ms)
+      const purchase = event.type === 'INITIAL_PURCHASE' || event.type === 'RENEWAL'
+      const isNewer = dated && event.product_id
+        ? (!prior?.eventMs || event.event_timestamp_ms > prior.eventMs) &&
+          (!prior?.purchasedAtMs || event.purchased_at_ms >= prior.purchasedAtMs) &&
+          (purchase || !prior?.productId || sameProduct)
+        : typeof storedExpiry !== 'number' || proUpdate.proExpiresAtMs >= storedExpiry
       if (isNewer) {
         tx.set(userRef, {
           entitlement: {
-            proExpiresAtMs: proUpdate.proExpiresAtMs,
+            proExpiresAtMs: ending && dated ? Math.min(proUpdate.proExpiresAtMs, event.event_timestamp_ms ?? Date.now()) : proUpdate.proExpiresAtMs,
+            ...(event.product_id ? {productId:event.product_id, purchasedAtMs:event.purchased_at_ms ?? null, eventMs:event.event_timestamp_ms ?? null} : {}),
             source: proUpdate.source,
+            tier,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           },
         }, { merge: true })
@@ -168,6 +213,23 @@ export async function revenueCatWebhookHandler(
       })
     })
     console.log('[revenuecat/webhook] entitlement', JSON.stringify({ uid: uidAny, type: event.type, proExpiresAtMs: proUpdate.proExpiresAtMs, eventId: eventIdAny }))
+
+    // Monthly allowance. applyGrant is idempotent on its grant document, so a
+    // replayed event changes nothing. A failure here is logged and not returned:
+    // the entitlement above is already stored, and the account is brought up to
+    // date on the user's next request (ensureCurrentPeriod) without this event.
+    const reason = grantReasonFromEvent(event)
+    if (database !== db && reason && isPaidTier(tier)) {
+      try {
+        const nowMs = Date.now()
+        const at = typeof event.purchased_at_ms === 'number' ? event.purchased_at_ms
+          : typeof event.event_timestamp_ms === 'number' ? event.event_timestamp_ms : nowMs
+        const grant = await applyGrant({ uid: uidAny, tier, reason, eventId: eventIdAny, atMs: at, nowMs }, database)
+        console.log('[revenuecat/webhook] allowance', JSON.stringify({ uid: uidAny, reason, tier, applied: grant.applied, eventId: eventIdAny }))
+      } catch (e) {
+        console.error('[revenuecat/webhook] allowance grant failed', JSON.stringify({ uid: uidAny, reason, eventId: eventIdAny }), e)
+      }
+    }
     res.json({ ok: true })
     return
   }

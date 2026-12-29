@@ -18,7 +18,6 @@ struct JournalListView: View {
     private let ai: AIService
     private let media: MediaUploader
     private let onRetryProcessing: ((String) -> Void)?
-    private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
 
     init(
         journals: JournalRepository,
@@ -28,8 +27,7 @@ struct JournalListView: View {
         drafts: DraftStore? = nil,
         currentUserId: String? = nil,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
-        onRetryProcessing: ((String) -> Void)? = nil,
-        onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil
+        onRetryProcessing: ((String) -> Void)? = nil
     ) {
         _viewModel = StateObject(wrappedValue: JournalListViewModel(journals: journals))
         _localDrafts = ObservedObject(wrappedValue: drafts ?? DraftStore())
@@ -40,7 +38,6 @@ struct JournalListView: View {
         self.media = media
         self.onPrompt = onPrompt
         self.onRetryProcessing = onRetryProcessing
-        self.onStartJournalChat = onStartJournalChat
     }
 
     @State private var isSearchPresented = false
@@ -94,13 +91,14 @@ struct JournalListView: View {
             .navigationDestination(for: JournalDetailRoute.self) { route in
                 JournalDetailView(
                     entryId: route.entryId,
+                    pendingDraft: pendingDrafts.first { $0.draftId == route.entryId },
+                    draftStore: localDrafts,
                     journals: journals,
                     profiles: profiles,
                     ai: ai,
                     media: media,
                     onPrompt: onPrompt,
-                    onRetryProcessing: onRetryProcessing,
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: onRetryProcessing
                 )
             }
             .fullScreenCover(isPresented: $isSearchPresented) {
@@ -207,7 +205,7 @@ struct JournalListView: View {
                       spacing: Spacing.cardGap) {
                 ForEach(section.entries) { entry in
                     if let draft = pendingDrafts.first(where: { $0.draftId == entry.id }) {
-                        LocalSavedEntryRow(draft: draft, store: localDrafts, showsTime: true)
+                        LocalSavedEntryRow(draft: draft, showsTime: true)
                     } else {
                         NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                             EntryRow(entry: entry, showsTime: true, media: media)

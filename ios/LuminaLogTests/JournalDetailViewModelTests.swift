@@ -168,7 +168,39 @@ final class JournalDetailViewModelTests: XCTestCase {
     // MARK: - Summary auto-generation
 
     @MainActor
+    func testOpeningDuringFinalizationAndRecoverySharesOneSummary() async throws {
+        let saved = DevFlags.aiModel1
+        DevFlags.aiModel1 = true
+        defer { DevFlags.aiModel1 = saved }
+        let entry = makeEntry()
+        let repo = MockJournalRepository(entries: [entry])
+        let ai = SpyAIService()
+        ai.delayNanos = 100_000_000
+        let generator = EntryAIGenerator(journals: repo, ai: ai)
+        let vm = JournalDetailViewModel(entryId: entry.id, journals: repo, ai: ai)
+        let recovery = TranscriptBackfiller(journals: repo, ai: ai, recover: { _ in nil })
+        let saving = Task { await generator.ensureAI(for: entry.id) }
+        for _ in 0..<100 where ai.entryAICalls == 0 {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        async let opening: Void = vm.start()
+        await recovery.regenerateDerivedAI(for: entry)
+        await opening
+        _ = await saving.value
+        XCTAssertEqual(ai.entryAICalls, 1)
+        let stored = try await storedEntry(id: entry.id, in: repo)
+        XCTAssertEqual(stored?.summary?.text, "spy summary")
+        XCTAssertEqual(vm.entry?.summary?.text, "spy summary")
+        await vm.generateSummary()
+        XCTAssertEqual(ai.entryAICalls, 2, "Explicit regeneration remains available")
+    }
+
+
+    @MainActor
     func testSummaryAutoGeneratesWhenNilAndPersists() async throws {
+        let previousMode = DevFlags.aiModel1
+        DevFlags.aiModel1 = false // This fixture asserts the legacy summary-only counter.
+        defer { DevFlags.aiModel1 = previousMode }
         let repo = MockJournalRepository(entries: [makeEntry()])
         let ai = SpyAIService()
 
@@ -260,15 +292,11 @@ final class JournalDetailViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testEmptyPromptsBackfillRegeneratesOnZeroKnowledgePath() async throws {
+    func testEmptyPromptsDoNotReplaceSavedSummary() async throws {
         let saved = DevFlags.aiModel1
         DevFlags.aiModel1 = true
         defer { DevFlags.aiModel1 = saved }
 
-        // Entry has a summary + insights but the follow-up prompts landed empty
-        // (the server dropped them). On the ZK path that counts as missing, so the
-        // one-call entry-AI regenerates and backfills prompts (ADR-0081) instead of
-        // leaving the Prompts tab stuck.
         let entry = makeEntry(
             summary: AIGeneration(text: "existing", model: "m"),
             insights: AIGeneration(text: "existing insights", model: "m"),
@@ -280,7 +308,10 @@ final class JournalDetailViewModelTests: XCTestCase {
         let viewModel = JournalDetailViewModel(entryId: "entry-1", journals: repo, ai: ai)
         await viewModel.start()
 
-        XCTAssertEqual(ai.entryAICalls, 1, "Empty prompts trigger one entry-AI regeneration")
+        XCTAssertEqual(ai.entryAICalls, 0)
+        XCTAssertEqual(viewModel.entry?.summary?.text, "existing")
+        await viewModel.generateSummary()
+        XCTAssertEqual(ai.entryAICalls, 1)
         XCTAssertEqual(ai.summaryCalls, 0, "The ZK path uses generateEntryAI, not generateSummary")
         XCTAssertEqual(viewModel.entry?.prompts?.items, ["What next?"])
 
@@ -336,6 +367,9 @@ final class JournalDetailViewModelTests: XCTestCase {
     /// EXACTLY ONCE and survive the racing save — no clobber, no second LLM call.
     @MainActor
     func testLateContentGeneratesOnceAndSurvivesRacingSave() async throws {
+        let previousMode = DevFlags.aiModel1
+        DevFlags.aiModel1 = false // This fixture asserts the legacy summary-only counter.
+        defer { DevFlags.aiModel1 = previousMode }
         let pending = JournalEntry(
             id: "v1",
             userId: MockData.userId,
@@ -470,6 +504,9 @@ final class JournalDetailViewModelTests: XCTestCase {
 
     @MainActor
     func testDoubleTapRegeneratesSummaryOnce() async {
+        let previousMode = DevFlags.aiModel1
+        DevFlags.aiModel1 = false // This fixture asserts the legacy summary-only counter.
+        defer { DevFlags.aiModel1 = previousMode }
         let entry = makeEntry(summary: AIGeneration(text: "old", model: "m"))
         let repo = MockJournalRepository(entries: [entry])
         let ai = SpyAIService()

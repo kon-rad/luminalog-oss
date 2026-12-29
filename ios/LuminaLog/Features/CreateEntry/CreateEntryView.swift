@@ -12,13 +12,12 @@ struct CreateEntryView: View {
     @StateObject private var viewModel: CreateEntryViewModel
     @StateObject private var recorder = RecordingSession()
 
-    /// Fired the instant Save is tapped, before the screen dismisses, so a
-    /// parent still on screen (e.g. `RootView`) can surface a "Saving…" toast.
-    /// The actual save (and any pending audio merge) continues in the
-    /// background after this view is gone.
-    var onSaveStarted: () -> Void = {}
+    var onSaveFinished: (Bool) -> Void = { _ in }
+    @State private var finishingSave = false
+    @State private var recordingAttachment: Task<Bool, Never>?
 
     // Local presentation state.
+    @State private var startingRecording = false
     @State private var isRecorderPresented = false
     @State private var showCloseDialog = false
     @State private var isDiscarding = false
@@ -35,23 +34,24 @@ struct CreateEntryView: View {
     /// draft holding recordings. Non-nil presents the delete confirmation; the
     /// removal only runs on confirm.
     @State private var pendingDeletion: RecordingDeletionPrompt?
+    @State private var importing = false
     @State private var showUploadPicker = false
     @FocusState private var editorFocused: Bool
 
-    init(request: CreateEntryRequest, services: AppServices, onSaveStarted: @escaping () -> Void = {}) {
+    init(request: CreateEntryRequest, services: AppServices, onSaveFinished: @escaping (Bool) -> Void = { _ in }) {
         self.init(
             viewModel: CreateEntryViewModel(
                 request: request,
                 dependencies: CreateEntryDependencies(services: services)
             ),
-            onSaveStarted: onSaveStarted
+            onSaveFinished: onSaveFinished
         )
     }
 
     /// Internal init for previews/tests that pre-seed the view model.
-    init(viewModel: CreateEntryViewModel, onSaveStarted: @escaping () -> Void = {}) {
+    init(viewModel: CreateEntryViewModel, onSaveFinished: @escaping (Bool) -> Void = { _ in }) {
         _viewModel = StateObject(wrappedValue: viewModel)
-        self.onSaveStarted = onSaveStarted
+        self.onSaveFinished = onSaveFinished
     }
 
     var body: some View {
@@ -61,6 +61,7 @@ struct CreateEntryView: View {
 
             VStack(spacing: 0) {
                 header
+                if importing { ProgressView("Adding files…") }
                 if let prompt = viewModel.promptText {
                     promptBanner(prompt)
                 }
@@ -71,20 +72,23 @@ struct CreateEntryView: View {
             }
             .frame(maxWidth: 640)
 
-            // Bottom recording panel, slides up over the lower third when recording.
-            if isRecorderPresented {
-                RecordingOverlayView(
-                    recorder: recorder,
-                    onStop: stopAndAttach,
-                    onResume: { Task { _ = await recorder.resume() } }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .zIndex(1)
-            }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isRecorderPresented)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar.frame(maxWidth: 640)
+        }
+        .disabled(isRecorderPresented || startingRecording || finishingSave)
+        .accessibilityHidden(isRecorderPresented)
+        .overlay {
+            if isRecorderPresented {
+                RecordingOverlayView(recorder: recorder, onStop: stopAndAttach)
+            }
+        }
+        .statusBarHidden(isRecorderPresented)
+        .onChange(of: recorder.state) { _, state in
+            guard isRecorderPresented else { return }
+            if state == .paused(.failure) || state == .paused(.interruption) {
+                stopAndAttach()
+            }
         }
         .task {
             viewModel.configureRecording(recorder)
@@ -98,6 +102,7 @@ struct CreateEntryView: View {
             }
         }
         .onDisappear {
+            guard !finishingSave else { return }
             if isDiscarding {
                 recorder.cancel()                 // explicit discard → drop segments
             } else {
@@ -106,10 +111,7 @@ struct CreateEntryView: View {
             }
             viewModel.stopDictation()
         }
-        .onChange(of: viewModel.didSave) { _, didSave in
-            if didSave { dismiss() }
-        }
-        .interactiveDismissDisabled(false)   // swipe-down keeps the autosaved draft
+        .interactiveDismissDisabled(importing)
         .modifier(CreateEntryPickersModifier(
             showPhotoCamera: $showPhotoCamera,
             showVideoCamera: $showVideoCamera,
@@ -172,7 +174,7 @@ struct CreateEntryView: View {
                 Text("Camera isn't available on this device.")
             }
         }
-        .alert("Replace your attachments?", isPresented: replaceVideoAlertBinding) {
+        .alert("Replace the attached video?", isPresented: replaceVideoAlertBinding) {
             Button("Replace", role: .destructive) {
                 if let pendingVideo { viewModel.attachVideo(pendingVideo) }
                 pendingVideo = nil
@@ -184,7 +186,7 @@ struct CreateEntryView: View {
                 pendingVideo = nil
             }
         } message: {
-            Text("A video entry replaces attached photos.")
+            Text("Your other attachments will stay in this entry.")
         }
         .alert("Microphone & Speech Access Needed", isPresented: dictationDeniedBinding) {
             Button("Open Settings") { openSettings() }
@@ -234,25 +236,13 @@ struct CreateEntryView: View {
                         .frame(width: 38, height: 38)
                         .background(Circle().fill(Color.secondaryBackground))
                 }
-                .argoPlainButton(Capsule())
+                .argoPlainButton()
+                .disabled(importing)
                 .accessibilityLabel("Cancel")
 
                 Spacer()
 
-                Button {
-                    // Close instantly and let the parent surface a "Saving…" toast;
-                    // the actual save (including any still-merging audio) finishes
-                    // in the background via `EntryProcessor`, which is built to
-                    // survive this screen going away.
-                    Task {
-                        // Keep the editor visible until the recording merge and the
-                        // local durable save have both succeeded.
-                        if await attachPendingRecording() {
-                            viewModel.save()
-                            if viewModel.didSave { onSaveStarted() }
-                        }
-                    }
-                } label: {
+                Button(action: saveEntry) {
                     Text("Save")
                         .font(.uiBody.weight(.semibold))
                         .foregroundStyle(Color.onAccent)
@@ -272,11 +262,33 @@ struct CreateEntryView: View {
         .padding(.vertical, Spacing.s)
     }
 
+    private func saveEntry() {
+        guard !saveDisabled else { return }
+        if let recordingAttachment, recorder.isMerging || viewModel.pendingRecordingDuration != nil {
+            guard let owner = viewModel.prepareRecordingSave() else { return }
+            finishingSave = true
+            dismiss()
+            // Retain the editor model through the same merge started by Stop.
+            Task { @MainActor [viewModel, onSaveFinished] in
+                if await recordingAttachment.value {
+                    viewModel.save(expectedOwner: owner)
+                }
+                onSaveFinished(viewModel.didSave)
+            }
+        } else {
+            viewModel.save()
+            guard viewModel.didSave else { return }
+            finishingSave = true
+            dismiss()
+            onSaveFinished(true)
+        }
+    }
+
     private var saveDisabled: Bool {
         // `isActive` (recording OR paused), not just `isRecording`: a paused
         // recording still has unmerged segments on disk. Saving would delete the
         // draft media dir and lose them: the user must Stop (merge) first.
-        !viewModel.canSave || recorder.isActive
+        finishingSave || startingRecording || importing || !viewModel.canSave || recorder.isActive
     }
 
     // MARK: - Banners
@@ -362,6 +374,7 @@ struct CreateEntryView: View {
                     loadingPhotoIDs: viewModel.loadingPhotoIDs,
                     isLoadingVideo: viewModel.isLoadingVideo,
                     isDisabled: false,
+                    onRemoveDocument: { viewModel.removeDocument(id: $0) },
                     onRemovePhoto: { viewModel.removePhoto(id: $0) },
                     onRemoveVideo: { pendingDeletion = .video },
                     onRemoveAudio: { pendingDeletion = .audio(id: $0) }
@@ -372,7 +385,7 @@ struct CreateEntryView: View {
             MediaRow(
                 isRecording: recorder.isRecording,
                 recordingLabel: recorder.elapsedLabel,
-                isDisabled: false,
+                isDisabled: importing,
                 dictationState: viewModel.dictationState,
                 onMic: handleMicTap,
                 onHand: {
@@ -424,8 +437,6 @@ struct CreateEntryView: View {
         dismiss()
     }
 
-    /// Photos/video are refused while recordings are attached or in flight, so
-    /// adding one can never push a recording out of the entry. Shows why.
     private func allowVisualMedia() -> Bool {
         guard viewModel.canAttachVisualMedia(recorderActive: recorder.isActive) else {
             viewModel.attachmentNotice = AttachmentSet.visualMediaBlockedNotice
@@ -439,11 +450,6 @@ struct CreateEntryView: View {
             stopAndAttach()
             return
         }
-        guard viewModel.attachments.canRecordAudio else {
-            viewModel.attachmentNotice =
-                "Remove photos or video to record a voice entry."
-            return
-        }
         // A new recording is added next to any existing ones, never replacing them.
         viewModel.stopDictation()
         startRecording()
@@ -452,14 +458,19 @@ struct CreateEntryView: View {
     /// Starts the recorder and surfaces a non-permission start failure via
     /// the inline notice (permission denials show the Settings alert).
     private func startRecording() {
+        guard !startingRecording else { return }
+        startingRecording = true
+        editorFocused = false
         Task {
+            defer { startingRecording = false }
             // A just-stopped recording may still be merging. Its segment files and
             // draft manifest are reused by the next recording, so the merge must
             // land (and attach) before a new one starts, or the earlier recording
             // would be overwritten.
-            guard await attachPendingRecording() else { return }
+            guard await attachPendingRecording(recorder: recorder, viewModel: viewModel) else { return }
             let started = await recorder.start()
             if started {
+                viewModel.attachmentNotice = nil
                 isRecorderPresented = true
             } else if !recorder.permissionDenied {
                 viewModel.attachmentNotice = "Recording couldn't start. Please try again."
@@ -467,13 +478,9 @@ struct CreateEntryView: View {
         }
     }
 
-    /// Finalizes the in-flight recording and dismisses the recorder panel
-    /// IMMEDIATELY. The segment merge runs in the background (`finishAndBeginMerge`
-    /// returns to `.idle` synchronously), so Save un-grays and the panel slides
-    /// away the instant Stop is tapped, with no waiting on the export. The merged clip
-    /// is attached when it's ready via `attachPendingRecording`. Shared by the
-    /// overlay's X and Stop buttons.
     private func stopAndAttach() {
+        guard isRecorderPresented else { return }
+        let interrupted = recorder.state == .paused(.interruption)
         // Capture the duration BEFORE the merge starts so the chip can show the
         // recorded time instantly, without waiting on the export.
         let pendingDuration = recorder.cumulativeElapsed
@@ -482,16 +489,21 @@ struct CreateEntryView: View {
         if pendingDuration > 0 {
             viewModel.beginPendingRecording(durationSec: pendingDuration)
         }
-        Task { await attachPendingRecording() }
+        let notice = recorder.captureNotice ?? (interrupted ? "Recording was interrupted." : nil)
+        recordingAttachment = Task { [recorder, viewModel] in
+            let attached = await attachPendingRecording(recorder: recorder, viewModel: viewModel)
+            if attached, let notice { viewModel.attachmentNotice = notice }
+            return attached
+        }
     }
 
     /// Awaits any background merge and attaches the resulting clip. If the merge
     /// failed the recorder returns to `.paused`, so we re-present the panel with a
     /// notice rather than silently dropping the audio. Idempotent: safe to call
-    /// from both `stopAndAttach` and the Save handler (they share one merge task).
+    /// from both Stop and a later recording start.
     /// Returns true when there is nothing left to finalize (ready to save).
     @discardableResult
-    private func attachPendingRecording() async -> Bool {
+    private func attachPendingRecording(recorder: RecordingSession, viewModel: CreateEntryViewModel) async -> Bool {
         if let audio = await recorder.awaitPendingMerge() {
             viewModel.attachAudio(audio)   // swaps the instant chip for the real clip
         }
@@ -564,69 +576,66 @@ struct CreateEntryView: View {
         }
     }
 
-    /// Handles a file chosen via the Upload importer: copies the
-    /// security-scoped file into our temp dir, then routes it by kind into the
-    /// same attach paths the recorder/camera use. Exclusivity + replace-confirm
-    /// rules are enforced by the attach methods themselves.
     private func handlePickedFile(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, let url = urls.first else {
-            if case .failure = result {
-                viewModel.attachmentNotice = "Couldn't add that file."
+        guard case .success(let urls) = result else {
+            if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
+                viewModel.attachmentNotice = "Couldn't open the selection."
             }
             return
         }
-
-        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
-        let kind = UploadFileKind.classify(type)
-        guard kind != .unsupported else {
-            viewModel.attachmentNotice = "That file type isn't supported."
-            return
-        }
-
-        // Copy while the security scope is held; async work uses the local copy.
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-
-        switch kind {
-        case .image:
-            guard allowVisualMedia() else { return }
-            guard let data = try? Data(contentsOf: url) else {
-                viewModel.attachmentNotice = "Couldn't read that image."
-                return
-            }
-            addPickedPhotos([data])
-
-        case .audio, .video:
-            if kind == .video { guard allowVisualMedia() else { return } }
-            let ext = url.pathExtension.isEmpty ? (kind == .audio ? "m4a" : "mov") : url.pathExtension
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("upload-\(UUID().uuidString).\(ext)")
-            do {
-                try FileManager.default.copyItem(at: url, to: dest)
-            } catch {
-                viewModel.attachmentNotice = "Couldn't add that file."
-                return
-            }
-            if kind == .audio {
-                handlePickedAudioFile(url: dest)
-            } else {
-                handlePickedVideo(url: dest)   // reuses the replace-confirm flow
-            }
-
-        case .unsupported:
-            break   // handled above
-        }
-    }
-
-    /// Builds an `AudioAttachment` from an uploaded audio file (duration via
-    /// `AVURLAsset`) and stages it as a voice entry. `attachAudio` drops it with
-    /// a notice if photos/video already occupy the entry.
-    private func handlePickedAudioFile(url: URL) {
+        guard allowVisualMedia(), !importing else { return }
+        importing = true
+        viewModel.attachmentNotice = nil
         Task {
-            let asset = AVURLAsset(url: url)
-            let duration = (try? await asset.load(.duration).seconds) ?? 0
-            let audio = AudioAttachment(url: url, durationSec: duration.isFinite ? duration : 0)
-            viewModel.attachAudio(audio)
+            defer { importing = false }
+            var failures: [String] = []
+            for source in urls {
+                do {
+                    let (kind, url) = try await Task.detached { try UploadFileKind.stage(source) }.value
+                    var keep = false
+                    defer { if !keep { try? FileManager.default.removeItem(at: url) } }
+                    guard !isDiscarding, !viewModel.didSave else { return }
+                    switch kind {
+                    case .document:
+                        viewModel.attachDocument(DocumentAttachment(url: url, name: source.lastPathComponent))
+                        keep = true
+                    case .image:
+                        guard viewModel.attachments.photos.count < AttachmentSet.maxPhotos else {
+                            failures.append("Photo limit reached (20).")
+                            continue
+                        }
+                        let data = try await Task.detached { try Data(contentsOf: url) }.value
+                        guard UIImage(data: data) != nil else { throw MediaCacheError.invalidMedia }
+                        let photo = await PhotoAttachment.make(from: data)
+                        viewModel.addPhotos([photo])
+                    case .audio:
+                        let clip = try await UploadFileKind.voiceClip(url, displayName: source.lastPathComponent)
+                        keep = clip.url == url
+                        viewModel.attachAudio(clip)
+                    case .video:
+                        let asset = AVURLAsset(url: url)
+                        if try await asset.loadTracks(withMediaType: .video).isEmpty {
+                            let clip = try await UploadFileKind.voiceClip(url, displayName: source.lastPathComponent)
+                            keep = clip.url == url
+                            viewModel.attachAudio(clip)
+                        } else if viewModel.attachments.video != nil && urls.count > 1 {
+                            failures.append("Only one video can be attached.")
+                        } else {
+                            guard try await asset.load(.isPlayable) else { throw MediaCacheError.invalidMedia }
+                            let video = await VideoAttachment.make(from: url)
+                            if viewModel.attachments.videoNeedsReplacementConfirm { pendingVideo = video }
+                            else { viewModel.attachVideo(video) }
+                            keep = true
+                        }
+                    case .unsupported: throw MediaCacheError.invalidMedia
+                    }
+                } catch {
+                    failures.append("Couldn't read \(source.lastPathComponent). Check the file format and access.")
+                }
+            }
+            if let first = failures.first {
+                viewModel.attachmentNotice = failures.count == 1 ? first : "\(failures.count) files skipped. \(first)"
+            }
         }
     }
 
@@ -701,7 +710,7 @@ private struct CreateEntryPickersModifier: ViewModifier {
             .fileImporter(
                 isPresented: $showUploadPicker,
                 allowedContentTypes: UploadFileKind.allowedContentTypes,
-                allowsMultipleSelection: false,
+                allowsMultipleSelection: true,
                 onCompletion: onPickedFile
             )
     }

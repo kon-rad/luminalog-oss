@@ -1,5 +1,4 @@
 import { recordExchange } from '../personas/popularity'
-import { requirePro } from '../middleware/requirePro'
 import { runTurnTools, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
 import { vaultCatalog, accountBackend } from '../services/vault/accountBackend'
@@ -8,7 +7,9 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { chatCompletion, resolveProviders, resolveVoiceProvider } from '../services/aiClient'
+import { usageContext } from '../services/usageLog'
 import { hasAiSelection } from '../services/aiSelection'
 import { aiCloneConversationMessages, conversationMessages, personaConversationMessages, PROMPTS } from '../services/prompts'
 import { AI_CLONE_PERSONA_ID } from '../personas/schema'
@@ -135,6 +136,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       res.status(403).json({ error: 'Hosted AI is unavailable for this conversation' })
       return
     }
+    let shared: ReturnType<typeof applyShareFlags> | undefined
     let messages: { role: string; content: string }[]
     let markerParser: InterviewMarkerParser | null = null
     let validInterviewItems = new Set<string>()
@@ -162,7 +164,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       ]
       markerParser = new InterviewMarkerParser()
     } else if (isAiClone) {
-      const shared = applyShareFlags({
+      shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
         memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
@@ -178,7 +180,12 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         res.status(404).json({ error: 'Persona not found' })
         return
       }
-      const shared = applyShareFlags({
+      const usage = usageContext.getStore()
+      if (usage) {
+        usage.feature = 'companion_voice'
+        usage.personaId = persona.id
+      }
+      shared = applyShareFlags({
         name: body.name, bio: body.bio, profile: body.profile, journalContext: body.ragContext,
         focalEntry: body.focalEntry || undefined, todayContext: body.todayContext || undefined,
         memoryContext: body.memoryContext || undefined, recentThreads: body.recentThreads || undefined,
@@ -253,8 +260,11 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
     }
 
     beginStream()
-    const reportModel = body.personaId === undefined && body.includePromptDetails === true
-      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : {
+    const reportModel = body.includePromptDetails === true
+      ? promptReceiptWriter(frame => res.write(frame), promptDetails(messages, body.interview ? undefined : shared ? {
+        retrieved: shared.journalContext, memory: shared.memoryContext, focal: shared.focalEntry,
+        today: shared.todayContext, threads: shared.recentThreads,
+      } : {
         retrieved: body.ragContext, memory: body.memoryContext, focal: body.focalEntry,
         today: body.todayContext, threads: body.recentThreads,
       }, toolCalls), provider.chatModel)
@@ -331,7 +341,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
 }
 
 // Shared by regular text and voice turns, including calls not yet persisted.
-voiceTurnRouter.post('/search-plan', firebaseAuth, requirePro, requireAiConsent, async (req, res) => {
+voiceTurnRouter.post('/search-plan', firebaseAuth, creditsGate({ feature: 'search_plan' }), requireAiConsent, async (req, res) => {
   const parsed = z.object({
     chatId: z.string().min(1).max(200), message: z.string().trim().min(1).max(600),
   }).strict().safeParse(req.body)
@@ -349,10 +359,10 @@ voiceTurnRouter.post('/search-plan', firebaseAuth, requirePro, requireAiConsent,
   } catch { res.json({ source: 'none' }) }
 })
 
-voiceTurnRouter.post('/', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 // Clients with a saved override use this route so older servers cannot silently ignore it.
-voiceTurnRouter.post('/selected', firebaseAuth, requireAiConsent, voiceTurnHandler)
-voiceTurnRouter.post('/full', firebaseAuth, requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/selected', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
+voiceTurnRouter.post('/full', firebaseAuth, creditsGate({ feature: 'voice_turn' }), requireAiConsent, voiceTurnHandler)
 
 /** The interview's sections and questions. Static, no user data. */
 voiceTurnRouter.get('/interview-script', firebaseAuth, (_req: Request, res: Response) => {

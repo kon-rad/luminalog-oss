@@ -214,3 +214,38 @@ struct MirrorDetailView: View {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 }
+
+/// Preserve the tapped slot while loading the rest of its day from the vault.
+struct MirrorDayView: View {
+    let id: String
+    let repository: EncouragementRepository
+    @State private var selection: String
+    @State private var pages: [String]
+
+    init(id: String, repository: EncouragementRepository) {
+        self.id = id
+        self.repository = repository
+        _selection = State(initialValue: id)
+        _pages = State(initialValue: [id])
+    }
+
+    var body: some View {
+        TabView(selection: $selection) {
+            ForEach(pages, id: \.self) { page in
+                MirrorDetailView(id: page, repository: repository)
+                    .tag(page)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .automatic))
+        .indexViewStyle(.page(backgroundDisplayMode: .always))
+        .navigationTitle(EncouragementPrefs.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: id) {
+            let key = EncouragementIds.dateKeyPrefix(id)
+            guard let batch = try? await repository.messages(forDateKey: key), !Task.isCancelled else { return }
+            let ids = EncouragementSlot.all.map { EncouragementIds.documentId(dateKey: key, timeOfDay: $0.timeOfDay) }
+                .filter { candidate in batch.contains { $0.id == candidate && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+            if ids.contains(id) { pages = ids }
+        }
+    }
+}

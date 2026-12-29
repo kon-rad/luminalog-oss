@@ -34,19 +34,15 @@ struct RootView: View {
     @State private var createRequest: CreateEntryRequest?
     @State private var journalChatRequest: JournalChatRequest?
     @ObservedObject private var mirrorRouter = MirrorRouter.shared
+    @State private var mapRequest: UUID?
     @State private var mirrorRoute: MirrorRoute?
     @State private var isKeyboardVisible = false
-    /// Shown the instant Save is tapped in the Create flow, which now dismisses
-    /// immediately while the entry finishes saving in the background.
+    @State private var editorVisible = false
+    @State private var pendingSaveResult: Bool?
     @State private var toastMessage: String?
+    @State private var saveSucceeded = false
     /// Latest profile snapshot, used to re-arm the reminder on scene-active.
     @State private var latestProfile: UserProfile?
-
-    private var onStartJournalChat: (String, String, ChatKind) -> Void {
-        { journalId, journalTitle, kind in
-            journalChatRequest = JournalChatRequest(journalId: journalId, journalTitle: journalTitle, kind: kind)
-        }
-    }
 
     private struct MirrorRoute: Identifiable { let id: String }
 
@@ -57,7 +53,22 @@ struct RootView: View {
     private func presentPendingMirror() {
         guard canPresentMirror, let id = mirrorRouter.pendingMirrorId else { return }
         mirrorRouter.pendingMirrorId = nil
+        if id == "widget-timeline" {
+            mirrorRoute = nil
+            selectedTab = .home
+            mapRequest = UUID()
+            return
+        }
         mirrorRoute = MirrorRoute(id: id)
+    }
+
+    private func showSaveResult(_ success: Bool) {
+        guard !editorVisible else {
+            pendingSaveResult = success
+            return
+        }
+        saveSucceeded = success
+        toastMessage = success ? "Entry saved" : "Couldn’t finish saving. Reopen the draft to retry."
     }
 
     /// A cover's onDismiss fires after UIKit has finished dismissing it, so a
@@ -84,6 +95,9 @@ struct RootView: View {
             // paths survive tab switches; only the selected one is visible.
             tabContent(for: .home) {
                 HomeView(
+                    mapRequest: $mapRequest,
+                    vaultRouter: services.vaultRouter,
+                    speech: services.speech,
                     journals: services.journals,
                     profiles: services.profiles,
                     ai: services.ai,
@@ -107,8 +121,7 @@ struct RootView: View {
                     onResumeDraft: { draftId in
                         createRequest = CreateEntryRequest(resumeDraftId: draftId)
                     },
-                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) },
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) }
                 )
             }
             tabContent(for: .journal) {
@@ -122,8 +135,7 @@ struct RootView: View {
                     onPrompt: { request in
                         createRequest = request
                     },
-                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) },
-                    onStartJournalChat: onStartJournalChat
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) }
                 )
             }
             tabContent(for: .chats) {
@@ -179,15 +191,26 @@ struct RootView: View {
             services.activity.setOnHomeTab(tab == .home)
         }
         .onAppear { services.activity.setOnHomeTab(selectedTab == .home) }
-        .fullScreenCover(item: $createRequest, onDismiss: presentPendingAfterCover) { request in
+        .fullScreenCover(item: $createRequest, onDismiss: {
+            editorVisible = false
+            if let result = pendingSaveResult {
+                pendingSaveResult = nil
+                showSaveResult(result)
+            }
+            presentPendingAfterCover()
+        }) { request in
             CreateEntryView(
                 request: request,
                 services: services,
-                onSaveStarted: { toastMessage = "Journal entry saved" }
+                onSaveFinished: showSaveResult
             )
+            .onAppear { editorVisible = true }
             .tracksInterruptionSurface(services.activity)
+            .allowancePrompts(services.allowance, auth: services.auth)
         }
-        .toast(message: $toastMessage)
+        .toast(message: $toastMessage, duration: saveSucceeded ? .seconds(1.8) : .seconds(5),
+               symbol: saveSucceeded ? "checkmark.circle.fill" : "exclamationmark.circle",
+               bottomInset: AppTabBar.scrollBottomPadding)
         .fullScreenCover(item: $journalChatRequest, onDismiss: presentPendingAfterCover) { request in
             switch request.kind {
             case .text:
@@ -198,6 +221,7 @@ struct RootView: View {
                     speech: services.speech
                 )
                 .tracksInterruptionSurface(services.activity)
+                .allowancePrompts(services.allowance, auth: services.auth)
             case .voice:
                 VoiceCallView(
                     voice: services.voice,
@@ -210,19 +234,45 @@ struct RootView: View {
                     onInsufficientCredits: { journalChatRequest = nil }
                 )
                 .tracksInterruptionSurface(services.activity)
+                .allowancePrompts(services.allowance, auth: services.auth)
             }
         }
         .sheet(item: $mirrorRoute, onDismiss: presentPendingChat) { route in
-            NavigationStack {
-                MirrorDetailView(id: route.id, repository: services.encouragements)
+            if route.id == "widget-map" {
+                JournalConstellationView(journals: services.journals, profiles: services.profiles,
+                    ai: services.ai, media: services.media,
+                    onPrompt: { mirrorRoute = nil; createRequest = $0 },
+                    onRetryProcessing: { services.entryProcessor.retry(draftId: $0) })
+            } else {
+                NavigationStack {
+                    Group {
+                        if route.id == "widget-history" {
+                            DailyMessagesHistoryView(repository: services.encouragements)
+                        } else {
+                            MirrorDayView(id: route.id, repository: services.encouragements)
+                        }
+                    }
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button("Done") { mirrorRoute = nil }.foregroundStyle(Color.accentWarm)
                         }
                     }
+                }
+                .presentationCornerRadius(CornerRadius.xLarge)
+                .presentationBackground(Color.appBackground)
             }
-            .presentationCornerRadius(CornerRadius.xLarge)
-            .presentationBackground(Color.appBackground)
+        }
+        // The paywall or the allowance screen for a refused call. A sheet cannot
+        // rise from under a cover, so each cover above carries its own copy and
+        // this one stands down while a cover or the Mirror sheet is up.
+        .allowancePrompts(
+            services.allowance, auth: services.auth,
+            isActive: createRequest == nil && journalChatRequest == nil && mirrorRoute == nil
+        )
+        .task {
+            // This view is rebuilt per account: drop the previous account's numbers.
+            services.allowance.reset()
+            await refreshAllowance()
         }
         .onAppear(perform: presentPendingMirror)
         .onChange(of: mirrorRouter.pendingMirrorId) { _, _ in presentPendingMirror() }
@@ -238,7 +288,10 @@ struct RootView: View {
             for await profile in services.profiles.profile() {
                 latestProfile = profile
                 await reminders.refresh(profile: profile)
-                if let profile { await encouragements?.runCycle(profile: profile) }
+                if let profile {
+                    await encouragements?.runCycle(profile: profile)
+                    Task { await MirrorWidgetSync.refresh(services, profile: profile) }
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -247,16 +300,32 @@ struct RootView: View {
                 Task { await reminders.refresh(profile: latestProfile) }
                 // Catch-up path: iOS may run the 5 AM background refresh late or
                 // not at all, so every foreground re-runs the (idempotent) cycle.
-                if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
+                Task {
+                    if let latestProfile { await encouragements?.runCycle(profile: latestProfile) }
+                    await MirrorWidgetSync.refresh(services, profile: latestProfile)
+                }
                 // Legacy accounts only. Vault extraction runs on save or from Memory.
                 Task { await services.catchUpLegacyMemory() }
                 services.drafts.reload()
+                Task { await refreshAllowance() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .encouragementRefreshRequested)) { _ in
-            if let latestProfile { Task { await encouragements?.runCycle(profile: latestProfile) } }
+            if let latestProfile {
+                Task {
+                    await encouragements?.runCycle(profile: latestProfile)
+                    await MirrorWidgetSync.refresh(services, profile: latestProfile)
+                }
+            }
             Task { await services.catchUpLegacyMemory() }
         }
+    }
+
+    /// Reads the monthly AI allowance and the Max products. Silent: a
+    /// failure only hides the meter.
+    private func refreshAllowance() async {
+        await services.allowance.refresh()
+        await services.allowance.loadProducts()
     }
 
     /// True whenever the custom bottom navigation bar is shown over tab content.

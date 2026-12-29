@@ -9,6 +9,7 @@ final class RecordingSessionTests: XCTestCase {
         var currentSegmentTime: TimeInterval = 0
         var levels: [CGFloat] = []
         var isActive: Bool { activeURL != nil }
+        var captureFailure: String?
         var beginError: Error?
         var beganURLs: [URL] = []
         private var activeURL: URL?
@@ -22,6 +23,7 @@ final class RecordingSessionTests: XCTestCase {
             beganURLs.append(url)
         }
         func end() -> URL? { defer { activeURL = nil }; return activeURL }
+        func recoverSilentStart() {}
         func deactivateSession() {}
     }
 
@@ -172,5 +174,46 @@ final class RecordingSessionTests: XCTestCase {
     func testAwaitPendingMergeWithNoRecordingReturnsNil() async {
         let audio = await session.awaitPendingMerge()
         XCTAssertNil(audio)
+    }
+
+    func testUnreadableExportRetainsOriginalSegment() async {
+        _ = await session.start()
+        session.finishAndBeginMerge()
+        let audio = await session.awaitPendingMerge()
+        XCTAssertNil(audio)
+        XCTAssertEqual(session.state, .paused(.manual))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recorder.beganURLs[0].path))
+    }
+
+    func testFailedInputPausesAndPreservesPartial() async {
+        _ = await session.start()
+        merger.mergedDuration = 2
+        recorder.captureFailure = "Lost input"
+        session.refreshElapsed()
+        XCTAssertEqual(session.state, .paused(.failure))
+        XCTAssertEqual(session.captureNotice, "Lost input")
+        XCTAssertFalse(recorder.isActive)
+        session.finishAndBeginMerge()
+        let audio = await session.awaitPendingMerge()
+        XCTAssertNotNil(audio)
+    }
+
+    func testDigitalSilenceAndStalledTapButNotQuietSamples() {
+        var signal = CaptureSignal(lastSignal: 0)
+        signal.accept([0, 0], frames: 128, now: 2)
+        XCTAssertFalse(signal.hasSignal)
+        XCTAssertFalse(signal.needsRestart(at: 0.5))
+        XCTAssertTrue(signal.needsRestart(at: 1))
+        XCTAssertFalse(signal.needsRestart(at: 2))
+        XCTAssertNotNil(signal.failure(at: 3))
+        let peaks = [Float(-0.000001), 0.000002].withUnsafeBufferPointer { CaptureSignal.envelope($0) }
+        XCTAssertLessThan(peaks[0], 0)
+        XCTAssertGreaterThan(peaks[1], 0)
+        signal.accept(peaks, frames: 2, now: 4)
+        XCTAssertTrue(signal.hasSignal)
+        XCTAssertNil(signal.failure(at: 6))
+        XCTAssertNotNil(signal.failure(at: 7))
+        signal.writeFailed = true
+        XCTAssertNotNil(signal.failure(at: 4))
     }
 }

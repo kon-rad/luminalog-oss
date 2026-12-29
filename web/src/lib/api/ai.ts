@@ -1,9 +1,10 @@
 import { apiGet, apiPost } from '@/lib/api/client'
+import type { RequestTags } from '@/lib/credits/headers'
 import { JournalType } from '@/lib/firestore/models'
 
 // Typed browser client for the M3 AI/RAG same-origin proxy routes (design §2/§3
 // M3-T1). All calls go through `apiPost`, which owns auth + 401-retry + throwing
-// on non-2xx — these wrappers just shape the request/response.
+// on non-2xx, these wrappers just shape the request/response.
 
 export type SummaryResponse = {
   text: string
@@ -33,12 +34,14 @@ export type SearchResult = {
 
 export type RelatedEntry = SearchResult
 
-export function fetchSummary(journalId: string): Promise<SummaryResponse> {
-  return apiPost('/api/ai/summary', { journalId })
+/** Pass `BACKGROUND` tags when no user action asked for the summary. */
+export function fetchSummary(journalId: string, tags?: RequestTags): Promise<SummaryResponse> {
+  return apiPost('/api/ai/summary', { journalId }, undefined, tags)
 }
 
-export function fetchDailyPrompt(): Promise<DailyPromptResponse> {
-  return apiPost('/api/ai/daily-prompt', {})
+/** Pass `BACKGROUND` tags when no user action asked for the prompts. */
+export function fetchDailyPrompt(tags?: RequestTags): Promise<DailyPromptResponse> {
+  return apiPost('/api/ai/daily-prompt', {}, undefined, tags)
 }
 
 export function fetchRelated(journalId: string, limit?: number): Promise<{ related: RelatedEntry[] }> {

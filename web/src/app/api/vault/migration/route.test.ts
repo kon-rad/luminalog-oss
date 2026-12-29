@@ -9,6 +9,7 @@ vi.mock('next/server', () => ({
     }
   },
 }))
+import { POST as markdown } from '../markdown/route'
 import { POST as migration } from './route'
 import { POST as objectUrls } from '../object-urls/route'
 import { POST as revisions } from '../revisions/route'
@@ -33,7 +34,7 @@ it('there is exactly one proxy per API route', () => {
     .map((file) => relative('.', dirname(file)).split('\\').join('/'))
     .sort()
   // `migration/run` is the temporary server-side migration: remove it here when its route is deleted.
-  expect(routes).toEqual(['account', 'changes', 'files', 'index', 'items', 'migration', 'migration/run', 'object-urls', 'revisions', 'timeline'])
+  expect(routes).toEqual(['account', 'changes', 'files', 'index', 'items', 'markdown', 'migration', 'migration/run', 'object-urls', 'revisions', 'timeline'])
 })
 
 it('refuses a migration action without a token and calls nothing', async () => {
@@ -105,4 +106,16 @@ it('answers 502 when the API cannot be reached', async () => {
   const response = await migration(request(`${BASE}/migration`, { authorization: 'Bearer t', 'x-argo-device-id': 'dev-1' }, '{}'))
   expect(response.status).toBe(502)
   quiet.mockRestore()
+})
+
+it('forwards a bound Markdown request without cookies, account overrides or device headers', async () => {
+  const upstream = upstreamOk('{"keys":[]}')
+  const body = JSON.stringify({ op: 'list', format: 'argo-md/1', storageGeneration: 3, vaultId: RUN })
+  const response = await markdown(request(BASE + '/markdown?uid=other',
+    { authorization: 'Bearer fixture', cookie: 'ignored', 'x-argo-device-id': 'ignored' }, body))
+  expect(response.status).toBe(200)
+  const [url, init] = upstream.mock.calls[0]
+  expect(url).toMatch(/\/v1\/vault\/markdown$/)
+  expect(init.body).toBe(body)
+  expect(init.headers).toEqual({ authorization: 'Bearer fixture', 'content-type': 'application/json' })
 })

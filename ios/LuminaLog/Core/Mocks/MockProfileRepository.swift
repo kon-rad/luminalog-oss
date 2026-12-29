@@ -80,6 +80,7 @@ final class MockProfileRepository: ProfileRepository {
     func recordMediaUploaded(kind: MediaKind, bytes: Int) async throws {
         guard var profile = storedProfile else { throw AuthServiceError.notSignedIn }
         switch kind {
+        case .document: return
         case .audio:
             profile.storageStats.audioCount += 1
             profile.storageStats.audioBytes += bytes

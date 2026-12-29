@@ -1,9 +1,12 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
+import { KOKORO_VOICE_IDS } from '../personas/schema'
 import { config } from '../config'
 import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
+import { creditsGate } from '../middleware/requireCredits'
 import { aiSelection } from '../services/aiSelection'
+import { emitUsage } from '../services/usageLog'
 
 /**
  * Speaks one sentence of a call reply while the phone's own voice model is
@@ -12,8 +15,8 @@ import { aiSelection } from '../services/aiSelection'
  * A local voice call synthesizes speech on the device with Kokoro. Loading
  * that model can take a while on a cold start, so until it is ready the phone
  * posts each reply sentence here and plays the returned audio. The upstream
- * model is the hosted Kokoro with the same voice ids the app offers, so the
- * voice does not change when the phone takes over.
+ * model receives the exact speaker ID. The phone normally switches engines
+ * between replies, since rendering can differ even for the same speaker.
  *
  * Only the assistant's reply text is sent. It was produced by the managed
  * provider one step earlier, so a user who runs calls on their own provider
@@ -28,7 +31,7 @@ import { aiSelection } from '../services/aiSelection'
 export const voiceSpeechRouter = Router()
 
 export const VOICE_SPEECH_MODEL = 'tts-kokoro'
-export const VOICE_SPEECH_VOICES = ['af_heart', 'af_bella', 'am_adam', 'bf_emma'] as const
+export const VOICE_SPEECH_VOICES = KOKORO_VOICE_IDS
 export const VOICE_SPEECH_SAMPLE_RATE = 24_000
 /** Venice list price for hosted Kokoro, used for the logged estimate only. */
 export const VOICE_SPEECH_USD_PER_MILLION_CHARS = 3.5
@@ -116,6 +119,8 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
     audioSeconds: Math.round((audioBytes / 2 / VOICE_SPEECH_SAMPLE_RATE) * 100) / 100,
     costUsdEstimate: ok ? (text.length * VOICE_SPEECH_USD_PER_MILLION_CHARS) / 1_000_000 : 0,
   })
+  // Durable usage record, counts only. Priced per character from the rate card.
+  emitUsage({ provider: 'venice', model: VOICE_SPEECH_MODEL, characters: text.length, failed: !ok })
   if (!ok) {
     res.status(502).json({ error: 'Hosted speech unavailable' })
     return
@@ -126,4 +131,5 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
   res.status(200).send(audio)
 }
 
-voiceSpeechRouter.post('/', firebaseAuth, requireAiConsent, voiceSpeechHandler)
+// A caller on their own key passes the gate and gets the 409 above, as before.
+voiceSpeechRouter.post('/', firebaseAuth, creditsGate({ feature: 'voice_speech', ownKey: false }), requireAiConsent, voiceSpeechHandler)

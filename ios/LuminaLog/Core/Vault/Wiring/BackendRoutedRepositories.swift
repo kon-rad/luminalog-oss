@@ -8,11 +8,11 @@ final class RoutedJournalRepository: JournalRepository {
     init(router: VaultBackendRouter) { self.router = router }
 
     private func journals() async throws -> JournalRepository {
-        try await router.vault().journals
+        try await router.journals()
     }
 
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
-        router.stream(vault: { $0.journals.recentEntries(limit: limit) })
+        router.stream(vault: { $0.journals.recentEntries(limit: limit) }, markdown: { $0.recentEntries(limit: limit) })
     }
 
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry] {
@@ -20,7 +20,7 @@ final class RoutedJournalRepository: JournalRepository {
     }
 
     func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> {
-        router.stream(vault: { $0.journals.entriesToday(timezone: timezone) })
+        router.stream(vault: { $0.journals.entriesToday(timezone: timezone) }, markdown: { $0.entriesToday(timezone: timezone) })
     }
 
     func fetchAllEntries() async throws -> [JournalEntry] {
@@ -36,7 +36,7 @@ final class RoutedJournalRepository: JournalRepository {
     }
 
     func entry(id: String) -> AsyncStream<JournalEntry?> {
-        router.stream(vault: { $0.journals.entry(id: id) })
+        router.stream(vault: { $0.journals.entry(id: id) }, markdown: { $0.entry(id: id) })
     }
 
     func save(_ entry: JournalEntry) async throws {
@@ -84,90 +84,99 @@ final class RoutedChatRepository: ChatRepository {
     }
 
     func window(_ scope: ChatWindow) -> AsyncStream<ChatPage> {
-        router.stream(vault: { $0.chats.window(scope) })
+        router.stream(vault: { $0.chats.window(scope) }, markdown: { MarkdownChats($0).window(scope) })
     }
 
     func chats() -> AsyncStream<[Chat]> {
-        router.stream(vault: { $0.chats.chats() })
+        router.stream(vault: { $0.chats.chats() }, markdown: { MarkdownChats($0).chats() })
     }
 
     func messages(chatId: String) -> AsyncStream<[ChatMessage]> {
-        router.stream(vault: { $0.chats.messages(chatId: chatId) })
+        router.stream(vault: { $0.chats.messages(chatId: chatId) }, markdown: { MarkdownChats($0).messages(chatId: chatId) })
     }
 
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
-        let vault = try await router.vault()
-        return try await vault.chats.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save)
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
+        let repository = try await router.chats()
+        return try await repository.createCompanionChat(kind: kind, name: name, personaId: personaId, sharing: sharing, save: save, journalId: journalId, journalTitle: journalTitle)
     }
 
     func createChat(kind: ChatKind, title: String, journalId: String?, journalTitle: String?, mirrorId: String?) async throws -> Chat {
-        let vault = try await router.vault()
-        return try await vault.chats.createChat(
+        let repository = try await router.chats()
+        return try await repository.createChat(
                 kind: kind, title: title, journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
     }
 
     func appendMessage(_ message: ChatMessage, to chatId: String) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.appendMessage(message, to: chatId)
+        let repository = try await router.chats()
+        return try await repository.appendMessage(message, to: chatId)
     }
 
     func updateChatTitle(id: String, title: String) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.updateChatTitle(id: id, title: title)
+        let repository = try await router.chats()
+        return try await repository.updateChatTitle(id: id, title: title)
     }
 
     func deleteChat(id: String) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.deleteChat(id: id)
+        let repository = try await router.chats()
+        return try await repository.deleteChat(id: id)
     }
 
     func createInterviewChat(title: String, interviewId: String, section: String, item: String) async throws -> Chat {
-        let vault = try await router.vault()
-        return try await vault.chats.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
+        let repository = try await router.chats()
+        return try await repository.createInterviewChat(title: title, interviewId: interviewId, section: section, item: item)
     }
 
     func updateInterviewProgress(chatId: String, item: String?, sectionDone: Bool) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
+        let repository = try await router.chats()
+        return try await repository.updateInterviewProgress(chatId: chatId, item: item, sectionDone: sectionDone)
     }
 
     func reserveRecordingKey(chatId: String, key: String) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.reserveRecordingKey(chatId: chatId, key: key)
+        let repository = try await router.chats()
+        return try await repository.reserveRecordingKey(chatId: chatId, key: key)
     }
 
     func updateRecording(chatId: String, recordingPath: String, durationSeconds: Double) async throws {
-        let vault = try await router.vault()
-        return try await vault.chats.updateRecording(chatId: chatId, recordingPath: recordingPath, durationSeconds: durationSeconds)
+        let repository = try await router.chats()
+        return try await repository.updateRecording(chatId: chatId, recordingPath: recordingPath, durationSeconds: durationSeconds)
     }
 
     func fetchAllChatsWithSource() async throws -> (chats: [Chat], isFromServer: Bool) {
-        let vault = try await router.vault()
-        return try await vault.chats.fetchAllChatsWithSource()
+        let repository = try await router.chats()
+        return try await repository.fetchAllChatsWithSource()
     }
 
     /// Save the completed vault call with all turns and optional audio.
     func finishLiveCall(_ chat: Chat, recording: VoiceCallRecording?) async throws {
-        let vault = try router.vaultNow()
-        guard vault.uid == chat.userId else { throw VaultCatalogError.accountChanged }
-        try await vault.chats.finishLiveCall(chat.id, recording: recording)
+        let repository = try router.chatsNow()
+        try await repository.finishLiveCall(chat, recording: recording)
     }
 
     /// Synchronous in the protocol. On the vault the turn is written to a file
     /// on this device before this returns, then staged; see `VaultChatRepository`.
     func stageVoiceTurn(_ message: ChatMessage, chatId: String) throws {
-        let vault = try router.vaultNow()
-        return try vault.chats.stageVoiceTurn(message, chatId: chatId)
+        let repository = try router.chatsNow()
+        return try repository.stageVoiceTurn(message, chatId: chatId)
+    }
+
+    func fetchChat(id: String) async throws -> Chat? {
+        let repository = try await router.chats()
+        return try await repository.fetchChat(id: id)
+    }
+
+    func prepareHostedChat(chatId: String) async throws {
+        let repository = try await router.chats()
+        try await repository.prepareHostedChat(chatId: chatId)
     }
 
     func conversationHistory(chatId: String, interviewId: String?) async throws -> [ChatMessage] {
-        let vault = try await router.vault()
-        return try await vault.chats.conversationHistory(chatId: chatId, interviewId: interviewId)
+        let repository = try await router.chats()
+        return try await repository.conversationHistory(chatId: chatId, interviewId: interviewId)
     }
 
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
-        let vault = try await router.vault()
-        return try await vault.chats.fetchMessages(chatId: chatId)
+        let repository = try await router.chats()
+        return try await repository.fetchMessages(chatId: chatId)
     }
 }
 

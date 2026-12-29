@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import LuminaLog
 
@@ -50,6 +51,44 @@ final class CreateEntryViewModelTests: XCTestCase {
     private func tempAudioURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("\(UUID().uuidString).m4a")
+    }
+
+    @MainActor
+    func testStopAttachesDecodableSignalAndKeepsEarlierClip() async throws {
+        let h = Harness()
+        let source = RecordingSessionTests.FakeSegmentRecorder()
+        let session = RecordingSession(recorder: source, merger: RecordingMerger())
+        h.viewModel.configureRecording(session)
+        for expected in 1...2 {
+            let started = await session.start()
+            XCTAssertTrue(started)
+            let url = try XCTUnwrap(source.beganURLs.last)
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: [
+                    AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                    AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1
+                ])
+                let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+                buffer.frameLength = 44100
+                let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+                for i in 0..<44100 { samples[i] = 0.2 * sin(Float(i) * 0.07) }
+                try file.write(from: buffer)
+            }
+            source.currentSegmentTime = 1
+            session.refreshElapsed()
+            session.finishAndBeginMerge()
+            h.viewModel.beginPendingRecording(durationSec: 1)
+            let merged = await session.awaitPendingMerge()
+            let audio = try XCTUnwrap(merged)
+            h.viewModel.attachAudio(audio)
+            XCTAssertEqual(h.viewModel.attachments.audios.count, expected)
+            XCTAssertNil(h.viewModel.pendingRecordingDuration)
+            let decoded = try AVAudioFile(forReading: audio.url)
+            let data = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: decoded.processingFormat, frameCapacity: 44100))
+            try decoded.read(into: data)
+            let samples = try XCTUnwrap(data.floatChannelData?[0])
+            XCTAssertTrue(UnsafeBufferPointer(start: samples, count: Int(data.frameLength)).contains { abs($0) > 0.05 })
+        }
     }
 
     // MARK: - Instant recording chip
@@ -291,7 +330,7 @@ final class CreateEntryViewModelTests: XCTestCase {
 
     /// Photos can't silently push a recording out of the entry.
     @MainActor
-    func testPhotosAreRefusedWhileRecordingsExist() throws {
+    func testPhotosAndRecordingsCoexist() throws {
         let harness = Harness()
         let url = tempAudioURL()
         try Data([0x01]).write(to: url)
@@ -300,10 +339,10 @@ final class CreateEntryViewModelTests: XCTestCase {
         harness.viewModel.addPhotos([PhotoAttachment(imageData: Data([0x02]))])
 
         XCTAssertEqual(harness.viewModel.attachments.audios.count, 1, "The recording is kept")
-        XCTAssertTrue(harness.viewModel.attachments.photos.isEmpty)
-        XCTAssertEqual(harness.viewModel.attachmentNotice, AttachmentSet.visualMediaBlockedNotice)
+        XCTAssertEqual(harness.viewModel.attachments.photos.count, 1)
+        XCTAssertNil(harness.viewModel.attachmentNotice)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-        XCTAssertFalse(harness.viewModel.canAttachVisualMedia(recorderActive: false))
+        XCTAssertTrue(harness.viewModel.canAttachVisualMedia(recorderActive: false))
         harness.viewModel.cleanupTempFiles()
     }
 
@@ -362,7 +401,7 @@ final class CreateEntryViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testAttachInterruptedAudioSupersededByPhotosKeepsPriorityNotice() throws {
+    func testInterruptedAudioPreservesPhotos() throws {
         let harness = Harness()
         harness.viewModel.addPhotos([PhotoAttachment(imageData: Data([0x01]))])
         let url = tempAudioURL()
@@ -370,13 +409,11 @@ final class CreateEntryViewModelTests: XCTestCase {
 
         harness.viewModel.attachInterruptedAudio(AudioAttachment(url: url, durationSec: 5))
 
-        XCTAssertTrue(harness.viewModel.attachments.audios.isEmpty, "Photos take priority; audio isn't kept")
-        XCTAssertNotEqual(harness.viewModel.attachmentNotice, "Recording saved to your entry.",
-                          "The saved-confirmation notice is not shown when the clip was dropped")
-        XCTAssertNotNil(harness.viewModel.attachmentNotice,
-                        "A priority notice explains why the audio wasn't kept")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path),
-                       "The superseded temp file is deleted")
+        XCTAssertEqual(harness.viewModel.attachments.audios.count, 1)
+        XCTAssertEqual(harness.viewModel.attachments.photos.count, 1)
+        XCTAssertEqual(harness.viewModel.entryType, .voice)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        harness.viewModel.cleanupTempFiles()
     }
 
     // MARK: - Loading placeholders
@@ -463,34 +500,18 @@ final class CreateEntryViewModelTests: XCTestCase {
         XCTAssertEqual(set.entryType, .voice)
         XCTAssertEqual(set.audios.count, 2, "A second recording is appended, not a replacement")
 
-        // Recordings are never dropped by a rule: photos/video are refused instead.
-        XCTAssertNotNil(set.addPhotos([PhotoAttachment(imageData: Data())]))
-        XCTAssertNotNil(set.setVideo(VideoAttachment(url: URL(fileURLWithPath: "/tmp/v0.mov"))))
-        XCTAssertEqual(set.entryType, .voice)
-        XCTAssertEqual(set.audios.count, 2)
-
-        set.removeAudio(id: first.id)
-        XCTAssertEqual(set.audios.count, 1)
-        set.removeAudio(id: set.audios[0].id)
-        XCTAssertEqual(set.entryType, .text)
-
-        let notice = set.addPhotos([PhotoAttachment(imageData: Data())])
-        XCTAssertEqual(set.entryType, .image)
-        XCTAssertNil(notice)
-
-        XCTAssertFalse(set.canRecordAudio)
-        let audioNotice = set.addAudio(
-            AudioAttachment(url: URL(fileURLWithPath: "/tmp/b.m4a"), durationSec: 2)
-        )
-        XCTAssertTrue(set.audios.isEmpty)
-        XCTAssertNotNil(audioNotice)
-
-        XCTAssertTrue(set.videoNeedsReplacementConfirm)
+        XCTAssertNil(set.addPhotos([PhotoAttachment(imageData: Data())]))
+        XCTAssertFalse(set.videoNeedsReplacementConfirm)
         set.setVideo(VideoAttachment(url: URL(fileURLWithPath: "/tmp/v.mov")))
+        XCTAssertTrue(set.videoNeedsReplacementConfirm)
+        XCTAssertEqual(set.entryType, .voice)
+        XCTAssertEqual(set.photos.count, 1)
+        set.removeAudio(id: first.id)
+        set.removeAudio(id: set.audios[0].id)
         XCTAssertEqual(set.entryType, .video)
-        XCTAssertTrue(set.photos.isEmpty)
-
         set.removeVideo()
+        XCTAssertEqual(set.entryType, .image)
+        set.removePhoto(id: set.photos[0].id)
         XCTAssertEqual(set.entryType, .text)
     }
 

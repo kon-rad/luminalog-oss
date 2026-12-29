@@ -62,6 +62,20 @@ final class EntryAIGeneratorTests: XCTestCase {
                      summary: summary, insights: insights, prompts: prompts)
     }
 
+    func testNumberedDateGetsContentTitleWhenBundleOmitsTitle() async throws {
+        var item = entry(id: "numbered", content: "  A walk along the river  \nNext paragraph")
+        item.title = item.createdAt.formatted(date: .long, time: .omitted) + " 2"
+        XCTAssertEqual(item.displayTitle, "A walk along the river")
+        let journals = MockJournalRepository(entries: [item])
+        let generator = EntryAIGenerator(journals: journals, ai: SpyAI())
+        let generated = await generator.ensureAI(for: item.id)
+        XCTAssertTrue(generated)
+        let saved = try await journals.fetchAllEntries()
+        XCTAssertEqual(saved.first?.title, "A walk along the river")
+        item.title = "My own title"
+        XCTAssertEqual(item.displayTitle, item.title)
+    }
+
     // MARK: - ensureAI
 
     func testGeneratesAndPersistsForMissingAIEntry() async {

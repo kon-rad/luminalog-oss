@@ -26,6 +26,7 @@ export type JsonObject = Record<string, unknown>
 
 export interface AccountState {
   fileMode?: boolean
+  documentFormat?: 'argo-md/1'
   uid: string
   backend: VaultBackend
   migrationState: MigrationState
@@ -396,7 +397,7 @@ export function checkWritable(
     throw new StaleGenerationError(account.storageGeneration)
   }
   if (account.writesPaused && !writesThroughFence(account, run)) throw new WritesPausedError()
-  if (guard.formatVersion < account.minFormatVersion) {
+  if (account.documentFormat || guard.formatVersion < account.minFormatVersion) {
     throw new ClientUpdateRequiredError(account.minFormatVersion)
   }
   return account
@@ -632,7 +633,8 @@ export function planMigration(
 
 // ---------------------------------------------------------------- SQL store
 
-const ACCOUNT_COLUMNS = `(to_jsonb(journal_accounts)->>'file_mode')::boolean AS file_mode, uid, backend, migration_state, storage_generation, storage_kind, vault_id,
+const ACCOUNT_COLUMNS = `(to_jsonb(journal_accounts)->>'markdown_generation')::integer AS markdown_generation,
+  (to_jsonb(journal_accounts)->>'file_mode')::boolean AS file_mode, uid, backend, migration_state, storage_generation, storage_kind, vault_id,
   head_revision, head_manifest_sha256, writes_paused, min_format_version,
   (extract(epoch from first_vault_write_at) * 1000)::bigint AS first_vault_write_ms`
 
@@ -648,6 +650,7 @@ const ms = (n: number) => MS.replace('$N', `$${n}`)
 function toAccount(row: any): AccountState {
   return {
     ...(row.file_mode ? { fileMode: true } : {}),
+    ...(row.markdown_generation != null ? { documentFormat: 'argo-md/1' as const } : {}),
     uid: row.uid,
     backend: row.backend,
     migrationState: row.migration_state,
@@ -778,6 +781,18 @@ export class SqlCatalogStore implements CatalogStore {
     return this.withUid(uid, (db) => this.account(db, uid, false))
   }
 
+  withMarkdown<T>(uid: string, vaultId: string, generation: number, writing: boolean,
+    execute: (db: PoolClient) => Promise<T>): Promise<T> {
+    return this.withUid(uid, async db => {
+      const account = await this.account(db, uid, true)
+      if (!account || account.documentFormat !== 'argo-md/1' || account.vaultId !== vaultId)
+        throw new ClientUpdateRequiredError(account?.minFormatVersion ?? 3)
+      if (account.storageGeneration !== generation) throw new StaleGenerationError(account.storageGeneration)
+      if (writing && account.writesPaused) throw new WritesPausedError()
+      return execute(db)
+    })
+  }
+
   assertWritable(uid: string, guard: WriteGuard): Promise<AccountState> {
     const runId = guardRunId(guard)
     return this.withUid(uid, async (db) => {
@@ -865,13 +880,14 @@ export class SqlCatalogStore implements CatalogStore {
   }
 
   async flushFiles(uid: string, ids: string[], put: FileWriter, byKey = false) {
-    // No account lock during storage I/O. A failed upload remains durable and
-    // is retried on the next read or replay using exactly the same object key.
     const pending = await this.withUid(uid, async db => (await db.query(
       `SELECT item_id FROM vault_items WHERE uid=$1 AND ${byKey ? 'segment_key' : 'item_id'}=ANY($2::text[])
        AND pending_file IS NOT NULL`, [uid,ids])).rows)
     for (let n = 0; n < pending.length; n += 6) {
       await Promise.all(pending.slice(n,n+6).map(({item_id}) => this.withUid(uid, async db => {
+        const account = await db.query(`SELECT (to_jsonb(journal_accounts)->>'markdown_generation') AS generation
+          FROM journal_accounts WHERE uid=$1 FOR SHARE`, [uid])
+        if (account.rows[0]?.generation != null) throw new ClientUpdateRequiredError(3)
         const row = (await db.query('SELECT segment_key,pending_file FROM vault_items WHERE uid=$1 AND item_id=$2 FOR UPDATE',[uid,item_id])).rows[0]
         if (!row?.pending_file) return
         await put(row.segment_key, row.pending_file)
@@ -886,6 +902,7 @@ export class SqlCatalogStore implements CatalogStore {
       // The row lock serialises every commit of one account.
       const account = await this.account(db, uid, true)
       if (!account) throw new AccountNotFoundError()
+      if (account.documentFormat) throw new ClientUpdateRequiredError(account.minFormatVersion)
 
       // Replay before any other check: an operation that already committed keeps
       // returning its original answer, even if the head has moved on or writes

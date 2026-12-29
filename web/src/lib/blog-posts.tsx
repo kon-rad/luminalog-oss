@@ -21760,7 +21760,114 @@ function Esp32RadioContent() {
   )
 }
 
+function JournalMapContent() {
+  return (
+    <>
+      <P>
+        Imagine writing about a job offer on Monday, talking it through with a persona on
+        Wednesday, and turning it down on Friday. Six months later you remember the decision.
+        What you want to find is the conversation that changed your mind.
+      </P>
+      <P>
+        We built Map for that kind of search. It opens on Home in the upcoming Argo Journal
+        1.0.5 for iOS. You can start with a date, pick out a conversation, and follow a line
+        back to the entry it cited. The existing Constellation is one tap away under the map.
+      </P>
+      <div style={{ maxWidth: 360, margin: '0 auto' }}>
+        <Figure src="/blog/ios-journal-map.png" width={1206} height={2622} priority
+          alt="Argo Home with gold journal dots, a cyan persona diamond and a time axis spanning December 13 to 27"
+          caption="The iPhone simulator with fictional entries. Tap a point to highlight its connections." />
+      </div>
+      <H2>What a line means</H2>
+      <P>
+        Gold circles represent journal entries. Each cyan diamond represents one saved
+        conversation with a persona, including voice conversations. A long exchange gets
+        one point, even if the two of you sent a hundred messages.
+      </P>
+      <P>
+        A solid line means there’s a recorded connection. One entry might link to another,
+        a conversation might start from a journal entry, or a reply might cite that entry.
+        If Wednesday’s chat cites Monday’s note five times, we draw one line between them.
+      </P>
+      <P>
+        A dashed line means the similarity service found two related entries. For instance,
+        Friday’s decision might have something in common with a note you wrote last year
+        about wanting more time at home. That’s a suggestion worth exploring. It can’t tell
+        you what caused the decision. If a pair also has a saved reference, the solid line wins.
+      </P>
+      <H2>Why the first map looked like a stripe</H2>
+      <P>
+        Constellation uses embeddings, numerical representations of meaning. For Map we
+        wanted one direction you could always interpret. We put the oldest entry or
+        conversation at the left end of the X-axis and the newest at the right. A record
+        created halfway through that interval sits halfway along the axis. Editing an old
+        entry leaves it at its original date.
+      </P>
+      <P>
+        That left two coordinates to work with. We used each record’s ID to pick an angle
+        and a distance from the time axis. Think of looking down the length of a tube.
+        Points from the same moment share one circular slice, with room to spread out.
+      </P>
+      <P>
+        In the first simulator capture, most of our sample entries lined up in a narrow
+        stripe. Their IDs ended in consecutive numbers. The part of the hash we used for
+        the angle barely changed from one ID to the next. We mixed the bits again before
+        calculating the angle and radius. The same entries spread out, and each kept its
+        place in time.
+      </P>
+      <P>
+        That detail matters when you read the map. Height and depth give the points room.
+        Two dots that look close from one angle can be far apart when you rotate the view.
+        Look for a line to see whether Argo found a connection.
+      </P>
+      <H2>Drawing in 3D with SwiftUI</H2>
+      <P>
+        Each point lives in a Swift SIMD3 vector containing three numbers. When you drag,
+        the app rotates those coordinates around two axes. A perspective calculation turns
+        each rotated point into a screen position, making nearer points appear larger.
+        SwiftUI Canvas draws the lines first, then the markers from back to front.
+      </P>
+      <P>
+        Tapping uses those same screen positions. The app finds the closest point within
+        20 screen points of your finger, dims unrelated records, and shows the title and
+        date. Tap Open to read the entry, return to the text chat, or see the call transcript.
+        For a crowded week, pinch to zoom, switch Rotate to Pan, and drag the week into view.
+      </P>
+      <H2>What the phone reads</H2>
+      <P>
+        The phone pages through the unlocked vault and opens titles locally. It collects
+        source IDs from saved message batches and checks pending messages on the device.
+        The separate similarity request sends no journal text. It asks the server for
+        connections between entries it has already indexed. If that request fails, the
+        timeline and saved references still work.
+      </P>
+      <P>
+        The cost is the first load. A page of recent entries can appear while the phone
+        is still reading older records. We kept unconnected entries in the map, so a full
+        history takes more work than drawing only the pairs returned by the server.
+        When you come back to Home, the app reuses the map if the vault session hasn’t
+        reported a relevant change.
+      </P>
+      <P>
+        You can read the <A href="https://github.com/kon-rad/luminalog-oss/pull/206/files">Swift implementation</A>.
+        HomeMap builds the graph. HomeMapPanel handles the camera, drawing and selection.
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "how-we-built-the-3d-journal-map",
+    title: "How we built a 3D map of your journal in SwiftUI",
+    description: "Inside Argo’s new iOS Map, from a first attempt that looked like a stripe to a timeline you can rotate to follow journal references and persona conversations.",
+    date: "December 27, 2026",
+    isoDate: "2026-12-27T02:42",
+    readingTime: "4 min read",
+    category: "product-updates",
+    image: "/blog/ios-journal-map.png",
+    Content: JournalMapContent,
+  },
   {
     slug: "esp32-radio",
     title: "The 660-byte web page that an ESP32 served over 4G",

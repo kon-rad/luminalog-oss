@@ -423,6 +423,21 @@ final class EntryProcessorTests: XCTestCase {
     // MARK: - Voice / video → server transcription
 
     @MainActor
+    func testVoiceEntryRetainsMixedMediaAfterFinalization() async throws {
+        let harness = Harness()
+        var set = voiceJob(durationSec: 8).attachments
+        set.addPhotos([PhotoAttachment(imageData: Data([1, 2]))])
+        set.setVideo(VideoAttachment(url: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")))
+        set.documents.append(DocumentAttachment(url: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).argodoc"), name: "notes.pdf"))
+        await harness.run(EntryProcessingJob(draftId: UUID().uuidString, userId: "user-1",
+            promptText: nil, attachments: set, text: "", createdAt: Date()))
+        let entry = try harness.savedEntry()
+        XCTAssertEqual(entry.type, .voice)
+        XCTAssertEqual(entry.media.map(\.kind.rawValue).sorted(), ["audio", "document", "image", "video"])
+        XCTAssertEqual(harness.ai.transcribedJournalIds, [entry.id])
+    }
+
+    @MainActor
     func testVoiceEntryUploadsAndHandsOffToTranscription() async throws {
         let harness = Harness()
         await harness.run(voiceJob(durationSec: 12))

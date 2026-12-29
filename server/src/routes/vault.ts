@@ -7,6 +7,7 @@ import type { S3Client } from '@aws-sdk/client-s3'
 import { config } from '../config'
 import { s3 } from '../services/s3'
 import { saveVault } from '../services/vault/save'
+import { markdownRequest } from '../services/vault/markdownStorage'
 import { journalPool } from '../db/journalDb'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { forgetAccountBackend } from '../services/vault/accountBackend'
@@ -143,7 +144,7 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
     try {
       // An owner may use the checked runner without access to its internal actions.
       const body = accountResponse(uid, await store.getAccount(uid))
-      if (body.backend === 'vault' && body.storageKind === 'argo_s3') {
+      if (body.backend === 'vault' && body.storageKind === 'argo_s3' && !body.documentFormat) {
         body.supportsSave = true
         body.supportsCallSave = true
       }
@@ -152,6 +153,14 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
       fail(res, 'account', err)
     }
   })
+
+  router.post('/markdown', withStore('markdown', async (req, res, store, uid) => {
+    if (!(store instanceof SqlCatalogStore)) {
+      res.status(503).json(VAULT_UNAVAILABLE.body)
+      return
+    }
+    res.json(await markdownRequest(store, deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET, uid, req.body))
+  }))
 
   router.post('/index', withStore('index', async (req, res, store, uid) => {
     const filter = filePage.safeParse(req.body)

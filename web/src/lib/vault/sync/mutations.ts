@@ -29,6 +29,7 @@ import {
   sha256Hex,
   utf8,
   type ConversationRecord,
+  type Attachment,
   type ItemLink,
   type Message,
   type MessagesRecord,
@@ -40,6 +41,8 @@ import {
 
 /** A declarative change to one record. Applied to whatever the head holds for the item. */
 export interface RecordPatch {
+  addLinks?: ItemLink[]
+  addFiles?: { attachment: Attachment; name: SealedField; mime: string }[]
   /** Sealed fields to set. `null` removes the field. */
   fields?: Record<string, SealedField | null>
   /** Replaces the ordered prompt list of an entry. */
@@ -138,6 +141,23 @@ export async function derivedUuid(input: string): Promise<string> {
 /** Apply a patch to a record. Unknown properties of the record are kept. */
 export function applyPatch(record: VaultRecord | RecordDraft, patch: RecordPatch): RecordDraft {
   const next = strip(record as VaultRecord) as unknown as Record<string, unknown>
+  if (patch.addLinks) {
+    const links = [...((next.links as ItemLink[]) ?? [])]
+    for (const link of patch.addLinks)
+      if (!links.some(v => v.id === link.id && v.rel === link.rel)) links.push(link)
+    next.links = links
+  }
+  if (patch.addFiles) {
+    const attachments = [...((next.attachments as Attachment[]) ?? [])]
+    const meta = (next.meta ?? {}) as Record<string, unknown>
+    const files = { ...((meta.files ?? {}) as Record<string, unknown>) }
+    for (const { attachment, name, mime } of patch.addFiles) {
+      if (!attachments.some(a => a.ref === attachment.ref)) attachments.push(attachment)
+      files[attachment.ref] = { name, mime }
+    }
+    next.attachments = attachments
+    next.meta = { ...meta, files }
+  }
   if (patch.fields) {
     const fields = { ...((next.fields as Record<string, SealedField>) ?? {}) }
     for (const [name, value] of Object.entries(patch.fields)) {
@@ -209,6 +229,7 @@ async function planUpsert(w: Working, m: UpsertMutation): Promise<void> {
   }
   const userText = m.onDivergence === 'sibling' && m.contentFields.length > 0
 
+  const preserveEdit = userText || Boolean(m.patch?.addFiles?.length || m.patch?.addLinks?.length)
   const asNewItem = async (rel: 'conflictOf' | 'recoveredFrom', kind: 'sibling' | 'recovered') => {
     const newId = await derivedUuid(`${w.operationId}|${m.id}|${rel}`)
     let copy = withLink(m.result, newId, { rel, id: m.id })
@@ -230,13 +251,13 @@ async function planUpsert(w: Working, m: UpsertMutation): Promise<void> {
     return
   }
   if (isTombstone(held as VaultRecord)) {
-    // Never undelete silently. Text the user wrote survives as a new item.
-    if (userText) await asNewItem('recoveredFrom', 'recovered')
+    // Never undelete silently. Keep user edits, including newly queued media, in a separate item.
+    if (preserveEdit) await asNewItem('recoveredFrom', 'recovered')
     else w.notes.push({ kind: 'dropped', itemId: m.id, itemType: m.itemType, reason: 'deleted-remotely' })
     return
   }
   if (held.t !== m.itemType) {
-    if (userText) await asNewItem('conflictOf', 'sibling')
+    if (preserveEdit) await asNewItem('conflictOf', 'sibling')
     else w.notes.push({ kind: 'dropped', itemId: m.id, itemType: m.itemType, reason: 'both-edited' })
     return
   }

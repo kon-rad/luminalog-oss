@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from './prompts'
+import { CONVERSATION_DELIVERY, CONVERSATION_INSTRUCTION, conversationMessages, PROMPTS, DEFAULT_SUMMARY_SYSTEM_PROMPT, HANDWRITING_TRANSCRIPTION, HANDWRITING_TRANSCRIPTION_V2, stripWrapperFence } from './prompts'
 
 describe('PROMPTS.summary', () => {
   it('injects type, system prompt and word length', () => {
@@ -44,7 +44,7 @@ describe('regular conversation context', () => {
 
   it('sends only the opening instruction when evidence is empty', () => {
     const messages = conversationMessages([], undefined, '', '', {}, '')
-    expect(messages[0].content).toBe(CONVERSATION_INSTRUCTION)
+    expect(messages[0].content).toBe([CONVERSATION_INSTRUCTION, CONVERSATION_DELIVERY.chat].join('\n\n'))
     expect(messages[1].content).toBe(PROMPTS.openConversation)
   })
 })

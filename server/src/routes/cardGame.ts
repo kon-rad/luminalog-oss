@@ -1,3 +1,6 @@
+import { mode, wallet, release } from '../services/credits/ledger'
+import { usageContext } from '../services/usageLog'
+import { resolveEntitlement, fetchRevenueCatEntitlement } from '../middleware/requirePro'
 import { Router, Request, Response } from 'express'
 import { randomUUID } from 'crypto'
 import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3'
@@ -213,7 +216,23 @@ export async function createAnswerHandler(req: Request, res: Response): Promise<
   let transcriptStatus: 'ready' | 'failed' = 'ready'
   try {
     const buffer = await fetchObject(s3Key)
-    transcript = (await transcribe(buffer, contentType)).trim()
+    const context = usageContext.getStore()
+    if (context) Object.assign(context,{feature:'card_transcription',origin:'background',payer:'argo',writes:[]})
+    if (mode()==='live') {
+      if (!context) throw new Error('No billing context')
+      const paid = await resolveEntitlement(context.uid, db, fetchRevenueCatEntitlement, true)
+      const balance = await wallet(context.uid,paid.period,{feature:'card_transcription',background:true,operation:answerId})
+      if (!balance.legacy && !balance.hold) throw new Error('Transcription allowance unavailable')
+      context.hold = balance.hold
+    }
+    try {
+      transcript = (await transcribe(buffer, contentType)).trim()
+    } finally {
+      if (context?.hold) {
+        await Promise.all(context.writes ?? [])
+        await release(context.uid,context.hold)
+      }
+    }
     if (!transcript) transcriptStatus = 'failed'
   } catch (err) {
     console.error('[cardgame/answers] transcription failed', err)

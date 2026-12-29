@@ -9,9 +9,10 @@ struct DraftRow: View {
     private var preview: String {
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        if draft.attachments.contains(where: { $0.kind == .video }) { return "Video draft" }
         if draft.attachments.contains(where: { $0.kind == .audio }) { return "Voice draft" }
+        if draft.attachments.contains(where: { $0.kind == .video }) { return "Video draft" }
         if draft.attachments.contains(where: { $0.kind == .photo }) { return "Photo draft" }
+        if draft.attachments.contains(where: { $0.kind == .document }) { return "Document draft" }
         return "Empty draft"
     }
 
@@ -46,63 +47,36 @@ struct DraftRow: View {
     }
 }
 
-/// A saved local entry uses the same row as an uploaded entry. Its original
-/// attachments are available directly from the durable draft until sync finishes.
+/// The same navigation path stays open as the repository publishes the saved entry.
 struct LocalSavedEntryRow: View {
     let draft: DraftEntry
-    let store: DraftStore
     var showsTime = false
-    @State private var showingEntry = false
 
     var body: some View {
         if let entry = draft.savedEntry {
-            Button { showingEntry = true } label: {
+            NavigationLink(value: JournalDetailRoute(entryId: entry.id)) {
                 EntryRow(entry: entry, showsTime: showsTime)
             }
             .argoPlainButton()
-            .sheet(isPresented: $showingEntry) {
-                LocalSavedEntryDetail(entry: entry, draft: draft, store: store)
-            }
         }
     }
 }
 
-private struct LocalSavedEntryDetail: View {
-    let entry: JournalEntry
+struct PendingEntryMedia: View {
     let draft: DraftEntry
     let store: DraftStore
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.m) {
-                    Text(entry.title).font(.entryTitle)
-                    Text(entry.createdAt.formatted(date: .long, time: .shortened))
-                        .font(.captionText)
-                        .foregroundStyle(Color.textSecondary)
-                    if !entry.content.isEmpty { Text(entry.content).font(.uiBody) }
-                    ForEach(draft.attachments, id: \.id) { attachment in
-                        if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
-                            if attachment.kind == .photo {
-                                if let image = UIImage(contentsOfFile: url.path) {
-                                    Image(uiImage: image).resizable().scaledToFit()
-                                }
-                            } else {
-                                LocalRecordingPlayer(url: url, isVideo: attachment.kind == .video)
-                            }
-                        }
+        ForEach(draft.attachments.filter { $0.kind != .audio }, id: \.id) { attachment in
+            if let url = store.mediaURL(draftId: draft.draftId, fileName: attachment.fileName) {
+                if attachment.kind == .document {
+                    Label(attachment.displayName ?? "Document", systemImage: "doc")
+                } else if attachment.kind == .photo {
+                    if let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image).resizable().scaledToFit()
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Spacing.screenMargin)
-            }
-            .background(Color.appBackground)
-            .navigationTitle("Journal entry")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                } else if attachment.kind == .video {
+                    LocalRecordingPlayer(url: url)
                 }
             }
         }
@@ -111,12 +85,11 @@ private struct LocalSavedEntryDetail: View {
 
 private struct LocalRecordingPlayer: View {
     let url: URL
-    let isVideo: Bool
     @State private var player: AVPlayer?
 
     var body: some View {
         VideoPlayer(player: player)
-            .frame(height: isVideo ? 240 : 90)
+            .frame(height: 240)
             .task { if player == nil { player = AVPlayer(url: url) } }
             .onDisappear { player?.pause() }
     }

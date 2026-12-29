@@ -117,6 +117,7 @@ final class FirestoreProfileRepository: ProfileRepository {
         let countKey: String
         let bytesKey: String
         switch kind {
+        case .document: return
         case .audio: countKey = "storage.audioCount"; bytesKey = "storage.audioBytes"
         case .image: countKey = "storage.imageCount"; bytesKey = "storage.imageBytes"
         case .video: countKey = "storage.videoCount"; bytesKey = "storage.videoBytes"

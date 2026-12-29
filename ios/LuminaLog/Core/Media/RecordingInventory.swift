@@ -187,7 +187,7 @@ final class RecordingInventory {
         switch kind {
         case .audio: return .audio
         case .video: return .video
-        case .photo: return nil
+        case .photo, .document: return nil
         }
     }
 

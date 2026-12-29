@@ -6,6 +6,14 @@ import XCTest
 final class LocalVoiceTurnTests: XCTestCase {
 
     @MainActor
+    func testOpeningAndReplyReportCreditExhaustionInsteadOfConnectionFailure() {
+        let error = ProxyAPIError.httpError(statusCode: 402, body: #"{"error":"allowance_exhausted"}"#)
+        XCTAssertEqual(LocalVoiceCallService.selectedModelFailure(error),
+                       AllowanceRefusal(reason: .allowanceExhausted).message)
+        XCTAssertNil(LocalVoiceCallService.selectedModelFailure(URLError(.timedOut)))
+    }
+
+    @MainActor
     func testRestoreCombinesOnlyThisInterviewsSittingsAcrossParts() async throws {
         let chats = MockChatRepository(chats: [], messages: [:])
         let first = try await chats.createInterviewChat(title: "A", interviewId: "mine", section: "A", item: "A1")

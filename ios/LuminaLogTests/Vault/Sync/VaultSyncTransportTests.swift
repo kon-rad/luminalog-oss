@@ -511,3 +511,18 @@ final class VaultSyncTransportTests: XCTestCase {
         XCTAssertTrue(transport.requests.isEmpty)
     }
 }
+
+extension VaultSyncTransportTests {
+    func testMarkdownRequiresExplicitCapabilitySeparateFromFileMode() throws {
+        var body: VaultJSONObject = ["backend": "vault", "vaultId": "fixture", "storageKind": "argo_s3",
+                                     "storageGeneration": 3, "headRevision": 0]
+        XCTAssertNil(try URLSessionCatalogClient.parseAccount(.object(body)).documentFormat)
+        body["documentFormat"] = "argo-md/1"
+        XCTAssertEqual(try URLSessionCatalogClient.parseAccount(.object(body)).documentFormat, "argo-md/1")
+        body["fileMode"] = true
+        XCTAssertThrowsError(try URLSessionCatalogClient.parseAccount(.object(body)))
+        body["fileMode"] = false
+        body["documentFormat"] = "argo-md/2"
+        XCTAssertThrowsError(try URLSessionCatalogClient.parseAccount(.object(body)))
+    }
+}

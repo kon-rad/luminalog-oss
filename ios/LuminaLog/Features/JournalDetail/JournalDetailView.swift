@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 
 /// Navigation route to a journal entry's detail screen.
 /// Home and the Journal list push this value onto their NavigationStacks.
@@ -14,6 +15,9 @@ struct JournalDetailView: View {
     @ObservedObject private var processingProgress = EntryProcessingProgress.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
 
+    // Keep the local snapshot across draft cleanup until the live entry arrives.
+    @State private var pendingDraft: DraftEntry?
+    private let draftStore: DraftStore?
     private let journals: JournalRepository
     private let profiles: ProfileRepository
     private let ai: AIService
@@ -23,9 +27,6 @@ struct JournalDetailView: View {
     /// Retries a background upload/save that failed after dismissal. Nil in
     /// previews (the retry affordance is then hidden).
     private let onRetryProcessing: ((String) -> Void)?
-    /// Called when the user picks text or voice from the journal chat picker.
-    /// Nil when the caller doesn't support journal-linked chats.
-    private let onStartJournalChat: ((String, String, ChatKind) -> Void)?
 
     @State private var selectedTab: JournalDetailTab
     /// Page the handwriting gallery is open on; nil while closed.
@@ -38,15 +39,18 @@ struct JournalDetailView: View {
 
     init(
         entryId: String,
+        pendingDraft: DraftEntry? = nil,
+        draftStore: DraftStore? = nil,
         journals: JournalRepository,
         profiles: ProfileRepository,
         ai: AIService,
         media: MediaUploader,
         onPrompt: @escaping (CreateEntryRequest) -> Void,
         onRetryProcessing: ((String) -> Void)? = nil,
-        onStartJournalChat: ((String, String, ChatKind) -> Void)? = nil,
         initialTab: JournalDetailTab = .main
     ) {
+        _pendingDraft = State(initialValue: pendingDraft)
+        self.draftStore = draftStore
         _viewModel = StateObject(
             wrappedValue: JournalDetailViewModel(
                 entryId: entryId,
@@ -63,8 +67,19 @@ struct JournalDetailView: View {
         self.media = media
         self.onPrompt = onPrompt
         self.onRetryProcessing = onRetryProcessing
-        self.onStartJournalChat = onStartJournalChat
         _selectedTab = State(initialValue: initialTab)
+    }
+
+    private var displayedEntry: JournalEntry? {
+        viewModel.entry ?? pendingDraft?.savedEntry
+    }
+
+    private var awaitingSave: Bool {
+        guard let entry = viewModel.entry else { return pendingDraft != nil }
+        switch entry.processingStatus {
+        case .processing, .uploading, .saving: return true
+        default: return false
+        }
     }
 
     var body: some View {
@@ -72,7 +87,7 @@ struct JournalDetailView: View {
             Color.appBackground
                 .ignoresSafeArea()
 
-            if let entry = viewModel.entry {
+            if let entry = displayedEntry {
                 loadedBody(entry)
             } else if viewModel.hasLoaded {
                 EmptyStateView(
@@ -88,13 +103,13 @@ struct JournalDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let entry = viewModel.entry {
+                if let entry = displayedEntry {
                     TypePill(type: entry.type, iconOnly: true)
                 }
             }
             .hidesToolbarGlassBackground()
             ToolbarItem(placement: .topBarTrailing) {
-                if viewModel.entry != nil {
+                if viewModel.entry != nil && !awaitingSave {
                     Button {
                         isShowingOptions = true
                     } label: {
@@ -103,6 +118,9 @@ struct JournalDetailView: View {
                     .accessibilityLabel("Entry options")
                 }
             }
+        }
+        .onChange(of: viewModel.entry?.id) { _, id in
+            if id != nil { pendingDraft = nil }
         }
         .task {
             await viewModel.start()
@@ -120,8 +138,11 @@ struct JournalDetailView: View {
             processingBanner(entry)
 
             DetailTabBar(selection: $selectedTab)
+                .disabled(awaitingSave)
 
-            if selectedTab == .map {
+            if awaitingSave {
+                pendingContent(entry)
+            } else if selectedTab == .map {
                 // The map lives OUTSIDE the ScrollView: it needs the full remaining
                 // height, and it owns its own pan/zoom gestures, which would fight a
                 // parent scroll view.
@@ -203,34 +224,50 @@ struct JournalDetailView: View {
         }
     }
 
-    /// Surfaces the background upload/save pipeline (before server
-    /// transcription, which the transcript section handles). Shows progress for
-    /// in-flight phases and a retry affordance when an upload/save failed.
-    @ViewBuilder
-    private func processingBanner(_ entry: JournalEntry) -> some View {
-        switch entry.processingStatus {
-        case .processing, .uploading, .saving:
-            HStack(spacing: Spacing.s) {
-                if connectivity.isOnline {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Color.accentWarm)
-                } else {
-                    Image(systemName: "icloud.and.arrow.up")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentWarm)
-                }
-                Text(connectivity.isOnline
-                     ? (processingProgress.labels[entry.id] ?? entry.statusBadgeText ?? "Working…")
-                     : "Saved on this device. Sync resumes when you’re back online.")
+    private func pendingContent(_ entry: JournalEntry) -> some View {
+        let stage = processingProgress.labels[entry.id] ?? entry.statusBadgeText
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                Text(entry.createdAt.formatted(date: .long, time: .shortened))
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
-                Spacer()
-            }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.bottom, Spacing.s)
+                if !entry.content.isEmpty && entry.content != entry.displayTitle {
+                    Text(entry.content).font(.uiBody).foregroundStyle(Color.textPrimary)
+                }
+                VStack(spacing: Spacing.s) {
+                    if connectivity.isOnline, let stage {
+                        ProgressView()
+                            .tint(Color.accentWarm)
+                        Text(stage)
+                    } else {
+                        Image(systemName: connectivity.isOnline ? "icloud.and.arrow.up" : "icloud.slash")
+                            .foregroundStyle(Color.accentWarm)
+                        Text(connectivity.isOnline
+                             ? "Saved on this device. Waiting to sync."
+                             : "Saved on this device. Sync resumes when you’re back online.")
+                    }
+                }
+                .font(.captionText)
+                .foregroundStyle(Color.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.l)
+                .accessibilityElement(children: .combine)
 
-        case .failed:
+                if let pendingDraft, let draftStore {
+                    PendingEntryMedia(draft: pendingDraft, store: draftStore)
+                }
+            }
+            .padding(Spacing.screenMargin)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, AppTabBar.scrollBottomPadding)
+        }
+    }
+
+    @ViewBuilder
+    private func processingBanner(_ entry: JournalEntry) -> some View {
+        if entry.processingStatus == .failed {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -256,54 +293,15 @@ struct JournalDetailView: View {
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, Spacing.s)
-
-        case .transcribing, .ready, .none:
-            EmptyView()
         }
     }
 
     private func titleHeader(_ entry: JournalEntry) -> some View {
-        HStack(spacing: Spacing.xs) {
-            Text(entry.title)
-                .font(.journalDetailTitle)
-                .foregroundStyle(Color.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: Spacing.xs)
-            if let onStartJournalChat {
-                journalChatButton(
-                    entry: entry, kind: .text, systemImage: "bubble.left",
-                    label: "Chat about this entry", action: onStartJournalChat
-                )
-                journalChatButton(
-                    entry: entry, kind: .voice, systemImage: "phone.fill",
-                    label: "Call about this entry", action: onStartJournalChat
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func journalChatButton(
-        entry: JournalEntry,
-        kind: ChatKind,
-        systemImage: String,
-        label: String,
-        action: @escaping (String, String, ChatKind) -> Void
-    ) -> some View {
-        Button {
-            action(entry.id, entry.title, kind)
-        } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.accentWarm)
-                .frame(width: 36, height: 36)
-                .background(Color.accentTint, in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .argoPlainButton()
-        .accessibilityLabel(label)
+        Text(entry.displayTitle)
+            .font(.journalDetailTitle)
+            .foregroundStyle(Color.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Main tab
@@ -323,6 +321,17 @@ struct JournalDetailView: View {
                     }
                 }
 
+                ForEach(Array(entry.media.filter { $0.kind == .document }.enumerated()), id: \.element.s3Key) { index, item in
+                    EntryDocumentView(media: media, key: item.s3Key, number: index + 1)
+                }
+                if entry.type == .voice || entry.type == .video {
+                    ForEach(entry.media.filter { $0.kind == .image }, id: \.s3Key) { item in
+                        EntryImageView(item: item, media: media)
+                    }
+                }
+                if entry.type == .voice, let video = entry.media.first(where: { $0.kind == .video }) {
+                    VideoPlayerCard(item: video, media: media)
+                }
                 switch entry.type {
                 case .text:
                     textContent(entry)
@@ -613,8 +622,13 @@ struct JournalDetailView: View {
             EmptyStateView(
                 systemImage: "sparkles",
                 title: "No insights yet",
-                message: "Insights appear automatically once your AI companion has reflected on this entry."
+                message: "You can request a fresh summary, insights and prompts together."
             )
+            if !entry.content.isEmpty && !EntryAIGenerator.awaitingTranscript(entry) {
+                Button("Regenerate summary and details") {
+                    Task { await viewModel.generateSummary() }
+                }
+            }
         }
     }
 
@@ -660,8 +674,13 @@ struct JournalDetailView: View {
             EmptyStateView(
                 systemImage: "lightbulb",
                 title: "No prompts yet",
-                message: "Follow-up prompts appear automatically once your AI companion has reflected on this entry."
+                message: "You can request a fresh summary, insights and prompts together."
             )
+            if !entry.content.isEmpty && !EntryAIGenerator.awaitingTranscript(entry) {
+                Button("Regenerate summary and details") {
+                    Task { await viewModel.generateSummary() }
+                }
+            }
         }
     }
 }
@@ -739,5 +758,45 @@ private extension ToolbarContent {
             self
         }
         #endif
+    }
+}
+
+private struct EntryDocumentView: View {
+    let media: MediaUploader
+    let key: String
+    let number: Int
+    @State private var file: URL?
+    @State private var preview: URL?
+    @State private var loading = false
+    @State private var failed = false
+
+    var body: some View {
+        HStack {
+            Button {
+                if let file { preview = file; return }
+                loading = true
+                Task {
+                    defer { loading = false }
+                    do {
+                        let source = try await media.localFileURL(for: key)
+                        let result = try await Task.detached { try DocumentFile.unpack(source) }.value
+                        file = result
+                        preview = result
+                        failed = false
+                    } catch { failed = true }
+                }
+            } label: {
+                Label(file?.lastPathComponent ?? (failed ? "Retry document \(number)" : "Open document \(number)"),
+                      systemImage: "doc").frame(minHeight: 44)
+            }
+            .disabled(loading)
+            if loading { ProgressView() }
+            if let file { ShareLink(item: file) }
+        }
+        .quickLookPreview($preview)
+        .onDisappear {
+            if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            file = nil
+        }
     }
 }

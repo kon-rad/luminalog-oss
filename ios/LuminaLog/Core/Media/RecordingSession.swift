@@ -11,7 +11,7 @@ import Foundation
 @MainActor
 final class RecordingSession: ObservableObject {
 
-    enum PauseReason: Equatable { case interruption, manual }
+    enum PauseReason: Equatable { case interruption, manual, failure }
     enum State: Equatable { case idle, recording, paused(PauseReason) }
 
     @Published private(set) var state: State = .idle {
@@ -21,6 +21,16 @@ final class RecordingSession: ObservableObject {
     @Published private(set) var levels: [CGFloat] = []
     /// Set when mic permission is denied (view shows the Settings alert).
     @Published var permissionDenied = false
+
+    private(set) var captureNotice: String?
+    private var starting = false
+    private var recordingGeneration = UUID()
+    private var recordingName: String?
+
+    var recordingTime: String {
+        let seconds = Int(cumulativeElapsed)
+        return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
 
     var isRecording: Bool { state == .recording }
     var isActive: Bool { state != .idle }
@@ -39,6 +49,7 @@ final class RecordingSession: ObservableObject {
     /// The in-flight background merge started by `finishAndBeginMerge()`, if any.
     /// `awaitPendingMerge()` awaits its result; multiple awaiters share it.
     private var mergeTask: Task<AudioAttachment?, Never>?
+    var isMerging: Bool { mergeTask != nil }
 
     /// Ordered finalized segment filenames (mirrors the persisted manifest).
     private var segmentFileNames: [String] = []
@@ -70,7 +81,10 @@ final class RecordingSession: ObservableObject {
     // MARK: Lifecycle
 
     func start() async -> Bool {
-        guard state == .idle else { return false }
+        guard state == .idle, !starting, mergeTask == nil else { return false }
+        recordingGeneration = UUID()
+        captureNotice = nil
+        levels = []
         segmentFileNames = []
         finalizedDuration = 0
         cumulativeElapsed = 0
@@ -87,8 +101,17 @@ final class RecordingSession: ObservableObject {
         guard let drafts,
               let url = drafts.recordingSegmentURL(draftId: draftId, index: segmentFileNames.count)
         else { return false }
+        guard !starting else { return false }
+        starting = true
+        defer { starting = false }
         do {
             try await recorder.begin(url: url)
+            if state == .idle {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+                recordingName = formatter.string(from: Date()) + ".m4a"
+            }
             // Persist an (unchanged) manifest so the draft json exists immediately.
             persistManifest(isFinalized: false)
             state = .recording
@@ -96,10 +119,11 @@ final class RecordingSession: ObservableObject {
             return true
         } catch SegmentRecorderError.permissionDenied {
             permissionDenied = true
-            state = .idle
+            if state == .idle { removeInterruptionObserver() }
             return false
         } catch {
-            state = .idle
+            recorder.deactivateSession()
+            if state == .idle { removeInterruptionObserver() }
             return false
         }
     }
@@ -164,16 +188,17 @@ final class RecordingSession: ObservableObject {
         do {
             try await merger.merge(urls, to: out)
             let duration = await merger.duration(of: out)
+            guard duration.isFinite, duration > 0 else { throw SegmentRecorderError.fileError }
             // Commit the merged clip before removing the only copies of the segments.
             // A suspension between Stop and editor attachment must still leave a
             // recoverable recording in the draft store.
             guard !Task.isCancelled else { return nil }
-            let audio = AudioAttachment(url: out, durationSec: duration)
+            let audio = AudioAttachment(url: out, durationSec: duration, displayName: recordingName)
             if let drafts, var draft = drafts.load(draftId) {
                 let name = "\(audio.id.uuidString).m4a"
                 _ = try drafts.importMedia(draftId: draftId, fileName: name, from: out)
                 draft.attachments.append(DraftAttachment(id: audio.id, kind: .audio,
-                    fileName: name, durationSec: duration, pixelWidth: nil,
+                    fileName: name, displayName: recordingName, durationSec: duration, pixelWidth: nil,
                     pixelHeight: nil, order: draft.attachments.count))
                 draft.recording = nil
                 try drafts.upsertDurably(draft)
@@ -205,9 +230,14 @@ final class RecordingSession: ObservableObject {
     }
 
     func refreshElapsed() {
+        if isRecording { recorder.recoverSilentStart() }
         let live = state == .recording ? recorder.currentSegmentTime : 0
         cumulativeElapsed = finalizedDuration + live
         levels = recorder.levels
+        if isRecording, let failure = recorder.captureFailure {
+            captureNotice = failure
+            pause(reason: .failure)
+        }
     }
 
     // MARK: Internals
@@ -215,15 +245,25 @@ final class RecordingSession: ObservableObject {
     private var isPaused: Bool { if case .paused = state { return true }; return false }
 
     private func finalizeCurrentSegment() {
-        guard let url = recorder.end() else { return }
+        let live = recorder.currentSegmentTime
+        captureNotice = recorder.captureFailure ?? captureNotice
+        guard let url = recorder.end() else {
+            captureNotice = captureNotice ?? "No audio was captured. Check your microphone and try again."
+            return
+        }
         let name = url.lastPathComponent
         segmentFileNames.append(name)
         persistManifest(isFinalized: false)
+        finalizedDuration += live
+        cumulativeElapsed = finalizedDuration
+        let generation = recordingGeneration
         // Measure the finalized segment's true duration off the timer.
         Task { [weak self] in
             guard let self else { return }
             let d = await self.merger.duration(of: url)
-            self.finalizedDuration += d
+            guard generation == self.recordingGeneration, self.segmentFileNames.contains(name),
+                  d.isFinite, d > 0 else { return }
+            self.finalizedDuration += d - live
             self.refreshElapsed()
         }
     }
@@ -231,7 +271,7 @@ final class RecordingSession: ObservableObject {
     private func persistManifest(isFinalized: Bool) {
         drafts?.updateRecording(
             draftId: draftId,
-            DraftRecording(segmentFileNames: segmentFileNames, isFinalized: isFinalized)
+            DraftRecording(segmentFileNames: segmentFileNames, isFinalized: isFinalized, displayName: recordingName)
         )
     }
 
@@ -249,9 +289,10 @@ final class RecordingSession: ObservableObject {
 
     private func startTimer() {
         stopTimer()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshElapsed() }
         }
+        if let timer { RunLoop.main.add(timer, forMode: .common) }
     }
 
     private func stopTimer() { timer?.invalidate(); timer = nil }

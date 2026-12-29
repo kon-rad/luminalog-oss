@@ -159,9 +159,32 @@ actor KokoroTextToSpeech: VoiceTextToSpeech {
 
     func synthesize(_ text: String, voice: CallVoiceChoice) async throws -> [Float] {
         try await prepareVoice(voice)
-        let result = try await manager.synthesizeDetailed(text: text, voice: voice.rawValue)
-        guard !result.samples.isEmpty else { throw LocalSpeechError.synthesisFailed }
-        return result.samples
+        return try await render(text, voice: voice, splitsLeft: 5)
+    }
+
+    // The model limits both phonemes and predicted audio frames. Split only
+    // rejected input, keeping the whole clip private until both halves succeed.
+    private func render(_ text: String, voice: CallVoiceChoice, splitsLeft: Int) async throws -> [Float] {
+        try Task.checkCancellation()
+        do {
+            let result = try await manager.synthesizeDetailed(text: text, voice: voice.rawValue)
+            guard VoiceAudioMeter.normalizedLevel(for: result.samples) > 0 else {
+                throw LocalSpeechError.synthesisFailed
+            }
+            return result.samples
+        } catch let error as KokoroAneError {
+            switch error {
+            case .phonemeSequenceTooLong, .acousticFramesExceedCap:
+                let words = text.split(whereSeparator: { $0.isWhitespace })
+                guard splitsLeft > 0, words.count > 1 else { throw error }
+                let middle = words.count / 2
+                let left = try await render(words[..<middle].joined(separator: " "), voice: voice, splitsLeft: splitsLeft - 1)
+                let right = try await render(words[middle...].joined(separator: " "), voice: voice, splitsLeft: splitsLeft - 1)
+                return left + right
+            default:
+                throw error
+            }
+        }
     }
 
     func cleanup() async {
@@ -190,19 +213,40 @@ final class SystemTextToSpeech: NSObject, VoiceTextToSpeech, @unchecked Sendable
     /// Maximum time to wait for `AVSpeechSynthesizer.write` before aborting a stalled utterance.
     private static let synthesisTimeout: TimeInterval = 8.0
 
+    static func matchingVoice(for choice: CallVoiceChoice) -> AVSpeechSynthesisVoice? {
+        let gender: AVSpeechSynthesisVoiceGender = choice.isMaleKokoro ? .male : .female
+        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+        let preferred = language.prefix(2)
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.gender == gender && !$0.voiceTraits.contains(.isPersonalVoice)
+        }
+        return voices.first { $0.language == language }
+            ?? voices.first { $0.language.prefix(2) == preferred }
+            ?? voices.first { $0.language.hasPrefix("en") }
+    }
+
     func synthesize(_ text: String) async throws -> [Float] {
+        try await synthesize(text, matching: nil)
+    }
+
+    func synthesize(_ text: String, matching choice: CallVoiceChoice?) async throws -> [Float] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LocalSpeechError.synthesisFailed }
 
         let utterance = AVSpeechUtterance(string: trimmed)
-        let language = AVSpeechSynthesisVoice.currentLanguageCode()
-        let installed = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language == language && !$0.voiceTraits.contains(.isPersonalVoice)
+        if let choice, choice != .personal, choice != .device {
+            guard let match = Self.matchingVoice(for: choice) else { throw LocalSpeechError.synthesisFailed }
+            utterance.voice = match
+        } else {
+            let language = AVSpeechSynthesisVoice.currentLanguageCode()
+            let installed = AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language == language && !$0.voiceTraits.contains(.isPersonalVoice)
+            }
+            utterance.voice = installed.first { $0.quality == .premium }
+                ?? installed.first { $0.quality == .enhanced }
+                ?? AVSpeechSynthesisVoice(language: language)
+                ?? AVSpeechSynthesisVoice(language: "en-US")
         }
-        utterance.voice = installed.first { $0.quality == .premium }
-            ?? installed.first { $0.quality == .enhanced }
-            ?? AVSpeechSynthesisVoice(language: language)
-            ?? AVSpeechSynthesisVoice(language: "en-US")
         let target = self.target
         let synthesizer = AVSpeechSynthesizer()
 

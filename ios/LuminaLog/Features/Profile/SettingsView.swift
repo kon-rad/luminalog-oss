@@ -2,6 +2,70 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
+/// Shared by Home and Menu after a metered account loads.
+struct AllowanceSettingsRow: View {
+
+    @ObservedObject var service: AllowanceService
+    var showGuidance = false
+    let onOpen: () -> Void
+
+    static func detail(for allowance: Allowance) -> String {
+        allowance.balanceText
+    }
+
+    var body: some View {
+        if let allowance = service.allowance {
+            Button(action: onOpen) {
+                HStack(spacing: Spacing.m) {
+                    // Same icon tile as the other rows of the card.
+                    Image(systemName: "gauge.with.dots.needle.33percent")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.accentWarm)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
+                                .fill(Color.accentWarm.opacity(0.12))
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(showGuidance ? allowance.balanceTitle : "AI credits and usage")
+                            .font(.uiBody)
+                            .foregroundStyle(Color.textPrimary)
+                        Text(Self.detail(for: allowance))
+                            .font(.captionText)
+                            .foregroundStyle(Color.textSecondary)
+                        if showGuidance, let message = allowance.guidance {
+                            Text(message)
+                                .font(.captionText)
+                                .foregroundStyle(Color.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary.opacity(0.6))
+                }
+                .padding(Spacing.m)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            Divider()
+                .padding(.leading, Spacing.m + 30 + Spacing.m)
+        } else if !showGuidance {
+            Button(action: onOpen) {
+                Label("AI credits and usage", systemImage: "chart.bar")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.uiBody)
+            .frame(minHeight: 44)
+            .padding(.horizontal, Spacing.m)
+        }
+    }
+}
+
 /// Value-based routes pushed from the Menu (Settings) stack.
 /// Kept value-based rather than boolean `navigationDestination(isPresented:)`
 /// so child screens that push their own value routes (such as `UserFactsView`
@@ -20,6 +84,7 @@ enum SettingsRoute: Hashable {
     case speechSettings
     case messageHistory
     case appearance
+    case allowance
 }
 
 /// Settings screen (bottom-nav tab): compact profile card at the top navigates
@@ -97,6 +162,8 @@ struct SettingsView: View {
     /// explanation sits next to the button that produced it.
     @State private var eoaWrapError: String?
 
+    @AppStorage(MirrorWidgetSync.visualizationKey) private var widgetVisualization = MirrorSnapshot.Visualization.constellation
+    @AppStorage(MirrorWidgetSync.preference) private var widgetOwner = ""
     @AppStorage(EncouragementPrefs.enabledKey) private var encouragementEnabled: Bool = EncouragementPrefs.defaultEnabled
 
     @Environment(\.openURL) private var openURL
@@ -402,6 +469,8 @@ struct SettingsView: View {
             DailyMessagesHistoryView(repository: services.encouragements)
         case .appearance:
             AppearanceSettingsView()
+        case .allowance:
+            AllowanceView(service: services.allowance)
         }
     }
 
@@ -902,6 +971,40 @@ struct SettingsView: View {
                 encouragementRow
                 rowDivider
                 messageHistoryRow
+                rowDivider
+                Toggle(isOn: Binding(
+                    get: { !widgetOwner.isEmpty && widgetOwner == services.auth.currentUserId },
+                    set: { enabled in
+                        MirrorWidgetSync.clear()
+                        if enabled, let uid = services.auth.currentUserId {
+                            widgetOwner = uid
+                            Task {
+                                await encouragements?.runCycle(profile: viewModel.profile)
+                                await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
+                            }
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daily Mirror widget").font(.uiBody)
+                        Text("Show private reflections and your selected view on the Home Screen. Anyone looking at your screen can see them.")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
+                }
+                .tint(Color.accentWarm)
+                .padding(Spacing.m)
+                if !widgetOwner.isEmpty && widgetOwner == services.auth.currentUserId {
+                    rowDivider
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        Text("Widget view").font(.uiBody)
+                        UnderlineTabs(options: MirrorSnapshot.Visualization.allCases,
+                                      selection: $widgetVisualization) { $0.rawValue }
+                    }
+                    .padding(Spacing.m)
+                    .onChange(of: widgetVisualization) { _, _ in
+                        Task { await MirrorWidgetSync.refresh(services, profile: viewModel.profile) }
+                    }
+                }
             }
             .background(
                 RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous)
@@ -921,7 +1024,7 @@ struct SettingsView: View {
     /// with the reminders above) and run the cycle immediately; turning it off
     /// cancels the pending slots. `encouragementEnabled` mirrors the
     /// coordinator's own `UserDefaults` flag so the switch reflects the
-    /// persisted state instantly, then corrects itself if the OS denies.
+    /// persisted state. A widget can display reflections without notifications.
     private var encouragementRow: some View {
         HStack(spacing: Spacing.m) {
             settingsIcon("sparkles", tint: .accentWarm)
@@ -929,12 +1032,13 @@ struct SettingsView: View {
                 Text(EncouragementPrefs.displayName)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
-                Text("Three quiet reflections a day, drawn from your week")
+                Text("Use AI credits to create up to three daily reflections from your recent entries, even on days you don’t open Argo.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }
             Spacer()
             Toggle(EncouragementPrefs.displayName, isOn: encouragementToggleBinding)
+                .disabled(encouragements == nil)
                 .tint(Color.accentWarm)
                 .labelsHidden()
         }
@@ -945,11 +1049,15 @@ struct SettingsView: View {
         Binding(
             get: { encouragementEnabled },
             set: { newValue in
-                encouragementEnabled = newValue
+                guard let encouragements else { return }
                 Task {
-                    let granted = await encouragements?.setEnabled(newValue, profile: viewModel.profile) ?? newValue
-                    encouragementEnabled = granted
-                    if newValue { reminderPermissionDenied = !granted }
+                    await encouragements.setEnabled(newValue, profile: viewModel.profile)
+                    EncouragementRefreshTask.schedule()
+                    if newValue {
+                        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                        reminderPermissionDenied = status == .denied
+                    }
+                    await MirrorWidgetSync.refresh(services, profile: viewModel.profile)
                 }
             }
         )
@@ -995,6 +1103,9 @@ struct SettingsView: View {
                 rowDivider
                 subscriptionRow
                 rowDivider
+                AllowanceSettingsRow(service: services.allowance) {
+                    navigationPath.append(SettingsRoute.allowance)
+                }
                 if DevFlags.aiSettings {
                     aiConfigRow
                     rowDivider

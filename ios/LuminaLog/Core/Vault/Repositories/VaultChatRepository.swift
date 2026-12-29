@@ -118,8 +118,30 @@ final class VaultChatRepository: ChatRepository {
         (try await loadChats(), true)
     }
 
+    func messageCount(chatId: String) async throws -> Int {
+        guard let conversation = try await session.conversation(id: chatId) else {
+            throw ConversationHistoryError.incomplete
+        }
+        return conversation.messages.count
+    }
+
     func fetchMessages(chatId: String) async throws -> [ChatMessage] {
         try await loadMessages(chatId)
+    }
+
+    func fetchChat(id: String) async throws -> Chat? {
+        try await loadChat(id)
+    }
+
+    func prepareHostedChat(chatId: String) async throws {
+        // Hosted turns require the parent in the catalog. Retry a pending
+        // creation here so opening the screen never waits for the sync queue.
+        guard await session.overlay().created.contains(chatId) else { return }
+        await session.engine.drain()
+        try Task.checkCancellation()
+        if await session.overlay().created.contains(chatId) {
+            throw ConversationHistoryError.pendingSync
+        }
     }
 
     /// A verified history for hosted inference: every turn decrypts, or the call fails.
@@ -164,17 +186,19 @@ final class VaultChatRepository: ChatRepository {
         try await session.stagePatch(record, itemType: VaultRecordType.conversation, patch: patch, onDivergence: .overwrite)
     }
 
-    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool) async throws -> Chat {
+    func createCompanionChat(kind: ChatKind, name: String, personaId: String, sharing: Bool, save: Bool, journalId: String?, journalTitle: String?) async throws -> Chat {
         let now = VaultRecordMapping.date(session.now())
         let prefix = !save ? "temporary-companion-" : (kind == .voice && combineCalls ? "" : "companion-")
         var chat = Chat(id: prefix + UUID().uuidString.lowercased(), userId: session.uid,
                         kind: kind, title: name, createdAt: now, lastMessageAt: now)
         chat.personaId = personaId
         chat.companionSharing = sharing
+        chat.journalId = sharing ? journalId : nil
+        chat.journalTitle = sharing ? journalTitle : nil
         guard save else { return chat }
         let created = try await create(chat)
-        // The opening turn checks the catalog before inference. Live calls are saved on hang-up.
-        if !created.id.hasPrefix("live-") { await session.engine.drain() }
+        // Text waits at inference time. Live calls are saved on hang-up.
+        if kind == .voice && !created.id.hasPrefix("live-") { await session.engine.drain() }
         return created
     }
 

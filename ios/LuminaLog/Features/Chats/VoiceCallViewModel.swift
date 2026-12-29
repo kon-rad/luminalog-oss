@@ -179,7 +179,7 @@ final class VoiceCallViewModel: ObservableObject {
                 Task { await LocalVoiceEngines.shared.startCachedRecognition() }
                 // A downloaded voice needs no chat, journal or mic samples. The
                 // service joins this same cached load once the chat is authorized.
-                let choice = CallVoicePreference.shared.selected
+                let choice = companion?.resolvedCallVoice ?? CallVoicePreference.shared.selected
                 let thermal = ProcessInfo.processInfo.thermalState
                 if interview == nil, choice.isNeural, choice != .personal,
                    thermal != .serious, thermal != .critical {
@@ -194,10 +194,11 @@ final class VoiceCallViewModel: ObservableObject {
                     section: interview.section.key,
                     item: interview.startItem
                 )
-            } else if let companion {
-                chat = try await chats.createCompanionChat(kind: .voice, name: companion.name, personaId: companion.id, sharing: companion.sharing, save: companion.saveHistory)
             } else {
-                chat = try await chats.createChat(kind: .voice, title: "Voice call", journalId: journalId, journalTitle: journalTitle, mirrorId: mirrorId)
+                chat = try await chats.startConversation(
+                    kind: .voice, companion: companion, journalId: journalId,
+                    journalTitle: journalTitle, mirrorId: mirrorId
+                )
             }
             self.chat = chat
             let conversation = VoiceCallConversation(chat: chat, lockedVoice: companion?.resolvedCallVoice)
