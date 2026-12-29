@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 
 /// Errors specific to media upload.
 enum MediaUploaderError: LocalizedError {
@@ -44,6 +45,7 @@ final class ProxyMediaUploader: MediaUploader {
 
     /// Set by the app wiring. Returns the media route of a vault account, or nil
     /// for a Firestore account, whose uploads go through the media routes as before.
+    var markdownRoute: (@MainActor () async throws -> MarkdownJournalRepository?)?
     var vaultRoute: (@MainActor () async throws -> VaultMediaRoute?)?
 
     private func requireOwner(_ owner: String?) throws {
@@ -104,6 +106,16 @@ final class ProxyMediaUploader: MediaUploader {
         let owner = auth?.currentUserId
         try requireOwner(owner)
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
+        if reserveKey == nil, let journals = try await markdownRoute?() {
+            let size = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size, size <= 7 * 1024 * 1024 else { throw MarkdownFile.invalid }
+            let mime = UTType(filenameExtension: fileURL.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            let ref = try journals.files.prepareMedia(Data(contentsOf: fileURL), name: fileURL.lastPathComponent, mime: mime)
+            let item = await Self.mediaItem(s3Key: VaultRecordMapping.storageKey(forRef: ref, uid: journals.uid),
+                                            kind: kind, fileURL: fileURL)
+            try requireOwner(owner)
+            return item
+        }
         let cipher = MediaCipher(key: dek)
 
         // Encrypt to a temp file and upload the ciphertext (spec §7). Metadata is
@@ -310,6 +322,18 @@ final class ProxyMediaUploader: MediaUploader {
         if let cached = try await contentCache.cachedFileURL(for: s3Key, key: key) {
             local = cached
         } else {
+            if let journals = try await markdownRoute?() {
+                guard let ref = VaultRecordMapping.ref(forStorageKey: s3Key, uid: journals.uid) else { throw MarkdownFile.invalid }
+                let data = try await journals.files.media(ref)
+                try requireOwner(owner)
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                try data.write(to: tmp, options: .completeFileProtection)
+                try await contentCache.seed(plaintext: tmp, for: s3Key)
+                guard let url = try await contentCache.cachedFileURL(for: s3Key, key: key) else { throw MediaUploaderError.noViewURL }
+                try requireOwner(owner)
+                return url
+            }
             let remote = try await viewURL(for: s3Key)
             try requireOwner(owner)
             local = try await contentCache.fileURL(for: s3Key, from: remote, key: key)

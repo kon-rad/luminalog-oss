@@ -8,11 +8,11 @@ final class RoutedJournalRepository: JournalRepository {
     init(router: VaultBackendRouter) { self.router = router }
 
     private func journals() async throws -> JournalRepository {
-        try await router.vault().journals
+        try await router.journals()
     }
 
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]> {
-        router.stream(vault: { $0.journals.recentEntries(limit: limit) })
+        router.stream(vault: { $0.journals.recentEntries(limit: limit) }, markdown: { $0.recentEntries(limit: limit) })
     }
 
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry] {
@@ -20,7 +20,7 @@ final class RoutedJournalRepository: JournalRepository {
     }
 
     func entriesToday(timezone: TimeZone) -> AsyncStream<[JournalEntry]> {
-        router.stream(vault: { $0.journals.entriesToday(timezone: timezone) })
+        router.stream(vault: { $0.journals.entriesToday(timezone: timezone) }, markdown: { $0.entriesToday(timezone: timezone) })
     }
 
     func fetchAllEntries() async throws -> [JournalEntry] {
@@ -36,7 +36,7 @@ final class RoutedJournalRepository: JournalRepository {
     }
 
     func entry(id: String) -> AsyncStream<JournalEntry?> {
-        router.stream(vault: { $0.journals.entry(id: id) })
+        router.stream(vault: { $0.journals.entry(id: id) }, markdown: { $0.entry(id: id) })
     }
 
     func save(_ entry: JournalEntry) async throws {

@@ -76,6 +76,10 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
 /** The session of the signed-in vault account, created on first use. */
 export function browserVaultSession(uid: string, account: VaultAccount): Promise<VaultSession> {
   listen()
+  if (account.documentFormat) {
+    closeCurrent()
+    return Promise.reject(new Error('Markdown requires the native document repository'))
+  }
   if (current && (current.uid !== uid || current.generation !== account.storageGeneration)) closeCurrent()
   if (!current) {
     const session = open(uid, account)
@@ -90,4 +94,22 @@ export function browserVaultSession(uid: string, account: VaultAccount): Promise
 /** Close the session, for example right before sign-out. Pending changes stay stored. */
 export function closeBrowserVaultSession(): void {
   closeCurrent()
+}
+
+/** Shared by native entry and whole-conversation callers after account discovery. */
+export async function browserDocumentRepository(uid: string, account: VaultAccount) {
+  if (!account.documentFormat) return browserVaultSession(uid, account)
+  closeCurrent()
+  const user = auth.currentUser
+  if (!user || user.uid !== uid) throw new AccountChangedError()
+  const currentAccount = () => auth.currentUser?.uid ?? null
+  const catalog = new CatalogClient({ account: uid, currentAccount,
+    getToken: force => user.getIdToken(force), deviceId: '' })
+  const { MarkdownRepository } = await import('./markdown')
+  const key = () => {
+    if (auth.currentUser !== user) throw new AccountChangedError()
+    return sessionVaultKey()
+  }
+  key()
+  return new MarkdownRepository(uid, account, key, body => catalog.markdown(body))
 }

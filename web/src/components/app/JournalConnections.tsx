@@ -21,7 +21,7 @@ export default function JournalConnections({ id }: { id: string }) {
     finally { setBusy(false) }
   }
   async function refresh() {
-    setData(await vaultRoute(s => connectionOptions(s, id)))
+    setData(await vaultRoute(s => connectionOptions(s, id), m => m.connections(id)))
   }
   return <details className="card p-4" onToggle={e => {
     if (e.currentTarget.open && !busy) void run(refresh)
@@ -36,7 +36,7 @@ export default function JournalConnections({ id }: { id: string }) {
         return
       }
       void run(async () => {
-        await vaultRoute(s => connectEntry(s, id, selected, files))
+        await vaultRoute(s => connectEntry(s, id, selected, files), m => m.connect(id, selected, files))
         form.reset()
         setSelected([])
         setSearch('')
@@ -48,7 +48,7 @@ export default function JournalConnections({ id }: { id: string }) {
         <Link className="underline" key={o.id} href={'/journal/' + encodeURIComponent(o.id)}>{o.title}</Link>)}
       {data.files.map(f => <button key={f.ref} disabled={busy} type="button" className="text-left underline"
         onClick={() => void run(async () => {
-          const bytes = await vaultRoute(s => fetchMedia(s, f.ref))
+          const bytes = await vaultRoute(s => fetchMedia(s, f.ref), m => m.download(id, f.ref))
           const file = f.kind === 'document' ? unpackDocument(bytes) : { name: f.name, data: bytes }
           const url = URL.createObjectURL(new Blob([new Uint8Array(file.data)], { type: 'application/octet-stream' }))
           const a = document.createElement('a')

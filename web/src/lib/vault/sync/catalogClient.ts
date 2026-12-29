@@ -32,6 +32,7 @@ export interface FirestoreAccount {
 }
 
 export interface VaultAccount {
+  documentFormat?: 'argo-md/1'
   fileMode?: boolean
   backend: 'vault'
   migrationState: string
@@ -242,11 +243,14 @@ export function parseAccount(value: unknown): AccountResponse {
   if (value.backend === 'firestore') {
     return { backend: 'firestore', migrationState: optionalText(value.migrationState) ?? 'none' }
   }
+  if (value.documentFormat !== undefined &&
+      (value.documentFormat !== 'argo-md/1' || value.fileMode === true)) throw malformed('account.documentFormat')
   if (value.backend !== 'vault') throw malformed('account.backend')
   return {
     backend: 'vault',
     migrationState: optionalText(value.migrationState) ?? 'switched',
     storageGeneration: count(value.storageGeneration, 'account.storageGeneration'),
+    ...(value.documentFormat === 'argo-md/1' ? { documentFormat: 'argo-md/1' as const } : {}),
     ...(value.fileMode === true ? { fileMode: true } : {}),
     storageKind: optionalText(value.storageKind),
     vaultId: text(value.vaultId, 'account.vaultId'),
@@ -409,6 +413,10 @@ export class CatalogClient implements CatalogApi {
       }
       throw new CatalogNetworkError(err instanceof Error ? err.message : undefined)
     }
+  }
+
+  markdown(body: unknown) {
+    return this.request('POST', '/markdown', body)
   }
 
   private async request(method: 'GET' | 'POST', path: string, body?: unknown, device = false): Promise<unknown> {

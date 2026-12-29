@@ -87,6 +87,7 @@ struct VaultAccount: Equatable {
     var supportsSave = false
     var supportsCallSave = false
     var fileMode = false
+    var documentFormat: String?
 
     var isVault: Bool { backend == "vault" }
 }
@@ -432,6 +433,11 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         guard backend == "vault", let generation = value["storageGeneration"]?.safeInt,
               let vaultId = value["vaultId"]?.stringValue, !vaultId.isEmpty,
               let head = value["headRevision"]?.safeInt else { throw VaultCatalogError.malformed("account") }
+        if let format = value["documentFormat"] {
+            guard format.stringValue == "argo-md/1", value["fileMode"]?.boolValue != true else {
+                throw VaultCatalogError.malformed("account.documentFormat")
+            }
+        }
         return VaultAccount(
             backend: backend, migrationState: value["migrationState"]?.stringValue ?? "switched",
             storageGeneration: generation, storageKind: value["storageKind"]?.stringValue, vaultId: vaultId,
@@ -440,7 +446,7 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             minFormatVersion: value["minFormatVersion"]?.safeInt ?? 1, root: value["root"]?.stringValue ?? "",
             supportsSave: value["supportsSave"]?.boolValue ?? false,
             supportsCallSave: value["supportsCallSave"]?.boolValue ?? false,
-            fileMode: value["fileMode"]?.boolValue ?? false)
+            fileMode: value["fileMode"]?.boolValue ?? false, documentFormat: value["documentFormat"]?.stringValue)
     }
 
     static func parseRef(_ value: VaultJSON) throws -> VaultItemRef {
@@ -478,6 +484,10 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             try gate.check()
             throw VaultCatalogError.network(error.localizedDescription)
         }
+    }
+
+    func markdown(_ body: VaultJSON) async throws -> VaultJSON {
+        try await request("POST", "markdown", body: body)
     }
 
     private func request(_ method: String, _ path: String, query: [(String, String)] = [],

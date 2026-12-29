@@ -28,6 +28,10 @@ final class VaultBackendRouter {
         case .unavailable:
             runtime.status.showUnavailable()
         case .vault(let account):
+            if account.documentFormat != nil {
+                Task { @MainActor [runtime] in await runtime.closeAll() }
+                return
+            }
             // Open the session now, so that changes left by an earlier session start uploading.
             Task { @MainActor [runtime] in _ = try? await runtime.stack(uid: uid, account: account) }
         }
@@ -43,6 +47,16 @@ final class VaultBackendRouter {
         await runtime.closeAll(except: uid)
         guard uid != nil else { return }
         resolver.resolveInBackground()
+    }
+
+    func journals() async throws -> JournalRepository {
+        guard let uid = currentUid() else { throw VaultCatalogError.accountChanged }
+        let backend = await resolver.resolve()
+        guard uid == currentUid() else { throw VaultCatalogError.accountChanged }
+        if case .vault(let account) = backend, account.documentFormat != nil {
+            return try runtime.markdownJournals(uid: uid, account: account)
+        }
+        return try await stack(uid, backend).journals
     }
 
     func vault() async throws -> VaultStack {
@@ -71,7 +85,8 @@ final class VaultBackendRouter {
             throw JournalUnavailableError(reason: .accountMissing)
         case .unavailable(let reason):
             throw JournalUnavailableError(reason: reason)
-        case .vault:
+        case .vault(let account):
+            guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
             guard let stack = runtime.existing(uid) else { throw JournalUnavailableError(reason: .unreachable) }
             return stack
         case nil:
@@ -80,6 +95,7 @@ final class VaultBackendRouter {
     }
 
     func stream<T>(vault: @escaping @MainActor (VaultStack) -> AsyncStream<T>,
+                   markdown: (@MainActor (JournalRepository) -> AsyncStream<T>)? = nil,
                    unavailable: (@MainActor () -> AsyncStream<T>)? = nil) -> AsyncStream<T> {
         guard let uid = currentUid() else { return AsyncStream { $0.finish() } }
         return AsyncStream { continuation in
@@ -98,8 +114,14 @@ final class VaultBackendRouter {
                     case .firestore:
                         if let unavailable { await forward(unavailable()) }
                         return
-                    case .vault:
-                        if let stack = try? await self.stack(uid, settled) {
+                    case .vault(let account):
+                        if account.documentFormat != nil {
+                            guard let markdown else { return }
+                            if let journals = try? self.runtime.markdownJournals(uid: uid, account: account) {
+                                await forward(markdown(journals))
+                                return
+                            }
+                        } else if let stack = try? await self.stack(uid, settled) {
                             await forward(vault(stack))
                             return
                         }

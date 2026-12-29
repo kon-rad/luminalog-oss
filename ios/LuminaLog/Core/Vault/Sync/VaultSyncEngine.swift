@@ -361,6 +361,7 @@ actor VaultSyncEngine {
         if account.storageGeneration != storageGeneration {
             throw VaultCatalogError.staleGeneration(storageGeneration: account.storageGeneration)
         }
+        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
         if account.fileMode {
             guard account.minFormatVersion == 2, account.vaultId == vaultId,
                   let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
