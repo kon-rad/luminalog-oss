@@ -7,7 +7,7 @@ import type { S3Client } from '@aws-sdk/client-s3'
 import { config } from '../config'
 import { s3 } from '../services/s3'
 import { saveVault } from '../services/vault/save'
-import { markdownRequest } from '../services/vault/markdownStorage'
+import { markdownRequest, prepareMarkdown } from '../services/vault/markdownStorage'
 import { journalPool } from '../db/journalDb'
 import { firebaseAuth, db } from '../middleware/firebaseAuth'
 import { forgetAccountBackend } from '../services/vault/accountBackend'
@@ -159,7 +159,8 @@ export function createVaultRouter(deps: VaultRouterDeps = {}): Router {
       res.status(503).json(VAULT_UNAVAILABLE.body)
       return
     }
-    res.json(await markdownRequest(store, deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET, uid, req.body))
+    const action = req.body?.op === "copyMedia" || req.body?.op === "stageDocument" || req.body?.op === "stageIndex" ? prepareMarkdown : markdownRequest
+    res.json(await action(store, deps.s3Client ?? s3, deps.bucket ?? config.AWS_S3_BUCKET, uid, req.body))
   }))
 
   router.post('/index', withStore('index', async (req, res, store, uid) => {

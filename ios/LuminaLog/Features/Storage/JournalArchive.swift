@@ -9,6 +9,7 @@ struct JournalArchiveSection: View {
     @State private var result: URL?
     @State private var confirm = false
 
+    @State private var prepare = false
     var body: some View {
         ThemedSection(header: "Export journal") {
             VStack(alignment: .leading, spacing: 12) {
@@ -16,13 +17,37 @@ struct JournalArchiveSection: View {
                     .font(.footnote)
                 if let job {
                     ProgressView().frame(maxWidth: .infinity)
-                    Button("Cancel export") { job.cancel() }
+                    Button("Cancel") { job.cancel() }
                 } else if let result {
                     ShareLink(item: result) { Label("Share or Save to Files", systemImage: "square.and.arrow.up") }
                     Button("Remove temporary ZIP") { clear() }
                 } else {
                     Button { confirm = true } label: {
                         Label("Export Markdown and media", systemImage: "archivebox")
+                    }
+                }
+                if job == nil && result == nil {
+                    Button { prepare = true } label: {
+                        Label("Prepare Markdown migration", systemImage: "icloud.and.arrow.up")
+                    }
+                    .confirmationDialog("Prepare an encrypted copy for this account?", isPresented: $prepare) {
+                        Button("Prepare encrypted copy") {
+                            job = Task {
+                                let idle = UIApplication.shared.isIdleTimerDisabled
+                                UIApplication.shared.isIdleTimerDisabled = true
+                                defer { UIApplication.shared.isIdleTimerDisabled = idle; job = nil }
+                                do {
+                                    detail = "Checking sync…"
+                                    let summary = try await JournalArchive.prepareCopy(router: router) { detail = $0 }
+                                    detail = summary
+                                } catch {
+                                    detail = Task.isCancelled ? "Stopped. Current storage unchanged." :
+                                        "Copy unconfirmed. Current storage unchanged. Unlock, finish syncing and retry. Last step: " + detail
+                                }
+                            }
+                        }
+                    } message: {
+                        Text("Keep Argo open. Copies entries, chats and available media to encrypted cloud storage. Missing legacy files are counted. Your journal keeps using current storage.")
                     }
                 }
                 if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
@@ -201,6 +226,91 @@ enum JournalArchive {
             } catch { failure = error }
         }
         if let error = coordination ?? (failure as NSError?) { throw error }
+    }
+
+    @MainActor static func prepareCopy(router: VaultBackendRouter, progress: (String) -> Void) async throws -> String {
+        let stack = try await router.vault()
+        let session = stack.session
+        let account = try await session.exportAccount()
+        let snapshot = try await stack.engine.head(fresh: true)
+        guard !snapshot.readOnly, snapshot.header.vaultId == account.vaultId,
+              snapshot.revision == account.headRevision, let manifest = account.headManifestSha256,
+              snapshot.pointer?.manifestSha256 == manifest else { throw MarkdownFile.invalid }
+        let state = snapshot.state
+        let vault = account.vaultId
+        func send(_ fields: VaultJSONObject) async throws -> VaultJSON {
+            try Task.checkCancellation()
+            var request = fields
+            request["format"] = "argo-md/1"
+            request["vaultId"] = .string(vault)
+            request["storageGeneration"] = .int(account.storageGeneration)
+            request["revision"] = .int(snapshot.revision)
+            request["manifest"] = .string(manifest)
+            return try await session.sendMarkdownCopy(.object(request))
+        }
+        func upload(_ text: String, address: String?) async throws -> String {
+            let context = address ?? "index|" + manifest
+            let envelope = try session.key().sealEnvelope(text, aad: "argo-md/1|\(vault)|\(context)|1")
+            let wire: VaultJSON = ["revision": 1, "envelope": VaultEnvelope.json(envelope)]
+            let bytes = Data(wire.encodedString().utf8)
+            var request: VaultJSONObject = ["op": address == nil ? "stageIndex" : "stageDocument",
+                                           "bytes": .string(bytes.base64EncodedString())]
+            if let address { request["address"] = .string(address) }
+            let response = try await send(request)
+            let hash = VaultHash.sha256Hex(bytes)
+            guard response["digest"] == .string(hash) else { throw MarkdownFile.invalid }
+            return hash
+        }
+        var skipped = Set<String>()
+        var assets = [String: VaultJSON]()
+        let refs = state.mediaRefs
+        for (i, media) in refs.enumerated() {
+            progress("Checking media \(i + 1) of \(refs.count)…")
+            let result = try await send(["op": "copyMedia", "ref": .string(media.ref), "sha": VaultJSON(optional: media.sha256)])
+            if result["missing"] == .bool(true), media.ref.hasPrefix("journals/") || media.ref.hasPrefix("voice/") {
+                skipped.insert(media.ref)
+                continue
+            }
+            guard let hash = result["digest"]?.stringValue, VaultHash.isHex64(result["digest"]),
+                  media.sha256 == nil || media.sha256 == hash, let bytes = result["bytes"]?.safeInt else { throw MarkdownFile.invalid }
+            assets[media.ref] = ["digest": .string(hash), "bytes": .int(bytes), "name": .string(hash),
+                                 "mime": "application/octet-stream"]
+        }
+        for row in state.liveRecords {
+            for ref in VaultState.mediaRefs(of: row) where !skipped.contains(ref.ref) {
+                guard let asset = assets[ref.ref], ref.sha256 == nil || asset["digest"]?.stringValue == ref.sha256 else {
+                    throw MarkdownFile.invalid
+                }
+            }
+        }
+        let rows = state.entries + state.conversations
+        var heads = VaultJSONObject()
+        var messages = 0
+        for (i, row) in rows.enumerated() {
+            progress("Saving Markdown \(i + 1) of \(rows.count)…")
+            let file = try project(row, state: state, key: session.key(), assets: assets, skipped: skipped)
+            if row.type == VaultRecordType.conversation { messages += try MarkdownTurn.read(file.body).count }
+            let address = try file.address()
+            guard heads[address] == nil else { throw MarkdownFile.invalid }
+            heads[address] = .string(try await upload(file.encoded(), address: address))
+        }
+        guard messages == state.liveRecords.filter({ $0.type == VaultRecordType.messages }).reduce(0, { $0 + $1.messages.count }) else {
+            throw MarkdownFile.invalid
+        }
+        progress("Verifying source revision…")
+        func verify() async throws {
+            let end = try await session.exportAccount()
+            guard end.storageGeneration == account.storageGeneration, end.headRevision == snapshot.revision,
+                  end.headManifestSha256 == manifest else { throw MarkdownFile.invalid }
+        }
+        try await verify()
+        var mediaIndex = VaultJSONObject()
+        for (ref, value) in assets { mediaIndex[ref] = value }
+        let index: VaultJSON = ["manifest": .string(manifest), "revision": .int(snapshot.revision),
+            "documents": .object(heads), "media": .object(mediaIndex), "missing": .array(skipped.sorted().map { .string($0) })]
+        _ = try await upload(index.encodedString(), address: nil)
+        try await verify()
+        return "Encrypted copy prepared. \(state.entries.count) entries, \(state.conversations.count) chats, \(assets.count) media files. Skipped \(skipped.count) missing legacy files. Current storage unchanged."
     }
 
     @MainActor static func create(router: VaultBackendRouter, progress: (String) -> Void) async throws -> Result {
