@@ -569,6 +569,10 @@ final class ProxyAPIClient {
         let url = try proxyURL(path: path)
         var request = URLRequest(url: url)
         request.httpMethod = method
+        // Never reuse a previous account's credit response or a pre-rollout 404.
+        if method == "GET", url.path == "/v1/credits" || url.path == "/v1/credits/usage" {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         // Same generous budget as `makeRequest`, so a poll gets what the POST that
         // started it got.
         request.timeoutInterval = 120

@@ -10,6 +10,8 @@ private final class AllowanceTokenProvider: TokenProvider {
 private final class AllowanceURLProtocol: URLProtocol {
 
     struct Seen: Equatable {
+        var query: String? = nil
+        var fresh: Bool = false
         var path: String
         var capabilities: String?
         var origin: String?
@@ -32,6 +34,8 @@ private final class AllowanceURLProtocol: URLProtocol {
     override func startLoading() {
         Self.lock.lock()
         Self.seen.append(Seen(
+            query: request.url?.query,
+            fresh: request.cachePolicy == .reloadIgnoringLocalCacheData,
             path: request.url?.path ?? "",
             capabilities: request.value(forHTTPHeaderField: "X-Argo-Capabilities"),
             origin: request.value(forHTTPHeaderField: "X-Argo-AI-Origin"),
@@ -90,6 +94,26 @@ final class ProxyAPIClientAllowanceTests: XCTestCase {
         var out: [String] = []
         for try await value in stream { out.append(value) }
         return out
+    }
+
+    @MainActor
+    func testUsageRefreshAfterPreRollout404() async throws {
+        let transport = AllowanceService.Transport.live(api: makeClient())
+        AllowanceURLProtocol.responses = [
+            (404, "Not Found"),
+            (200, #"{"measuredPeriod":{"startMs":1,"endMs":2,"manual":0.072765,"automatic":0},"items":[{"id":"a","atMs":1,"feature":"info_answer","origin":"user","model":null,"credits":0.072765}],"nextBefore":null}"#)
+        ]
+        do {
+            _ = try await transport.fetchUsage(50, nil)
+            XCTFail("Expected the first request to fail")
+        } catch ProxyAPIError.httpError(statusCode: 404, body: _) {}
+        let page = try await transport.fetchUsage(50, nil)
+        XCTAssertEqual(page.measuredPeriod?.total, 0.072765)
+        XCTAssertEqual(page.items.first?.credits, 0.072765)
+        XCTAssertEqual(AllowanceURLProtocol.seen.count, 2)
+        XCTAssertTrue(AllowanceURLProtocol.seen.allSatisfy {
+            $0.path == "/v1/credits/usage" && $0.query == "limit=50" && $0.fresh
+        })
     }
 
     // MARK: - Headers

@@ -49,10 +49,13 @@ final class AllowanceViewModel: ObservableObject {
 
     var canLoadMore: Bool { nextBefore != nil && usageState == .loaded }
 
-    /// Refreshes the allowance and the store products, then the first usage page.
+    /// A measured period is the complete usage-only response. These accounts
+    /// have no wallet endpoint. Only fetch the wallet for other responses.
     func load() async {
-        await service.refresh()
+        guard usageState != .loading else { return }
         await loadUsage()
+        guard !Task.isCancelled, measuredPeriod == nil else { return }
+        await service.refresh()
         if service.allowance != nil { await service.loadProducts() }
     }
 

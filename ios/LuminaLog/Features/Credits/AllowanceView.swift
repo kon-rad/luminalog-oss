@@ -4,6 +4,7 @@ import SwiftUI
 /// resets, what used it, and the switch for automatic processing.
 struct AllowanceView: View {
 
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var service: AllowanceService
     @StateObject private var viewModel: AllowanceViewModel
 
@@ -14,7 +15,7 @@ struct AllowanceView: View {
 
     var body: some View {
         ThemedScroll {
-            if let allowance = service.allowance {
+            if let allowance = service.allowance, viewModel.measuredPeriod == nil {
                 meterSection(allowance)
                 if let message = allowance.guidance {
                     Text(message)
@@ -68,7 +69,7 @@ struct AllowanceView: View {
                 ThemedSection {
                     ThemedRow {
                         VStack(spacing: Spacing.s) {
-                            Text("Your credit balance is unavailable.")
+                            Text("Couldn’t refresh AI usage. This doesn’t mean you’re out of credits.")
                             Button("Refresh usage") { Task { await viewModel.load() } }
                                 .frame(minHeight: 44)
                         }
@@ -77,7 +78,7 @@ struct AllowanceView: View {
                             .foregroundStyle(Color.textSecondary)
                     }
                 }
-                usageSection
+                if viewModel.usageState == .loaded { usageSection }
             }
             // Clear the persistent bottom navigation.
             Color.clear.frame(height: AppTabBar.scrollBottomPadding)
@@ -85,6 +86,9 @@ struct AllowanceView: View {
         .navigationTitle("AI credits and usage")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase == .active { Task { await viewModel.load() } }
+        }
         .refreshable { await viewModel.load() }
     }
 
