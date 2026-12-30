@@ -36,6 +36,21 @@ private final class RecordingTransport: VaultHTTPTransport, @unchecked Sendable 
 
 final class VaultSyncTransportTests: XCTestCase {
 
+    func testMediaPreparationRetriesTimeoutWithoutExtendingLiveWrites() async throws {
+        let recorder = RecordingTransport { _, index in
+            if index == 0 || index == 2 { throw URLError(.timedOut) }
+            return .init(body: Data("{}".utf8))
+        }
+        let api = client(recorder)
+        _ = try await api.markdown(["op": "copyMedia"])
+        do {
+            _ = try await api.markdown(["op": "put"])
+            XCTFail("Live writes must not retry")
+        } catch VaultCatalogError.network {}
+        XCTAssertEqual(recorder.requests.map { $0.timeoutInterval }, [600, 600, 60])
+        XCTAssertEqual(recorder.requests.first?.httpBody, recorder.requests.dropFirst().first?.httpBody)
+    }
+
     private let api = URL(string: "https://api.example.test/v1/vault")!
     private let objectURLs = URL(string: "https://api.example.test/v1/vault/object-urls")!
 
