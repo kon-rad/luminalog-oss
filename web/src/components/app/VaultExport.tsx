@@ -1,14 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { markdownPath, encodeMarkdown, convertSnapshot, plaintextSink, utf8, stageMarkdown, restoreMarkdown, sha256Hex, type ObjectStore } from '@argo/vault'
+import { relinkAssets, type AssetRef, markdownPath, encodeMarkdown, convertSnapshot, plaintextSink, utf8, stageMarkdown, restoreMarkdown, sha256Hex, type ObjectStore } from '@argo/vault'
 import { vaultRoute } from '@/lib/data/runtime'
 import { doc, getDocFromServer } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
 
 type DirectoryPicker = Window & { showDirectoryPicker?: (options: {mode: 'readwrite'}) => Promise<FileSystemDirectoryHandle> }
 
-export default function VaultExport() {
+export default function VaultExport({ blocked = false }: { blocked?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   async function save(encrypted: boolean) {
@@ -136,16 +136,21 @@ export default function VaultExport() {
           setMessage('Saved ' + paths.size + ' files…')
         }
         const counts = { entries: 0, conversations: 0, media: 0, messages: 0 }
+        const replacements = new Map<string, AssetRef>()
         for (const { document } of heads) {
           if (!document) continue
           for (const asset of document.assets) {
-            if (paths.has(markdownPath(asset))) continue
-            await write(markdownPath(asset), await files.download(asset))
+            if (replacements.has(asset.digest)) continue
+            const bytes = await files.download(asset)
+            const next = { ...asset, digest: await sha256Hex(bytes) }
+            replacements.set(asset.digest, next)
+            if (paths.has(markdownPath(next))) continue
+            await write(markdownPath(next), bytes)
             counts.media++
           }
           if (document.kind === 'entry') counts.entries++
           else { counts.conversations++; counts.messages += document.messages.length }
-          await write(markdownPath(document), utf8(encodeMarkdown(document)))
+          await write(markdownPath(document), utf8(encodeMarkdown(relinkAssets(document, replacements))))
         }
         const versions = heads.map(h => [h.kind, h.id, h.etag].join(':')).sort()
         const end = (await files.refresh()).map(h => [h.kind, h.id, h.etag].join(':')).sort()
@@ -160,11 +165,11 @@ export default function VaultExport() {
   }
   return <section className="card grid gap-2 p-4">
     <h2 className="serif font-semibold">Export journal vault</h2>
-    <p>Save entries, conversations, media, vault records and account details in a new folder. Keep your recovery code to open an encrypted backup with Argo Vault Reader.</p>
-    <button className="rounded border p-2" onClick={() => save(true)} disabled={busy}>Save encrypted backup</button>
+    <p>No subscription required. Save entries, conversations and media in a private folder. Choose readable Markdown to transfer accounts.</p>
     <p>Missing legacy files are listed in the export. To make a ZIP, compress the saved folder.</p>
     <p>Anyone with access to a readable copy can open your journal.</p>
-    <button className="rounded border p-2" onClick={() => save(false)} disabled={busy}>Save readable Markdown</button>
+    <button className="rounded border p-2" onClick={() => save(false)} disabled={busy || blocked}>Save readable Markdown</button>
+    <button className="rounded border p-2" onClick={() => save(true)} disabled={busy || blocked}>Save encrypted backup</button>
     <p role="status">{message}</p>
   </section>
 }
