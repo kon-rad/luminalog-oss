@@ -21856,7 +21856,713 @@ function JournalMapContent() {
   )
 }
 
+/* ── Post: Google says Gemini model code was stolen from a test environment ── */
+function GoogleGeminiCodeStolenTestEnvironmentContent() {
+  return (
+    <>
+      <P>
+        A cloud test environment can seem far removed from the product people use. It is where teams check versions, debug systems and prepare changes. But it can also hold valuable model artifacts and credentials. Google says an attacker entered one such environment over Christmas and copied code from two Gemini model versions.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-1.png"
+        alt="Scope of the disclosure. Dec 24–25: Access during Christmas week. Dec 29: Google disclosed the incident."
+        width={1600}
+        height={820}
+        priority
+        caption="Argo graphic based on blog.google"
+      />
+      <P>
+        The company disclosed the intrusion on December 29. It says access happened on December 24 and 25, involved a vulnerability related to an employee credential, and affected a standalone cloud testing environment. The disclosure raises a question for every AI lab: how do you protect the places where models are tested as carefully as the services people use?
+      </P>
+      <H2>What did Google say happened?</H2>
+      <P>
+        Google security leaders Heather Adkins and Chris Betz say the attacker accessed a testing environment that hosted Gemini models. The company says the attacker obtained copies of code from versions of Gemini 4 Hydrogen and Gemini 4 Carbon. Google describes both as widely available AI models.
+      </P>
+      <P>
+        Google says its security teams blocked the attacker’s access. It reports no sign the models were tampered with, an employee was involved, or customer, user or training data was accessed. The company also says it has seen no indication that the attacker reached other models, including unreleased next-generation offerings. Google says its products and operations continued normally.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-2.png"
+        alt="Where it happened. Cloud environment: Used to test Gemini. Production systems: Outside the reported scope."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <P>
+        These details define the event’s reported scope. The company describes an intrusion and a copy of model code. It does not say the attacker changed models, accessed customer information or reached unreleased systems.
+      </P>
+      <H2>What does “code” mean here?</H2>
+      <P>
+        Google’s wording is “copies of code from versions” of the two models. That identifies the target but does not describe the files in technical detail. The statement does not say whether copied material included source code, weights, configuration or other artifacts.
+      </P>
+      <P>
+        Model weights are the numerical parameters a trained model uses to produce outputs. Source code is the software that defines how a system is built or run. Both can be valuable, but they are different. Since Google’s disclosure does not call the copied material weights, readers should not treat this as a confirmed theft of model weights.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-3.png"
+        alt="What was copied?. Two versions: Code copied from both. File inventory: No itemized list in the notice."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <P>
+        The distinction matters for what an intruder could do next. Copying weights could make it easier to run or study a model outside its intended service. Copying other code could expose implementation details or support further attacks. The public evidence does not establish which possibility applies here.
+      </P>
+      <H2>How did the attacker get in?</H2>
+      <P>
+        Google says the attacker exploited a vulnerability involving an employee credential. That points to two elements in the access path: a weakness in a system or process and a credential tied to an employee. The company has not named the vulnerability, explained how the credential was exposed or said whether it was obtained through phishing, malware, reuse or another route.
+      </P>
+      <P>
+        The phrase should not be simplified to “an employee account was hacked.” Google has not said an employee caused the incident. It has also said there was no sign of insider involvement. The public account supports reporting that an employee credential was involved, while leaving the precise mechanism open.
+      </P>
+      <P>
+        Google identifies the environment as a standalone cloud test system. That separation is relevant: the company says the attacker did not reach customer, user or training data, and did not reach other models. At the same time, a separate environment is not automatically harmless. If a testing system holds code, credentials or model assets, it still needs its own access controls and monitoring.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-4.png"
+        alt="Access path. Employee credential: Linked to the vulnerability. Response: Google blocked access."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <H2>What has been independently confirmed?</H2>
+      <P>
+        The Associated Press reported the disclosure on the same day, naming the model versions and repeating Google&apos;s account of the dates, credential-related vulnerability and blocked access. AP also noted that Google had not explained why it did not report the intrusion earlier.
+      </P>
+      <P>
+        This gives readers a second account of the statement, not an independent forensic audit. Neither Google&apos;s post nor AP&apos;s story publishes an inventory of files, a vulnerability identifier or evidence outsiders can use to inspect the compromise.
+      </P>
+      <P>
+        Google says attempts to access, distill or exfiltrate model code have been observed at the company and elsewhere. Distillation is a way to train one model using outputs from another. That context may explain the company&apos;s broader security concern, but it does not prove that the intruder intended to distill a model or identify who was responsible.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-5.png"
+        alt="Evidence so far. Code theft: Google confirmed a copy. Model tampering: No signs reported."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <H2>Why does a test environment matter?</H2>
+      <P>
+        AI security is often discussed through user data, public interfaces and production services. Model development adds another layer: infrastructure used to test and prepare systems. A test environment may be less visible to customers, yet still contain assets an attacker could value.
+      </P>
+      <P>
+        The practical question for companies is not only whether their public model endpoint is protected. It is also who can reach test systems, how credentials are scoped, whether access is monitored, and whether sensitive artifacts are isolated from routine experimentation. Google&apos;s disclosure does not reveal its internal controls or identify a specific control failure. It does show that a testing environment became the target of an intrusion.
+      </P>
+      <P>
+        For users, Google says no customer, user or training data was accessed. The company also says products and operations continued normally. The incident therefore does not establish a customer data breach or service outage. Its public significance lies in the exposure of model-development assets and unanswered details about what was copied.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-6.png"
+        alt="A separate boundary. Testing: May hold model artifacts. User accounts: A different category of data."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <H2>What can readers take from the disclosure?</H2>
+      <P>
+        Google’s account describes a bounded incident: two released model versions in a standalone test environment, access on two dates, a credential-related vulnerability, and no reported access to user data or unreleased models. The company says it stopped the access and is working with law enforcement.
+      </P>
+      <P>
+        The next useful evidence would be a technical incident report that explains the credential weakness, lists affected artifacts and details the forensic basis for the reported scope. Until then, the careful description is that Google says model code was copied from a test environment. It is not established that weights were stolen or that customer information was exposed.
+      </P>
+      <P>
+        For anyone building AI systems, the lesson is concrete: treat development and testing infrastructure as part of the security perimeter. For everyone else, watch for details showing what the copied code contained and how the intrusion was contained.
+      </P>
+      <Figure
+        src="/blog/google-gemini-code-stolen-test-environment-7.png"
+        alt="Questions for a lab. Access: Who can reach test builds?. Detection: Who reviews large transfers?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on blog.google"
+      />
+      <P>
+        Follow Argo&apos;s reporting at <A href="https://myargoquest.com/blog">myargoquest.com/blog</A> and <A href="https://x.com/myargoquest">@myargoquest on X</A>.
+      </P>
+      <P>
+        <A href="https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/">Read the original announcement</A>
+      </P>
+    </>
+  )
+}
+
+/* ── Post: Five AI company CEOs are scheduled for a House hearing ── */
+function FiveAiCeosHouseHearingContent() {
+  return (
+    <>
+      <P>
+        A hearing notice can look like routine calendar news. This one names five leaders whose companies shape much of the public AI conversation. The House Energy and Commerce Committee says it will hear from Anthropic CEO Dario Amodei, Google and Alphabet CEO Sundar Pichai, Meta CEO Mark Zuckerberg, OpenAI CEO Sam Altman and SpaceX CEO Elon Musk on February 9, 2027.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-1.png"
+        alt="The calendar. December 29: Hearing announced. February 9: Scheduled testimony in 2027."
+        width={1600}
+        height={820}
+        priority
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <P>
+        The announcement came from incoming committee chairman Frank Pallone on December 29. Pallone says the hearing will address enforceable guardrails for AI. The notice puts company leaders and Congress on the same public stage, but it does not yet define the questions or make a new rule.
+      </P>
+      <H2>Who is scheduled to testify?</H2>
+      <P>
+        The official announcement lists five witnesses: Amodei, Pichai, Zuckerberg, Altman and Musk. Their companies cover several of the best-known developers and deployers of advanced AI systems in the United States. SpaceX appears in the list with Musk, while Google is identified as Google and Alphabet.
+      </P>
+      <P>
+        The committee describes them as leaders of frontier AI companies. “Frontier” is commonly used for leading systems at the edge of current capabilities, but the notice does not define exactly what it means for this hearing. Nor does the release say whether the committee plans to hear from researchers, civil society groups, labor representatives or other companies at a later session.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-2.png"
+        alt="The witness list. AI developers: Anthropic and OpenAI. Other companies: Alphabet, Meta and SpaceX."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <P>
+        The scheduled witnesses have different roles in the industry. Their businesses build foundation models, offer AI products, operate cloud and social platforms, or develop systems connected to software and services. A joint appearance can let lawmakers ask each company the same questions in one setting. It can also make the event a public comparison of how companies describe their responsibilities.
+      </P>
+      <H2>What does the committee want to discuss?</H2>
+      <P>
+        Pallone says Americans want Congress to establish rules for AI and calls for strong, enforceable guardrails. He says the committee will hear directly from company leaders and hopes they will take part productively in the process.
+      </P>
+      <P>
+        That language communicates a policy direction, but it is not a detailed agenda. The committee announcement does not specify questions about safety testing, privacy, competition, jobs, copyright, national security, data centers or election use. These subjects are part of the wider AI policy debate, but they should not be described as confirmed hearing topics until the committee publishes them.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-3.png"
+        alt="The policy question. Voluntary steps: Companies set their own terms. Enforceable duties: A legal rule sets obligations."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <P>
+        The distinction matters because a headline can make a scheduled hearing sound like a policy decision. Congress has not adopted a new AI rule through this announcement. The committee has set a date and named intended witnesses. Any later law or regulatory requirement would need its own proposal and process.
+      </P>
+      <H2>Why hold the hearing now?</H2>
+      <P>
+        Associated Press places the hearing within a period of rising public and political attention to AI. It reports that Democrats are due to take control of both the House and Senate after the 2026 elections. AP also describes lawmakers&apos; concern about the speed of AI development and competition between American firms and Chinese rivals.
+      </P>
+      <P>
+        The news report says some leaders, including Amodei and Altman, have called for more congressional oversight. It also notes that companies signed a September accord emphasizing voluntary measures such as internal and external safety audits. Those facts help explain why legislators may want a public discussion about whether voluntary steps are enough.
+      </P>
+      <P>
+        A hearing can serve several functions. Lawmakers can question company executives, place answers on the public record, compare commitments and identify gaps they may want to address. The event can also let the companies explain their products and proposals directly to elected representatives. None of these functions guarantees that a specific policy will follow.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-4.png"
+        alt="The announcement. Confirmed: The committee set a date. Still open: The detailed questions."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <H2>What happens in a congressional hearing?</H2>
+      <P>
+        A committee hearing is a structured public meeting where lawmakers receive testimony and ask questions. Written statements may be submitted in advance. The committee can use the event to learn about an issue, oversee existing programs or build a record that supports future legislation.
+      </P>
+      <P>
+        The record can matter even when no bill is voted on that day. A witness&apos;s public answer can be compared with later actions or statements. Lawmakers may use the testimony to decide whether to request more information, hold additional hearings or introduce legislation. The committee notice, however, does not say what steps will come next.
+      </P>
+      <P>
+        For people following the debate, the most useful evidence will be the agenda, submitted testimony and recording or transcript. These materials can show which subjects the committee actually raised and how each leader answered. Until then, summaries should stick to the announced date, witness list and stated purpose.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-5.png"
+        alt="At a hearing. Members: Ask questions in public. Witnesses: Respond on the record."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <H2>What can we learn from the five-company format?</H2>
+      <P>
+        Putting several leaders together gives lawmakers a chance to compare approaches. A question about how a company tests a model, handles user data or reports safety incidents could be put to all five. Differences in answers may reveal where companies agree and where their practices diverge.
+      </P>
+      <P>
+        The format also concentrates attention on a small group of executives. AI is built and used across a wider ecosystem that includes startups, open-source developers, cloud providers, universities, public agencies and people affected by automated decisions. The notice does not say how the committee will represent those other perspectives. A single hearing may be one step in a longer process rather than a complete account of the industry.
+      </P>
+      <P>
+        The setting is especially relevant because the companies have substantial influence over how advanced systems are developed and deployed. Their testimony can clarify their own policies and positions. It cannot by itself settle broad questions about what obligations should apply across the market.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-6.png"
+        alt="Comparing answers. Same question: What should firms disclose?. Five perspectives: Compare scope and timing."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <H2>What should readers watch next?</H2>
+      <P>
+        The first concrete marker is February 9, 2027. Before then, look for a formal committee agenda, confirmation of witnesses and any written statements. After the hearing, compare what each executive said with the committee&apos;s follow-up, proposed bills and the companies&apos; published practices.
+      </P>
+      <P>
+        The central question is whether lawmakers will move from general calls for guardrails to specific obligations, and how those obligations would be enforced. The announcement does not answer that. It establishes that the incoming committee chair wants to start the debate with testimony from five prominent company leaders.
+      </P>
+      <P>
+        For now, the verified development is a scheduled hearing, not a new AI law. Follow Argo&apos;s reporting at <A href="https://myargoquest.com/blog">myargoquest.com/blog</A> and <A href="https://x.com/myargoquest">@myargoquest on X</A>.
+      </P>
+      <Figure
+        src="/blog/five-ai-ceos-house-hearing-7.png"
+        alt="What comes next?. Hearing record: May inform a future bill. New law: Requires separate action."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on democrats-energycommerce.house.gov"
+      />
+      <P>
+        <A href="https://democrats-energycommerce.house.gov/media/press-releases/pallone-announces-february-9-hearing-ai-ceos">Read the original announcement</A>
+      </P>
+    </>
+  )
+}
+
+/* ── Post: Anthropic removes a Claude Desktop fraud test after privacy concerns ── */
+function AnthropicClaudeDesktopFraudTestContent() {
+  return (
+    <>
+      <P>
+        A desktop app can do more than display a chatbot. It runs on a person&apos;s computer, where it may be able to inspect hardware, security settings and network details. Anthropic says a fraud-prevention test in Claude Desktop used some of those device signals, and that it has now stopped the test and is deleting the data it collected.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-1.png"
+        alt="The test window. December 15: Device checks began. December 27: The test ended."
+        width={1600}
+        height={820}
+        priority
+        caption="Argo graphic based on support.claude.com"
+      />
+      <P>
+        The test ran from December 15 to 27, according to Anthropic. The company says it reached fewer than 10 percent of Claude Desktop accounts on its Free, Pro, Max and Ultra plans. It did not run on Team or Enterprise accounts. The episode has prompted a larger question for software makers: when a product checks a user&apos;s device to prevent abuse, what should the company explain before that check happens?
+      </P>
+      <H2>What was the test for?</H2>
+      <P>
+        Anthropic says it observed a rise in account abuse, including fake accounts created in bulk and resold to people who had been banned or lived in regions where Claude was not supported. In December, it ran a test meant to help identify the accounts behind that activity.
+      </P>
+      <P>
+        The stated purpose was account security. The tool was not described as a model feature that answered questions or generated content. It was code inside Claude Desktop that could gather device signals to help identify patterns associated with account farms or resale.
+      </P>
+      <P>
+        Anthropic says the test ran only on a subset of consumer-plan desktop accounts. The company says it did not include Team, Enterprise, API accounts or Claude Code in the terminal. Someone using a personal account on a work computer could still have been included, even though the account itself was not an enterprise plan.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-2.png"
+        alt="Fraud prevention. Stated purpose: Detect abusive activity. Privacy question: Which signals were necessary?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <H2>What information did Anthropic say it collected?</H2>
+      <P>
+        The company lists several categories. These included device identifiers such as machine IDs, hardware serial numbers and public keys from a computer&apos;s security chip. Anthropic says those identifiers were hashed on the computer before the report was sent. Hashing turns a value into a transformed string, though it does not make every kind of identifier impossible to link back to a device.
+      </P>
+      <P>
+        The list also included hardware details such as the processor, memory, graphics card and disk model. System and security settings included the operating system version, disk encryption status and antivirus status. Network information could include whether the connection used a VPN or proxy. Region settings included time zone, language and country.
+      </P>
+      <P>
+        Anthropic also says the test could record whether a computer was accessed remotely or managed by an employer or school, and whether certain tools used to disguise a device were present. The company says it did not read chats, documents or anything a person typed. Those statements describe the data categories and boundaries Anthropic says applied to the test.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-3.png"
+        alt="Device signals. Hardware: Characteristics of the machine. Network: Details of its connection."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <H2>What did the code review add?</H2>
+      <P>
+        Axios says it reviewed code in Claude&apos;s Mac and Windows apps and found that the software could check matters such as whether a computer was active, whether its screen was locked, whether its drive was encrypted and whether antivirus software was configured. Axios also reported that the module could count key presses and mouse events inside Claude during a five-second interval.
+      </P>
+      <P>
+        There is an important difference between code that can perform a check and proof that every check ran on every tested device. Axios said it could not determine whose computers were checked, what information Anthropic received for each one or how much it retained. Anthropic&apos;s help-center post is the company&apos;s account of what it collected and did not collect. The sources do not include a server-side data audit.
+      </P>
+      <P>
+        This difference is useful whenever an app&apos;s code is examined from the outside. The code may reveal available capabilities. It does not by itself show how a company configured the test, which accounts were selected or what a backend stored. Those questions require logs and records held by the company.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-4.png"
+        alt="Account coverage. Under 10%: Of eligible desktop accounts. Excluded: Team and Enterprise."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <H2>Why did Anthropic stop the test?</H2>
+      <P>
+        Anthropic says the test created confusion about what data it was collecting and why. It acknowledges that the code was broader than the test required and could have allowed access to information that the company says it did not collect. It says it will find ways to be more transparent with users in future tests.
+      </P>
+      <P>
+        The company says the test has been turned off for everyone and that it is deleting the information collected. It also says users should update Claude Desktop to remove inactive code from their computers. Anthropic lists version 20.3155.2 for the stable channel, 20.9373.0 or higher for the latest channel, and 19.39161.8 or higher for the staggered channel.
+      </P>
+      <P>
+        The stated action has two pieces: stop the collection and remove the dormant code. Anthropic says desktop apps update automatically except when Linux users or organizations manage their own installation. Those users may need to install the latest version themselves or ask an administrator to do so.
+      </P>
+      <H2>What should users understand about the limits?</H2>
+      <P>
+        Anthropic says it did not read conversations, documents or typed content, and that the test affected fewer than one in ten eligible personal-plan accounts. Axios reports that the code could inspect device signals and count interaction events. Both points can be true: a test can avoid reading chat text while still examining information about a device and its use.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-5.png"
+        alt="Two different steps. Software update: Removes the test code. Deletion: Deals with earlier records."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <P>
+        The company says Team and Enterprise accounts were excluded. That is narrower than saying no work computer could be involved. A person could have signed in with a personal account on a device managed by an employer or school. Anthropic specifically notes that such personal accounts may have been included.
+      </P>
+      <P>
+        The sources also leave a gap around deletion. Anthropic says collected data is being deleted. There is no independent verification in the sources reviewed that the process is complete. The reported test window has ended, but the exact account list and server-side records remain unavailable publicly.
+      </P>
+      <H2>What does this change for desktop AI apps?</H2>
+      <P>
+        Desktop AI tools sit close to personal and workplace devices. Their access can be needed for useful tasks, such as reading local files or helping with software, but people also need to understand what an app checks in the background. A desktop privacy explanation should make the purpose, fields, duration and opt-out path clear enough to evaluate before a test begins.
+      </P>
+      <P>
+        For teams deciding whether to allow an AI desktop app, the practical questions are concrete: which account tier is used, what version is installed, whether updates are managed centrally, and what device permissions or data collection the vendor describes. IT administrators can also ask vendors how they identify the accounts in a test and how they document deletion afterward.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-6.png"
+        alt="What the figure counts. Denominator: Eligible desktop accounts. Other products: Outside the stated figure."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <P>
+        Anthropic&apos;s reversal answers some questions about this specific test: it names the time window, plan scope, data categories and update versions. It does not publicly identify affected accounts or provide a server-side audit. Readers should keep those points distinct.
+      </P>
+      <H2>What to watch next</H2>
+      <P>
+        The next evidence would be an account-level notice for affected users or an independent report confirming which fields reached Anthropic and that deletion is complete. Anthropic has said future tests will be more transparent. The useful measure of that commitment will be whether people can see the scope and data use before similar code runs.
+      </P>
+      <P>
+        For now, the verified development is that Anthropic stopped a limited desktop fraud test, acknowledged its code was broader than required and says it is deleting what it collected. Follow Argo&apos;s reporting at <A href="https://myargoquest.com/blog">myargoquest.com/blog</A> and <A href="https://x.com/myargoquest">@myargoquest on X</A>.
+      </P>
+      <Figure
+        src="/blog/anthropic-claude-desktop-fraud-test-7.png"
+        alt="What to look for. Collection: Which device details are read?. Retention: When does storage end?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on support.claude.com"
+      />
+      <P>
+        <A href="https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude">Read the original announcement</A>
+      </P>
+    </>
+  )
+}
+
+/* ── Post: China begins review of a broad draft AI law ── */
+function ChinaDraftAiLawFirstReviewContent() {
+  return (
+    <>
+      <P>
+        China&apos;s top legislature has begun reviewing a draft law that would set a national framework for artificial intelligence. Xinhua says the proposal has six chapters and 81 articles, covering how AI should be developed, governed and discussed in international forums.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-1.png"
+        alt="The proposal. Six chapters: Structure of the draft. 81 articles: Provisions under review."
+        width={1600}
+        height={820}
+        priority
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        The draft entered a first reading at the National People&apos;s Congress Standing Committee on December 28. The step matters because the proposal is moving into formal legislative consideration. It is still a draft: the first reading does not mean the law has passed, and the publicly available summary leaves many details open.
+      </P>
+      <H2>What has China proposed?</H2>
+      <P>
+        Xinhua describes a broad, foundational law. The summary says the proposal addresses AI development, governance and international cooperation. It sets out a development approach emphasizing independent innovation, use across industries, cooperation within the AI ecosystem and safety.
+      </P>
+      <P>
+        A national coordination mechanism would guide development, according to Xinhua. The summary also describes a system for preventing and addressing safety risks across the full life cycle of AI. That life-cycle phrase suggests oversight would not focus on a single moment such as model release. The source does not explain which stages would be covered or which authorities would carry out checks.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-2.png"
+        alt="Scope. Development: Support AI research and use. Governance: Manage safety and risk."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        For governance, Xinhua says the draft proposes tiered and category-based rules. In plain terms, that means different AI systems or uses could face different oversight depending on how they are classified. The accessible summary does not say how categories would be defined, what threshold would put a system into a tier or what requirements each tier would carry.
+      </P>
+      <H2>Why does the proposal cover both growth and safety?</H2>
+      <P>
+        AI policy often has two goals: help domestic research and business grow, while managing risks from systems that can affect people and infrastructure. The reported Chinese proposal brings both into one draft. It calls for stronger innovation, more applications and a coordinated ecosystem, while also describing safety principles and liability for violations.
+      </P>
+      <P>
+        The combination matters for companies because compliance obligations can influence product design, deployment and investment. If a law sets different requirements for different AI categories, developers may need to document what their systems do and where they are used. But those are possible practical effects, not confirmed duties from the available summary. The draft&apos;s exact text would be needed to say more.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-3.png"
+        alt="Two policy aims. Growth: Encourage new applications. Safety: Set responsibilities."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        Xinhua says the draft includes special provisions for key AI technologies and general principles for ethics and safety. It also mentions legal liabilities for failures to fulfill safety obligations, conduct that creates safety risks or serious consequences, and activities that threaten AI-system security. The summary does not identify penalties or tell us how liability would be divided between developers, providers and deployers.
+      </P>
+      <H2>What does “first reading” mean?</H2>
+      <P>
+        The National People&apos;s Congress Standing Committee is China&apos;s top legislature. Xinhua says the draft was submitted for its first reading during a session scheduled from December 28 through 31. A December 21 Xinhua notice had already said the session would consider a proposal on a draft AI law.
+      </P>
+      <P>
+        A first reading is an opening step in legislative review. The text can still be discussed and changed. It is not the same as final approval or an effective law. That distinction matters for organizations operating in China: the draft signals a policy direction, but the summary does not itself create a current compliance deadline.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-4.png"
+        alt="Legislative status. December 28: First reading began. Enactment: No passage at this stage."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        Legal reporting by Chambers and Partners describes the draft as reaching the top legislature and notes that Chinese bills can undergo multiple readings. That context reinforces the need to track later revisions. Until the final text and commencement provisions are published, businesses cannot infer the precise obligations from the headline or summary alone.
+      </P>
+      <H2>How could a tiered system work?</H2>
+      <P>
+        A tiered system sorts AI activities into categories and applies different obligations to each. For example, a regulator might impose more checks on systems used in high-impact settings than on low-risk tools. That is a familiar design pattern in AI governance, but the public Xinhua summary does not state the specific categories or give those examples as terms in the draft.
+      </P>
+      <P>
+        The difference between a policy phrase and a working rule is the detail. A complete framework needs definitions, criteria, responsible agencies, reporting procedures and consequences for noncompliance. It also needs a way for companies and the public to challenge or update a classification as systems change.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-5.png"
+        alt="Risk tiers. Classification: Sort uses by risk. Obligations: May vary across categories."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        Xinhua&apos;s summary says oversight would be dynamically adaptable and would cover the system&apos;s life cycle. Those concepts suggest that oversight may evolve with technologies and uses. They do not tell us how often assessments would happen, whether standards would be public or what evidence an organization would have to submit. Those questions remain open until the draft itself or implementing rules provide answers.
+      </P>
+      <H2>What is the international dimension?</H2>
+      <P>
+        The summary says the law would address China&apos;s participation in global AI governance and support a fair, equitable framework with broad participation. It also refers to stronger international exchange and cooperation. That framing presents the law as part of China&apos;s approach to global governance, as well as a domestic policy instrument.
+      </P>
+      <P>
+        The available sources do not show how other governments have responded to this proposal or whether it will lead to a particular international agreement. Nor does the summary explain how cooperation would work when jurisdictions differ on transparency, safety tests or data rules. Readers should treat the international language as a stated goal, not evidence of a settled multilateral plan.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-6.png"
+        alt="Across borders. Domestic policy: Rules for AI development. International work: Cooperation is in scope."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <H2>What should readers watch next?</H2>
+      <P>
+        The key next evidence is the full draft text and the legislature&apos;s deliberation record. Those could establish the definitions behind “key AI,” the criteria for each oversight tier, the roles of different authorities and the consequences for failing to meet safety duties. Later readings may change the proposal.
+      </P>
+      <P>
+        For companies, the immediate task is to distinguish a policy signal from an enacted requirement. The draft indicates that China is considering a single framework that links industrial development, oversight and safety liability. The details will determine how that framework affects products, research and cross-border business.
+      </P>
+      <P>
+        For the wider AI debate, the first reading shows that governments are trying to shape the technology through national law, not only voluntary commitments or narrow product rules. The proposal&apos;s actual reach will depend on what lawmakers keep, revise or remove as they review it.
+      </P>
+      <Figure
+        src="/blog/china-draft-ai-law-first-review-7.png"
+        alt="Open questions. Definitions: Which uses fit each tier?. Timing: When could duties apply?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on english.news.cn"
+      />
+      <P>
+        China&apos;s legislature has begun the process; it has not finished it. Follow Argo&apos;s reporting at <A href="https://myargoquest.com/blog">myargoquest.com/blog</A> and <A href="https://x.com/myargoquest">@myargoquest on X</A>.
+      </P>
+      <P>
+        <A href="https://english.news.cn/20261228/29c00ff8e5164db5a8206b3dddacbcd9/c.html">Read the original announcement</A>
+      </P>
+    </>
+  )
+}
+
+/* ── Post: South Korea maps competition risks in its AI services market ── */
+function SouthKoreaAiServicesCompetitionContent() {
+  return (
+    <>
+      <P>
+        If an AI assistant comes already installed on a phone, many people will try it before they ever search for another. If that assistant recommends products, the user may not know whether the suggestion is independent or paid for. South Korea&apos;s Fair Trade Commission has turned these everyday design choices into the focus of a new market study.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-1.png"
+        alt="Routes to users. Device: A preinstalled assistant. Browser: An integrated search tool."
+        width={1600}
+        height={820}
+        priority
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <P>
+        On December 29, the KFTC published a policy report called “AI Downstream Market and Competition.” It examines services that use AI and reach businesses and consumers, including AI features built into phones, search engines and browsers. The report identifies possible competition and consumer risks, while presenting future policy directions rather than new binding rules.
+      </P>
+      <H2>What did the commission study?</H2>
+      <P>
+        The KFTC says it surveyed 36 companies that develop AI services or provide products with AI built in. Its business survey took place from May through August 2026. The questions covered business conditions, how AI services are bundled with other products, market competition, consumer delivery and reports of unfair conduct.
+      </P>
+      <P>
+        The agency says it also conducted consumer research and a choice experiment. A choice experiment asks people to choose between described options so researchers can examine which features may influence their decisions. The public English summary does not provide the full questions, the consumer sample size or the results of that experiment. Those details would be needed to assess exactly how strong each finding is.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-2.png"
+        alt="The service layer. Model: Generates a response. Application: Presents choices to users."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <P>
+        The report extends a sequence of KFTC research. The agency previously studied cloud services in 2022, generative AI and competition in 2024, and data and competition in 2025. The new report shifts attention toward the services people encounter directly, rather than focusing only on the models or the infrastructure underneath them.
+      </P>
+      <H2>Why look at services instead of only models?</H2>
+      <P>
+        People usually interact with AI through a product: a phone assistant, a search box, a browser, a shopping tool or a workplace application. The model&apos;s technical ability matters, but so does where the service appears and what information it can reach.
+      </P>
+      <P>
+        A model included on a device may be easier to use than one a person must find and install. A service connected to a search engine or operating system may also have access to more context than a standalone competitor. The KFTC says its market study considers preinstallation and access to operating-system functions among its competition concerns.
+      </P>
+      <P>
+        This is the downstream market: the layer where AI features are packaged into products and offered to customers. It is also where defaults can shape behavior. If one service is already present when a phone is turned on, it may gain user attention through convenience. The report raises the possibility that device access or integration could affect competition, but the announcement does not find that any specific company has acted unlawfully.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-3.png"
+        alt="Access to a phone. Built-in tool: May use system functions. Other apps: May need additional access."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <H2>What competition issues did the KFTC identify?</H2>
+      <P>
+        The commission lists concerns about preinstalled AI services and access to operating systems, along with switching costs that can make it harder for users to move to another service. It also points to companies favoring their own products or those of affiliated businesses, and to possible algorithmic collusion.
+      </P>
+      <P>
+        Self-preferencing means a platform gives its own service or related product an advantage over rival offerings. In an AI setting, this might involve which product appears first in an assistant&apos;s recommendations or which service gets access to a device feature. The KFTC&apos;s release names the issue as a policy concern. It does not publicly name a company accused of doing it.
+      </P>
+      <P>
+        Switching costs can be practical rather than financial. A user may have to move settings, history, files or habits to another assistant. If an AI service is tied closely to a phone or account, leaving could feel inconvenient. The report&apos;s focus suggests regulators are considering whether these product relationships make it harder for competitors to reach users.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-4.png"
+        alt="Changing providers. History: Past queries and preferences. Portability: Can a user take them along?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <P>
+        MLex&apos;s English coverage emphasizes that the KFTC report identifies potential risks without making findings that specific companies violated competition law. That distinction helps avoid turning a study into an enforcement case.
+      </P>
+      <H2>What consumer risks are on the table?</H2>
+      <P>
+        The KFTC says consumer concerns include advertising-like recommendations, consent for collecting and using data to train AI, and contract terms that make cancellation or refunds difficult. These questions become more visible as assistants move from answering questions to recommending products or completing tasks.
+      </P>
+      <P>
+        Imagine asking an agent to find a phone charger. If one result is paid placement, users need a clear way to recognize that. If an assistant uses conversations or other personal data to improve a model, the user needs to understand what is collected and how consent works. And if a paid AI service is bundled with another subscription, cancellation terms should be clear.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-5.png"
+        alt="Shopping agents. Recommendation: Which item ranks first?. Disclosure: Was the placement paid for?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <P>
+        The KFTC&apos;s summary also discusses agents that can search for products and buy them for users. This changes the role of the interface. A traditional search page shows links and lets the person make the next decision. An agent may compress search, ranking and purchase into one flow. That makes transparency around recommendations more important to the consumer&apos;s ability to choose.
+      </P>
+      <H2>What might the regulator do next?</H2>
+      <P>
+        The KFTC says it will consider policy directions including interoperability, data portability and better disclosure or consent procedures. Interoperability allows services to work across products or platforms. Data portability makes it easier for a user to move certain information from one provider to another.
+      </P>
+      <P>
+        These tools could reduce friction when people switch between AI services, but the release does not specify a draft rule, a compliance date or a company that would be covered. It presents areas for policy consideration. Any later obligations would need a separate proposal and process.
+      </P>
+      <P>
+        The agency&apos;s study is also not a verdict. A market report can help regulators decide where they need more evidence or whether existing competition and consumer rules fit new products. Enforcement would require evidence about a specific company and conduct under applicable law.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-6.png"
+        alt="The policy process. Market study: Identifies possible risks. Enforcement: Requires separate findings."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <H2>What should businesses and users watch?</H2>
+      <P>
+        For AI companies, the report signals that product integration may attract as much attention as model performance. Firms should be ready to explain how their services are installed, what operating-system access they use, how recommendations are ranked and how customers can move their data or cancel a subscription.
+      </P>
+      <P>
+        For consumers, the practical checks are familiar: notice whether an assistant is built into a device, look for labels on recommendations, read data-use settings and understand cancellation terms. These steps do not replace policy oversight, but they help people see how product design can shape their choices.
+      </P>
+      <P>
+        The KFTC&apos;s report is a map of questions about an AI market that is moving from chat boxes into devices and agents. The next important development will be whether the commission turns its analysis into specific rules, investigations or guidance. For now, it has identified areas for further attention, not declared a company guilty of misconduct.
+      </P>
+      <Figure
+        src="/blog/south-korea-ai-services-competition-7.png"
+        alt="A consumer check. Control: Can the default be changed?. Clarity: Can you spot a paid result?."
+        width={1600}
+        height={820}
+        caption="Argo graphic based on m.korea.kr"
+      />
+      <P>
+        Follow Argo&apos;s reporting at <A href="https://myargoquest.com/blog">myargoquest.com/blog</A> and <A href="https://x.com/myargoquest">@myargoquest on X</A>.
+      </P>
+      <P>
+        <A href="https://m.korea.kr/briefing/pressReleaseView.do?newsId=156795746&pWiseMinistry=ministryNews&repCode=C00001&repCodeType=%EC%A0%95%EB%B6%80%EB%B6%80%EC%B2%98">Read the original announcement</A>
+      </P>
+    </>
+  )
+}
+
 export const posts: BlogPost[] = [
+  {
+    slug: "south-korea-ai-services-competition",
+    title: "South Korea maps competition risks in its AI services market",
+    description: "South Korea's Fair Trade Commission flagged possible competition and consumer risks as AI becomes built into devices, platforms and shopping agents.",
+    category: "ai-news",
+    date: "December 30, 2026",
+    isoDate: "2026-12-30T05:37",
+    readingTime: "6 min read",
+    image: "/blog/south-korea-ai-services-competition-1.png",
+    Content: SouthKoreaAiServicesCompetitionContent,
+  },
+  {
+    slug: "china-draft-ai-law-first-review",
+    title: "China begins review of a broad draft AI law",
+    description: "China's legislature began a first review of an 81-article AI law draft that combines industry development, safety governance and legal liability.",
+    category: "ai-news",
+    date: "December 30, 2026",
+    isoDate: "2026-12-30T05:37",
+    readingTime: "6 min read",
+    image: "/blog/china-draft-ai-law-first-review-1.png",
+    Content: ChinaDraftAiLawFirstReviewContent,
+  },
+  {
+    slug: "anthropic-claude-desktop-fraud-test",
+    title: "Anthropic removes a Claude Desktop fraud test after privacy concerns",
+    description: "Anthropic says it has stopped a limited Claude Desktop fraud test and is deleting data after acknowledging its code went too far.",
+    category: "ai-news",
+    date: "December 30, 2026",
+    isoDate: "2026-12-30T05:37",
+    readingTime: "7 min read",
+    image: "/blog/anthropic-claude-desktop-fraud-test-1.png",
+    Content: AnthropicClaudeDesktopFraudTestContent,
+  },
+  {
+    slug: "five-ai-ceos-house-hearing",
+    title: "Five AI company CEOs are scheduled for a House hearing",
+    description: "A House committee set a February 9 hearing with five AI company leaders as lawmakers prepare to debate federal guardrails.",
+    category: "ai-news",
+    date: "December 30, 2026",
+    isoDate: "2026-12-30T05:37",
+    readingTime: "6 min read",
+    image: "/blog/five-ai-ceos-house-hearing-1.png",
+    Content: FiveAiCeosHouseHearingContent,
+  },
+  {
+    slug: "google-gemini-code-stolen-test-environment",
+    title: "Google says Gemini model code was stolen from a test environment",
+    description: "Google says an intruder copied code from two Gemini versions during a December breach of a cloud testing environment.",
+    category: "ai-news",
+    date: "December 30, 2026",
+    isoDate: "2026-12-30T05:37",
+    readingTime: "6 min read",
+    image: "/blog/google-gemini-code-stolen-test-environment-1.png",
+    Content: GoogleGeminiCodeStolenTestEnvironmentContent,
+  },
   {
     slug: "how-we-built-the-3d-journal-map",
     title: "How we built a 3D map of your journal in SwiftUI",
