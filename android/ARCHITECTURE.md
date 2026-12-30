@@ -12,8 +12,8 @@ Markdown is the export format for entries and conversations. Encrypted S3 segmen
 
 Earlier Firestore examples below describe the previous design. Use the storage policy above for new work.
 
-**Status:** Planning. No Android code exists yet. This document is the design
-input for it.
+**Status:** The native account shell is in development. The remaining sections are design
+proposals. See [README](README.md) for implemented behavior.
 **Written:** 2026-08-27.
 **Audience:** whoever builds the Android client.
 
