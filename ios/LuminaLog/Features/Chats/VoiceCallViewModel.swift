@@ -71,6 +71,13 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var transcript: [ChatMessage] = []
     /// In-progress assistant caption while it speaks.
     @Published private(set) var assistantPartial: String?
+    #if os(visionOS)
+    struct SpokenCaption: Hashable {
+        let role: MessageRole
+        let text: String
+    }
+    @Published private(set) var spokenCaption: SpokenCaption?
+    #endif
     @Published private(set) var elapsedSeconds = 0
     @Published var displayMode: DisplayMode = .animation
     @Published private(set) var isMuted = false
@@ -288,10 +295,25 @@ final class VoiceCallViewModel: ObservableObject {
 
         case .assistantSpeaking(let partial):
             speakingState = partial == nil ? .thinking : .assistantSpeaking
+            #if os(visionOS)
+            // The service emits cumulative text at each clip's first mixer output.
+            // Display the current clip, never the unplayed remainder of a reply.
+            if let partial {
+                let previous = assistantPartial ?? ""
+                let phrase = partial.hasPrefix(previous) ? String(partial.dropFirst(previous.count)) : partial
+                let text = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { spokenCaption = SpokenCaption(role: .assistant, text: text) }
+            }
+            #endif
             assistantPartial = partial
 
         case .transcriptUpdated(let message):
             transcript.append(message)
+            #if os(visionOS)
+            if message.role == .user || spokenCaption?.role != .assistant {
+                spokenCaption = SpokenCaption(role: message.role, text: message.text)
+            }
+            #endif
             if message.role == .assistant {
                 assistantPartial = nil
             }
