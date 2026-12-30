@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { CopyObjectCommand, HeadObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { z } from 'zod'
 import type { SqlCatalogStore } from './catalogStore'
 import { classifyVaultKey, vaultRootForUid } from './objectUrls'
@@ -17,6 +18,8 @@ const put = binding.extend({ op: z.literal('put'), key, bytes: z.string(),
   deleted: z.boolean().optional(), assets: z.array(digest).max(128).optional() })
 const request = z.union([
   binding.extend({ op: z.literal('list') }),
+  binding.extend({ op: z.literal('assetRead'), digest }),
+  binding.extend({ op: z.literal('assetWrite'), digest, length: z.number().int().min(8).max(1024 ** 3) }),
   binding.extend({ op: z.literal('get'), key }),
   put.extend({ ifNoneMatch: z.literal('*') }),
   put.extend({ ifMatch: z.string().regex(/^"[A-Za-z0-9._+/=-]{1,128}"$/), baseRevision: revision }),
@@ -79,10 +82,40 @@ export async function markdownRequest(store: SqlCatalogStore, client: S3Client, 
     }
   }
 
+  // A signed transfer never exposes general bucket access. Verify the checksum
+  // committed by the object store before a document can reference a large file.
+  async function verifiedAsset(hash: string) {
+    const header = await client.send(new HeadObjectCommand({ ...location(assets + hash), ChecksumMode: 'ENABLED' }))
+      .catch(error => {
+        if (error.name === 'NotFound') return null
+        throw error
+      })
+    if (!header) return false
+    if ((header.ContentLength ?? 0) <= limit) return !!await read(assets + hash)
+    if (header.ChecksumSHA256 !== Buffer.from(hash, 'hex').toString('base64')) corrupt()
+    return true
+  }
   const generation = body.storageGeneration
-  return store.withMarkdown(uid, body.vaultId, generation, body.op === 'put', async db => {
+  return store.withMarkdown(uid, body.vaultId, generation, body.op === 'put' || body.op === 'assetWrite', async db => {
+    if (body.op === 'assetRead' || body.op === 'assetWrite') {
+      const loc = location(assets + body.digest)
+      if (body.op === 'assetRead') {
+        return { url: await getSignedUrl(client, new GetObjectCommand(loc), { expiresIn: 900 }) }
+      }
+      const checksum = Buffer.from(body.digest, 'hex').toString('base64')
+      const url = await getSignedUrl(client, new PutObjectCommand({ ...loc, ContentLength: body.length,
+        ChecksumSHA256: checksum, IfNoneMatch: '*' }), {
+        expiresIn: 900, signableHeaders: new Set(['if-none-match','content-length']),
+      })
+      const query = new URL(url).searchParams
+      const signed = query.get('X-Amz-SignedHeaders')?.split(';') ?? []
+      if (!signed.includes('if-none-match') || !signed.includes('content-length') ||
+          query.get('x-amz-checksum-sha256') !== checksum) throw new VaultHttpError(503, 'retry_required')
+      return { url }
+    }
     if (body.op === 'list') {
       const keys = new Set<string>()
+      const etags: Record<string,string> = {}
       let token: string | undefined
       do {
         const page = await client.send(new ListObjectsV2Command({ Bucket: bucket,
@@ -90,13 +123,25 @@ export async function markdownRequest(store: SqlCatalogStore, client: S3Client, 
         for (const item of page.Contents ?? []) {
           if (!item.Key?.startsWith(root + documents) || !key.safeParse(item.Key.slice(root.length)).success) corrupt()
           keys.add(item.Key.slice(root.length))
+          if (item.ETag) etags[item.Key.slice(root.length)] = item.ETag
         }
         token = page.NextContinuationToken
         if (page.IsTruncated && !token) corrupt()
       } while (token)
       const known = await db.query('SELECT address FROM vault_markdown_heads WHERE uid=$1 AND generation=$2', [uid, generation])
       if (known.rows.some(row => !keys.has(documents + row.address))) corrupt()
-      return { keys: [...keys].sort() }
+      const available: string[] = []
+      do {
+        const page = await client.send(new ListObjectsV2Command({ Bucket: bucket,
+          Prefix: root + assets, ContinuationToken: token }))
+        for (const item of page.Contents ?? []) {
+          if (item.Key?.startsWith(root + assets) && item.Size && key.safeParse(item.Key.slice(root.length)).success)
+            available.push(item.Key.slice(-64))
+        }
+        token = page.NextContinuationToken
+        if (page.IsTruncated && !token) corrupt()
+      } while (token)
+      return { keys: [...keys].sort(), etags, available }
     }
 
     const document = body.key.startsWith(documents)
@@ -133,7 +178,7 @@ export async function markdownRequest(store: SqlCatalogStore, client: S3Client, 
       if (body.deleted === undefined || !body.assets || (body.deleted && (!base || body.assets.length)) ||
           readRevision(data) !== base + 1) invalid()
       for (const hash of new Set(body.assets)) {
-        if (!await read(assets + hash)) throw new VaultHttpError(409, 'missing_asset')
+        if (!await verifiedAsset(hash)) throw new VaultHttpError(409, 'missing_asset')
       }
     } else if (base || body.deleted !== undefined || body.assets || !validAsset(data, address)) invalid()
     if (current?.data.equals(data) && current.deleted === !!body.deleted) return { etag: current.etag }

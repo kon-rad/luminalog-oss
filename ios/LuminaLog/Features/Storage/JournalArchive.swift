@@ -87,43 +87,18 @@ struct JournalArchiveSection: View {
 enum JournalArchive {
     struct Result { let url: URL; let summary: String }
 
-    static func hash(_ url: URL) throws -> String {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var digest = SHA256()
-        while let data = try file.read(upToCount: 1024 * 1024), !data.isEmpty {
-            try Task.checkCancellation()
-            digest.update(data: data)
-        }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-
-    static func fetch(_ url: URL, downloads: URLSession) async throws -> (URL, URLResponse) {
-        for attempt in 0..<3 {
-            try Task.checkCancellation()
-            do {
-                let pair = try await downloads.download(from: url)
-                if let code = (pair.1 as? HTTPURLResponse)?.statusCode, code >= 500, attempt < 2 {
-                    try? FileManager.default.removeItem(at: pair.0)
-                } else { return pair }
-            } catch let error as URLError where attempt < 2 && error.code != .cancelled {}
-            try await Task.sleep(for: .seconds(attempt + 1))
-        }
-        throw MarkdownFile.invalid
-    }
-
     static func extract(_ url: URL, ref: VaultMediaRef, key: VaultKey, directory: URL,
                         document: Bool) async throws -> VaultJSON {
         defer { try? FileManager.default.removeItem(at: url) }
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
         if let n = ref.bytes, size != n { throw MarkdownFile.invalid }
-        if let sha = ref.sha256, try hash(url) != sha { throw MarkdownFile.invalid }
+        if let sha = ref.sha256, try MarkdownMediaIO.hash(url) != sha { throw MarkdownFile.invalid }
         let plain = directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: plain) }
         try MediaCipher(key: key.symmetricKey).decryptFile(at: url, to: plain)
         let data = document ? try DocumentFile.unpack(plain) : plain
         defer { if document { try? FileManager.default.removeItem(at: data.deletingLastPathComponent()) } }
-        let digest = try hash(data)
+        let digest = try MarkdownMediaIO.hash(data)
         let dest = directory.appendingPathComponent(digest)
         let bytes = try data.resourceValues(forKeys: [.fileSizeKey]).fileSize
         guard let bytes else { throw MarkdownFile.invalid }
@@ -345,18 +320,50 @@ enum JournalArchive {
             guard try files.pending().isEmpty else { throw MarkdownFile.invalid }
             let heads = try await files.refresh()
             let etags = heads.mapValues(\.etag)
+            var remapped: [String: String] = [:]
             for head in heads.values where !head.file.deleted {
                 try Task.checkCancellation()
                 progress("Saving document \(entries + conversations + 1) of \(heads.count)…")
+                var file = head.file
+                var descriptors = [VaultJSON]()
+                var meta = file.header["meta"]?.objectValue ?? [:]
+                var references = meta["media"]?.objectValue ?? [:]
                 for asset in head.file.assets {
-                    guard let hash = asset["digest"]?.stringValue else { throw MarkdownFile.invalid }
-                    let destination = assetDir.appendingPathComponent(hash)
-                    if !fm.fileExists(atPath: destination.path) {
-                        let data = try await files.download(asset)
-                        try data.write(to: destination)
+                    guard var descriptor = asset.objectValue, let hash = asset["digest"]?.stringValue else { throw MarkdownFile.invalid }
+                    if remapped[hash] == nil {
+                        let tmp = temp.appendingPathComponent(UUID().uuidString)
+                        defer { try? fm.removeItem(at: tmp) }
+                        try await files.downloadFile(asset, to: tmp)
+                        let digest = try MarkdownMediaIO.hash(tmp)
+                        let dest = assetDir.appendingPathComponent(digest)
+                        if !fm.fileExists(atPath: dest.path) { try fm.moveItem(at: tmp, to: dest) }
+                        remapped[hash] = digest
+                    }
+                    guard let digest = remapped[hash] else { throw MarkdownFile.invalid }
+                    descriptor["digest"] = .string(digest)
+                    descriptors.append(.object(descriptor))
+                    for (ref,value) in references.pairs where value.stringValue == hash { references[ref] = .string(digest) }
+                    func rewrite(_ text: String) -> String {
+                        text.replacingOccurrences(of: "../assets/" + hash + ")", with: "../assets/" + digest + ")")
+                    }
+                    if file.header["kind"] == "entry" { file.body = rewrite(file.body) }
+                    else {
+                        file.body = try MarkdownTurn.read(file.body).map {
+                            MarkdownTurn(marker: $0.marker, text: rewrite($0.text)).block()
+                        }.joined()
+                    }
+                    if let suffix = meta["generatedSuffix"]?.stringValue { meta["generatedSuffix"] = .string(rewrite(suffix)) }
+                    if let links = meta["assetLinks"]?.arrayValue {
+                        meta["assetLinks"] = .array(links.map { value in
+                            if let text = value.stringValue { return .string(rewrite(text)) }
+                            return value
+                        })
                     }
                 }
-                try save(head.file)
+                meta["media"] = .object(references)
+                file.header["meta"] = .object(meta)
+                file.header["assets"] = .array(descriptors)
+                try save(file)
             }
             validate = {
                 guard try files.pending().isEmpty, try await files.refresh().mapValues(\.etag) == etags else { throw MarkdownFile.invalid }
@@ -389,7 +396,7 @@ enum JournalArchive {
                 progress("Downloading media \(index + 1) of \(refs.count)…")
                 let key = try session.key()
                 let signed = try await route.downloadURL(media.ref)
-                let (file, response) = try await fetch(signed, downloads: downloads)
+                let (file, response) = try await MarkdownMediaIO.fetch(signed, downloads: downloads)
                 defer { try? fm.removeItem(at: file) }
                 let status = (response as? HTTPURLResponse)?.statusCode
                 if status == 404 && (media.ref.hasPrefix("journals/") || media.ref.hasPrefix("voice/")) {

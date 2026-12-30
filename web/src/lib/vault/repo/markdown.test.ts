@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { toBase64, type MarkdownDocument } from '@argo/vault'
 import { parseAccount, type VaultAccount } from '../sync/catalogClient'
 import { MarkdownEntries } from './markdownEntries'
@@ -248,4 +248,50 @@ it('rebases independent appends, recovers exact ciphertext and refuses stale res
   await expect(b.append(id, { ...first, id: 'late' })).rejects.toMatchObject({ current: { document: null } })
   expect(await phone.pending()).toHaveLength(1)
   expect(await a.get(id)).toBeNull()
+})
+
+it('transfers large media outside JSON and refreshes unchanged heads without fetching video', async () => {
+  const key = await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+  let blob: Uint8Array | undefined
+  let head: {key:string;bytes:string;etag:string} | undefined
+  let digest = ''
+  let reads = 0
+  const post = async (value:unknown) => {
+    const body = value as { op:string; key:string; digest:string; bytes:string }
+    if (body.op === 'assetRead' || body.op === 'assetWrite') {
+      digest = body.digest
+      return {url:'https://storage.example.test/'+digest}
+    }
+    if (body.op === 'put') {
+      head = {key:body.key, bytes:body.bytes, etag:'v1'}
+      return {etag:'v1'}
+    }
+    if (body.op === 'list' && head) return {keys:[head.key],available:[digest],etags:{[head.key]:'v1'}}
+    if (body.op === 'get' && head && body.key === head.key) { reads++; return head }
+    throw new Error('Unexpected request')
+  }
+  const transfer = vi.fn(async (_url:string, init:RequestInit) => {
+    if (init.method === 'PUT') {
+      expect(new Headers(init.headers).get('If-None-Match')).toBe('*')
+      blob = init.body as Uint8Array
+      return new Response(null)
+    }
+    return new Response(new Uint8Array(blob!))
+  })
+  vi.stubGlobal('fetch', transfer)
+  try {
+    const repo = new MarkdownRepository(crypto.randomUUID(),account,()=>key,post)
+    const raw = new Uint8Array(8 * 1024 * 1024)
+    const pair = await repo.attachment('video.mp4','video/mp4',raw)
+    const id = await repo.stage({id:'day',kind:'entry',createdAtMs:1,updatedAtMs:1,title:'',body:'',assets:[pair.asset]},
+      undefined,[pair.upload])
+    await repo.retry(id)
+    expect(blob!.length).toBeGreaterThan(raw.length)
+    expect(transfer).toHaveBeenCalledTimes(2)
+    await repo.refresh()
+    expect(reads).toBe(1)
+    expect(transfer).toHaveBeenCalledTimes(2)
+    blob![42] ^= 1
+    await expect(repo.download(pair.asset)).rejects.toThrow()
+  } finally { vi.unstubAllGlobals() }
 })

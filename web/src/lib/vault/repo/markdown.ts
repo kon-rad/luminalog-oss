@@ -1,6 +1,6 @@
 import { openDB } from 'idb'
 import {
-  MarkdownVault, encodeMarkdown, fromBase64, markdownPath, sealField, sha256Hex, toBase64, utf8,
+  MarkdownVault, decryptLLM1, encodeMarkdown, fromBase64, markdownPath, sealField, sha256Hex, toBase64, utf8,
   type AssetRef, type MarkdownDocument, type MarkdownVersion, type ObjectStore,
 } from '@argo/vault'
 import type { VaultAccount } from '../sync/catalogClient'
@@ -8,7 +8,7 @@ import type { VaultAccount } from '../sync/catalogClient'
 const root = 'vault/markdown/v1/'
 const docs = root + 'documents/'
 type Wire = { bytes: string; etag: string }
-type Put = { key: string; bytes: string; ifNoneMatch?: '*'; ifMatch?: string; baseRevision?: number;
+type Put = { binary?: Uint8Array; key: string; bytes: string; ifNoneMatch?: '*'; ifMatch?: string; baseRevision?: number;
   assets?: string[]; deleted?: boolean }
 type Post = (body: unknown) => Promise<unknown>
 type Pending = { uploads: Put[]; head: Put; conflict?: boolean }
@@ -46,7 +46,7 @@ export class MarkdownRepository {
     const reply = await this.post({ ...body, ...this.binding })
     this.unlocked()
     check(reply && typeof reply === 'object')
-    return reply as Partial<Wire> & { keys?: string[] }
+    return reply as Partial<Wire> & { keys?: string[]; url?: string; etags?: Record<string,string>; available?: string[] }
   }
 
   private reader(objects: Map<string, Wire>) {
@@ -66,15 +66,21 @@ export class MarkdownRepository {
   }
 
   async refresh() {
-    const { keys } = await this.request({ op: 'list' })
+    const { keys, etags, available } = await this.request({ op: 'list' })
+    const inventory = available && new Set(available)
+    const cache = await (await this.db).get('cache', 'heads') as Map<string, Wire> | undefined
     check(Array.isArray(keys) && new Set(keys).size === keys.length)
     const objects = new Map<string, Wire>()
     for (const key of keys) {
       check(key.startsWith(docs) && /^[a-f0-9]{64}$/.test(key.slice(docs.length)))
-      objects.set(key, await this.fetch(key))
+      const held = cache?.get(key)
+      objects.set(key, held && held.etag === etags?.[key] ? held : await this.fetch(key))
     }
     const heads = await this.reader(objects).sync(await this.reopen())
-    for (const head of heads) for (const asset of head.document?.assets ?? []) await this.download(asset)
+    for (const head of heads) for (const asset of head.document?.assets ?? []) {
+      if (inventory) check(inventory.has(asset.digest))
+      else await this.download(asset)
+    }
     // Compare once more under the write lock to avoid a slower tab rolling back a newer scan.
     const db = await this.db
     const prior = await db.get('cache', 'heads') as Map<string, Wire> | undefined
@@ -99,7 +105,24 @@ export class MarkdownRepository {
     return { bytes, etag }
   }
 
+  private async transfer(digest: string, binary?: Uint8Array) {
+    const { url } = await this.request(binary ? { op: 'assetWrite', digest, length: binary.length } : { op: 'assetRead', digest })
+    check(url && new URL(url).protocol === 'https:')
+    const response = await fetch(url, { credentials: 'omit', redirect: 'error', cache: 'no-store',
+      ...(binary ? { method: 'PUT', body: binary as Uint8Array<ArrayBuffer>, headers: { 'If-None-Match': '*' } } : {}) })
+    this.unlocked()
+    check(response.ok || (binary && response.status === 412))
+    return response
+  }
+
   async download(asset: AssetRef) {
+    if (asset.bytes >= 6 * 1024 * 1024) {
+      const bytes = new Uint8Array(await (await this.transfer(asset.digest)).arrayBuffer())
+      check(await sha256Hex(bytes) === asset.digest)
+      const plain = await decryptLLM1(this.unlocked(), bytes)
+      check(plain.length === asset.bytes)
+      return plain
+    }
     const path = root + 'assets/' + asset.digest
     return this.reader(new Map([[path, await this.fetch(path)]])).download(asset)
   }
@@ -109,8 +132,9 @@ export class MarkdownRepository {
     const writer = new MarkdownVault({
       list: async () => [], get: async () => null,
       put: async (key, bytes) => {
-        check(bytes.length <= 7 * 1024 * 1024)
-        upload = { key, bytes: toBase64(bytes), ifNoneMatch: '*' }
+        check(bytes.length <= 1024 ** 3)
+        upload = data.length >= 6 * 1024 * 1024 ? { key, bytes: '', binary: bytes, ifNoneMatch: '*' } :
+          { key, bytes: toBase64(bytes), ifNoneMatch: '*' }
         return { etag: '' }
       },
     }, this.unlocked(), this.binding.vaultId)
@@ -190,9 +214,10 @@ export class MarkdownRepository {
       throw new MarkdownConflict(id, draft, current)
     }
     for (const put of row.uploads) {
-      const digest = await sha256Hex(fromBase64(put.bytes))
+      const digest = await sha256Hex(put.binary ?? fromBase64(put.bytes))
       check(put.key === root + 'assets/' + digest && draft.document?.assets.some(a => a.digest === digest))
-      await this.request({ op: 'put', key: put.key, bytes: put.bytes, ifNoneMatch: '*' })
+      if (put.binary) await this.transfer(digest, put.binary)
+      else await this.request({ op: 'put', key: put.key, bytes: put.bytes, ifNoneMatch: '*' })
     }
     for (const asset of draft.document?.assets ?? []) await this.download(asset)
     let result

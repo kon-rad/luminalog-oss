@@ -51,6 +51,31 @@ final class VaultSyncTransportTests: XCTestCase {
         XCTAssertEqual(recorder.requests.first?.httpBody, recorder.requests.dropFirst().first?.httpBody)
     }
 
+    @MainActor
+    func testNativeVideoIsEncryptedOnDiskAndSurvivesReopening() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = UUID().uuidString
+        let key = try VaultKey(rawBytes: Data(repeating: 7, count: 32))
+        func repo() throws -> MarkdownRepository {
+            try MarkdownRepository(owner: "test", vault: vault, generation: 1, directory: root,
+                unlocked: { key }, post: { _ in throw MarkdownFile.invalid })
+        }
+        let files = try repo()
+        let input = root.appendingPathComponent("input")
+        let bytes = Data(repeating: 42, count: 8 * 1024 * 1024)
+        try bytes.write(to: input)
+        let ref = try await files.prepareFile(input, name: "test.mov", mime: "video/quicktime")
+        let result = try repo().prepared(ref)
+        XCTAssertNil(result.upload["bytes"])
+        let digest = try XCTUnwrap(result.asset["digest"]?.stringValue)
+        let encrypted = files.directory.appendingPathComponent("binary-" + digest)
+        XCTAssertEqual(try MarkdownMediaIO.hash(encrypted), digest)
+        let output = root.appendingPathComponent("output")
+        try MediaCipher(key: key.symmetricKey).decryptFile(at: encrypted, to: output)
+        XCTAssertEqual(try Data(contentsOf: output), bytes)
+    }
+
     private let api = URL(string: "https://api.example.test/v1/vault")!
     private let objectURLs = URL(string: "https://api.example.test/v1/vault/object-urls")!
 
