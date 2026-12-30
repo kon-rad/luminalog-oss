@@ -318,6 +318,7 @@ final class AllowanceServiceTests: XCTestCase {
         await model.load()
         XCTAssertNil(model.service.allowance)
         XCTAssertEqual(model.measuredPeriod?.total, 4.25)
+        XCTAssertEqual(box.allowanceFetches, 0, "Usage-only accounts must not wait for a wallet endpoint")
         XCTAssertEqual(model.items.count, 1)
         box.stub.pages[nil] = .failure(URLError(.notConnectedToInternet))
         await model.loadUsage()
