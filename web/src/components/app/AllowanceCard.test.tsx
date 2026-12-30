@@ -26,15 +26,8 @@ const pro: CreditsSummary = {
   catalog: { pro: { allowanceCredits: 2000 }, pro_plus: { allowanceCredits: 6000 } },
 }
 
-beforeEach(() => { fetchCredits.mockReset(); fetchCreditsUsage.mockReset() })
+beforeEach(() => { fetchCredits.mockReset(); fetchCreditsUsage.mockReset().mockResolvedValue({items:[],nextBefore:null}) })
 afterEach(cleanup)
-
-/** Let the hook's request settle, then report whether anything was drawn. */
-async function settledAndEmpty(container: HTMLElement) {
-  await waitFor(() => expect(fetchCredits).toHaveBeenCalled())
-  await Promise.resolve()
-  return container.innerHTML === ''
-}
 
 describe('AllowanceCard', () => {
   it('shows the meter, the split and the reset date for a Pro account', async () => {
@@ -47,7 +40,7 @@ describe('AllowanceCard', () => {
     expect(screen.getByText(/Resets on January 15, 2027\./)).toBeTruthy()
     expect(screen.getByText(/Only monthly credits reset\./)).toBeTruthy()
     expect(screen.getByText('You asked').nextElementSibling?.textContent).toBe('300.25 credits')
-    expect(screen.getByText('Automatic').nextElementSibling?.textContent).toBe('112.25 credits')
+    expect(screen.getByText('Automatic', {selector:'dt'}).nextElementSibling?.textContent).toBe('112.25 credits')
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('21')
   })
 
@@ -58,25 +51,26 @@ describe('AllowanceCard', () => {
     expect(screen.getByText('6,000 monthly · 0 purchased')).toBeTruthy()
   })
 
-  it('renders nothing on the free tier', async () => {
-    fetchCredits.mockResolvedValue({ ...pro, tier: 'free', allowanceCredits: 0, usedCredits: 0, remainingCredits: 0, periodStartMs: null, resetsAtMs: null })
-    const { container } = render(<AllowanceCard />)
-    expect(await settledAndEmpty(container)).toBe(true)
+  it('B05 keeps zero and unavailable balances usable',async()=>{
+    fetchCredits.mockResolvedValueOnce({...pro,tier:'free',remainingCredits:0}).mockResolvedValueOnce(null)
+    render(<AllowanceCard/>)
+    expect(await screen.findByText('0 credits left')).toBeTruthy()
+    fireEvent.click(screen.getByText('Refresh'))
+    expect(await screen.findByText(/Balance unavailable/)).toBeTruthy()
   })
 
-  it('renders nothing when the server could not answer (failure or an older server)', async () => {
-    fetchCredits.mockResolvedValue(null)
-    const { container } = render(<AllowanceCard />)
-    expect(await settledAndEmpty(container)).toBe(true)
+  it('B04 reads measured usage without a wallet and persists the automatic preference',async()=>{
+    fetchCreditsUsage.mockResolvedValue({items:[],nextBefore:null,measuredPeriod:{manual:1,automatic:2,endMs:1800000000000,startMs:1798000000000}})
+    const view=render(<AllowanceCard/>)
+    expect(await screen.findByText(/3 credits used/)).toBeTruthy()
+    expect(fetchCredits).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox'))
+    view.unmount()
+    render(<AllowanceCard/>)
+    expect((await screen.findByRole('checkbox') as HTMLInputElement).checked).toBe(false)
   })
 
-  it('renders nothing while the request is in flight', () => {
-    fetchCredits.mockReturnValue(new Promise(() => {}))
-    const { container } = render(<AllowanceCard />)
-    expect(container.innerHTML).toBe('')
-  })
-
-  it('loads the usage list only when asked, and pages with nextBefore', async () => {
+  it('loads the usage list on open, and pages with nextBefore', async () => {
     fetchCredits.mockResolvedValue(pro)
     fetchCreditsUsage
       .mockResolvedValueOnce({
@@ -91,10 +85,6 @@ describe('AllowanceCard', () => {
         nextBefore: null,
       })
     render(<AllowanceCard />)
-
-    const show = await screen.findByRole('button', { name: 'Show recent usage' })
-    expect(fetchCreditsUsage).not.toHaveBeenCalled()
-    fireEvent.click(show)
 
     await waitFor(() => expect(screen.getByText('Chat')).toBeTruthy())
     expect(screen.getByText('Summary (automatic)')).toBeTruthy()
@@ -113,7 +103,7 @@ describe('AllowanceCard', () => {
     fetchCreditsUsage.mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce({ items: [], nextBefore: null })
     render(<AllowanceCard />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Show recent usage' }))
+
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not load usage.'))
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.getByText('No AI use recorded this month yet.')).toBeTruthy())

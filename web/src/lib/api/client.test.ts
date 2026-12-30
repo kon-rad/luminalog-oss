@@ -234,3 +234,16 @@ describe('allowance request headers', () => {
     expect(headersOf(fetchMock, 1)['X-Argo-Operation-Id']).not.toBe(headersOf(fetchMock, 0)['X-Argo-Operation-Id'])
   })
 })
+
+it('B04 pauses automatic requests before fetch while manual AI stays available', async () => {
+  getIdToken.mockResolvedValue('synthetic')
+  const fetchMock=vi.fn().mockResolvedValue(new Response('{}'))
+  vi.stubGlobal('fetch',fetchMock)
+  vi.stubGlobal('localStorage',{getItem:()=> 'off'})
+  try {
+    await expect(apiPost('/api/ai/summary',{},undefined,{origin:'background'})).rejects.toThrow(/paused/)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await expect(apiPost('/api/ai/summary',{})).resolves.toEqual({})
+    expect(fetchMock).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
+})

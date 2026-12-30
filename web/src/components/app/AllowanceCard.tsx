@@ -1,24 +1,33 @@
 'use client'
 
-import { BILLING_ENABLED, getPurchases } from '@/lib/billing/revenuecat'
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSession } from '@/lib/session/session-context'
-import { useCredits } from '@/lib/credits/useCredits'
-import { fetchCreditsUsage, type CreditsSummary, type CreditsUsageItem } from '@/lib/credits/api'
+import { automaticEnabled, setAutomatic } from '@/lib/credits/automatic'
+import {
+  fetchCredits,
+  fetchCreditsUsage,
+  type CreditsSummary,
+  type CreditsUsageItem,
+  type CreditsUsagePage,
+} from '@/lib/credits/api'
 import { featureLabel, formatCredits, formatResetDate, tierName, usedPercent } from '@/lib/credits/format'
 
-// Settings > AI allowance.
-//
-// Every number comes from the server (GET /v1/credits); nothing about tiers or
-// allowances is compiled into the web app. The card exists only for an account
-// the server reports as `pro` or `pro_plus`. On the free tier, while loading,
-// and whenever the request fails (including a 404 from a server that predates
-// the endpoint) it renders nothing at all.
-export default function AllowanceCard() {
+export default function AllowanceCard({ compact = false }: { compact?: boolean }) {
   const { uid } = useSession()
-  const credits = useCredits(uid)
-  if (!credits || (credits.tier === 'free' && !credits.allowanceCredits && !credits.remainingCredits)) return null
-  return <AllowanceDetails credits={credits} />
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const refresh = () => setRevision((value) => value + 1)
+    window.addEventListener('billing-refresh', refresh)
+    return () => window.removeEventListener('billing-refresh', refresh)
+  }, [])
+  return uid ? (
+    <UsageList
+      key={uid + ':' + revision}
+      uid={uid}
+      compact={compact}
+      refresh={() => setRevision((value) => value + 1)}
+    />
+  ) : null
 }
 
 export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
@@ -28,7 +37,11 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
 
   return (
     <section className="card flex flex-col gap-3 p-4" aria-labelledby="allowance-title">
-      <h2 id="allowance-title" className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text2)' }}>
+      <h2
+        id="allowance-title"
+        className="text-sm font-semibold uppercase tracking-wide"
+        style={{ color: 'var(--text2)' }}
+      >
         AI allowance
       </h2>
 
@@ -37,11 +50,11 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
           {formatCredits(credits.remainingCredits)} credits left
         </p>
         <p className="text-sm" style={{ color: 'var(--text2)' }}>
-          {formatCredits(credits.allowanceCredits)} monthly · {formatCredits(credits.purchasedCredits ?? 0)} purchased
+          {formatCredits(credits.allowanceCredits)} monthly · {formatCredits(credits.purchasedCredits ?? 0)}{' '}
+          purchased
         </p>
       </div>
 
-      <CreditPacks />
       <div
         role="progressbar"
         aria-label="AI allowance used this month"
@@ -58,19 +71,23 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
       </div>
 
       <p className="text-sm" style={{ color: 'var(--text2)' }}>
-        {tierName(credits.tier)}.{' '}
-        {resetDate ? `Resets on ${resetDate}.` : 'Resets each month.'} Only monthly credits reset.
+        {tierName(credits.tier)}. {resetDate ? `Resets on ${resetDate}.` : 'Resets each month.'} Only monthly
+        credits reset.
       </p>
 
       <dl className="grid grid-cols-2 gap-3">
         <div className="rounded-btn p-3" style={{ background: 'var(--surfaceAlt)' }}>
-          <dt className="text-xs" style={{ color: 'var(--text2)' }}>You asked</dt>
+          <dt className="text-xs" style={{ color: 'var(--text2)' }}>
+            You asked
+          </dt>
           <dd className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
             {formatCredits(credits.userUsedCredits)} credits
           </dd>
         </div>
         <div className="rounded-btn p-3" style={{ background: 'var(--surfaceAlt)' }}>
-          <dt className="text-xs" style={{ color: 'var(--text2)' }}>Automatic</dt>
+          <dt className="text-xs" style={{ color: 'var(--text2)' }}>
+            Automatic
+          </dt>
           <dd className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
             {formatCredits(credits.backgroundUsedCredits)} credits
           </dd>
@@ -78,11 +95,8 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
       </dl>
 
       <p className="text-sm" style={{ color: 'var(--text2)' }}>
-        Chat, voice, handwriting and automatic processing all draw from this allowance. AI you run
-        with your own API key does not use credits.
+        Usage is tracked without deductions. AI remains available at zero.
       </p>
-
-      <UsageList />
     </section>
   )
 }
@@ -94,115 +108,187 @@ type UsageState =
   | { status: 'error'; items: CreditsUsageItem[]; before?: number }
 
 const PAGE_SIZE = 50
-const usageTime = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const usageTime = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
 
-/** Recent metered calls, fetched only when opened. Shows what was used, never what was said. */
-function UsageList() {
+function UsageList({ uid, compact, refresh }: { uid: string; compact: boolean; refresh: () => void }) {
   const [state, setState] = useState<UsageState>({ status: 'closed' })
-
+  const [credits, setCredits] = useState<CreditsSummary | null>()
+  const [period, setPeriod] = useState<CreditsUsagePage['measuredPeriod']>()
+  const [filter, setFilter] = useState('All')
+  const [automatic, setEnabled] = useState(() => automaticEnabled(uid))
+  const [storageError, setStorageError] = useState(false)
+  const loading = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    void load([])
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   async function load(items: CreditsUsageItem[], before?: number) {
+    if (loading.current) return
+    let measured = false
+    loading.current = true
     setState({ status: 'loading', items })
     try {
       const page = await fetchCreditsUsage({ limit: PAGE_SIZE, before })
-      setState({ status: 'ready', items: [...items, ...page.items], nextBefore: page.nextBefore })
+      if (!mounted.current) return
+      if (before == null) {
+        measured = !!page.measuredPeriod
+        setPeriod(page.measuredPeriod)
+      }
+      setState({
+        status: 'ready',
+        items: [...new Map([...items, ...page.items].map((row) => [row.id, row])).values()],
+        nextBefore: page.nextBefore,
+      })
     } catch {
-      setState({ status: 'error', items, before })
+      if (mounted.current) setState({ status: 'error', items, before })
+    } finally {
+      loading.current = false
+      if (before == null && mounted.current && !measured) void fetchCredits().then(setCredits)
     }
   }
-
-  if (state.status === 'closed') {
+  const summary = period
+    ? formatCredits(period.manual + period.automatic) + ' credits used this month'
+    : credits
+      ? formatCredits(credits.remainingCredits) + ' credits left'
+      : 'AI credits and usage'
+  if (compact)
     return (
-      <button
-        type="button"
-        onClick={() => void load([])}
-        className="self-start text-sm font-semibold"
-        style={{ color: 'var(--accent)' }}
-      >
-        Show recent usage
-      </button>
+      <a className="text-sm underline" href="/settings#usage">
+        {summary}
+      </a>
     )
-  }
-
+  if (state.status === 'closed') return null
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold" style={{ color: 'var(--text)' }}>Recent usage</h3>
-      {state.items.length > 0 && (
-        <ul className="flex flex-col">
-          {state.items.map(item => (
-            <li
-              key={item.id}
-              className="flex items-center justify-between gap-3 border-b py-2 text-sm"
-              style={{ borderColor: 'var(--hairline2)' }}
-            >
-              <span className="flex min-w-0 flex-col">
-                <span style={{ color: 'var(--text)' }}>
-                  {featureLabel(item.feature)}
-                  {item.origin === 'background' ? ' (automatic)' : ''}
-                </span>
-                <span className="text-xs" style={{ color: 'var(--text2)' }}>{usageTime.format(new Date(item.atMs))}</span>
-              </span>
-              <span className="shrink-0 font-semibold" style={{ color: 'var(--text)' }}>{formatCredits(item.credits)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state.status === 'ready' && state.items.length === 0 && (
-        <p className="text-sm" style={{ color: 'var(--text2)' }}>No AI use recorded this month yet.</p>
-      )}
-      {state.status === 'loading' && <p role="status" className="text-sm" style={{ color: 'var(--text2)' }}>Loading...</p>}
-      {state.status === 'error' && (
-        <div className="flex items-center gap-3">
-          <p role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>Could not load usage.</p>
+    <section id="usage" className="card flex flex-col gap-3 p-4 text-sm" aria-label="AI credits and usage">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="serif text-xl font-semibold">AI credits and usage</h2>
+        <button type="button" className="min-h-11 underline" onClick={refresh}>
+          Refresh
+        </button>
+      </div>
+      {period ? (
+        <>
+          <p>
+            {summary} · {formatCredits(period.manual)} asked · {formatCredits(period.automatic)} automatic
+          </p>
+          <p>
+            Usage resets on {formatResetDate(period.endMs)}. Tracking only. No credits are deducted and AI
+            stays available at zero.
+          </p>
+        </>
+      ) : credits ? (
+        <AllowanceDetails credits={credits} />
+      ) : credits === null ? (
+        <p>Balance unavailable. You can still use AI.</p>
+      ) : null}
+      <label className="flex min-h-11 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={automatic}
+          onChange={(e) => {
+            try {
+              setAutomatic(uid, e.target.checked)
+              setEnabled(e.target.checked)
+              setStorageError(false)
+            } catch {
+              setStorageError(true)
+            }
+          }}
+        />
+        Automatic processing
+      </label>
+      {storageError && <p role="alert">Could not save this preference on this device.</p>}
+      <div className="flex flex-wrap gap-2">
+        {['All', 'Asked', 'Automatic'].map((option) => (
           <button
             type="button"
-            onClick={() => void load(state.items, state.before)}
-            className="text-sm font-semibold"
+            key={option}
+            className="min-h-11 rounded-btn px-3"
+            style={{ background: filter === option ? 'var(--surfaceAlt)' : undefined }}
+            aria-pressed={filter === option}
+            onClick={() => setFilter(option)}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+          Recent usage
+        </h3>
+        {state.items.length > 0 && (
+          <ul className="flex flex-col">
+            {state.items
+              .filter(
+                (item) => filter === 'All' || item.origin === (filter === 'Asked' ? 'user' : 'background'),
+              )
+              .map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 border-b py-2 text-sm"
+                  style={{ borderColor: 'var(--hairline2)' }}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span style={{ color: 'var(--text)' }}>
+                      {featureLabel(item.feature)}
+                      {item.origin === 'background' ? ' (automatic)' : ''}
+                    </span>
+                    <span className="text-xs" style={{ color: 'var(--text2)' }}>
+                      {usageTime.format(new Date(item.atMs))}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-semibold" style={{ color: 'var(--text)' }}>
+                    {formatCredits(item.credits)}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+        {state.status === 'ready' && state.items.length === 0 && (
+          <p className="text-sm" style={{ color: 'var(--text2)' }}>
+            No AI use recorded this month yet.
+          </p>
+        )}
+        {state.status === 'loading' && (
+          <p role="status" className="text-center text-sm" style={{ color: 'var(--text2)' }}>
+            Loading...
+          </p>
+        )}
+        {state.status === 'error' && (
+          <div className="flex items-center gap-3">
+            <p role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>
+              Could not load usage.
+            </p>
+            <button
+              type="button"
+              onClick={() => void load(state.items, state.before)}
+              className="text-sm font-semibold"
+              style={{ color: 'var(--accent)' }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {state.status === 'ready' && state.nextBefore !== null && (
+          <button
+            type="button"
+            onClick={() => void load(state.items, state.nextBefore ?? undefined)}
+            className="self-start text-sm font-semibold"
             style={{ color: 'var(--accent)' }}
           >
-            Retry
+            Show more
           </button>
-        </div>
-      )}
-      {state.status === 'ready' && state.nextBefore !== null && (
-        <button
-          type="button"
-          onClick={() => void load(state.items, state.nextBefore ?? undefined)}
-          className="self-start text-sm font-semibold"
-          style={{ color: 'var(--accent)' }}
-        >
-          Show more
-        </button>
-      )}
-    </div>
+        )}
+      </div>
+    </section>
   )
-}
-
-function CreditPacks() {
-  const { uid } = useSession()
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
-  if (!uid || !BILLING_ENABLED) return null
-  async function buy(sku: string) {
-    if (!uid || busy) return
-    setBusy(true)
-    setMessage('')
-    try {
-      const purchases = await getPurchases(uid)
-      const offering = (await purchases.getOfferings()).all['ai_packs']
-      const pkg = offering?.availablePackages.find(item => item.webBillingProduct?.identifier === sku)
-      if (!pkg) { setMessage('This pack is unavailable on the web.'); return }
-      await purchases.purchase({ rcPackage: pkg })
-      setMessage('Purchase received. Refresh after confirmation to see your balance.')
-    } catch {
-      setMessage('Purchase unconfirmed. Check your balance before retrying.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <div className="flex flex-wrap gap-3">
-    <p className="w-full text-sm">One-time packs never expire. Only manual requests use them after your monthly allowance.</p>
-    <button className="min-h-11 underline" disabled={busy} onClick={() => buy('com.luminalog.ai.300')}>Add 300 credits · USD 4.99</button>
-    <button className="min-h-11 underline" disabled={busy} onClick={() => buy('com.luminalog.ai.1000')}>Add 1,000 credits · USD 14.99</button>
-    {message && <p role="status">{message}</p>}
-  </div>
 }

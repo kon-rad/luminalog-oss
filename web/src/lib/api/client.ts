@@ -1,5 +1,6 @@
 import { auth } from '../firebase'
 import { aiRequestHeaders } from '@/lib/ai/settings'
+import { automaticEnabled } from '@/lib/credits/automatic'
 import { creditsHeaders, resolveTags, type AIOrigin, type RequestTags } from '@/lib/credits/headers'
 
 // Browser fetch wrapper for the same-origin proxy routes (app/api/**/route.ts).
@@ -145,6 +146,9 @@ async function requestRaw(method: Method, path: string, body?: unknown, signal?:
   const uid = auth.currentUser?.uid
   const token = await getIdToken(false)
   // Resolved once so the 401 retry below sends the same operation id.
+  if (tags?.origin === 'background' && auth.currentUser && !automaticEnabled(auth.currentUser.uid)) {
+    throw new Error('Automatic processing paused in Settings.')
+  }
   const resolved = resolveTags(path, tags)
   let res = await doFetch(method, path, token, body, signal, resolved)
   if (res.status === 401) {

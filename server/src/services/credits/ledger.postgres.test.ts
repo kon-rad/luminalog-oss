@@ -5,6 +5,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
 import { MULTIPLIER } from './catalog'
 
+import { MemoryFirestore, asFirestore } from '../../test/memoryFirestore'
+import { revenueCatWebhookHandler, computeEntitlement } from '../../routes/revenuecat'
+
+vi.mock('../../config', () => ({config:{REVENUECAT_WEBHOOK_SECRET:'synthetic'}}))
+vi.mock('../../middleware/firebaseAuth', () => ({db:{},firebaseAuth:vi.fn()}))
+vi.mock('../posthog',async()=>({...await vi.importActual<object>('../posthog'),capturePostHog:vi.fn()}))
+
 let pool: Pool
 vi.mock('../../db/journalDb', () => ({ journalPool: () => pool }))
 
@@ -160,5 +167,79 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
     expect(await wallet(uid)).toMatchObject({
       tier: 'free', allowanceCredits: 10, remainingCredits: 310, purchasedCredits: 300,
     })
+  })
+  it('B02 reconciles before callback, renews, upgrades and refunds without a second grant', async () => {
+    const uid = 'sandbox-web'
+    const now = Date.now()
+    const plan = { ...pack(uid, 300), store: 'RC_BILLING', product_id: 'com.luminalog.pro.monthly.v2',
+      transaction_id: 'start', type: 'INITIAL_PURCHASE', event_timestamp_ms: now - 900,
+      purchased_at_ms: now - 1000, expiration_at_ms: now + 60000 }
+    const receipt = { productId: plan.product_id, purchasedAtMs: plan.purchased_at_ms, proExpiresAtMs: plan.expiration_at_ms }
+    expect((await wallet(uid, receipt)).tier).toBe('pro')
+    await Promise.all([grant(plan), grant(plan)])
+    expect(Number((await pool.query('SELECT sum(amount) AS total FROM ai_grant WHERE uid=$1',[uid])).rows[0].total)).toBe(600)
+    const renewal = { ...plan, type: 'RENEWAL', transaction_id: 'renew', purchased_at_ms: now - 700,
+      expiration_at_ms: now + 120000, event_timestamp_ms: now - 600 }
+    await grant(renewal)
+    await grant(renewal)
+    expect((await wallet(uid)).resetsAtMs).toBe(renewal.expiration_at_ms)
+    const max = { ...renewal, product_id: 'com.luminalog.max.monthly', transaction_id: 'upgrade',
+      purchased_at_ms: now - 500, event_timestamp_ms: now - 400 }
+    await grant(max)
+    expect(await wallet(uid)).toMatchObject({ tier:'pro_plus', allowanceCredits:2200 })
+    const refund = { ...max, type:'CANCELLATION', cancel_reason:'CUSTOMER_SUPPORT', event_timestamp_ms:now - 100 }
+    await grant(refund)
+    await grant(refund)
+    expect(await wallet(uid,receipt)).toMatchObject({ tier:'free', allowanceCredits:10 })
+  })
+
+  it.each([300,1000])('B03 keeps %i credits with the original account and reverses once', async amount => {
+    const uid = 'web-pack-' + amount
+    const event = { ...pack(uid, amount), store:'RC_BILLING' }
+    await Promise.all([grant(event),grant(event)])
+    await grant({...event,app_user_id:'other'})
+    expect((await wallet('other')).purchasedCredits).toBe(0)
+    expect(await wallet(uid)).toMatchObject({tier:'free',purchasedCredits:amount})
+    const refund = {...event,type:'CANCELLATION'}
+    await grant(refund)
+    await grant(refund)
+    expect((await wallet(uid)).purchasedCredits).toBe(0)
+  })
+
+  it.each(['monthly','yearly'])('B02 honors legacy %s through expiry then Free', async interval => {
+    const uid = 'old-'+interval
+    const receipt = { productId:'com.luminalog.pro.'+interval, proExpiresAtMs:Date.now()+60000 }
+    expect((await wallet(uid,receipt)).legacy).toBe(true)
+    expect(await wallet(uid,{...receipt,proExpiresAtMs:Date.now()-1})).toMatchObject({tier:'free',allowanceCredits:10})
+  })
+  it('B02 verifies sandbox webhook to entitlement and wallet, including a duplicate and refund', async () => {
+    const memory = new MemoryFirestore()
+    const uid = 'sandbox-callback'
+    const now = Date.now()
+    const event = { ...pack(uid, 300), id:'checkout', type:'INITIAL_PURCHASE', store:'RC_BILLING',
+      product_id:'com.luminalog.pro.monthly.v2', entitlement_ids:['pro'], purchased_at_ms:now-5000,
+      event_timestamp_ms:now-4000, expiration_at_ms:now+60000 }
+    async function send(payload:typeof event) {
+      const res:any={json:vi.fn(),status:vi.fn().mockReturnThis()}
+      await revenueCatWebhookHandler({headers:{authorization:'synthetic'},body:{event:payload}} as any,res,asFirestore(memory))
+      expect(res.json).toHaveBeenCalledWith({ok:true})
+    }
+    vi.stubEnv('ARGO_AI_BILLING','shadow')
+    try {
+      await send(event)
+      await send(event)
+      const account = () => computeEntitlement(memory.data('users/'+uid),now)
+      expect(account().isPro).toBe(true)
+      expect((await wallet(uid)).remainingCredits).toBe(600)
+      const renewal={...event,id:'renewal',transaction_id:'new-cycle',type:'RENEWAL',
+        purchased_at_ms:now-3000,event_timestamp_ms:now-2000,expiration_at_ms:now+120000}
+      await send(renewal)
+      expect(account().expiresAt).toBe(new Date(renewal.expiration_at_ms).toISOString())
+      const refund={...renewal,id:'refund',type:'CANCELLATION',cancel_reason:'CUSTOMER_SUPPORT',event_timestamp_ms:now-1000}
+      await send(refund)
+      await send(refund)
+      expect(account().isPro).toBe(false)
+      expect((await wallet(uid)).tier).toBe('free')
+    } finally { vi.unstubAllEnvs() }
   })
 })

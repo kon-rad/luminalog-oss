@@ -34,3 +34,12 @@ export async function getPurchases(appUserId: string): Promise<Purchases> {
   }
   return configured
 }
+
+// The SDK is a mutable singleton. Keep changeUser and the entire operation
+// together, including the time spent in an open checkout.
+let queue = Promise.resolve()
+export function withCustomer<T>(uid: string, work: (sdk: Purchases) => Promise<T>): Promise<T> {
+  const result = queue.then(async () => work(await getPurchases(uid)))
+  queue = result.then(() => undefined, () => undefined)
+  return result
+}
