@@ -4,12 +4,11 @@ import Link from 'next/link'
 import type { AIRefusal } from '@/lib/credits/refusal'
 import { formatResetDate } from '@/lib/credits/format'
 import SubscribeButton from '@/components/app/SubscribeButton'
-import ProPlusUpgrade from '@/components/app/ProPlusUpgrade'
 
 // What a person sees when the server declines an AI request they started
 // (HTTP 402). Two cases, both decided by the server:
 //
-//   pro_required   -> no subscription: the same upsell ProGate shows.
+//   pro_required   -> no subscription: received an explicit subscription requirement.
 //   allowance_used -> subscribed, but this month's AI allowance is used: when
 //                     it resets, an upgrade when the server names one, and the
 //                     pointer to using their own AI key.
@@ -35,7 +34,7 @@ export default function AIRefusalNotice({ refusal, feature = 'This feature' }: A
           {feature} is part of Argo Pro
         </p>
         <p className="max-w-sm text-sm" style={{ color: 'var(--text2)' }}>
-          Your journal stays free. Pro adds the AI that reads it back to you.
+          Check your plan or restore an existing purchase in Settings.
         </p>
         <SubscribeButton plan="$rc_monthly" label="Upgrade to Pro" />
         <a href="/pricing" className="text-sm underline" style={{ color: 'var(--text2)' }}>
@@ -62,7 +61,7 @@ export default function AIRefusalNotice({ refusal, feature = 'This feature' }: A
       </p>
       {refusal.body.tier === 'free' && <Link href="/pricing" className="underline">Compare Pro and Max</Link>}
       <Link href="/settings" className="underline">Add credits in Settings</Link>
-      {refusal.body.upgradeTier === 'pro_plus' && <ProPlusUpgrade />}
+      {refusal.body.upgradeTier === 'pro_plus' && <SubscribeButton plan="$rc_monthly" label="View Max in Settings" />}
       <Link href="/settings" className="text-sm underline" style={{ color: 'var(--text2)' }}>
         Use your own AI key in Settings
       </Link>

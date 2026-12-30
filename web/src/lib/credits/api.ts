@@ -34,6 +34,7 @@ export interface CreditsUsageItem {
 }
 
 export interface CreditsUsagePage {
+  measuredPeriod?: { startMs:number; endMs:number; manual:number; automatic:number }
   items: CreditsUsageItem[]
   /** Pass as `before` for the next page, or null when there is none. */
   nextBefore: number | null
@@ -104,5 +105,8 @@ export async function fetchCreditsUsage(opts: { limit?: number; before?: number 
       model: typeof row.model === 'string' && row.model ? row.model : null,
     })
   }
-  return { items, nextBefore: isObject(raw) ? numOrNull(raw.nextBefore) : null }
+  const m = isObject(raw) ? raw.measuredPeriod : null
+  const measuredPeriod = isObject(m) && [m.startMs,m.endMs,m.manual,m.automatic].every(Number.isFinite)
+    ? {startMs:num(m.startMs),endMs:num(m.endMs),manual:num(m.manual),automatic:num(m.automatic)} : undefined
+  return { items, measuredPeriod, nextBefore: isObject(raw) ? numOrNull(raw.nextBefore) : null }
 }

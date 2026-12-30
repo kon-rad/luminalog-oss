@@ -4,22 +4,12 @@ import ColophonEndpiece from '@/components/ColophonEndpiece'
 import SubscribeButton from '@/components/app/SubscribeButton'
 import { APP_STORE_URL } from '@/lib/appStore'
 
-// Public plans page (design §2). One price everywhere, web and iOS, per
-// docs/PRICING.md: web sales keep the Apple-cut savings as margin rather than
-// undercutting the App Store, so there is no "cheaper on the web" story to tell.
-//
-// Two paid plans: Argo Pro and Argo Max. They unlock the same features and
-// differ only in the monthly AI credit allowance (600 and 2,200). The numbers
-// here must match the server catalog in server/src/services/credits/catalog.ts.
-//
-// The checkout buttons render only when NEXT_PUBLIC_BILLING_ENABLED is true (see
-// SubscribeButton), so until the RevenueCat dashboard is configured this page
-// reads as an honest description of the plans with an App Store link.
+import ListPrice from '@/components/app/ListPrice'
 
 export const metadata: Metadata = {
   title: 'Pricing, Argo',
   description:
-    'Argo Pro is $8.99/month with 600 AI credits. Argo Max is $24.99/month with 2,200. The same price on the web and on iOS. Journaling is free.',
+    'Argo Pro is USD 8.99/month with 600 AI credits. Argo Max is USD 24.99/month with 2,200. Local prices appear before checkout. Journaling is free.',
 }
 
 const FREE: string[] = [
@@ -46,10 +36,10 @@ const PRO_PLUS: string[] = [
 ]
 
 const HOW_CREDITS_WORK: string[] = [
-  'Every Argo-hosted AI action uses credits: chat, voice calls, transcription, insights and prompts, and the automatic work Argo does on new entries.',
-  'One credit is $0.01 of AI use at our list rates. A chat reply costs little; a long voice call or a page of handwriting costs more.',
-  'Your allowance resets on your billing date each month. Unused monthly credits reset. Purchased credits never expire.',
-  'When the allowance runs out, you can add 300 credits for USD 4.99 or 1,000 for USD 14.99, upgrade or wait for renewal. Writing, reading, search and export keep working.',
+  'Argo currently tracks AI use without deducting credits. You can keep using AI at zero.',
+  'Monthly credits reset each month. Purchased credits never expire, even if you return to Free.',
+  'One-time packs cost USD 4.99 for 300 credits or USD 14.99 for 1,000 credits before local pricing.',
+  'Manage your subscription through the original store. Legacy plans continue through their paid-through date, then return to Free.',
   'You can see what used your credits, and switch off automatic processing, in Settings.',
 ]
 
@@ -77,11 +67,10 @@ export default function PricingPage() {
       <main style={{ maxWidth: 980, margin: '0 auto', padding: '64px 24px 96px' }}>
         <header style={{ textAlign: 'center', marginBottom: 48 }}>
           <h1 className="serif" style={{ fontSize: 44, fontWeight: 600, letterSpacing: '-0.02em' }}>
-            One price, everywhere
+            Choose your journal plan
           </h1>
           <p style={{ marginTop: 14, fontSize: 17, color: 'var(--text2)', maxWidth: 560, margin: '14px auto 0' }}>
-            Argo Pro and Argo Max cost the same whether you subscribe on the web or in the
-            app, and unlock the same thing in both places. Subscribe once, it follows you.
+            One account across web and iOS. Prices below are in USD. Local prices appear before checkout where purchases are available.
           </p>
         </header>
 
@@ -89,7 +78,7 @@ export default function PricingPage() {
           style={{
             display: 'grid',
             gap: 24,
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))',
             alignItems: 'start',
           }}
         >
@@ -107,8 +96,8 @@ export default function PricingPage() {
             <p style={{ marginTop: 10, fontSize: 15, color: 'var(--text2)' }}>
               The journal itself, with no time limit and no entry cap.
             </p>
-            <p className="serif" style={{ marginTop: 22, fontSize: 40, fontWeight: 600 }}>
-              $0
+            <p className="serif" style={{ marginTop: 22, fontSize: 30, fontWeight: 600 }}>
+              <ListPrice amount={0} />
             </p>
             <ul style={{ marginTop: 26, display: 'grid', gap: 12, fontSize: 15, lineHeight: 1.5 }}>
               {FREE.map((line) => (
@@ -135,8 +124,8 @@ export default function PricingPage() {
             <p style={{ marginTop: 10, fontSize: 15, color: 'var(--text2)' }}>
               A private AI built from your own life, and it remembers all of it.
             </p>
-            <p className="serif" style={{ marginTop: 22, fontSize: 40, fontWeight: 600 }}>
-              $8.99
+            <p className="serif" style={{ marginTop: 22, fontSize: 30, fontWeight: 600 }}>
+              <ListPrice amount={8.99} />
               <span style={{ fontSize: 17, fontWeight: 400, color: 'var(--text2)' }}> / month</span>
             </p>
 
@@ -172,7 +161,7 @@ export default function PricingPage() {
             </ul>
 
             <div style={{ marginTop: 30, display: 'grid', gap: 12, justifyItems: 'start' }}>
-              <SubscribeButton plan="$rc_monthly" label="Subscribe monthly" />
+              <SubscribeButton plan="$rc_monthly" label="Choose a plan in Settings" />
 
             </div>
 
@@ -199,8 +188,8 @@ export default function PricingPage() {
             <p style={{ marginTop: 10, fontSize: 15, color: 'var(--text2)' }}>
               The same private AI, with 2,200 monthly credits for longer conversations.
             </p>
-            <p className="serif" style={{ marginTop: 22, fontSize: 40, fontWeight: 600 }}>
-              $24.99
+            <p className="serif" style={{ marginTop: 22, fontSize: 30, fontWeight: 600 }}>
+              <ListPrice amount={24.99} />
               <span style={{ fontSize: 17, fontWeight: 400, color: 'var(--text2)' }}> / month</span>
             </p>
 
@@ -215,7 +204,7 @@ export default function PricingPage() {
             </ul>
 
             <div style={{ marginTop: 30, display: 'grid', gap: 12, justifyItems: 'start' }}>
-              <SubscribeButton plan="$rc_monthly" tier="pro_plus" label="Subscribe monthly" />
+              <SubscribeButton plan="$rc_monthly" tier="pro_plus" label="Choose a plan in Settings" />
 
             </div>
           </section>

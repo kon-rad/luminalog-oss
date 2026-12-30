@@ -336,3 +336,18 @@ describe('creditsGate', () => {
     expect(creditsGate(CHAT).name).toBe('requireCredits')
   })
 })
+
+describe('B05 tracking-only hosted AI', () => {
+  it.each([['chat','user'],['summary','background'],['voice','user']] as const)(
+    'passes %s without a wallet or reservation',async (feature,origin)=>{
+      vi.stubEnv('ARGO_AI_BILLING','usage')
+      try {
+        const next=vi.fn()
+        const context:UsageContext={uid:'synthetic',route:'/v1/ai/'+feature,origin}
+        await usageContext.run(context,()=>runCreditsGate(request({'x-argo-ai-origin':origin},context.uid),mockRes(),next,{feature}))
+        expect(next).toHaveBeenCalledOnce()
+        expect(context).toMatchObject({origin,feature,payer:'argo'})
+        expect(context.hold).toBeUndefined()
+      } finally { vi.unstubAllEnvs() }
+    })
+})

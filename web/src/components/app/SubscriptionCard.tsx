@@ -1,78 +1,198 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
+import { ErrorCode, type CustomerInfo, type Package } from '@revenuecat/purchases-js'
 import { useSession } from '@/lib/session/session-context'
-import { useEntitlement } from '@/lib/billing/useEntitlement'
-import { BILLING_ENABLED } from '@/lib/billing/revenuecat'
+import { BILLING_ENABLED, withCustomer } from '@/lib/billing/revenuecat'
 import { manageDestination } from '@/lib/billing/manage'
-import SubscribeButton from '@/components/app/SubscribeButton'
-import ProPlusUpgrade from '@/components/app/ProPlusUpgrade'
-import { tierName } from '@/lib/credits/format'
+import { monthlyPlans, packs, plans } from '@/lib/billing/proPlus'
 
-// Settings > Subscription (design 2026-08-23, section 3).
-//
-// The mirror of the iOS Subscription row: the same routing, taken from the
-// same `store` label, so a subscription bought on either rail is managed from
-// either rail wherever that is actually possible. The one asymmetry is Apple:
-// a browser cannot cancel an App Store subscription, so that branch explains
-// rather than links.
-//
-// Hidden entirely while BILLING_ENABLED is false, which is the production
-// default until the RevenueCat dashboard is configured. A settings card that
-// reports "Free plan" to everyone would be worse than no card.
 export default function SubscriptionCard() {
   const { uid } = useSession()
-  const ent = useEntitlement(BILLING_ENABLED ? uid : null)
+  return uid && BILLING_ENABLED ? <Billing key={uid} uid={uid} /> : null
+}
 
-  if (!BILLING_ENABLED) return null
+function Billing({ uid }: { uid: string }) {
+  const [customer, setCustomer] = useState<CustomerInfo>()
+  const [products, setProducts] = useState<Package[]>([])
+  const [pending, setPending] = useState(false)
+  const [busy, setBusy] = useState(true)
+  const [notice, setNotice] = useState('')
+  const mounted = useRef(false)
+  const active = customer?.entitlements.active
+  const paid = active?.pro_plus ?? active?.pro
+  const legacy =
+    paid && ['com.luminalog.pro.monthly', 'com.luminalog.pro.yearly'].includes(paid.productIdentifier)
+  const destination = manageDestination(
+    paid ? 'active' : 'inactive',
+    paid?.store ?? 'unknown',
+    customer?.managementURL ?? null,
+  )
 
-  const destination = manageDestination(ent.status, ent.store, ent.managementURL)
-  const label =
-    ent.status === 'loading' ? 'Checking...' : ent.status === 'active' ? tierName(ent.tier ?? 'pro') : 'Free plan'
+  async function refresh(restore = false) {
+    setBusy(true)
+    setNotice('')
+    setProducts([])
+    setCustomer(undefined)
+    try {
+      await withCustomer(uid, async (sdk) => {
+        if (!mounted.current) return
+        const info = await sdk.getCustomerInfo()
+        if (!mounted.current) return
+        setCustomer(info)
+        if (restore) {
+          window.dispatchEvent(new Event('billing-refresh'))
+          setNotice(
+            'Purchases refreshed for this account. To restore an Apple purchase, use Restore Purchases in Argo on your iPhone, then refresh here.',
+          )
+        }
+        const { all } = await sdk.getOfferings()
+        const subscriptions = monthlyPlans(all.journal_v2)
+        const extras =
+          all.ai_packs?.availablePackages.filter((item) =>
+            Object.hasOwn(packs, item.webBillingProduct.identifier),
+          ) ?? []
+        setProducts([...subscriptions, ...extras])
+        setPending(false)
+      })
+    } catch {
+      setNotice('Could not check all purchases or prices. Try refreshing.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    void refresh()
+    return () => {
+      mounted.current = false
+    }
+  }, [uid])
+
+  async function buy(item: Package) {
+    if (busy || pending) return
+    setBusy(true)
+    setNotice('')
+    const sku = item.webBillingProduct.identifier
+    const isPack = Object.hasOwn(packs, sku)
+    try {
+      await withCustomer(uid, async (sdk) => {
+        const info = await sdk.getCustomerInfo()
+        if (!mounted.current) return
+        if (!isPack && (info.entitlements.active.pro || info.entitlements.active.pro_plus)) {
+          setCustomer(info)
+          setNotice('You already have a subscription. Manage it with your original store.')
+          return
+        }
+        const result = await sdk.purchase({ rcPackage: item })
+        if (!mounted.current) return
+        setCustomer(result.customerInfo)
+        setPending(
+          isPack ||
+            !(
+              result.customerInfo.entitlements.active.pro || result.customerInfo.entitlements.active.pro_plus
+            ),
+        )
+        const ent = result.customerInfo.entitlements.active
+        setNotice(
+          !isPack && (ent.pro || ent.pro_plus)
+            ? 'Subscription confirmed. Your allowance may take a moment to update.'
+            : 'Confirmation pending. Refresh purchases before trying again.',
+        )
+        window.dispatchEvent(new Event('billing-refresh'))
+      })
+    } catch (error) {
+      const code = (error as { errorCode?: number })?.errorCode
+      setPending(code !== ErrorCode.UserCancelledError)
+      setNotice(
+        code === ErrorCode.UserCancelledError
+          ? 'Checkout cancelled.'
+          : code === ErrorCode.PaymentPendingError
+            ? 'Payment pending. Refresh before trying again.'
+            : 'Purchase unconfirmed. Refresh purchases before retrying.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
-    <section className="card flex flex-col gap-2 p-4">
-      <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text2)' }}>
-        Subscription
-      </h2>
-      <p className="text-sm" style={{ color: 'var(--text)' }}>
-        {label}
-      </p>
-
-      {destination.kind === 'upgrade' && ent.status === 'inactive' && (
-        <div className="flex flex-col items-start gap-2 pt-1">
-          <p className="text-sm" style={{ color: 'var(--text2)' }}>
-            Your journal stays free. Pro adds the AI that reads it back to you.
+    <section id="billing" aria-label="Billing" className="card flex flex-col gap-3 p-4 text-sm">
+      <h2 className="serif text-xl font-semibold">Your plan</h2>
+      {busy && (
+        <p role="status" className="text-center">
+          Checking purchases…
+        </p>
+      )}
+      {customer && (
+        <>
+          <p>
+            {active?.pro_plus
+              ? 'Argo Max'
+              : paid
+                ? 'Argo Pro'
+                : 'Free · 30 welcome credits, then 10 each month'}
           </p>
-          <SubscribeButton plan="$rc_monthly" label="Upgrade to Pro" successPath="/settings" />
-          {/* Renders only when the offering contains a Max package. */}
-          <ProPlusUpgrade successPath="/settings" />
-        </div>
+          {paid?.expirationDate && (
+            <p>
+              Paid through {paid.expirationDate.toLocaleDateString()}.
+              {legacy &&
+                ' This legacy plan returns to Free at expiry. Your journal and purchased credits stay with you.'}
+            </p>
+          )}
+          {destination.kind === 'portal' && (
+            <a className="underline" href={destination.url}>
+              {active?.pro_plus ? 'Manage subscription' : 'Manage subscription or upgrade to Max'}
+            </a>
+          )}
+          {destination.kind === 'appStore' && (
+            <a className="underline" href="https://apps.apple.com/account/subscriptions">
+              Manage or change your plan in Apple Subscriptions
+            </a>
+          )}
+          {destination.kind === 'notManageable' && (
+            <p>
+              No online management is available for this plan. Check the original store or contact support.
+            </p>
+          )}
+          {!busy && !paid && !products.some((p) => p.webBillingProduct.identifier === plans.pro) && (
+            <p>Monthly plans unavailable. Refresh to try again.</p>
+          )}
+          <p>Monthly credits reset each month. One-time packs never expire.</p>
+          {products.map((item) => {
+            const product = item.webBillingProduct
+            const count = packs[product.identifier as keyof typeof packs]
+            if (paid && !count) return null
+            const title = count
+              ? count.toLocaleString() + ' credits'
+              : product.identifier === plans.pro
+                ? 'Pro · 600 credits'
+                : 'Max · 2,200 credits'
+            return (
+              <button
+                type="button"
+                className="min-h-11 rounded-btn px-3 py-2 text-left font-semibold"
+                style={{ background: 'var(--surfaceAlt)' }}
+                disabled={busy || pending}
+                key={product.identifier}
+                onClick={() => void buy(item)}
+              >
+                {title} · {product.currentPrice.formattedPrice} {count ? 'once' : '/ month'}
+              </button>
+            )
+          })}
+        </>
       )}
-
-      {ent.status === 'active' && ent.tier === 'pro' && <ProPlusUpgrade successPath="/settings" />}
-
-      {destination.kind === 'portal' && (
-        <a
-          href={destination.url}
-          className="self-start pt-1 text-sm font-semibold"
-          style={{ color: 'var(--accent)' }}
-        >
-          Manage subscription
-        </a>
-      )}
-
-      {destination.kind === 'appStore' && (
-        <p className="text-sm" style={{ color: 'var(--text2)' }}>
-          You subscribed through the App Store, so Apple handles the billing. Manage or cancel it
-          on your iPhone: Settings, then your name, then Subscriptions.
-        </p>
-      )}
-
-      {destination.kind === 'notManageable' && (
-        <p className="text-sm" style={{ color: 'var(--text2)' }}>
-          Your access was granted directly, so there is no subscription to manage here.
-        </p>
-      )}
+      <button
+        type="button"
+        className="min-h-11 self-start underline"
+        disabled={busy}
+        onClick={() => void refresh(true)}
+      >
+        Restore or refresh purchases
+      </button>
+      {notice && <p role="status">{notice}</p>}
     </section>
   )
 }

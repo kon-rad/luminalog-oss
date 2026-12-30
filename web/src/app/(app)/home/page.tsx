@@ -17,6 +17,7 @@ import { listDrafts, type DraftEntry } from '@/lib/drafts/draftStore'
 import { localDayKey } from '@/lib/stats/dailyWords'
 import { fetchDailyPrompt, type DailyPrompt, type DailyPromptResponse } from '@/lib/api/ai'
 import { isAIRefused } from '@/lib/credits/refusal'
+import AllowanceCard from '@/components/app/AllowanceCard'
 import { BACKGROUND } from '@/lib/credits/headers'
 import EntryRow from '@/components/app/EntryRow'
 import DraftRow from '@/components/app/DraftRow'
@@ -279,6 +280,7 @@ export default function HomePage() {
         >
           {timeOfDayGreeting()}, {firstName}
         </h1>
+        <AllowanceCard compact />
       </header>
 
       {/* Your Soul (design: soulbound-NFT constellation), the top block on
