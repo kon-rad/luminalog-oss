@@ -465,8 +465,9 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
 
     // MARK: Transport
 
-    private func send(_ method: String, _ url: URL, token: String, body: Data?, device: Bool) async throws -> (Data, HTTPURLResponse) {
+    private func send(_ method: String, _ url: URL, token: String, body: Data?, device: Bool, copyingMedia: Bool) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
+        if copyingMedia { request.timeoutInterval = 600 }
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -487,7 +488,23 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
     }
 
     func markdown(_ body: VaultJSON) async throws -> VaultJSON {
-        try await request("POST", "markdown", body: body)
+        // Retry only replayable preparation calls, never live conditional writes.
+        let preparing = ["copyMedia", "stageDocument", "stageIndex"].contains(body["op"]?.stringValue ?? "")
+        var retries = 0
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try await request("POST", "markdown", body: body)
+            } catch let error as VaultCatalogError {
+                guard preparing, retries < 2 else { throw error }
+                switch error {
+                case .network, .unavailable: break
+                default: throw error
+                }
+                retries += 1
+                try await Task.sleep(for: .seconds(2 * retries))
+            }
+        }
     }
 
     private func request(_ method: String, _ path: String, query: [(String, String)] = [],
@@ -501,15 +518,16 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             components?.percentEncodedQuery = encoded
         }
         guard let url = components?.url else { throw VaultCatalogError.malformed("url") }
+        let copyingMedia = path == "markdown" && body?["op"] == "copyMedia"
         let payload = body.map { Data($0.encodedString().utf8) }
         var bearer = try await token(false)
         try gate.check()
-        var (data, response) = try await send(method, url, token: bearer, body: payload, device: device)
+        var (data, response) = try await send(method, url, token: bearer, body: payload, device: device, copyingMedia: copyingMedia)
         if response.statusCode == 401 {
             try gate.check()
             bearer = try await token(true)
             try gate.check()
-            (data, response) = try await send(method, url, token: bearer, body: payload, device: device)
+            (data, response) = try await send(method, url, token: bearer, body: payload, device: device, copyingMedia: copyingMedia)
         }
         // The answer belongs to the account that asked. Drop it if that changed.
         try gate.check()
