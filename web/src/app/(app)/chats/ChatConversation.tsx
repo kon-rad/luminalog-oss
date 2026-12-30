@@ -13,8 +13,12 @@ import { streamChat } from '@/lib/api/chat'
 import { aiRefusal, type AIRefusal } from '@/lib/credits/refusal'
 import AIRefusalNotice from '@/components/app/AIRefusalNotice'
 import type { Chat, ChatMessage } from '@/lib/firestore/models'
-import { CallControls, loadSpeaker, speakReply } from './CallControls'
+import { loadPersonaProfile, speakReply, type PersonaCallProfile } from './CallControls'
+import PersonaVideoCall from './PersonaVideoCall'
 import EmptyState from '@/components/app/EmptyState'
+import { PcmAudioQueue, type PcmClip } from '@/lib/avatar/pcmPlayer'
+import { SentenceChunker } from '@/lib/avatar/sentenceChunker'
+import { resolveKokoroVoice, synthesizePersonaSpeech } from '@/lib/avatar/voiceSpeechClient'
 
 interface PendingUser {
   text: string
@@ -66,13 +70,79 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   // month's AI allowance is used) instead of failing.
   const [refusal, setRefusal] = useState<AIRefusal | null>(null)
   const [isOpening, setIsOpening] = useState(false)
-  // One-shot guard for the auto-title fire-and-forget, per mount.
-  const speakerRef = useRef<{ id: string; speaker: 'male' | 'female' } | null>(null)
+  // Persona video call profile, audio queue, and playback state.
+  const [personaProfile, setPersonaProfile] = useState<PersonaCallProfile | null>(null)
+  const personaProfileRef = useRef<PersonaCallProfile | null>(null)
   const [voiceMissing, setVoiceMissing] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const [syntheticSpeaking, setSyntheticSpeaking] = useState(false)
+  const [voiceEngine, setVoiceEngine] = useState<'kokoro' | 'browser'>('kokoro')
+  const [muted, setMuted] = useState(false)
+  const pcmQueueRef = useRef<PcmAudioQueue | null>(null)
+  const speechAbortRef = useRef<AbortController | null>(null)
   const titledRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+
+  const ensurePcmQueue = useCallback(() => {
+    if (!pcmQueueRef.current) {
+      pcmQueueRef.current = new PcmAudioQueue({
+        onSpeakingChange: active => setSpeaking(active),
+      })
+    }
+    return pcmQueueRef.current
+  }, [])
+
+  const interruptSpeech = useCallback(() => {
+    speechAbortRef.current?.abort()
+    speechAbortRef.current = null
+    pcmQueueRef.current?.stop()
+    if (typeof window !== 'undefined') {
+      window.speechSynthesis?.cancel()
+    }
+    setSyntheticSpeaking(false)
+    setSpeaking(false)
+  }, [])
+
+  const getAnalyser = useCallback(() => pcmQueueRef.current?.getAnalyser() ?? null, [])
+  const getSampleRate = useCallback(() => pcmQueueRef.current?.getSampleRate() ?? 24_000, [])
+  const unlockAudio = useCallback(() => {
+    ensurePcmQueue().unlock()
+  }, [ensurePcmQueue])
+
+  const toggleMute = useCallback(() => {
+    setMuted(prev => {
+      const next = !prev
+      pcmQueueRef.current?.setMuted(next)
+      if (next && typeof window !== 'undefined') {
+        window.speechSynthesis?.cancel()
+        setSyntheticSpeaking(false)
+      }
+      return next
+    })
+  }, [])
+
+  // Load persona profile (portrait URL, Kokoro voice ID, tagline) as soon as a
+  // companion voice call opens so the talking-head stage rigs immediately.
+  useEffect(() => {
+    const personaId = store && chat?.kind === 'voice' ? chat.personaId : undefined
+    if (!personaId) {
+      setPersonaProfile(null)
+      personaProfileRef.current = null
+      return
+    }
+    const controller = new AbortController()
+    void loadPersonaProfile(personaId, controller.signal)
+      .then(loaded => {
+        if (!controller.signal.aborted && loaded) {
+          personaProfileRef.current = loaded
+          setPersonaProfile(loaded)
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [chat?.kind, chat?.personaId, store])
 
   // Only a decoded, owned hosted conversation can send.
   useEffect(() => {
@@ -136,10 +206,16 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
     }
   }, [messages, pendingUser])
 
-  // Cancel any in-flight stream on unmount.
+  // Cancel any in-flight stream and dispose Web Audio on unmount.
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort()
+      speechAbortRef.current?.abort()
+      pcmQueueRef.current?.dispose()
+      pcmQueueRef.current = null
+      if (typeof window !== 'undefined') {
+        window.speechSynthesis?.cancel()
+      }
     }
   }, [])
 
@@ -178,10 +254,57 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       if (text !== undefined) await saveMessage(chat, key, messageId, 'user', text)
       const context = store ? undefined : await conversationContext(chat, key, text, history)
       checkSession()
-      const persona = store && chat.kind === 'voice' ? chat.personaId : undefined
-      const speaker = persona && speakerRef.current?.id === persona
-        ? speakerRef.current.speaker
-        : persona ? loadSpeaker(persona, controller.signal).catch(() => null) : null
+      const isVoiceCall = !!(store && chat.kind === 'voice' && chat.personaId)
+      const persona = isVoiceCall ? chat.personaId : undefined
+      const profilePromise = persona && personaProfileRef.current?.id === persona
+        ? Promise.resolve(personaProfileRef.current)
+        : persona ? loadPersonaProfile(persona, controller.signal).catch(() => null) : Promise.resolve(null)
+
+      // Stream sentence chunks into hosted open-source Kokoro TTS as LLM tokens arrive.
+      const chunker = isVoiceCall ? new SentenceChunker() : null
+      const speechController = isVoiceCall ? new AbortController() : null
+      if (isVoiceCall) {
+        interruptSpeech()
+        speechAbortRef.current = speechController
+        ensurePcmQueue().setMuted(muted)
+        setVoiceMissing(false)
+        setVoiceEngine('kokoro')
+      }
+      let hostedFailed = false
+      let speechRefused = false
+      const hostedPromises: Promise<PcmClip | null>[] = []
+      const enqueueHostedSentence = (sentence: string) => {
+        if (!isVoiceCall || !speechController || hostedFailed) return
+        const queue = ensurePcmQueue()
+        const clipPromise: Promise<PcmClip | null> = profilePromise.then(async loaded => {
+          if (speechController.signal.aborted || hostedFailed) return null
+          if (loaded) {
+            personaProfileRef.current = loaded
+            setPersonaProfile(loaded)
+          }
+          const voice = resolveKokoroVoice(loaded?.voiceId, loaded?.gender)
+          try {
+            return await synthesizePersonaSpeech({
+              text: sentence,
+              voice,
+              personaId: persona,
+              signal: speechController.signal,
+            })
+          } catch (err) {
+            if (speechController.signal.aborted) return null
+            const refused = aiRefusal(err)
+            if (refused) {
+              speechRefused = true
+              setRefusal(refused)
+            }
+            hostedFailed = true
+            return null
+          }
+        })
+        hostedPromises.push(clipPromise)
+        queue.enqueue(clipPromise)
+      }
+
       let reply = ''
       await streamChat(chatId, text, chat.journalId, {
         onSearch: active => {
@@ -193,6 +316,11 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
           reply += delta
           setAwaitingFirstToken(false)
           setStreamingReply(reply)
+          if (chunker) {
+            for (const sentence of chunker.push(delta)) {
+              enqueueHostedSentence(sentence)
+            }
+          }
         },
         signal: controller.signal,
         messageId: text === undefined ? undefined : messageId,
@@ -205,16 +333,42 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       if (!reply.trim()) throw new Error('Empty reply')
       await saveMessage(chat, key, text === undefined ? 'opening' : messageId + '-reply', 'assistant', reply)
       checkSession()
-      if (store && chat.kind === 'voice') {
-        // Playback failure must never retry a reply that is already saved.
-        try {
-          const selected = await speaker
-          checkSession()
-          if (persona && selected) speakerRef.current = { id: persona, speaker: selected }
-          setVoiceMissing(!speakReply(reply, selected))
-        } catch {
-          if (!controller.signal.aborted) setVoiceMissing(true)
+      if (isVoiceCall && speechController) {
+        if (chunker && !hostedFailed) {
+          for (const sentence of chunker.flush()) {
+            enqueueHostedSentence(sentence)
+          }
         }
+        // If every hosted Kokoro chunk failed (non-402) and the call was not interrupted,
+        // fall back cleanly to browser speechSynthesis with synthetic avatar lip-sync.
+        void Promise.all(hostedPromises).then(async results => {
+          if (speechController.signal.aborted || speechRefused) return
+          if (results.some(clip => clip !== null)) return
+          try {
+            const loaded = await profilePromise
+            if (speechController.signal.aborted) return
+            if (loaded) {
+              personaProfileRef.current = loaded
+              setPersonaProfile(loaded)
+            }
+            if (!muted) {
+              const started = speakReply(reply, loaded?.gender ?? 'female', {
+                onStart: () => {
+                  setVoiceEngine('browser')
+                  setSyntheticSpeaking(true)
+                  setSpeaking(true)
+                },
+                onEnd: () => {
+                  setSyntheticSpeaking(false)
+                  setSpeaking(false)
+                },
+              })
+              setVoiceMissing(!started)
+            }
+          } catch {
+            if (!speechController.signal.aborted) setVoiceMissing(true)
+          }
+        })
       }
     } catch (err) {
       if (!controller.signal.aborted && chat.userId === auth.currentUser?.uid) {
@@ -233,7 +387,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         setPendingUser(null)
       }
     }
-  }, [chat, chatId, hostedChatReady, store, readHistory, saveMessage, conversationContext])
+  }, [chat, chatId, ensurePcmQueue, hostedChatReady, interruptSpeech, muted, store, readHistory, saveMessage, conversationContext])
 
   useEffect(() => {
     if (chat && (chat.kind === 'text' || store) && hostedChatReady() && hasLoaded && messages.length === 0 &&
@@ -305,6 +459,50 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
     )
   }
 
+  if (store && chat?.kind === 'voice') {
+    return (
+      <PersonaVideoCall
+        title={chat.title || 'Persona call'}
+        profile={personaProfile}
+        messages={messages}
+        pendingUser={pendingUser}
+        streamingReply={streamingReply}
+        awaitingFirstToken={awaitingFirstToken}
+        searchingWeb={searchingWeb}
+        responding={responding}
+        isOpening={isOpening}
+        openingFailed={openingFailed}
+        hasLoaded={hasLoaded}
+        canSend={canSend}
+        draft={draft}
+        onDraftChange={handleDraftChange}
+        onSend={spoken => void handleSend(spoken)}
+        onSkipOpening={() => abortControllerRef.current?.abort()}
+        onRetryOpening={() => void runStream(undefined, 'opening')}
+        failedSend={failedSend}
+        onRetryFailed={() => void handleRetry()}
+        onDiscardFailed={handleDiscard}
+        refusal={refusal}
+        voiceMissing={voiceMissing}
+        speaking={speaking}
+        syntheticSpeaking={syntheticSpeaking}
+        voiceEngine={voiceEngine}
+        muted={muted}
+        onToggleMute={toggleMute}
+        onInterruptSpeech={interruptSpeech}
+        onUnlockAudio={unlockAudio}
+        getAnalyser={getAnalyser}
+        getSampleRate={getSampleRate}
+        onBack={() => router.push('/chats/companions')}
+        onEndCall={() => {
+          abortControllerRef.current?.abort()
+          interruptSpeech()
+          router.push('/chats/companions')
+        }}
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4 pb-24">
       <header className="flex items-center gap-3">
@@ -322,16 +520,6 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         </h1>
       </header>
 
-      {store && chat?.kind === 'voice' && (
-        <CallControls disabled={responding || !hasLoaded || !!failedSend || !!draft.trim() || !hostedChatReady()}
-          send={text => void handleSend(text)} end={() => {
-            abortControllerRef.current?.abort()
-            router.push('/chats/companions')
-          }} />
-      )}
-      {store && chat?.kind === 'voice' && voiceMissing && (
-        <p role="status">No matching voice is available. You can still read the reply below.</p>
-      )}
       {chat?.journalId && chat?.journalTitle && (
         <div
           className="rounded-2xl px-4 py-2.5 font-sans text-xs font-medium"

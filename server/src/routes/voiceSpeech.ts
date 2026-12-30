@@ -6,7 +6,7 @@ import { firebaseAuth } from '../middleware/firebaseAuth'
 import { requireAiConsent } from '../middleware/requireAiConsent'
 import { creditsGate } from '../middleware/requireCredits'
 import { aiSelection } from '../services/aiSelection'
-import { emitUsage } from '../services/usageLog'
+import { emitUsage, usageContext } from '../services/usageLog'
 
 /**
  * Speaks one sentence of a call reply while the phone's own voice model is
@@ -37,13 +37,14 @@ export const VOICE_SPEECH_SAMPLE_RATE = 24_000
 export const VOICE_SPEECH_USD_PER_MILLION_CHARS = 3.5
 
 const VOICE_SPEECH_TIMEOUT_MS = 8_000
-/** Warm-up lasts seconds to a couple of minutes; this is far above honest use. */
-const VOICE_SPEECH_MAX_PER_WINDOW = 60
+/** Warm-up and web persona video calls stream sentence chunks; keep a generous per-user cap. */
+export const VOICE_SPEECH_MAX_PER_WINDOW = 180
 const VOICE_SPEECH_WINDOW_MS = 10 * 60_000
 
 const BODY_SCHEMA = z.object({
   text: z.string().trim().min(1).max(600),
   voice: z.enum(VOICE_SPEECH_VOICES),
+  personaId: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(),
 })
 
 const recent = new Map<string, number[]>()
@@ -88,9 +89,13 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
     res.status(503).json({ error: 'Hosted speech unavailable' })
     return
   }
-  const { text, voice } = parsed.data
+  const { text, voice, personaId } = parsed.data
+  if (personaId) {
+    const usage = usageContext.getStore()
+    if (usage) usage.personaId = personaId
+  }
   if (!allowVoiceSpeech(uid)) {
-    logVoiceSpeech({ uid, voice, chars: text.length, status: 429, ms: 0, audioBytes: 0, audioSeconds: 0, costUsdEstimate: 0 })
+    logVoiceSpeech({ uid, voice, ...(personaId ? { personaId } : {}), chars: text.length, status: 429, ms: 0, audioBytes: 0, audioSeconds: 0, costUsdEstimate: 0 })
     res.status(429).json({ error: 'Too many speech requests' })
     return
   }
@@ -114,7 +119,7 @@ export async function voiceSpeechHandler(req: Request, res: Response): Promise<v
   const ok = audio !== undefined && audio.length > 0
   const audioBytes = ok ? audio!.length : 0
   logVoiceSpeech({
-    uid, voice, chars: text.length, status: ok ? 200 : status, ms: Date.now() - started,
+    uid, voice, ...(personaId ? { personaId } : {}), chars: text.length, status: ok ? 200 : status, ms: Date.now() - started,
     audioBytes,
     audioSeconds: Math.round((audioBytes / 2 / VOICE_SPEECH_SAMPLE_RATE) * 100) / 100,
     costUsdEstimate: ok ? (text.length * VOICE_SPEECH_USD_PER_MILLION_CHARS) / 1_000_000 : 0,
