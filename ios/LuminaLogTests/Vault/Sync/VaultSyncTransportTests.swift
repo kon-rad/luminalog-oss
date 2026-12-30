@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import LuminaLog
 
@@ -564,5 +565,37 @@ extension VaultSyncTransportTests {
         body["fileMode"] = false
         body["documentFormat"] = "argo-md/2"
         XCTAssertThrowsError(try URLSessionCatalogClient.parseAccount(.object(body)))
+    }
+}
+
+@MainActor
+final class JournalScreenTests: XCTestCase {
+    func testKeepsScreenAwakeAcrossSuspensionAndRestoresOnSuccess() async {
+        let app = UIApplication.shared
+        let previous = app.isIdleTimerDisabled
+        defer { app.isIdleTimerDisabled = previous }
+        for initial in [false, true] {
+            app.isIdleTimerDisabled = initial
+            await JournalArchive.withScreenAwake {
+                await Task.yield()
+                XCTAssertTrue(app.isIdleTimerDisabled)
+            }
+            XCTAssertEqual(app.isIdleTimerDisabled, initial)
+        }
+    }
+
+    func testCancellationRestoresAutoLock() async {
+        let app = UIApplication.shared
+        let previous = app.isIdleTimerDisabled
+        defer { app.isIdleTimerDisabled = previous }
+        app.isIdleTimerDisabled = false
+        do {
+            try await JournalArchive.withScreenAwake {
+                XCTAssertTrue(app.isIdleTimerDisabled)
+                throw CancellationError()
+            }
+        } catch is CancellationError {
+            XCTAssertFalse(app.isIdleTimerDisabled)
+        } catch { XCTFail("Unexpected error") }
     }
 }

@@ -30,7 +30,9 @@ export function challengeIndices(code: string, count = 2): number[] {
 export default function RecoveryCodeSetup({
   code,
   onAcknowledged,
+  footer,
 }: {
+  footer?: React.ReactNode
   code: string
   onAcknowledged: () => void
 }) {
@@ -157,6 +159,7 @@ export default function RecoveryCodeSetup({
           Using Argo on iPhone too? Open the app and enter this same code once. Your key will then
           also live in your iCloud Keychain as a second backup.
         </p>
+        {footer}
       </div>
     </div>
   )

@@ -1,6 +1,7 @@
 'use client'
 
-import { ReactNode } from 'react'
+import { useAuth } from '@/lib/auth-context'
+import { ReactNode, useState } from 'react'
 import { useSession } from '@/lib/session/session-context'
 import Splash from '@/components/app/Splash'
 import RecoveryCodeSetup from './RecoveryCodeSetup'
@@ -26,10 +27,10 @@ export default function KeyUnlockGate({ children }: { children: ReactNode }) {
       return <>{children}</>
 
     case 'showingRecoveryCode':
-      return <RecoveryCodeSetup code={keyState.code} onAcknowledged={acknowledgeRecoveryCode} />
+      return <RecoveryCodeSetup footer={<LockedSignOut warn />} code={keyState.code} onAcknowledged={acknowledgeRecoveryCode} />
 
     case 'needsRecoveryCode':
-      return <RecoveryCodeUnlock failedAttempt={keyState.failedAttempt} onSubmit={unlockWithCode} />
+      return <RecoveryCodeUnlock footer={<LockedSignOut />} failedAttempt={keyState.failedAttempt} onSubmit={unlockWithCode} />
 
     case 'needsIOSSetup':
       return (
@@ -46,6 +47,7 @@ export default function KeyUnlockGate({ children }: { children: ReactNode }) {
               iPhone once and it will finish setting up your encryption and give you a recovery
               code. Then come back here and enter it.
             </p>
+            <LockedSignOut />
           </div>
         </div>
       )
@@ -63,8 +65,37 @@ export default function KeyUnlockGate({ children }: { children: ReactNode }) {
             <button type="button" onClick={retryKeyResolve} className="btn-amber-full">
               Try again
             </button>
+            <LockedSignOut />
           </div>
         </div>
       )
   }
+}
+
+function LockedSignOut({ warn = false }: { warn?: boolean }) {
+  const { signOut, user } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function leave() {
+    if (busy || (warn && !window.confirm('Save your recovery code first. You may need it to get back into this journal. Sign out?'))) return
+    setBusy(true)
+    setFailed(false)
+    try {
+      await signOut()
+    } catch {
+      setFailed(true)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-6 border-t border-current/10 pt-4 text-center text-sm" style={{ color: 'var(--text2)' }}>
+      {user?.email && <p className="break-all">Signed in as {user.email}</p>}
+      <button type="button" className="px-4 py-3 underline underline-offset-4" disabled={busy} onClick={leave}>
+        {busy ? 'Signing out…' : 'Sign out'}
+      </button>
+      {failed && <p role="alert">Could not sign out. Try again.</p>}
+    </div>
+  )
 }

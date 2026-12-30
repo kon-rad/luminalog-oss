@@ -7,6 +7,7 @@ struct JournalArchiveSection: View {
     @State private var job: Task<Void, Never>?
     @State private var detail = ""
     @State private var result: URL?
+    @State private var lockedDuringExport = false
     @State private var confirm = false
 
     @State private var prepare = false
@@ -17,6 +18,7 @@ struct JournalArchiveSection: View {
                     .font(.footnote)
                 if let job {
                     ProgressView().frame(maxWidth: .infinity)
+                    Text("Argo keeps the screen awake. Stay here and leave your iPhone unlocked.").font(.footnote)
                     Button("Cancel") { job.cancel() }
                 } else if let result {
                     ShareLink(item: result) { Label("Share or Save to Files", systemImage: "square.and.arrow.up") }
@@ -56,23 +58,32 @@ struct JournalArchiveSection: View {
         }
         .confirmationDialog("Create an unencrypted copy?", isPresented: $confirm) {
             Button("Create ZIP") {
+                lockedDuringExport = false
                 job = Task {
                     defer { job = nil }
                     do {
                         detail = "Checking sync…"
-                        let archive = try await JournalArchive.create(router: router) { detail = $0 }
+                        let archive = try await JournalArchive.withScreenAwake {
+                            try await JournalArchive.create(router: router) { detail = $0 }
+                        }
                         result = archive.url
                         detail = archive.summary
                     } catch {
-                        detail = Task.isCancelled ? "Export cancelled." : "Export stopped. Unlock your journal, finish syncing, check storage and retry."
+                        if lockedDuringExport {
+                            detail = "Export stopped when iPhone locked. Unlock and start again. Keep Storage open."
+                        } else {
+                            detail = Task.isCancelled ? "Export cancelled." :
+                                "Export stopped. Check storage and sync, then retry. Last step: " + detail
+                        }
                     }
                 }
             }
         } message: {
-            Text("Keep Argo open until the ZIP is ready. Missing legacy media will be listed separately. Save the ZIP somewhere private.")
+            Text("Argo will keep the screen awake. Leave Storage open and do not lock your iPhone until the ZIP is ready. Missing legacy media will be listed separately. Save the ZIP somewhere private.")
         }
         .onDisappear { job?.cancel(); clear() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            lockedDuringExport = job != nil
             job?.cancel()
             clear()
         }
@@ -85,6 +96,14 @@ struct JournalArchiveSection: View {
 }
 
 enum JournalArchive {
+    @MainActor static func withScreenAwake<T>(_ operation: @MainActor () async throws -> T) async rethrows -> T {
+        let app = UIApplication.shared
+        let previous = app.isIdleTimerDisabled
+        app.isIdleTimerDisabled = true
+        defer { app.isIdleTimerDisabled = previous }
+        return try await operation()
+    }
+
     struct Result { let url: URL; let summary: String }
 
     static func extract(_ url: URL, ref: VaultMediaRef, key: VaultKey, directory: URL,

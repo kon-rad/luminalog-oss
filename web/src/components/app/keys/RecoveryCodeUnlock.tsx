@@ -11,7 +11,9 @@ import { Loader2 } from 'lucide-react'
 export default function RecoveryCodeUnlock({
   failedAttempt,
   onSubmit,
+  footer,
 }: {
+  footer?: React.ReactNode
   failedAttempt: boolean
   onSubmit: (code: string, remember: boolean) => Promise<void>
 }) {
@@ -107,6 +109,7 @@ export default function RecoveryCodeUnlock({
           Lost your code? If you still have Argo on your iPhone, open it there: your key is also
           held in your iCloud Keychain, so the app can unlock without the code.
         </p>
+        {footer}
       </div>
     </div>
   )
