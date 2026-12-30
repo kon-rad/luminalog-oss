@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { convertSnapshot, plaintextSink, utf8, stageMarkdown, restoreMarkdown, sha256Hex, type ObjectStore } from '@argo/vault'
+import { markdownPath, encodeMarkdown, convertSnapshot, plaintextSink, utf8, stageMarkdown, restoreMarkdown, sha256Hex, type ObjectStore } from '@argo/vault'
 import { vaultRoute } from '@/lib/data/runtime'
 import { doc, getDocFromServer } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
@@ -95,14 +95,63 @@ export default function VaultExport() {
           async list(prefix) { return [...written].filter(path => path.startsWith(prefix)).sort() },
         }
         if (encrypted && !snap.header.keySlots.recovery) throw new Error('Missing recovery slot')
+        const missing = new Set<string>()
         const counts = encrypted
-          ? await stageMarkdown(s.store, s.dek(), snap, target, account)
-          : await convertSnapshot(s.store, s.dek(), snap, plaintextSink(write), account)
+          ? await stageMarkdown(s.store, s.dek(), snap, target, account, missing)
+          : await convertSnapshot(s.store, s.dek(), snap, plaintextSink(write), account, missing)
         if (encrypted) await restoreMarkdown(target, s.dek(), s.vaultId, async () => { guard() })
         await reconcile()
         if (encrypted) await write('vault/markdown/v1/header', utf8(JSON.stringify(snap.header)))
-        else await write('COMPLETE.json', utf8(JSON.stringify({ revision: snap.revision, counts })))
-        setMessage('Exported ' + counts.entries + ' entries, ' + counts.conversations + ' conversations and ' + counts.media + ' media references.')
+        else if (missing.size) {
+          await write('missing-media.json', utf8(JSON.stringify([...missing])))
+          await write('PARTIAL.json', utf8(JSON.stringify({ revision: snap.revision, counts, missingLegacyMedia: missing.size })))
+        } else await write('COMPLETE.json', utf8(JSON.stringify({ revision: snap.revision, counts })))
+        setMessage('Exported ' + counts.entries + ' entries, ' + counts.conversations + ' conversations and ' + counts.media + ' media references.' +
+          (missing.size ? ' Skipped ' + missing.size + ' missing legacy files. See the recovery records.' : ''))
+      }, async journal => {
+        if (encrypted) {
+          setMessage('This journal supports readable Markdown export only.')
+          return
+        }
+        const files = journal.files
+        const check = async () => {
+          if (!uid || auth.currentUser?.uid !== uid || journal.uid !== uid || (await files.pending()).length) throw new Error('Check sync')
+          files.key()
+        }
+        await check()
+        const heads = await files.refresh()
+        const root = await parent.getDirectoryHandle('Argo-' + crypto.randomUUID(), { create: true })
+        const paths = new Set<string>()
+        async function write(path: string, bytes: Uint8Array) {
+          await check()
+          if (paths.has(path.toLowerCase())) throw new Error('Duplicate path')
+          paths.add(path.toLowerCase())
+          const parts = path.split('/')
+          let dir = root
+          for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true })
+          const f = await dir.getFileHandle(parts[parts.length - 1], { create: true })
+          const stream = await f.createWritable()
+          try { await stream.write(new Blob([new Uint8Array(bytes)])); await stream.close() }
+          catch (e) { await stream.abort().catch(() => {}); throw e }
+          setMessage('Saved ' + paths.size + ' files…')
+        }
+        const counts = { entries: 0, conversations: 0, media: 0, messages: 0 }
+        for (const { document } of heads) {
+          if (!document) continue
+          for (const asset of document.assets) {
+            if (paths.has(markdownPath(asset))) continue
+            await write(markdownPath(asset), await files.download(asset))
+            counts.media++
+          }
+          if (document.kind === 'entry') counts.entries++
+          else { counts.conversations++; counts.messages += document.messages.length }
+          await write(markdownPath(document), utf8(encodeMarkdown(document)))
+        }
+        const versions = heads.map(h => [h.kind, h.id, h.etag].join(':')).sort()
+        const end = (await files.refresh()).map(h => [h.kind, h.id, h.etag].join(':')).sort()
+        if (JSON.stringify(versions) !== JSON.stringify(end)) throw new Error('Journal changed')
+        await write('COMPLETE.json', utf8(JSON.stringify({ format: 'argo-md/1', counts, versions })))
+        setMessage('Exported ' + counts.entries + ' entries, ' + counts.conversations + ' conversations and ' + counts.media + ' assets.')
       })
     } catch (e) {
       setMessage(e instanceof DOMException && e.name === 'AbortError' ? 'Cancelled.' :
@@ -113,6 +162,7 @@ export default function VaultExport() {
     <h2 className="serif font-semibold">Export journal vault</h2>
     <p>Save entries, conversations, media, vault records and account details in a new folder. Keep your recovery code to open an encrypted backup with Argo Vault Reader.</p>
     <button className="rounded border p-2" onClick={() => save(true)} disabled={busy}>Save encrypted backup</button>
+    <p>Missing legacy files are listed in the export. To make a ZIP, compress the saved folder.</p>
     <p>Anyone with access to a readable copy can open your journal.</p>
     <button className="rounded border p-2" onClick={() => save(false)} disabled={busy}>Save readable Markdown</button>
     <p role="status">{message}</p>

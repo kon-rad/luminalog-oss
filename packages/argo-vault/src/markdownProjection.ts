@@ -12,16 +12,22 @@ export async function projectMarkdown(
   state: VaultState,
   id: string,
   verifiedAssets: ReadonlyMap<string, AssetRef>,
+  missingLegacy: ReadonlySet<string> = new Set(),
 ): Promise<MarkdownDocument> {
   const parent = state.latest.get(id)
   if (!parent || (!isEntry(parent) && !isConversation(parent))) throw new IntegrityError('Missing live document')
   const { createdAtMs, updatedAtMs } = parent
   const assets: AssetRef[] = []
+  const missing = new Set<string>()
   const media = new Map<string, string>()
   function collect(record: VaultRecord) {
     for (const { ref } of mediaRefs(record)) {
       if (media.has(ref)) continue
       const asset = verifiedAssets.get(ref)
+      if (!asset && missingLegacy.has(ref) && /^(journals|voice)\//.test(ref)) {
+        missing.add(ref)
+        continue
+      }
       if (!asset) throw new IntegrityError('Unresolved source media')
       media.set(ref, asset.digest)
       assets.push(asset)
@@ -65,6 +71,7 @@ export async function projectMarkdown(
     result = { kind: 'conversation', id, createdAtMs, updatedAtMs, title, assets, messages,
       meta: { source, extra, batches, media: Object.fromEntries(media), assetLinks: assets.map(a => markdownLink(a, a.name)) } }
   }
+  if (missing.size) result.meta = { ...result.meta, missingMedia: [...missing] }
   encodeMarkdown(result)
   return result
 }
