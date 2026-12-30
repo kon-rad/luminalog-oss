@@ -85,6 +85,15 @@ final class VaultSession {
 
     func key() throws -> VaultKey { try keyProvider() }
 
+    func exportAccount() async throws -> VaultAccount {
+        guard !disposed, await engine.pendingOperations().isEmpty else { throw VaultError.integrity("Sync pending") }
+        let a = try await catalog.getAccount()
+        guard a.isVault, a.vaultId == vaultId, !a.writesPaused, !a.fileMode, a.documentFormat == nil else {
+            throw VaultCatalogError.vaultMismatch
+        }
+        return a
+    }
+
     func resetStats() { stats = VaultReadStats() }
     func countWholeLibraryRead() { stats.wholeLibraryReads += 1 }
 

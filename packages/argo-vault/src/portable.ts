@@ -33,7 +33,7 @@ export interface PortableSink {
   records(json: string): Promise<void>
 }
 
-export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapshot: VaultSnapshot, sink: PortableSink, account?: Record<string, unknown>) {
+export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapshot: VaultSnapshot, sink: PortableSink, account?: Record<string, unknown>, omissions?: Set<string>) {
   if (snapshot.readOnly) throw new IntegrityError('Unsupported source format')
   const records = [...liveRecords(snapshot.state)]
   const entries = records.filter(isEntry)
@@ -68,9 +68,17 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
     if (!isEntry(record) && !isConversation(record) && !isMessages(record))
       others.push(isGeneric(record) ? { ...record, ...await openGeneric(key, record) } : record)
   }
+  const missing = new Set<string>()
   const assets = new Map<string, AssetRef>()
   for (const [ref, m] of refs) {
     const stored = await store.get(ref)
+    // The signed store returns null only for an object GET 404. Never mask
+    // transport, authorization, digest or decryption errors.
+    if (!stored && omissions && /^(journals|voice)\//.test(ref)) {
+      missing.add(ref)
+      omissions.add(ref)
+      continue
+    }
     if (!stored || (m.bytes !== null && stored.bytes.length !== m.bytes) ||
         (m.sha256 && await sha256Hex(stored.bytes) !== m.sha256)) throw new IntegrityError('Missing or changed media')
     const bytes = await decryptLLM1(key, stored.bytes)
@@ -81,7 +89,7 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
   }
   const paths = new Set<string>()
   for (const r of [...entries, ...conversations]) {
-    const d = await projectMarkdown(key, snapshot.state, r.id, assets)
+    const d = await projectMarkdown(key, snapshot.state, r.id, assets, missing)
     const path = markdownPath(d).toLowerCase()
     if (paths.has(path)) throw new IntegrityError('Ambiguous filename')
     paths.add(path)
@@ -97,7 +105,7 @@ export async function convertSnapshot(store: ObjectStore, key: CryptoKey, snapsh
     await sink.document(d)
   }
   const counts = { entries: entries.length, conversations: conversations.length, messages, media: assets.size, other: others.length }
-  await sink.records(JSON.stringify({ revision: snapshot.revision, counts, account, records: others,
+  await sink.records(JSON.stringify({ revision: snapshot.revision, counts, account, ...(missing.size ? { missingMedia: [...missing] } : {}), records: others,
     deleted: [...tombstones(snapshot.state)], sourceRecords: [...snapshot.state.latest.values()] }))
   return counts
 }
@@ -116,7 +124,7 @@ export function plaintextSink(write: (path: string, data: Uint8Array) => Promise
   }
 }
 
-export async function stageMarkdown(source: ObjectStore, key: CryptoKey, snapshot: VaultSnapshot, target: ObjectStore, account?: Record<string, unknown>) {
+export async function stageMarkdown(source: ObjectStore, key: CryptoKey, snapshot: VaultSnapshot, target: ObjectStore, account?: Record<string, unknown>, omissions?: Set<string>) {
   const vault = new MarkdownVault(target, key, snapshot.header.vaultId)
   if ((await vault.sync()).length) throw new IntegrityError('Use an empty destination')
   const hashes: Record<string, string> = {}
@@ -133,7 +141,7 @@ export async function stageMarkdown(source: ObjectStore, key: CryptoKey, snapsho
       if (await sha256Hex(await vault.download(ref)) !== await sha256Hex(utf8(json))) throw new IntegrityError('Record mismatch')
       await target.put('vault/markdown/v1/records', utf8(JSON.stringify(await sealField(key, JSON.stringify({ ref, hashes }), 'argo-md/1:records:' + snapshot.header.vaultId))), { ifNoneMatch: '*' })
     },
-  }, account)
+  }, account, omissions)
   if ((await vault.sync()).length !== counts.entries + counts.conversations) throw new IntegrityError('Count mismatch')
   return counts
 }

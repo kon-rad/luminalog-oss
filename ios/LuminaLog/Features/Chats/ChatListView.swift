@@ -24,6 +24,11 @@ struct ChatListView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isActiveTab) private var isActiveTab
 
+    @State private var query = ""
+    @State private var matches: [Chat] = []
+    @State private var searching = false
+    @State private var failed = false
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     @StateObject private var viewModel: ChatListViewModel
 
     /// Controls the root tab bar — hidden while any conversation is open.
@@ -87,6 +92,18 @@ struct ChatListView: View {
                     Button("OK") {}
                 } message: { Text(viewModel.creationError ?? "") }
                 .navigationTitle("Chats")
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if viewModel.hasLoaded && !viewModel.chats.isEmpty {
+                        ThemedSearchField(placeholder: "Chats, messages and journal titles", text: $query)
+                            .padding(.horizontal, Spacing.screenMargin)
+                            .padding(.vertical, Spacing.s)
+                            .background(Color.appBackground)
+                    }
+                }
+                .onChange(of: isActiveTab) { _, active in
+                    if !active { query = ""; matches = [] }
+                }
+                .task(id: term) { await search(term) }
                 .toolbar {
                     if typeSize.isAccessibilitySize && !viewModel.chats.isEmpty {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -180,22 +197,71 @@ struct ChatListView: View {
                    bottom: Spacing.cardPaddingV, trailing: Spacing.screenMargin)
     }
 
+    @MainActor private func search(_ text: String) async {
+        matches = []
+        failed = false
+        searching = !text.isEmpty
+        guard searching else { return }
+        let uid = services.auth.currentUserId
+        do {
+            try await Task.sleep(for: .milliseconds(400))
+            let all = try await chats.fetchAllChatsWithSource().chats
+            guard let router = services.vaultRouter else { throw VaultCatalogError.accountChanged }
+            var hits = Set<String>()
+            if let journal = try await router.journals() as? MarkdownJournalRepository {
+                for head in try journal.files.reopen().values where !head.file.deleted && head.file.header["kind"] == "conversation" {
+                    if let id = head.file.header["id"]?.stringValue,
+                       try MarkdownTurn.read(head.file.body).contains(where: { $0.text.localizedCaseInsensitiveContains(text) }) {
+                        hits.insert(id)
+                    }
+                }
+            } else {
+                let stack = try await router.vault()
+                let state = try await stack.engine.head(fresh: true).state
+                let key = try stack.session.key()
+                for row in state.conversations {
+                    try Task.checkCancellation()
+                    for message in state.messages(conversationId: row.id) {
+                        if let field = VaultSealedField(json: message.json["text"]),
+                           try key.open(field).localizedCaseInsensitiveContains(text) {
+                            hits.insert(row.id)
+                            break
+                        }
+                    }
+                }
+            }
+            guard !Task.isCancelled, uid == services.auth.currentUserId, text == term else { return }
+            matches = all.filter { chat in
+                hits.contains(chat.id) || [chat.title, chat.journalTitle ?? "", chat.rawTranscript ?? "",
+                    chat.personaId.flatMap { portraits[$0]?.name } ?? ""].contains { $0.localizedCaseInsensitiveContains(text) }
+            }
+        } catch {
+            guard !Task.isCancelled, text == term else { return }
+            failed = true
+        }
+        searching = false
+    }
+
     private var chatList: some View {
         List {
-            ForEach(viewModel.chats) { chat in
+            if !term.isEmpty && matches.isEmpty {
+                if searching { ProgressView().frame(maxWidth: .infinity) }
+                else { Text(failed ? "Couldn’t search chats. Check sync and retry." : "No matching chats") }
+            }
+            ForEach(term.isEmpty ? viewModel.chats : matches) { chat in
                 Button { path.append(ChatRoute(chat: chat)) } label: {
                     ChatRow(chat: chat, repository: chats, person: chat.personaId.flatMap { portraits[$0] })
                 }
                 .buttonStyle(.plain)
                 .task(id: isActiveTab) {
-                    if isActiveTab { await viewModel.loadMore(after: chat.id) }
+                    if term.isEmpty && isActiveTab { await viewModel.loadMore(after: chat.id) }
                 }
                 .listRowBackground(Color.appBackground)
                 .listRowInsets(Self.rowInsets)
                 .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
-                        Task { await viewModel.delete(chat) }
+                        Task { await viewModel.delete(chat); await search(term) }
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }

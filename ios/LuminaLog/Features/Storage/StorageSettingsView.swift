@@ -4,6 +4,7 @@ import SwiftUI
 /// delete button per kind and one for everything the app does not need.
 struct StorageSettingsView: View {
 
+    private let router: VaultBackendRouter?
     private let inventory: LocalStorageInventory
     private let sync: VaultSyncStatusModel?
     private let migration: VaultMigrationModel?
@@ -19,7 +20,8 @@ struct StorageSettingsView: View {
     /// `migration` shows a row only for an account that may move to its vault.
     /// `account` shows where the journal is kept; the default shows no such row.
     init(inventory: LocalStorageInventory = .live(), sync: VaultSyncStatusModel? = nil,
-         migration: VaultMigrationModel? = nil, account: (() async -> VaultAccount?)? = nil) {
+         migration: VaultMigrationModel? = nil, account: (() async -> VaultAccount?)? = nil, router: VaultBackendRouter? = nil) {
+        self.router = router
         self.inventory = inventory
         self.sync = sync
         self.migration = migration
@@ -40,6 +42,7 @@ struct StorageSettingsView: View {
                 }
             }
             if let sync { VaultSyncStatusSection(model: sync) }
+            if let router { JournalArchiveSection(router: router) }
             if let migration { VaultMigrationStorageSection(model: migration) }
 
             ThemedSection(header: "Not needed") {
