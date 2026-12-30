@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
+import { CopyObjectCommand, HeadObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
 import { z } from 'zod'
 import type { SqlCatalogStore } from './catalogStore'
-import { vaultRootForUid } from './objectUrls'
+import { classifyVaultKey, vaultRootForUid } from './objectUrls'
 import { VaultHttpError } from './sync'
 
 const prefix = 'vault/markdown/v1/'
@@ -150,4 +150,89 @@ export async function markdownRequest(store: SqlCatalogStore, client: S3Client, 
       throw error
     }
   })
+}
+
+// Preparation never changes the active namespace or the account's format.
+// The encrypted index is published last and binds a copy to one source head.
+const source = binding.extend({ revision, manifest: digest })
+const preparation = z.union([
+  source.extend({ op: z.literal('copyMedia'), ref: z.string(), sha: digest.nullable() }),
+  source.extend({ op: z.literal('stageDocument'), address: digest, bytes: z.string() }),
+  source.extend({ op: z.literal('stageIndex'), bytes: z.string() }),
+])
+
+export async function prepareMarkdown(store: Pick<SqlCatalogStore, 'getAccount'>, client: S3Client,
+  Bucket: string, uid: string, input: unknown) {
+  const parsed = preparation.safeParse(input)
+  if (!parsed.success) invalid()
+  const body = parsed.data
+  const account = await store.getAccount(uid)
+  if (!account || account.backend !== 'vault' || account.storageKind !== 'argo_s3' ||
+      account.writesPaused || account.documentFormat || account.fileMode || account.vaultId !== body.vaultId ||
+      account.storageGeneration !== body.storageGeneration || account.headRevision !== body.revision ||
+      account.headManifestSha256 !== body.manifest) conflict()
+  const root = vaultRootForUid(uid)
+  const stage = root + 'vault/staging/markdown/' + body.storageGeneration + '/' + body.manifest + '/'
+  if (body.op === 'copyMedia') {
+    const kind = classifyVaultKey(body.ref)
+    const legacy = kind === 'legacyVoice' || kind === 'legacyJournalMedia'
+    if (!legacy && kind !== 'object') invalid()
+    const Key = root + body.ref
+    const obj = await client.send(new GetObjectCommand({ Bucket, Key })).catch(err => {
+      if (legacy && err.name === 'NoSuchKey') return null
+      throw err
+    })
+    if (!obj) return { missing: true }
+    if (!obj.Body || !obj.ETag) corrupt()
+    // Count plaintext bytes from LLM1 frame lengths without buffering video or
+    // receiving a decryption key. Every frame includes a nonce and GCM tag.
+    const hash = createHash('sha256')
+    let pending = Buffer.alloc(0), left = 0, start = true, bytes = 0
+    for await (const chunk of obj.Body as AsyncIterable<Buffer>) {
+      hash.update(chunk)
+      let data = pending.length ? Buffer.concat([pending, chunk]) : chunk
+      while (data.length) {
+        if (left) {
+          const n = Math.min(left, data.length)
+          left -= n
+          data = data.subarray(n)
+        } else if (data.length < (start ? 8 : 4)) break
+        else if (start) {
+          if (data.readUInt32BE() !== 0x4c4c4d31 || !data.readUInt32BE(4)) corrupt()
+          start = false
+          data = data.subarray(8)
+        } else {
+          left = data.readUInt32BE()
+          if (left < 28) corrupt()
+          bytes += left - 28
+          data = data.subarray(4)
+        }
+      }
+      pending = Buffer.from(data)
+    }
+    if (start || left || pending.length) corrupt()
+    const sha = hash.digest('hex')
+    if (body.sha && sha !== body.sha) corrupt()
+    const target = { Bucket, Key: root + 'vault/staging/markdown/assets/' + sha }
+    const checksum = Buffer.from(sha, 'hex').toString('base64')
+    const check = () => client.send(new HeadObjectCommand({ ...target, ChecksumMode: 'ENABLED' }))
+    const prior = await check().catch(err => {
+      if (err.name === 'NotFound') return null
+      throw err
+    })
+    if (!prior) await client.send(new CopyObjectCommand({ ...target, CopySource: Bucket + '/' + Key,
+      CopySourceIfMatch: obj.ETag, ChecksumAlgorithm: 'SHA256' }))
+    if ((prior ?? await check()).ChecksumSHA256 !== checksum) corrupt()
+    return { digest: sha, bytes }
+  }
+  const data = decode(body.bytes)
+  if (readRevision(data) !== 1) invalid()
+  const sha = createHash('sha256').update(data).digest('hex')
+  const Key = stage + (body.op === 'stageIndex' ? 'index' : 'documents/' + body.address + '/' + sha)
+  const checksum = Buffer.from(sha, 'hex').toString('base64')
+  await client.send(new PutObjectCommand({ Bucket, Key, Body: data, ChecksumSHA256: checksum }))
+  const saved = await client.send(new GetObjectCommand({ Bucket, Key }))
+  if (!saved.Body || saved.ContentLength !== data.length ||
+      !data.equals(Buffer.from(await saved.Body.transformToByteArray()))) corrupt()
+  return { digest: sha }
 }

@@ -85,6 +85,12 @@ final class VaultSession {
 
     func key() throws -> VaultKey { try keyProvider() }
 
+    func sendMarkdownCopy(_ request: VaultJSON) async throws -> VaultJSON {
+        guard !disposed, let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
+        _ = try key()
+        return try await client.markdown(request)
+    }
+
     func exportAccount() async throws -> VaultAccount {
         guard !disposed, await engine.pendingOperations().isEmpty else { throw VaultError.integrity("Sync pending") }
         let a = try await catalog.getAccount()
