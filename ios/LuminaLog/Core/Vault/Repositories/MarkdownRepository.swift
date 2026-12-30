@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The body stays separate from extensible header fields. Conversation clients
@@ -146,15 +147,25 @@ final class MarkdownRepository {
     }
 
     func refresh() async throws -> [String: Head] {
-        guard let keys = try await request(["op": "list"])["keys"]?.arrayValue else { throw invalid }
+        let listing = try await request(["op": "list"])
+        guard let keys = listing["keys"]?.arrayValue else { throw invalid }
+        let inventory = listing["available"]?.arrayValue.map { Set($0.compactMap { $0.stringValue }) }
+        let prior = try? VaultJSON.parse(Data(contentsOf: cache))
         var rows = VaultJSONObject()
         var heads: [String: Head] = [:]
         for item in keys {
             guard let path = item.stringValue, path.hasPrefix(documents), rows[path] == nil,
                   VaultHash.isLowerHex(String(path.dropFirst(documents.count)), count: 64) else { throw invalid }
-            let wire = try await request(["op": "get", "key": item])
+            let wire: VaultJSON
+            if let cached = prior?[path], let tag = listing["etags"]?[path]?.stringValue,
+               cached["etag"]?.stringValue == tag { wire = cached }
+            else { wire = try await request(["op": "get", "key": item]) }
             let head = try open(wire, path: path)
-            for asset in head.file.assets { _ = try await download(asset) }
+            for asset in head.file.assets {
+                if let inventory {
+                    guard let digest = asset["digest"]?.stringValue, inventory.contains(digest) else { throw invalid }
+                } else { _ = try await download(asset) }
+            }
             rows[path] = wire
             heads[path] = head
         }
@@ -204,18 +215,79 @@ final class MarkdownRepository {
         return (asset, upload)
     }
 
-    func media(_ ref: String) async throws -> Data {
+    func prepareFile(_ source: URL, name: String, mime: String) async throws -> String {
+        guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw invalid }
+        if size < 6 * 1024 * 1024 { return try prepareMedia(Data(contentsOf: source), name: name, mime: mime) }
+        let temp = directory.appendingPathComponent("encrypt-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let digest = try await Self.encrypt(source, to: temp, key: unlocked())
+        let length = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        guard let length, length <= 1024 * 1024 * 1024 else { throw invalid }
+        let asset: VaultJSON = ["digest": .string(digest), "name": .string(name), "mime": .string(mime), "bytes": .int(size)]
+        let descriptor = try unlocked().seal(asset.encodedString(), aad: mediaContext(digest))
+        let row: VaultJSON = ["descriptor": descriptor.json, "upload": ["key": .string(assets + digest), "length": .int(length)]]
+        try FileManager.default.moveItem(at: temp, to: directory.appendingPathComponent("binary-" + digest))
+        try Data(row.encodedString().utf8).write(to: directory.appendingPathComponent("asset-" + digest), options: .atomic)
+        return "assets/" + digest
+    }
+
+    nonisolated private static func encrypt(_ source: URL, to temp: URL, key: VaultKey) async throws -> String {
+        try MediaCipher(key: key.symmetricKey).encryptFile(at: source, to: temp)
+        return try MarkdownMediaIO.hash(temp)
+    }
+
+    private func signed(_ params: VaultJSONObject) async throws -> URL {
+        guard let raw = try await request(params)["url"]?.stringValue, let url = URL(string: raw),
+              url.scheme == "https" else { throw invalid }
+        return url
+    }
+
+    func downloadFile(_ asset: VaultJSON, to destination: URL) async throws {
+        guard let digest = asset["digest"]?.stringValue, VaultHash.isHex64(asset["digest"]),
+              let size = asset["bytes"]?.safeInt, !FileManager.default.fileExists(atPath: destination.path) else { throw invalid }
+        if size < 6 * 1024 * 1024 {
+            try await download(asset).write(to: destination, options: .completeFileProtection)
+            return
+        }
+        let url = try await signed(["op": "assetRead", "digest": .string(digest)])
+        let downloads = URLSession(configuration: .ephemeral)
+        defer { downloads.invalidateAndCancel() }
+        let (file, response) = try await MarkdownMediaIO.fetch(url, downloads: downloads)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw invalid }
+        do {
+            try await Self.decrypt(file, to: destination, digest: digest, key: unlocked())
+            _ = try unlocked()
+            guard try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else { throw invalid }
+        } catch { try? FileManager.default.removeItem(at: destination); throw error }
+    }
+
+    nonisolated private static func decrypt(_ file: URL, to dest: URL, digest: String, key: VaultKey) async throws {
+        guard try MarkdownMediaIO.hash(file) == digest else { throw MarkdownFile.invalid }
+        try MediaCipher(key: key.symmetricKey).decryptFile(at: file, to: dest)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: dest.path)
+    }
+
+    func mediaAsset(_ ref: String) throws -> VaultJSON {
         for head in try reopen().values where !head.file.deleted {
             let digest = head.file.header["meta"]?["media"]?[ref]?.stringValue
             if let asset = head.file.assets.first(where: {
                 guard let hash = $0["digest"]?.stringValue else { return false }
                 return hash == digest || "assets/" + hash == ref
-            }) { return try await download(asset) }
+            }) { return asset }
         }
         throw invalid
     }
 
+    func media(_ ref: String) async throws -> Data { try await download(mediaAsset(ref)) }
+
     func download(_ asset: VaultJSON) async throws -> Data {
+        if (asset["bytes"]?.safeInt ?? 0) >= 6 * 1024 * 1024 {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            try await downloadFile(asset, to: tmp)
+            return try Data(contentsOf: tmp, options: .mappedIfSafe)
+        }
         guard let digest = asset["digest"]?.stringValue, VaultHash.isHex64(asset["digest"]) else { throw invalid }
         let wire = try await request(["op": "get", "key": .string(assets + digest)])
         guard let bytes = VaultEnvelope.decodeBase64(wire["bytes"]), VaultHash.sha256Hex(bytes) == digest else {
@@ -324,12 +396,29 @@ final class MarkdownRepository {
         }
         for upload in uploads {
             guard let fields = upload.objectValue, let key = fields["key"]?.stringValue,
-                  let bytes = VaultEnvelope.decodeBase64(fields["bytes"]), key == assets + VaultHash.sha256Hex(bytes),
+                  key.hasPrefix(assets),
                   candidate.file.assets.contains(where: { assets + ($0["digest"]?.stringValue ?? "") == key })
             else { throw invalid }
-            _ = try await request(fields)
+            if let length = fields["length"]?.safeInt {
+                let digest = String(key.dropFirst(assets.count))
+                guard VaultHash.isLowerHex(digest, count: 64) else { throw invalid }
+                let file = directory.appendingPathComponent("binary-" + digest)
+                let url = try await signed(["op": "assetWrite", "digest": .string(digest), "length": .int(length)])
+                var req = URLRequest(url: url)
+                req.httpMethod = "PUT"
+                req.setValue("*", forHTTPHeaderField: "If-None-Match")
+                req.setValue(String(length), forHTTPHeaderField: "Content-Length")
+                req.timeoutInterval = 900
+                let (_, response) = try await URLSession.shared.upload(for: req, fromFile: file)
+                guard let code = (response as? HTTPURLResponse)?.statusCode, code == 200 || code == 412 else { throw invalid }
+            } else {
+                guard let bytes = VaultEnvelope.decodeBase64(fields["bytes"]), key == assets + VaultHash.sha256Hex(bytes) else { throw invalid }
+                _ = try await request(fields)
+            }
         }
-        for asset in candidate.file.assets { _ = try await download(asset) }
+        for asset in candidate.file.assets where (asset["bytes"]?.safeInt ?? 0) < 6 * 1024 * 1024 {
+            _ = try await download(asset)
+        }
         let result: VaultJSON
         do {
             result = try await request(put)
@@ -348,8 +437,36 @@ final class MarkdownRepository {
             if let path = upload["key"]?.stringValue {
                 let digest = String(path.dropFirst(assets.count))
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent("asset-" + digest))
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent("binary-" + digest))
             }
         }
         return saved
+    }
+}
+
+enum MarkdownMediaIO {
+    static func hash(_ url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var digest = SHA256()
+        while let data = try file.read(upToCount: 1024 * 1024), !data.isEmpty {
+            try Task.checkCancellation()
+            digest.update(data: data)
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func fetch(_ url: URL, downloads: URLSession) async throws -> (URL, URLResponse) {
+        for attempt in 0..<3 {
+            try Task.checkCancellation()
+            do {
+                let pair = try await downloads.download(from: url)
+                if let code = (pair.1 as? HTTPURLResponse)?.statusCode, code >= 500, attempt < 2 {
+                    try? FileManager.default.removeItem(at: pair.0)
+                } else { return pair }
+            } catch let error as URLError where attempt < 2 && error.code != .cancelled {}
+            try await Task.sleep(for: .seconds(attempt + 1))
+        }
+        throw MarkdownFile.invalid
     }
 }

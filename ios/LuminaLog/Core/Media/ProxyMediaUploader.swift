@@ -107,10 +107,8 @@ final class ProxyMediaUploader: MediaUploader {
         try requireOwner(owner)
         guard let dek = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
         if let journals = try await markdownRoute?() {
-            let size = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            guard let size, size <= 7 * 1024 * 1024 else { throw MarkdownFile.invalid }
             let mime = UTType(filenameExtension: fileURL.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            let ref = try journals.files.prepareMedia(Data(contentsOf: fileURL), name: fileURL.lastPathComponent, mime: mime)
+            let ref = try await journals.files.prepareFile(fileURL, name: fileURL.lastPathComponent, mime: mime)
             let item = await Self.mediaItem(s3Key: VaultRecordMapping.storageKey(forRef: ref, uid: journals.uid),
                                             kind: kind, fileURL: fileURL)
             try requireOwner(owner)
@@ -325,11 +323,12 @@ final class ProxyMediaUploader: MediaUploader {
         } else {
             if let journals = try await markdownRoute?() {
                 guard let ref = VaultRecordMapping.ref(forStorageKey: s3Key, uid: journals.uid) else { throw MarkdownFile.invalid }
-                let data = try await journals.files.media(ref)
+                let asset = try journals.files.mediaAsset(ref)
                 try requireOwner(owner)
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: tmp) }
-                try data.write(to: tmp, options: .completeFileProtection)
+                try await journals.files.downloadFile(asset, to: tmp)
+                try requireOwner(owner)
                 try await contentCache.seed(plaintext: tmp, for: s3Key)
                 guard let url = try await contentCache.cachedFileURL(for: s3Key, key: key) else { throw MediaUploaderError.noViewURL }
                 try requireOwner(owner)
