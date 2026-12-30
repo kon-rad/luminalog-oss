@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ink" x2="0.35" y2="1">
+      <stop stop-color="#352921"/>
+      <stop offset=".52" stop-color="#181312"/>
+      <stop offset="1" stop-color="#09080b"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".53" cy=".38" r=".55">
+      <stop stop-color="#ff9e32" stop-opacity="0"/>
+      <stop offset=".54" stop-color="#ff9e32" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#ff9e32" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crown" x1="0" y1=".68" x2=".95" y2=".2">
+      <stop stop-color="#a44d09"/>
+      <stop offset=".58" stop-color="#df931e"/>
+      <stop offset="1" stop-color="#ffc84b"/>
+    </linearGradient>
+    <linearGradient id="sun" x1=".3" y1="0" x2=".74" y2="1">
+      <stop stop-color="#fffad3"/>
+      <stop offset=".48" stop-color="#ffe585"/>
+      <stop offset="1" stop-color="#ffb628"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="1" y1="0" x2=".22" y2=".93">
+      <stop stop-color="#8f3c06"/>
+      <stop offset=".55" stop-color="#de8312"/>
+      <stop offset="1" stop-color="#ffc647"/>
+    </linearGradient>
+    <linearGradient id="base" x1=".85" y1="0" x2=".17" y2="1">
+      <stop stop-color="#fff6ad"/>
+      <stop offset=".58" stop-color="#ffce3c"/>
+      <stop offset="1" stop-color="#f9980c"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1=".25" y1=".24" x2=".88" y2="1">
+      <stop stop-color="#984207"/>
+      <stop offset=".54" stop-color="#d47a0a"/>
+      <stop offset="1" stop-color="#ffb932"/>
+    </linearGradient>
+    <linearGradient id="gold" x1=".38" y1="0" x2=".14" y2="1">
+      <stop stop-color="#fff4ab"/>
+      <stop offset=".47" stop-color="#ffcd3f"/>
+      <stop offset="1" stop-color="#ff9b0a"/>
+    </linearGradient>
+  </defs>
+  <rect id="Back" width="1024" height="1024" fill="url(#ink)"/>
+  <rect id="Middle" width="1024" height="1024" fill="url(#light)"/>
+  <g id="Front" stroke-linejoin="round">
+    <path fill="#dc8b17" fill-rule="evenodd" d="M512 152 824 332V692L512 872 200 692V332Z M415 362 593 352 690 503 609 662 431 672 334 521Z"/>
+    <path fill="url(#crown)" d="M200 332 512 152 593 352 415 362Z"/>
+    <path fill="url(#sun)" d="M512 152 824 332 690 503 593 352Z"/>
+    <path fill="url(#shade)" d="M824 332V692L609 662 690 503Z"/>
+    <path fill="url(#base)" d="M824 692 512 872 431 672 609 662Z"/>
+    <path fill="url(#bronze)" d="M512 872 200 692 334 521 431 672Z"/>
+    <path fill="url(#gold)" d="M200 692V332L415 362 334 521Z"/>
+    <path fill="none" stroke="#fffacc" stroke-opacity=".52" stroke-width="2" d="M200 692V332L512 152 824 332M200 332 415 362 593 352 512 152M431 672 609 662 824 692"/>
+  </g>
+</svg>

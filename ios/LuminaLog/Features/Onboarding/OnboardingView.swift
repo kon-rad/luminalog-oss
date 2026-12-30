@@ -83,13 +83,12 @@ struct OnboardingView: View {
         ScrollView {
             VStack(spacing: Spacing.l) {
                 // Logo
-                if let icon = UIImage(named: "AppIcon") {
-                    Image(uiImage: icon)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 96, height: 96)
-                        .clipShape(Circle())
-                }
+                Image("LogoIcon")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+                    .clipShape(Circle())
+                    .accessibilityLabel("Argo")
 
                 // Title + subtitle
                 VStack(spacing: Spacing.s) {
