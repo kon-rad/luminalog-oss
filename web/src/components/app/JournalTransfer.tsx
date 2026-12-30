@@ -53,20 +53,26 @@ export default function JournalTransfer() {
     const guard = () => {
       if (auth.currentUser?.uid !== uid) throw new Error('Account changed')
     }
-    if (!window.confirm('Import into the empty journal for ' + (auth.currentUser?.email ?? 'this account') + '? ' +
+    if (!window.confirm('Import into the journal for ' + (auth.currentUser?.email ?? 'this account') + '? ' +
       (journal.missing.length ? 'Skip ' + journal.missing.length + ' unavailable legacy files. ' : '') +
       'Import only a trusted export. Keep this tab open and do not edit the journal until it finishes.')) return
     setBusy(true)
-    setMessage('Checking the empty destination…')
+    setMessage('Checking the destination…')
     try {
       await vaultRoute(async session => {
         if (session.uid !== uid) throw new Error('Account changed')
-        await importReadable(session,source,journal,guard,setMessage)
+        await importReadable(session,source,journal,guard,setMessage, (entries, chats, retained) => {
+          guard()
+          return window.confirm('This account already has ' + entries + ' entries and ' + chats +
+            ' conversations. Keep its existing records and add the export? ' +
+            (retained ? retained + ' matching profile or preferences records will stay unchanged.' : ''))
+        })
         guard()
       })
       setMessage('Import verified. Reload the journal and check a conversation and attachment.')
     } catch (e) {
-      setMessage(e instanceof Error && e.message === 'nonempty' ? 'Import stopped. This journal already has records.' :
+      setMessage(e instanceof Error && e.message === 'cancelled' ? 'Cancelled before saving.' :
+        e instanceof Error && e.message === 'collision' ? 'Stopped before saving. An imported ID already exists in this journal.' :
         'Import unconfirmed. Check sync and the destination before retrying. Some batches may have saved. Keep your original export.')
     } finally { setPreview(undefined); setBusy(false) }
   }
@@ -84,8 +90,8 @@ export default function JournalTransfer() {
       <button className="rounded border p-2" disabled={busy} onClick={() => input.current?.click()}>Check export folder</button>
       <p role="status">{message}</p>
       {preview && !busy && <>
-        <p>Import requires an unlocked, empty vault. Data is encrypted again with the destination key. Login, billing and deleted items stay separate.</p>
-        <button className="rounded border p-2" onClick={restore}>Import into empty journal</button>
+        <p>Import requires an unlocked vault. Existing records are preserved. Data is encrypted again with the destination key. Login, billing and deleted items stay separate.</p>
+        <button className="rounded border p-2" onClick={restore}>Import into journal</button>
       </>}
       <a className="underline" href="/docs/journal-storage">Storage protocol and transfer guide</a>
     </section>

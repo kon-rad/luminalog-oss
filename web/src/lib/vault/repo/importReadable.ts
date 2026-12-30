@@ -23,7 +23,8 @@ function string(value: unknown): string {
 }
 
 export async function importReadable(session: VaultSession, source: ReadableSource, archive: ReadableJournal,
-  guard: () => void, progress: (message: string) => void) {
+  guard: () => void, progress: (message: string) => void,
+  confirmExisting?: (entries: number, conversations: number, retained: number) => boolean) {
   guard()
   await session.start()
   const key = session.dek()
@@ -38,7 +39,11 @@ export async function importReadable(session: VaultSession, source: ReadableSour
   }
   const initial = await checkTarget()
   let snap = await engine.head(true)
-  if (snap.readOnly || snap.state.latest.size) throw new Error('nonempty')
+  check(!snap.readOnly && snap.header.vaultId === session.vaultId)
+  const prior = new Map(snap.state.latest)
+  const existing = liveRecords(snap.state)
+  const retained = new Set<string>()
+  if (prior.size && !confirmExisting) throw new Error('nonempty')
   const groups: RecordDraft[][] = []
   const ids = new Set<string>()
   const uploads = new Map<string, { ref: string; digest: string; document: boolean; name: string }>()
@@ -51,6 +56,7 @@ export async function importReadable(session: VaultSession, source: ReadableSour
     groups.push(rows.map(value => {
       const parsed = parseRecord({ ...value, rev: 1 })
       check(!ids.has(parsed.id) && parsed.id.length <= 256)
+      if (prior.has(parsed.id)) throw new Error('collision')
       ids.add(parsed.id)
       const { rev, ...draft } = parsed
       return draft as RecordDraft
@@ -140,9 +146,16 @@ export async function importReadable(session: VaultSession, source: ReadableSour
       [name, await Promise.all(list(values).map((v,i) => seal(key, string(v), name + '.' + i)))])))
     const result = { ...original, fields: await fields(row(record.fields ?? {}), string(original.t) + '.'), lists }
     check(isGeneric(parseRecord(result)))
-    add([result])
+    const priorRecord = prior.get(string(original.id))
+    if (priorRecord && priorRecord.t === original.t && ['profile','preferences'].includes(priorRecord.t)) {
+      check(!retained.has(priorRecord.id))
+      retained.add(priorRecord.id)
+    } else add([result])
   }
   check(groups.length && new Set([...uploads.values()].map(u => u.digest)).size === archive.assets.size)
+  if (prior.size && !confirmExisting?.(existing.filter(r => r.t === 'entry').length,
+    existing.filter(r => r.t === 'conversation').length, retained.size)) throw new Error('cancelled')
+  guard()
   const stored = new Map<string, { sha256: string; bytes: number }>()
   for (const upload of uploads.values()) {
     guard()
@@ -188,6 +201,8 @@ export async function importReadable(session: VaultSession, source: ReadableSour
   const final = await engine.head(true)
   const end = await checkTarget()
   check(end.backend === 'vault' && end.headManifestSha256 === final.pointer?.manifestSha256 &&
-    final.revision === snap.revision && final.state.latest.size === ids.size &&
-    liveRecords(final.state).length === ids.size && [...ids].every(id => final.state.latest.has(id)))
+    final.revision === snap.revision && final.state.latest.size === prior.size + ids.size &&
+    [...prior].every(([id,old]) => final.state.latest.get(id)?.rev === old.rev) &&
+    liveRecords(final.state).length === existing.length + ids.size && [...ids].every(id => final.state.latest.has(id)))
+  return { added: ids.size, retained: retained.size }
 }

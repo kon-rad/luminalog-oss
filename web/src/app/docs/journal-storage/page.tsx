@@ -47,11 +47,11 @@ export default function Guide() {
       <h2 id="import">3. Restore into an empty account</h2>
       <ol className="list-decimal pl-5">
         <li>Use a separate browser profile. Sign in to the destination, finish vault setup, save its recovery code privately and unlock it. If prompted, finish key setup on iPhone. If the account does not have an empty vault yet, stop before importing. Leave the journal empty.</li>
-        <li>Open <Link href="/settings#transfer">Settings</Link>, check the extracted folder again, then select Import into empty journal. Verify the destination identity and omissions before confirming.</li>
-        <li>Leave the tab open. The browser encrypts available files under the destination key and commits records in batches. If interrupted, inspect sync and any partial batches before retrying. Import refuses an occupied vault.</li>
+        <li>Open <Link href="/settings#transfer">Settings</Link>, check the extracted folder again, then select Import into journal. Verify the destination identity and omissions before confirming.</li>
+        <li>Leave the tab open. The browser encrypts available files under the destination key and commits records in batches. If interrupted, inspect sync and any partial batches before retrying. If the destination has records, review the additional confirmation. The importer keeps existing profile and preference records and refuses other ID conflicts before saving.</li>
         <li>Reload, open an old and a recent entry, play a video, inspect a personal chat and an entry-linked chat, and search for a distinctive phrase. Export again and compare counts and asset hashes. Keep the original until all checks pass.</li>
       </ol>
-      <p>The web importer targets an empty, provisioned Argo segment vault. It restores readable Argo exports, including available attachments and supported related records. It excludes billing, credentials, deleted items and revision history. The encrypted backup has a separate recovery workflow. The iPhone app provides ZIP export. Use the web app for import.</p>
+      <p>The web importer targets a provisioned Argo segment vault. It restores readable Argo exports, including available attachments and supported related records. It excludes billing, credentials, deleted items and revision history. The encrypted backup has a separate recovery workflow. The iPhone app provides ZIP export. Use the web app for import.</p>
       <h2 id="implement">Build an encrypted Markdown backend</h2>
       <p>Use the <a href={repo}>TypeScript package in the source checkout</a> and the <a href={repo + '/spec/markdown-v1.md'}>wire specification</a>. The package is private to the monorepo. The following example assumes a configured ObjectStore, unlocked CryptoKey, authenticated vault ID and image bytes.</p>
       <pre className="overflow-auto rounded-xl bg-[#19332e] p-5 text-sm text-[#f3f5ec]">{sample}</pre>
