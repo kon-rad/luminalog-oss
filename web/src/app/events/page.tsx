@@ -23,9 +23,9 @@ export const dynamic = 'force-dynamic'
 export default async function EventsPage({
   searchParams,
 }: {
-  searchParams?: { show?: string }
+  searchParams?: Promise<{ show?: string }>
 }) {
-  const showPast = searchParams?.show === 'past'
+  const showPast = (await searchParams)?.show === 'past'
   // Both lists on every render, so the tab counts are right on either tab.
   const [upcoming, pastEvents] = await Promise.all([getUpcomingEvents(), getPastEvents()])
 

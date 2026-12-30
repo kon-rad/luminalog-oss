@@ -115,11 +115,22 @@ struct Allowance: Decodable, Equatable, Sendable {
         return remainingCredits == 1 ? "1 credit left" : "\(amount) credits left"
     }
 
+    var planSummary: String {
+        let count = AllowanceFormat.credits(allowanceCredits)
+        if tier == .free {
+            return allowanceCredits == 30 ? "Free · 30 welcome AI credits" : "Free · \(count) AI credits this period"
+        }
+        return "\(tier.displayName) · \(count) AI credits / month"
+    }
+
     var guidance: String? {
+        if remainingCredits > 0 && purchasedCredits > 0 && usedCredits >= allowanceCredits {
+            return "Only requests you start can use purchased credits."
+        }
         switch level {
         case .available: return nil
-        case .low: return "You can still use AI. Check your usage or add credits before you run out."
-        case .empty: return "You can still write, record and read your journal. Check your balance before retrying AI."
+        case .low: return "You’re running low on AI credits. Add credits or wait for your next reset."
+        case .empty: return "Keep writing in your journal for free. Add credits or wait for your next reset."
         }
     }
 

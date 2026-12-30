@@ -15,11 +15,15 @@ enum PlanCopy {
         "Max includes \(AllowanceFormat.credits(credits)) AI credits a month."
     }
 
+    static func comparison(pro: Double, max: Double) -> String {
+        "Monthly plans · Pro \(AllowanceFormat.credits(pro)) / Max \(AllowanceFormat.credits(max)) AI credits"
+    }
+
     /// The three rules every plan surface states plainly.
     static let rules: [String] = [
-        "Your credits reset each month.",
-        "Unused monthly credits reset. Purchased credits never expire.",
-        "AI you run with your own key or with an on-device model does not use credits."
+        "Automatic processing uses monthly credits too.",
+        "Unused monthly credits reset each billing cycle. Purchased credits never expire.",
+        "Only requests you start can use purchased credits. On-device AI and your own provider key use no credits."
     ]
 
     static let rulesParagraph = rules.joined(separator: " ")
@@ -132,7 +136,7 @@ struct PlansAndCreditsView: View {
                 PaywallLegalFooter()
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .navigationTitle("AI credits")
+            .navigationTitle("Go deeper with Argo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

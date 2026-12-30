@@ -44,6 +44,17 @@ describe('AllowanceCard', () => {
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('21')
   })
 
+  it.each([
+    [60, 540, 0, /running low/],
+    [61, 539, 0, /never expire/],
+    [100, 600, 100, /Only requests you start/],
+  ] as const)('distinguishes %s remaining from monthly capacity', async (remainingCredits, usedCredits, purchasedCredits, message) => {
+    fetchCredits.mockResolvedValue({...pro, allowanceCredits: 600, remainingCredits, usedCredits, purchasedCredits})
+    render(<AllowanceCard />)
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.queryByText(/without deductions/)).toBeNull()
+  })
+
   it('names the Max tier', async () => {
     fetchCredits.mockResolvedValue({ ...pro, tier: 'pro_plus', allowanceCredits: 6000, remainingCredits: 5587.5 })
     render(<AllowanceCard />)
@@ -55,6 +66,7 @@ describe('AllowanceCard', () => {
     fetchCredits.mockResolvedValueOnce({...pro,tier:'free',remainingCredits:0}).mockResolvedValueOnce(null)
     render(<AllowanceCard/>)
     expect(await screen.findByText('0 credits left')).toBeTruthy()
+    expect(screen.getByText(/Keep writing in your journal/)).toBeTruthy()
     fireEvent.click(screen.getByText('Refresh'))
     expect(await screen.findByText(/Balance unavailable/)).toBeTruthy()
   })
@@ -63,6 +75,8 @@ describe('AllowanceCard', () => {
     fetchCreditsUsage.mockResolvedValue({items:[],nextBefore:null,measuredPeriod:{manual:1,automatic:2,endMs:1800000000000,startMs:1798000000000}})
     const view=render(<AllowanceCard/>)
     expect(await screen.findByText(/3 credits used/)).toBeTruthy()
+    expect(screen.getByText(/Pro 600 .* Max 2,200/)).toBeTruthy()
+    expect(screen.queryByText(/running low/)).toBeNull()
     expect(fetchCredits).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox'))
     view.unmount()

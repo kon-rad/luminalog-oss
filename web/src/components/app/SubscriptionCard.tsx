@@ -132,8 +132,10 @@ function Billing({ uid }: { uid: string }) {
               ? 'Argo Max'
               : paid
                 ? 'Argo Pro'
-                : 'Free · 30 welcome credits, then 10 each month'}
+                : 'Free · 30 welcome AI credits, then 10 per active month'}
           </p>
+          {paid?.productIdentifier === plans.pro && <p>600 AI credits / month</p>}
+          {paid?.productIdentifier === plans.pro_plus && <p>2,200 AI credits / month</p>}
           {paid?.expirationDate && (
             <p>
               Paid through {paid.expirationDate.toLocaleDateString()}.
@@ -159,29 +161,12 @@ function Billing({ uid }: { uid: string }) {
           {!busy && !paid && !products.some((p) => p.webBillingProduct.identifier === plans.pro) && (
             <p>Monthly plans unavailable. Refresh to try again.</p>
           )}
-          <p>Monthly credits reset each month. One-time packs never expire.</p>
-          {products.map((item) => {
-            const product = item.webBillingProduct
-            const count = packs[product.identifier as keyof typeof packs]
-            if (paid && !count) return null
-            const title = count
-              ? count.toLocaleString() + ' credits'
-              : product.identifier === plans.pro
-                ? 'Pro · 600 credits'
-                : 'Max · 2,200 credits'
-            return (
-              <button
-                type="button"
-                className="min-h-11 rounded-btn px-3 py-2 text-left font-semibold"
-                style={{ background: 'var(--surfaceAlt)' }}
-                disabled={busy || pending}
-                key={product.identifier}
-                onClick={() => void buy(item)}
-              >
-                {title} · {product.currentPrice.formattedPrice} {count ? 'once' : '/ month'}
-              </button>
-            )
-          })}
+          {!paid && (
+            <OfferPicker items={products.filter(item => !Object.hasOwn(packs, item.webBillingProduct.identifier))}
+              disabled={busy || pending} buy={buy} isPack={false} />
+          )}
+          <OfferPicker items={products.filter(item => Object.hasOwn(packs, item.webBillingProduct.identifier))}
+            disabled={busy || pending} buy={buy} isPack />
         </>
       )}
       <button
@@ -193,6 +178,54 @@ function Billing({ uid }: { uid: string }) {
         Restore or refresh purchases
       </button>
       {notice && <p role="status">{notice}</p>}
+    </section>
+  )
+}
+
+function OfferPicker({ items, disabled, buy, isPack }: {
+  items: Package[]
+  disabled: boolean
+  buy: (item: Package) => Promise<void>
+  isPack: boolean
+}) {
+  const [selection, select] = useState('')
+  const current = items.find(item => item.webBillingProduct.identifier === selection) ?? items[0]
+  if (!current) return null
+  const label = (item: Package) => {
+    const id = item.webBillingProduct.identifier
+    if (isPack) return packs[id as keyof typeof packs].toLocaleString('en-US') + ' credits'
+    return id === plans.pro ? 'Argo Pro' : 'Argo Max'
+  }
+  const price = (item: Package) => item.webBillingProduct.currentPrice.formattedPrice + (isPack ? ' once' : ' / month')
+  const title = isPack ? 'Add AI credits' : 'Go deeper with Argo'
+  return (
+    <section className="grid gap-3 border-t pt-4" style={{borderColor:'var(--hairline)'}} aria-label={title}>
+      {!isPack && <div aria-hidden="true" className="h-28 bg-contain bg-center bg-no-repeat" style={{backgroundImage:'url(/argo-voyage.svg)'}} />}
+      <h3 className="serif text-2xl font-semibold">{title}</h3>
+      <p>{isPack
+        ? 'Keep your current plan. Your monthly credits are used first. Only requests you start can use purchased credits.'
+        : 'Ask questions about your past, turn recordings into text and spot patterns in your journal.'}</p>
+      {items.map(item => {
+        const id = item.webBillingProduct.identifier
+        const selected = current === item
+        return (
+          <button type="button" key={id} disabled={disabled} aria-pressed={selected}
+            onClick={() => select(id)}
+            className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-btn border p-3 text-left"
+            style={{background:selected?'var(--accentTint)':'var(--surface)',borderColor:selected?'var(--accent)':'var(--hairline)'}}>
+            <span><strong>{label(item)}</strong>
+              <span className="block">{isPack ? 'Never expires' : (id === plans.pro ? '600' : '2,200') + ' AI credits / month'}</span>
+            </span>
+            <span>{price(item)}</span>
+          </button>
+        )
+      })}
+      <p>{isPack ? 'One-time purchase. No subscription change.'
+        : 'Both plans include the same AI features. Automatic processing uses monthly credits too. Unused monthly credits reset each billing cycle.'}</p>
+      <button type="button" className="btn-amber min-h-11" disabled={disabled} onClick={() => void buy(current)}>
+        {isPack ? 'Add' : 'Choose'} {label(current)} · {price(current)}
+      </button>
+      <p className="text-center text-xs">{!isPack && 'Renews monthly until canceled. Cancel anytime. '}Secure card checkout with Stripe</p>
     </section>
   )
 }

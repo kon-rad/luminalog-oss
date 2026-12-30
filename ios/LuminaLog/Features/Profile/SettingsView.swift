@@ -30,10 +30,28 @@ struct AllowanceSettingsRow: View {
                         Text(showGuidance ? allowance.balanceTitle : "AI credits and usage")
                             .font(.uiBody)
                             .foregroundStyle(Color.textPrimary)
+                        if !showGuidance {
+                            Text(allowance.planSummary)
+                                .font(.captionText)
+                                .foregroundStyle(Color.textSecondary)
+                            ProgressView(value: min(1, max(0, allowance.usedCredits / max(1, allowance.allowanceCredits))))
+                                .tint(Color.accentWarm)
+                                .accessibilityLabel("Monthly AI credits used")
+                            if allowance.purchasedCredits > 0 {
+                                Text("\(AllowanceFormat.balance(allowance.purchasedCredits)) purchased credits included")
+                                    .font(.captionText)
+                                    .foregroundStyle(Color.textSecondary)
+                            }
+                            if let reset = allowance.resetsAt {
+                                Text("Resets on \(AllowanceFormat.day(reset))")
+                                    .font(.captionText)
+                                    .foregroundStyle(Color.textSecondary)
+                            }
+                        }
                         Text(Self.detail(for: allowance))
                             .font(.captionText)
                             .foregroundStyle(Color.textSecondary)
-                        if showGuidance, let message = allowance.guidance {
+                        if let message = allowance.guidance {
                             Text(message)
                                 .font(.captionText)
                                 .foregroundStyle(Color.textSecondary)
@@ -52,12 +70,21 @@ struct AllowanceSettingsRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            Divider()
-                .padding(.leading, Spacing.m + 30 + Spacing.m)
+            if showGuidance {
+                Divider().padding(.leading, Spacing.m + 30 + Spacing.m)
+            }
         } else if !showGuidance {
             Button(action: onOpen) {
-                Label("AI credits and usage", systemImage: "chart.bar")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("AI credits and usage", systemImage: "chart.bar")
+                    Text(PlanCopy.comparison(pro: service.allowanceCredits(for: .pro),
+                                             max: service.allowanceCredits(for: .proPlus)))
+                        .font(.captionText)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, Spacing.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.uiBody)
             .frame(minHeight: 44)
@@ -258,6 +285,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
+                    AnyView(planCard)
                     if services.api != nil {
                         Button { navigationPath.append(SettingsRoute.personas) } label: {
                             ThemedRow {
@@ -1085,6 +1113,22 @@ struct SettingsView: View {
 
     // MARK: - Settings
 
+    private var planCard: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Text("Your plan")
+                .font(.sectionHeader)
+                .foregroundStyle(Color.textPrimary)
+            VStack(spacing: 0) {
+                subscriptionRow
+                rowDivider
+                AllowanceSettingsRow(service: services.allowance) {
+                    navigationPath.append(SettingsRoute.allowance)
+                }
+            }
+            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+        }
+    }
+
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Settings")
@@ -1101,11 +1145,6 @@ struct SettingsView: View {
                 rowDivider
                 speechSettingsRow
                 rowDivider
-                subscriptionRow
-                rowDivider
-                AllowanceSettingsRow(service: services.allowance) {
-                    navigationPath.append(SettingsRoute.allowance)
-                }
                 if DevFlags.aiSettings {
                     aiConfigRow
                     rowDivider

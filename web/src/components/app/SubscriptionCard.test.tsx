@@ -43,10 +43,10 @@ afterEach(() => {
 it('B01 shows the store price and refreshes on success without navigating', async () => {
   sdk.purchase.mockResolvedValue({ customerInfo: customer({ pro: { store: 'rc_billing' } }) })
   render(<SubscriptionCard />)
-  fireEvent.click(await screen.findByText(/Pro · 600 credits · RM/))
+  fireEvent.click(await screen.findByText(/Choose Argo Pro · RM/))
   expect(await screen.findByText(/Subscription confirmed/)).toBeTruthy()
   expect(screen.getByRole('link').getAttribute('href')).toBe('https://example.com/manage')
-  expect(screen.queryByText(/Max · 2,200/)).toBeNull()
+  expect(screen.queryByText(/2,200 AI credits/)).toBeNull()
 })
 it.each([
   [1, /cancelled/],
@@ -55,7 +55,7 @@ it.each([
 ] as const)('B03 handles checkout error %i', async (errorCode, message) => {
   sdk.purchase.mockRejectedValue({ errorCode })
   render(<SubscriptionCard />)
-  fireEvent.click(await screen.findByText(/300 credits · RM/))
+  fireEvent.click(await screen.findByText(/Add 300 credits · RM/))
   expect(await screen.findByText(message)).toBeTruthy()
   expect(sdk.purchase).toHaveBeenCalledTimes(1)
 })
@@ -91,9 +91,22 @@ it('B01 retries a failed offering, refreshes purchases and hides a missing plan'
 it.each(Object.keys(packs))('B03 submits %s once and awaits server confirmation', async (identifier) => {
   sdk.purchase.mockResolvedValue({ customerInfo: customer() })
   render(<SubscriptionCard />)
-  const label = identifier.endsWith('300') ? /300 credits · RM/ : /1,000 credits · RM/
+  if (!identifier.endsWith('300')) fireEvent.click(await screen.findByText('1,000 credits'))
+  expect(sdk.purchase).not.toHaveBeenCalled()
+  const label = identifier.endsWith('300') ? /Add 300 credits · RM/ : /Add 1,000 credits · RM/
   fireEvent.click(await screen.findByText(label))
   expect(await screen.findByText(/Confirmation pending/)).toBeTruthy()
   expect(sdk.purchase).toHaveBeenCalledWith({ rcPackage: product(identifier) })
   expect(screen.getByText(/Free ·/)).toBeTruthy()
+})
+
+it('shows Max allowance and changes selection without starting checkout', async () => {
+  sdk.purchase.mockResolvedValue({ customerInfo: customer({ pro_plus: {store: 'rc_billing', productIdentifier: plans.pro_plus} }) })
+  render(<SubscriptionCard />)
+  fireEvent.click(await screen.findByText('2,200 AI credits / month'))
+  expect(sdk.purchase).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText(/Choose Argo Max · RM/))
+  expect(await screen.findByText(/Subscription confirmed/)).toBeTruthy()
+  expect(sdk.purchase).toHaveBeenCalledWith({rcPackage: product(plans.pro_plus)})
+  expect(screen.getByText('2,200 AI credits / month')).toBeTruthy()
 })

@@ -21,7 +21,7 @@ const FREE: string[] = [
 ]
 
 const PRO: string[] = [
-  '600 AI credits every month',
+  '600 AI credits / month',
   'Chat with your whole journal',
   'Daily insights and reflections drawn from your entries',
   'Daily prompts written for where you actually are',
@@ -30,14 +30,15 @@ const PRO: string[] = [
 ]
 
 const PRO_PLUS: string[] = [
-  '2,200 AI credits every month',
+  '2,200 AI credits / month',
   'Everything in Argo Pro',
-  'Room for daily voice calls and heavy handwriting or voice transcription',
+  'More credits for voice calls, handwriting and transcription',
 ]
 
 const HOW_CREDITS_WORK: string[] = [
   'Argo currently tracks AI use without deducting credits. You can keep using AI at zero.',
-  'Monthly credits reset each month. Purchased credits never expire, even if you return to Free.',
+  'Unused monthly credits reset each billing cycle. Purchased credits never expire, even if you return to Free.',
+  'Automatic processing uses monthly credits too. Only requests you start can use purchased credits.',
   'One-time packs cost USD 4.99 for 300 credits or USD 14.99 for 1,000 credits before local pricing.',
   'Manage your subscription through the original store. Legacy plans continue through their paid-through date, then return to Free.',
   'You can see what used your credits, and switch off automatic processing, in Settings.',
@@ -67,10 +68,10 @@ export default function PricingPage() {
       <main style={{ maxWidth: 980, margin: '0 auto', padding: '64px 24px 96px' }}>
         <header style={{ textAlign: 'center', marginBottom: 48 }}>
           <h1 className="serif" style={{ fontSize: 44, fontWeight: 600, letterSpacing: '-0.02em' }}>
-            Choose your journal plan
+            Go deeper with Argo
           </h1>
           <p style={{ marginTop: 14, fontSize: 17, color: 'var(--text2)', maxWidth: 560, margin: '14px auto 0' }}>
-            One account across web and iOS. Prices below are in USD. Local prices appear before checkout where purchases are available.
+            Ask questions about your past, turn recordings into text and spot patterns in your journal. One account across web and iOS. Prices below are in USD. Local prices appear before checkout where purchases are available.
           </p>
         </header>
 
@@ -122,7 +123,7 @@ export default function PricingPage() {
               Argo Pro
             </h2>
             <p style={{ marginTop: 10, fontSize: 15, color: 'var(--text2)' }}>
-              A private AI built from your own life, and it remembers all of it.
+              For regular chats, reflections and journal search.
             </p>
             <p className="serif" style={{ marginTop: 22, fontSize: 30, fontWeight: 600 }}>
               <ListPrice amount={8.99} />

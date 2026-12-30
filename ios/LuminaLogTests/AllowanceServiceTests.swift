@@ -309,6 +309,19 @@ final class AllowanceServiceTests: XCTestCase {
 
     // MARK: - Usage list view model
 
+    func testPlanCapacityIsSeparateFromSpendableAndPurchasedCredits() {
+        var wallet = Allowance(tier: .pro, allowanceCredits: 600, usedCredits: 312)
+        wallet.purchasedCredits = 100
+        wallet.remainingCredits = 388
+        XCTAssertTrue(wallet.planSummary.contains("600 AI credits / month"))
+        XCTAssertEqual(wallet.balanceText, "388 credits left")
+        wallet.remainingCredits = 100
+        wallet.usedCredits = 600
+        XCTAssertEqual(wallet.guidance, "Only requests you start can use purchased credits.")
+        XCTAssertEqual(Allowance(tier: .free, allowanceCredits: 30).planSummary, "Free · 30 welcome AI credits")
+        XCTAssertTrue(PlanCopy.comparison(pro: 700, max: 900).contains("Pro 700 / Max 900"))
+    }
+
     func testProductionUsageDoesNotRequireAPurchasableBalance() async {
         let box = StubBox()
         box.stub.allowance = .failure(ProxyAPIError.httpError(statusCode: 404, body: ""))
