@@ -39,6 +39,25 @@ describe('readable folder restore', () => {
   ])
   const source = { paths:[...journal.keys()], read:async (p:string)=>journal.get(p)! }
   it('imports, reopens and rejects a second import', async()=> { await roundtrip(source) })
+  it('checks existing records before saving and never replaces an existing ID', async () => {
+    const { session } = (await createWorld()).device('initialized')
+    const entry = utf8(encodeMarkdown({ ...common, kind:'entry', id:'old', body:'original' }))
+    const files = new Map([['entries/old.md', entry],
+      ['COMPLETE.json',utf8(JSON.stringify({counts:{ entries:1, conversations:0, messages:0, media:0 }}))]])
+    const old = { paths:[...files.keys()],read:async(p:string)=>files.get(p)! }
+    try {
+      await importReadable(session,old,await verifyReadable(old),()=>{},()=>{})
+      const archive = await verifyReadable(source)
+      await expect(importReadable(session,source,archive,()=>{},()=>{},()=>false)).rejects.toThrow('cancelled')
+      expect((await session.engine.head(true)).revision).toBe(1)
+      await importReadable(session,source,archive,()=>{},()=>{},(entries,chats)=>entries===1 && chats===0)
+      const snap = await session.engine.head(true)
+      expect(snap.state.latest.get('old')?.rev).toBe(1)
+      expect(snap.state.latest.has('e')).toBe(true)
+      await expect(importReadable(session,source,archive,()=>{},()=>{},()=>true)).rejects.toThrow('collision')
+      expect((await session.engine.head(true)).revision).toBe(2)
+    } finally { session.dispose() }
+  })
   it('rejects missing and ambiguous paths', async()=> {
     for (const paths of [source.paths.slice(1),[...source.paths,'../other'],[...source.paths,'entries/E.md']])
       await expect(verifyReadable({...source, paths})).rejects.toThrow()
