@@ -278,6 +278,9 @@ struct VoiceCallView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
+            #if os(visionOS)
+            EnterJournalSpace(content: .call(viewModel, viewModel.companion ?? .argo))
+            #endif
             controls
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.xs)
@@ -335,9 +338,6 @@ struct VoiceCallView: View {
             if let person = viewModel.companion {
                 PersonaOrb(person: person, model: viewModel)
                     .frame(maxWidth: 270, maxHeight: 270)
-                #if os(visionOS)
-                EnterJournalSpace(content: .call(viewModel, person))
-                #endif
             } else {
                 VoiceWavelengthView(
                     state: viewModel.speakingState,
@@ -920,7 +920,27 @@ struct PersonaOrb: View {
                 .scaleEffect(0.85 + power * 0.24)
             Circle().stroke(tint.opacity(0.5), lineWidth: 2)
                 .scaleEffect(0.83 + power * 0.17)
-            PersonaPhoto(person: person, fullSize: nil)
+            // Only the assistant's output drives the portrait ring.
+            if speaking && !reduce {
+                let samples = model.waveformSamples
+                Canvas { context, size in
+                    guard !samples.isEmpty else { return }
+                    let radius = min(size.width, size.height) / 2
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    var rays = Path()
+                    for (index, sample) in samples.enumerated() {
+                        let angle = CGFloat(index) * 2 * .pi / CGFloat(samples.count)
+                        let dx = cos(angle) * radius
+                        let dy = sin(angle) * radius
+                        let length = 0.845 + 0.14 * min(1, abs(sample) * 2.5)
+                        rays.move(to: CGPoint(x: center.x + dx * 0.80, y: center.y + dy * 0.80))
+                        rays.addLine(to: CGPoint(x: center.x + dx * length, y: center.y + dy * length))
+                    }
+                    context.stroke(rays, with: .color(tint.opacity(0.9)),
+                                   style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                }.allowsHitTesting(false)
+            }
+            PersonaPhoto(person: person, fullSize: person.gallery.first)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(LinearGradient(colors: [.white, tint, tint.opacity(0.35)],
                                                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3))

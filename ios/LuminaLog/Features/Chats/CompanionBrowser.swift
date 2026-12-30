@@ -513,7 +513,7 @@ struct PersonaPhoto: View {
                 } else {
                     if !finished {
                         ProgressView()
-                    } else if fullSize != nil {
+                    } else if fullSize != nil && !avatar {
                         Image(systemName: "photo").foregroundStyle(Color.textSecondary)
                     } else {
                         Text(initials)
