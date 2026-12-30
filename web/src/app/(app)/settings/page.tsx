@@ -1,6 +1,6 @@
 'use client'
 
-import VaultExport from '@/components/app/VaultExport'
+import JournalTransfer from '@/components/app/JournalTransfer'
 
 import { useState } from 'react'
 import Link from 'next/link'
@@ -52,6 +52,8 @@ export default function SettingsPage() {
         Settings
       </h1>
 
+      <JournalTransfer />
+
       <section className="card flex flex-col gap-3 p-4">
         <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text2)' }}>
           Appearance
@@ -92,7 +94,6 @@ export default function SettingsPage() {
 
       <AISettingsCard />
 
-      <VaultExport />
       <DeleteAccountCard />
 
       {/* Later milestones: Profile, Leaderboard, User Information, Daily

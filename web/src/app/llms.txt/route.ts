@@ -17,6 +17,8 @@ export function GET() {
     `- [All posts as markdown](${SITE}/blog/index.md)`,
     `- [Agent skill for the blog](${SITE}/blog/SKILL.md)`,
     `- [Agent skill: set up your vault](${SITE}/setup-vault/skill.md)`,
+    `- [Journal storage and transfers](${SITE}/docs/journal-storage)`,
+    `- [Agent skill for journal conversion](${SITE}/docs/journal-storage/SKILL.md)`,
     '',
     '## Recent posts',
     '',

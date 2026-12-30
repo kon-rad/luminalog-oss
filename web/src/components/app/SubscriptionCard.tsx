@@ -120,6 +120,7 @@ function Billing({ uid }: { uid: string }) {
   return (
     <section id="billing" aria-label="Billing" className="card flex flex-col gap-3 p-4 text-sm">
       <h2 className="serif text-xl font-semibold">Your plan</h2>
+      {!paid && !busy && <p>Already subscribed through Apple? Use Restore Purchases on your iPhone with the same Argo account, then refresh purchases here. <a className="underline" href="#transfer">Export your journal</a> without buying a plan.</p>}
       {busy && (
         <p role="status" className="text-center">
           Checking purchases…
