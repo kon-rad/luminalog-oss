@@ -192,7 +192,7 @@ final class ProfileViewModel: ObservableObject {
         // "Pro" or "Max": the tier name, never a guess from the product id.
         let name = entitlement.tier == .proPlus ? SubscriptionTier.proPlus.displayName : SubscriptionTier.pro.displayName
         if let expiresAt = entitlement.expiresAt {
-            return "\(name), renews \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
+            return "\(name), paid through \(expiresAt.formatted(date: .abbreviated, time: .omitted))"
         }
         return name
     }

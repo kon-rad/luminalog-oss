@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useSession } from '@/lib/session/session-context'
+import { BILLING_ENABLED } from '@/lib/billing/revenuecat'
 import { automaticEnabled, setAutomatic } from '@/lib/credits/automatic'
 import {
   fetchCredits,
@@ -34,6 +35,8 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
   const resetDate = formatResetDate(credits.resetsAtMs)
   const percent = usedPercent(credits.usedCredits, credits.allowanceCredits)
   const exhausted = credits.remainingCredits <= 0
+  const packsOnly = (credits.purchasedCredits ?? 0) > 0 && credits.usedCredits >= credits.allowanceCredits
+  const low = credits.remainingCredits <= Math.max(1, credits.allowanceCredits * 0.1)
 
   return (
     <section className="card flex flex-col gap-3 p-4" aria-labelledby="allowance-title">
@@ -50,7 +53,7 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
           {formatCredits(credits.remainingCredits)} credits left
         </p>
         <p className="text-sm" style={{ color: 'var(--text2)' }}>
-          {formatCredits(credits.allowanceCredits)} monthly · {formatCredits(credits.purchasedCredits ?? 0)}{' '}
+          {formatCredits(credits.allowanceCredits)} {credits.tier === 'free' && credits.allowanceCredits === 30 ? 'welcome' : 'monthly'} · {formatCredits(credits.purchasedCredits ?? 0)}{' '}
           purchased
         </p>
       </div>
@@ -75,6 +78,9 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
         credits reset.
       </p>
 
+      {BILLING_ENABLED && (exhausted || low || packsOnly) && (
+        <a className="underline" href="/settings#billing">Review plans and credit packs</a>
+      )}
       <dl className="grid grid-cols-2 gap-3">
         <div className="rounded-btn p-3" style={{ background: 'var(--surfaceAlt)' }}>
           <dt className="text-xs" style={{ color: 'var(--text2)' }}>
@@ -95,7 +101,13 @@ export function AllowanceDetails({ credits }: { credits: CreditsSummary }) {
       </dl>
 
       <p className="text-sm" style={{ color: 'var(--text2)' }}>
-        Usage is tracked without deductions. AI remains available at zero.
+        {exhausted
+          ? 'Keep writing in your journal for free. Add credits or wait for your next reset.'
+          : packsOnly
+            ? 'Only requests you start can use purchased credits.'
+            : low
+              ? 'You’re running low on AI credits. Add credits or wait for your next reset.'
+              : 'Purchased credits never expire. Your monthly credits are used first.'}
       </p>
     </section>
   )
@@ -180,15 +192,15 @@ function UsageList({ uid, compact, refresh }: { uid: string; compact: boolean; r
           <p>
             {summary} · {formatCredits(period.manual)} asked · {formatCredits(period.automatic)} automatic
           </p>
+          <p>Monthly plans · Pro 600 / Max 2,200 AI credits</p>
           <p>
-            Usage resets on {formatResetDate(period.endMs)}. Tracking only. No credits are deducted and AI
-            stays available at zero.
+            We’re tracking usage. No credits are deducted. New month starts {new Date(period.endMs).toLocaleDateString('en-US', {timeZone:'UTC', month:'long',day:'numeric'})} (UTC).
           </p>
         </>
       ) : credits ? (
         <AllowanceDetails credits={credits} />
       ) : credits === null ? (
-        <p>Balance unavailable. You can still use AI.</p>
+        <p>Balance unavailable. Refresh to check your AI usage.</p>
       ) : null}
       <label className="flex min-h-11 items-center gap-2">
         <input

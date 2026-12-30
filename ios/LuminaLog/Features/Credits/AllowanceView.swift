@@ -47,7 +47,7 @@ struct AllowanceView: View {
                 }
             } else if let period = viewModel.measuredPeriod {
                 ThemedSection(header: "This month · UTC",
-                              footer: "Usage is measured in AI credits. No credits are deducted from your balance.") {
+                              footer: "We’re tracking usage. No credits are deducted.") {
                     ThemedRow {
                         Text("\(AllowanceFormat.balance(period.total)) credits used")
                             .font(.statValue)
@@ -324,7 +324,7 @@ struct AICreditPacks: View {
     var body: some View {
         VStack {
             if !products.isEmpty {
-                ThemedSection(header: "Add AI credits", footer: "One-time purchase. Purchased credits never expire. Only manual requests use them, after monthly credits.") {
+                ThemedSection(header: "Add AI credits", footer: "Purchased credits never expire. Your monthly credits are used first. Only requests you start can use purchased credits.") {
                     ForEach(products, id: \.productIdentifier) { product in
                         ThemedRow {
                             Button {

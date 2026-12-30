@@ -168,6 +168,34 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
       tier: 'free', allowanceCredits: 10, remainingCredits: 310, purchasedCredits: 300,
     })
   })
+  it.each(['APP_STORE', 'RC_BILLING'])('keeps Max until a deferred downgrade renews on %s', async store => {
+    const uid = 'downgrade-' + store
+    const now = Date.now()
+    const max = { ...pack(uid, 300), store, type: 'INITIAL_PURCHASE', transaction_id: uid + '-max',
+      product_id: 'com.luminalog.max.monthly', purchased_at_ms: now - 5000,
+      event_timestamp_ms: now - 4900, expiration_at_ms: now + 60000 }
+    await grant(max)
+    await grant(pack(uid, 300))
+    const req = await wallet(uid, undefined, manual)
+    await charge(uid, req.hold!, 12)
+    await grant({ ...max, type: 'PRODUCT_CHANGE', event_timestamp_ms: now - 1500,
+      new_product_id: 'com.luminalog.pro.monthly.v2' })
+    await grant({ ...max, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', event_timestamp_ms: now - 500 })
+    expect(await wallet(uid)).toMatchObject({ tier: 'pro_plus', remainingCredits: 2488, purchasedCredits: 300 })
+    const renewal = { ...max, type: 'RENEWAL', transaction_id: uid + '-pro',
+      product_id: 'com.luminalog.pro.monthly.v2', purchased_at_ms: now + 60000,
+      expiration_at_ms: now + 120000, event_timestamp_ms: now + 60001 }
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60002)
+    try {
+      await grant(renewal)
+      await grant(renewal)
+      await grant({ ...max, type: 'EXPIRATION', event_timestamp_ms: now + 60002 })
+      expect(await wallet(uid)).toMatchObject({ tier: 'pro', remainingCredits: 900, purchasedCredits: 300, usedCredits: 0 })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('B02 reconciles before callback, renews, upgrades and refunds without a second grant', async () => {
     const uid = 'sandbox-web'
     const now = Date.now()
