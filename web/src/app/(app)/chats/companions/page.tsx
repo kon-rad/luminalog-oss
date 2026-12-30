@@ -143,7 +143,7 @@ function Directory({ uid }: { uid: string }) {
       {!history.length && <p className="mt-3 text-sm">No companion chats in this part of your history.</p>}
       {history.map(c => <div className="flex items-center justify-between gap-3 py-2" key={c.id}>
         <Link className="flex-1 py-2" href={'/chats/companions/' + encodeURIComponent(c.id)}>
-          {c.title} · {c.kind === 'voice' ? 'Call' : 'Chat'} · {c.lastMessageAt.toLocaleDateString()}
+          {c.title} · {c.kind === 'voice' ? 'Video call' : 'Chat'} · {c.lastMessageAt.toLocaleDateString()}
         </Link>
         {remove === c.id ? <>
           <button className="text-[var(--danger)]" onClick={() => void vault().then(s => deleteChat(s, c.id))
@@ -195,11 +195,11 @@ function Directory({ uid }: { uid: string }) {
           {p.backstory.map((paragraph, index) => <p className="mt-3" key={index}>{paragraph}</p>)}
         </details>}
         <p className="serif italic">“{p.openingLine}”</p>
-        <p className="text-sm text-[var(--text2)]">Calls use browser speech services, which may process audio and replies online.</p>
+        <p className="text-sm text-[var(--text2)]">Video calls animate the persona&rsquo;s portrait locally in your browser with Argo&rsquo;s open-source Kokoro voice, tracked in your account AI usage.</p>
         <div className="flex gap-3">
           {(['text', 'voice'] as const).map(kind => <button key={kind} disabled={busy} onClick={() => void start(p, kind)}
-            className="min-h-11 rounded-lg bg-[var(--accentSoft)] px-5 font-medium text-[var(--accentDeep)] disabled:opacity-50">
-            {kind === 'text' ? 'Chat' : 'Call'}
+            className="min-h-11 rounded-md bg-[var(--accentSoft)] px-5 font-medium text-[var(--accentDeep)] disabled:opacity-50">
+            {kind === 'text' ? 'Chat' : 'Video call'}
           </button>)}
         </div>
       </div>

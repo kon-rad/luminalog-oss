@@ -1,6 +1,7 @@
 'use client'
 
 import { apiPost } from '@/lib/api/client'
+import { resolveKokoroVoice, type KokoroVoiceId } from '@/lib/avatar/voiceSpeechClient'
 import { useEffect, useRef, useState } from 'react'
 
 interface Recognition {
@@ -29,10 +30,32 @@ const speakers = {
   female: /\b(female|Samantha|Karen|Moira|Tessa|Victoria|Ava|Allison|Susan|Serena|Fiona|Veena|Zira|Hazel|Jenny|Aria|Sonia|Libby)\b/i,
 }
 
-type Profile = { id: string; gender?: string; voiceId?: string }
+type Profile = {
+  id: string
+  name?: string
+  tagline?: string
+  kind?: string
+  gender?: string
+  voiceId?: string
+  avatarURL?: string
+  thumbnail?: string
+  images?: string[]
+}
 
-export async function loadSpeaker(id: string, signal: AbortSignal): Promise<'male' | 'female' | null> {
-  window.speechSynthesis?.getVoices() // Trigger lazy enumeration during the first turn.
+export interface PersonaCallProfile {
+  id: string
+  name: string
+  tagline?: string
+  kind?: string
+  gender: 'male' | 'female' | null
+  voiceId: KokoroVoiceId
+  portraitUrl?: string
+}
+
+export async function loadPersonaProfile(id: string, signal: AbortSignal): Promise<PersonaCallProfile | null> {
+  if (typeof window !== 'undefined') {
+    window.speechSynthesis?.getVoices()
+  }
   const lookup = new AbortController()
   const cancel = () => lookup.abort()
   signal.addEventListener('abort', cancel, { once: true })
@@ -43,13 +66,36 @@ export async function loadSpeaker(id: string, signal: AbortSignal): Promise<'mal
       signal.removeEventListener('abort', cancel)
     })
   const profile = people.find(person => person.id === id)
-  if (profile?.gender === 'male' || profile?.gender === 'female') return profile.gender
-  if (/^[ab]m_/.test(profile?.voiceId ?? '')) return 'male'
-  if (/^[ab]f_/.test(profile?.voiceId ?? '')) return 'female'
-  return null
+  if (!profile) return null
+  const gender: 'male' | 'female' | null =
+    profile.gender === 'male' || profile.gender === 'female'
+      ? profile.gender
+      : /^[ab]m_/.test(profile.voiceId ?? '')
+        ? 'male'
+        : /^[ab]f_/.test(profile.voiceId ?? '')
+          ? 'female'
+          : null
+  return {
+    id: profile.id,
+    name: profile.name ?? id,
+    tagline: profile.tagline,
+    kind: profile.kind,
+    gender,
+    voiceId: resolveKokoroVoice(profile.voiceId, gender),
+    portraitUrl: profile.avatarURL ?? profile.images?.[0] ?? profile.thumbnail,
+  }
 }
 
-export function speakReply(text: string, speaker: 'male' | 'female' | null) {
+export async function loadSpeaker(id: string, signal: AbortSignal): Promise<'male' | 'female' | null> {
+  const profile = await loadPersonaProfile(id, signal)
+  return profile?.gender ?? null
+}
+
+export function speakReply(
+  text: string,
+  speaker: 'male' | 'female' | null,
+  callbacks?: { onStart?: () => void; onEnd?: () => void },
+) {
   if (!speaker || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return false
   const language = navigator.language.toLowerCase()
   const voices = window.speechSynthesis.getVoices().filter(v => speakers[speaker].test(v.name))
@@ -61,6 +107,11 @@ export function speakReply(text: string, speaker: 'male' | 'female' | null) {
   const line = new SpeechSynthesisUtterance(text)
   line.voice = voice
   line.lang = voice.lang
+  if (callbacks?.onStart) line.onstart = callbacks.onStart
+  if (callbacks?.onEnd) {
+    line.onend = callbacks.onEnd
+    line.onerror = callbacks.onEnd
+  }
   window.speechSynthesis.speak(line)
   return true
 }

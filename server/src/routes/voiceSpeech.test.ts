@@ -9,7 +9,13 @@ vi.mock('../middleware/requireAiConsent', () => ({ requireAiConsent: function re
 vi.mock('../config', () => ({ config: { VENICE_AI_API_KEY: 'k', VENICE_BASE_URL: 'https://venice.test/api/v1' } }))
 vi.mock('../services/aiSelection', () => ({ aiSelection: { getStore: () => selection } }))
 
-import { voiceSpeechHandler, voiceSpeechRouter, resetVoiceSpeechLimits, allowVoiceSpeech } from './voiceSpeech'
+import {
+  voiceSpeechHandler,
+  voiceSpeechRouter,
+  resetVoiceSpeechLimits,
+  allowVoiceSpeech,
+  VOICE_SPEECH_MAX_PER_WINDOW,
+} from './voiceSpeech'
 import { setUsageRecorder, usageContext } from '../services/usageLog'
 import { chargeMicroUsdForCost, resolveProviderCost } from '../services/credits/catalog'
 
@@ -101,13 +107,32 @@ describe('POST /v1/ai/voice-speech', () => {
     expect(JSON.stringify(logs[0])).not.toContain('private')
   })
 
-  it('rejects an unknown voice and over-long text without calling upstream', async () => {
+  it('records optional personaId on the durable usage context without logging text', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(48_000).buffer })
+    const seen: any[] = []
+    setUsageRecorder(r => { seen.push(r) })
+    try {
+      await usageContext.run({ uid: 'u', route: '/v1/ai/voice-speech/' }, () =>
+        voiceSpeechHandler(req({ text: 'Welcome back.', voice: 'bm_fable', personaId: 'aristotle' }), mockRes()))
+    } finally {
+      setUsageRecorder(null)
+    }
+    expect(seen).toHaveLength(1)
+    expect(seen[0].context.personaId).toBe('aristotle')
+    expect(logs[0]).toMatchObject({ personaId: 'aristotle', voice: 'bm_fable', chars: 13, status: 200 })
+    expect(JSON.stringify(seen[0])).not.toContain('Welcome')
+  })
+
+  it('rejects an unknown voice, malformed personaId, and over-long text without calling upstream', async () => {
     const a = mockRes()
     await voiceSpeechHandler(req({ text: 'Hi', voice: 'someone_else' }), a)
     const b = mockRes()
     await voiceSpeechHandler(req({ text: 'x'.repeat(601), voice: 'af_heart' }), b)
+    const c = mockRes()
+    await voiceSpeechHandler(req({ text: 'Hi', voice: 'af_heart', personaId: '../secret' }), c)
     expect(a.statusCode).toBe(400)
     expect(b.statusCode).toBe(400)
+    expect(c.statusCode).toBe(400)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -144,14 +169,14 @@ describe('POST /v1/ai/voice-speech', () => {
   })
 
   it('caps requests per user in a ten minute window', async () => {
-    for (let i = 0; i < 60; i++) expect(allowVoiceSpeech('u', 1_000 + i)).toBe(true)
+    for (let i = 0; i < VOICE_SPEECH_MAX_PER_WINDOW; i++) expect(allowVoiceSpeech('u', 1_000 + i)).toBe(true)
     expect(allowVoiceSpeech('u', 2_000)).toBe(false)
     expect(allowVoiceSpeech('other', 2_000)).toBe(true)
     expect(allowVoiceSpeech('u', 1_000 + 10 * 60_000 + 100)).toBe(true)
 
     const res = mockRes()
     resetVoiceSpeechLimits()
-    for (let i = 0; i < 60; i++) allowVoiceSpeech('u')
+    for (let i = 0; i < VOICE_SPEECH_MAX_PER_WINDOW; i++) allowVoiceSpeech('u')
     await voiceSpeechHandler(req({ text: 'Hi', voice: 'af_heart' }), res)
     expect(res.statusCode).toBe(429)
     expect(fetchMock).not.toHaveBeenCalled()
