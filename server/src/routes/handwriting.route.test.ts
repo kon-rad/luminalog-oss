@@ -10,7 +10,7 @@ vi.mock('../middleware/firebaseAuth', () => ({
   db: { collection: () => ({ doc: () => ({ async get() { return { exists: false } } }) }) },
 }))
 vi.mock('../config', () => ({
-  config: { VENICE_AI_API_KEY: 'k', VENICE_BASE_URL: 'https://venice.test/api/v1', HANDWRITING_MODEL: 'mistral-small-3-2-24b-instruct', HANDWRITING_REASONING_EFFORT: 'low' },
+  config: { PHOTO_WORLD_MODEL: 'test-edit-model', VENICE_AI_API_KEY: 'k', VENICE_BASE_URL: 'https://venice.test/api/v1', HANDWRITING_MODEL: 'mistral-small-3-2-24b-instruct', HANDWRITING_REASONING_EFFORT: 'low' },
   enforceAiConsentEnabled: () => false,
   chainEnabled: () => false,
 }))
@@ -93,4 +93,13 @@ describe('POST /v1/ai/transcribe-handwriting', () => {
     ;(config as any).HANDWRITING_REASONING_EFFORT = 'off'
     expect('reasoning_effort' in (await call({ prompt: 'v2' }, 'gemini-3-5-flash')).sent).toBe(false)
   })
+})
+
+it('returns only the configured photo world model and prompt version', () => {
+  const layer = (aiRouter as any).stack.find((l: any) => l.route?.path === '/photo-world')
+  expect(layer.route.methods.get).toBe(true)
+  const res = mockRes()
+  layer.route.stack.at(-1).handle({}, res)
+  expect(res.body).toEqual({ model: 'test-edit-model', promptId: 'spherical-v1' })
+  expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store')
 })

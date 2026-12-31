@@ -179,6 +179,7 @@ describe('the credits gate is wired onto every hosted AI route', () => {
   it('covers every route on the AI routers: nothing new is left ungated by accident', () => {
     const ungatedOnPurpose = new Set([
       'GET /interview-script', // static interview questions, no provider call
+      'GET /photo-world',      // static model configuration only. No provider call or hosted credits.
       'GET /models',           // lists models for the caller's selected provider
       'DELETE /:entryId',      // removes an entry's chunks: no provider call, and deletion is never paywalled
     ])

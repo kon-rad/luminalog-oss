@@ -51,6 +51,10 @@ final class RoutedJournalRepository: JournalRepository {
         return try await journals().updateCognitiveMap(id: id, map: map)
     }
 
+    func appendPhoto(id: String, item: MediaItem) async throws {
+        try await journals().appendPhoto(id: id, item: item)
+    }
+
     func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {
         return try await journals().updateContent(
                 id: id, content: content, wordCount: wordCount, contentEditedAt: contentEditedAt, appendedMedia: appendedMedia)

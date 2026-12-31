@@ -312,6 +312,9 @@ struct JournalDetailView: View {
                 handImageGrid(entry)
             }
             summarySection(entry)
+            #if os(visionOS)
+            PhotoWorlds(entry: entry, journals: journals, media: media).id(entry.id)
+            #endif
 
             VStack(alignment: .leading, spacing: Spacing.s) {
                 if !entry.content.isEmpty {

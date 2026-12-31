@@ -34,6 +34,7 @@ export const schema = z.object({
   // Handwriting transcription. Change the model here and release the API; no app update needed for
   // builds that send ?models=server. Older builds are pinned to Gemini 3.5 Flash. HANDWRITING_REASONING_EFFORT
   // applies to reasoning models only; set it to 'off' for a model that has none.
+  PHOTO_WORLD_MODEL: z.string().default('fal-ai/nano-banana-2/edit'),
   HANDWRITING_MODEL: z.string().default('gemini-3-5-flash'),
   HANDWRITING_REASONING_EFFORT: z.string().default('low'),
   // Venice embedding model (ADR-0139). text-embedding-bge-m3 is the same open-weights

@@ -29,6 +29,13 @@ import { userFactsHandler } from './userFacts'
 import { completedInterviewStoryHandler, lifeStoryEditionHandler } from './lifeStoryEdition'
 
 export const aiRouter = Router()
+
+// Personal fal credentials and photo bytes never pass through this route.
+aiRouter.get('/photo-world', firebaseAuth, requireAiConsent, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ model: config.PHOTO_WORLD_MODEL, promptId: 'spherical-v1' })
+})
+
 aiRouter.post('/life-story-edition/completed-interview', firebaseAuth, creditsGate({ feature: 'life_story' }), requireAiConsent, completedInterviewStoryHandler)
 aiRouter.post('/life-story-edition', firebaseAuth, creditsGate({ feature: 'life_story' }), requireAiConsent, lifeStoryEditionHandler)
 
