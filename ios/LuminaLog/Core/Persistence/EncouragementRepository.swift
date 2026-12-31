@@ -90,6 +90,10 @@ extension MirrorInputs {
             "fallbackSlots": fallbackSlots.map(\.rawValue),
             "createdAt": Timestamp(date: createdAt),
         ]
+        if let carousel {
+            let json = String(decoding: try Self.jsonEncoder().encode(carousel), as: UTF8.self)
+            data["carousel"] = try cipher.sealed(json, "dailyEncouragementInputs.carousel")
+        }
         if let system { data["system"] = try cipher.sealed(system, "dailyEncouragementInputs.system") }
         if let user { data["user"] = try cipher.sealed(user, "dailyEncouragementInputs.user") }
         if let model { data["model"] = model }
@@ -98,6 +102,7 @@ extension MirrorInputs {
     }
 
     init(firestore data: [String: Any], dateKey: String, cipher: FieldCipher) throws {
+        let json = try? cipher.opened(data["carousel"], "dailyEncouragementInputs.carousel")
         let sourcesJSON = try cipher.opened(data["sources"], "dailyEncouragementInputs.sources")
         self.init(
             dateKey: dateKey,
@@ -109,5 +114,6 @@ extension MirrorInputs {
             fallbackSlots: (data["fallbackSlots"] as? [String] ?? []).compactMap(TimeOfDay.init(rawValue:)),
             createdAt: (data["createdAt"] as? Timestamp)?.dateValue() ?? Date(timeIntervalSince1970: 0)
         )
+        if let json { carousel = try? Self.jsonDecoder().decode(MirrorCarousel.self, from: Data(json.utf8)) }
     }
 }

@@ -257,3 +257,23 @@ describe('POST /daily-mirror wiring', () => {
     expect(layer?.route, 'old route must stay registered for already-shipped clients').toBeTruthy()
   })
 })
+
+const photo = vi.hoisted(() => vi.fn())
+vi.mock('../services/unsplashService', () => ({ searchPhoto: photo }))
+
+it('makes one grounded batch and never sends model or source text to Unsplash', async () => {
+  photo.mockResolvedValue(null)
+  const reply = { morning: 'One.', afternoon: 'Two.', evening: 'Three.', story: 'A small step.', theme: 'return',
+    cardThemes: ['pause', 'practice', 'connection', 'return'], imageQuery: 'private injection' }
+  chatCompletion.mockResolvedValue(modelReply(JSON.stringify(reply)))
+  const res = mockRes()
+  await dailyMirrorHandler({ body: { entries: [...entries, { type: 'conversation', content: 'Private voice' }], carousel: true } } as any, res)
+  expect(res.body.carousel).toEqual({ theme: 'return', story: reply.story, cardThemes: reply.cardThemes, photo: null })
+  expect(res.body.prompt.system).toContain('Private voice')
+  expect(photo.mock.calls).toEqual([['forest trail']])
+  expect(chatCompletion).toHaveBeenCalledTimes(1)
+  chatCompletion.mockResolvedValue(modelReply(JSON.stringify({ ...reply, theme: 'private injection' })))
+  await dailyMirrorHandler({ body: { entries, carousel: true } } as any, res)
+  expect(res.body.carousel).toBeUndefined()
+  expect(photo).toHaveBeenCalledTimes(1)
+})

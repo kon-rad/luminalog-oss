@@ -289,6 +289,7 @@ final class AppServices: ObservableObject {
             self.userFactReconciler = nil
         }
         if let proxy = ai as? ProxyAIService {
+            proxy.mirrorUnlocked = { [keys] uid in keys.ownerID == uid && keys.currentDataKey != nil }
             proxy.aiConsentGuard = { [consentStore] in consentStore.hasConsentedAI }
             proxy.accountProvider = { [auth] in auth.currentUserId }
             let facts = resolvedUserFacts

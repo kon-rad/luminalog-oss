@@ -195,6 +195,7 @@ final class ProxyAIService: AIService {
         let morning: String?
         let afternoon: String?
         let evening: String?
+        let carousel: MirrorCarousel?
         let prompt: MirrorPrompt?
     }
 
@@ -366,38 +367,53 @@ final class ProxyAIService: AIService {
         return []
     }
 
-    /// Gathers the last seven days of decrypted entries plus the decrypted profile
-    /// and asks the server for today's three Mirror Echoes. Zero-knowledge:
-    /// everything on the wire is plaintext the device decrypted, and the server
-    /// persists none of it. Returns an all-nil batch when the week holds no
-    /// entries, which the coordinator treats as "nothing to schedule" rather
-    /// than an error.
+    var mirrorUnlocked: ((String) -> Bool)?
+
+    func canGenerateMirror(owner: String?) -> Bool {
+        guard let owner, !owner.isEmpty, owner == signedInAccountID else { return false }
+        return aiConsentGuard?() == true && mirrorUnlocked?(owner) == true
+    }
+
     func generateMirrorEchoes(previousMirrors: [String]) async throws -> GeneratedMirrorEchoes {
         let empty = GeneratedMirrorEchoes(morning: nil, afternoon: nil, evening: nil)
-        guard let journals else { return empty }
-        guard let since = Calendar(identifier: .gregorian)
-            .date(byAdding: .day, value: -7, to: now()) else { return empty }
-
-        let recent = await firstEmission(journals.recentEntries(limit: 60)) ?? []
-        let sources = Model1Requests.mirrorSources(from: recent, since: since)
+        let reference = now()
+        guard let owner = signedInAccountID, canGenerateMirror(owner: owner), let journals, let chats,
+              let since = Calendar.current.date(byAdding: .day, value: -7, to: reference) else { return empty }
+        let entries = MirrorSelection.entries(try await journals.entries(after: nil, limit: 120), owner: owner, since: since, now: reference)
+        let ids = Set(entries.map(\.id))
+        var sources = Model1Requests.mirrorSources(from: entries, since: since)
+        guard canGenerateMirror(owner: owner) else { throw CancellationError() }
+        let threads = try await chats.fetchAllChatsWithSource().chats
+        for thread in threads where MirrorSelection.eligible(thread, owner: owner, since: since, entryIDs: ids) {
+            guard canGenerateMirror(owner: owner), !Task.isCancelled else { throw CancellationError() }
+            let turns = try await chats.fetchMessages(chatId: thread.id)
+            if let source = MirrorSelection.source(thread, messages: turns, since: since, now: reference) {
+                sources.append(source)
+            }
+        }
         guard !sources.isEmpty else { return empty }
-
+        sources.sort { $0.createdAt > $1.createdAt }
         let profile = await loadProfile()
+        guard profile?.id == owner, canGenerateMirror(owner: owner), !Task.isCancelled else { throw CancellationError() }
         let dateFormatter = DateFormatter()
         dateFormatter.calendar = Calendar(identifier: .gregorian)
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.timeZone = TimeZone(identifier: profile?.timezone ?? "") ?? .current
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let body = Model1Requests.DailyMirrorBody(
-            entries: Model1Requests.encouragementEntries(from: recent, since: since),
+            entries: sources.map {
+                .init(id: $0.id, type: $0.type, title: $0.title, content: $0.content,
+                      createdAt: ISO8601DateFormatter().string(from: $0.createdAt))
+            },
             previousMirrors: Array(previousMirrors.prefix(12)),
             localDate: dateFormatter.string(from: now())
         )
         let response: DailyMirrorResponse =
             try await api.post(path: "/v1/ai/daily-mirror", body: body)
+        guard canGenerateMirror(owner: owner) else { throw CancellationError() }
         return GeneratedMirrorEchoes(
             morning: response.morning, afternoon: response.afternoon, evening: response.evening,
-            sources: sources, prompt: response.prompt
+            sources: sources, prompt: response.prompt, carousel: response.carousel
         )
     }
 

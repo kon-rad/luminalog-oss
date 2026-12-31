@@ -57,6 +57,7 @@ struct GeneratedMirrorEchoes: Decodable, Equatable, Sendable {
     var sources: [MirrorSource] = []
     /// The exact prompt, when the server returned it.
     var prompt: MirrorPrompt? = nil
+    var carousel: MirrorCarousel? = nil
 
     private enum CodingKeys: String, CodingKey { case morning, afternoon, evening }
 
@@ -108,6 +109,7 @@ protocol AIService: AnyObject {
     /// entries. A slot comes back nil when there is nothing to ground it in.
     /// Zero-knowledge: the client decrypts and sends plaintext, the server
     /// persists nothing.
+    func canGenerateMirror(owner: String?) -> Bool
     func generateMirrorEchoes(previousMirrors: [String]) async throws -> GeneratedMirrorEchoes
 
     func streamChatOpening(
@@ -227,6 +229,7 @@ extension AIService {
     /// Default: no on-device index to warm (non-ZK paths and mocks). Only the
     /// zero-knowledge `ProxyAIService` overrides this.
     func warmSemanticIndex() async {}
+    func canGenerateMirror(owner: String?) -> Bool { true }
 
     /// Default: only the zero-knowledge `ProxyAIService` gathers the week's
     /// entries and calls the server. Mocks and test stubs inherit the all-nil

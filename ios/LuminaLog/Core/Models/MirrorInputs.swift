@@ -33,4 +33,49 @@ struct MirrorInputs: Equatable, Sendable {
     var attempts: Int?
     var fallbackSlots: [TimeOfDay]
     var createdAt: Date
+    var carousel: MirrorCarousel? = nil
+}
+
+struct MirrorCarousel: Codable, Equatable, Sendable {
+    let theme: String
+    let story: String
+    let photo: Photo?
+    var cardThemes: [String]? = nil
+
+    struct Photo: Codable, Equatable, Sendable {
+        let imageUrl: String
+        let photographerName: String
+        let photographerUrl: String
+
+        var url: URL? {
+            guard let url = URL(string: imageUrl), url.scheme == "https",
+                  url.host == "images.unsplash.com", url.user == nil, url.port == nil else { return nil }
+            return url
+        }
+    }
+}
+
+enum MirrorSelection {
+    static func entries(_ entries: [JournalEntry], owner: String, since: Date, now: Date) -> [JournalEntry] {
+        entries.filter {
+            $0.userId == owner && !$0.excludeFromShare && $0.createdAt >= since && $0.createdAt <= now
+                && ($0.processingStatus == nil || $0.processingStatus == .ready)
+                && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    static func eligible(_ chat: Chat, owner: String, since: Date, entryIDs: Set<String>) -> Bool {
+        chat.userId == owner && chat.sharesContext && !chat.isTemporary && chat.lastMessageAt >= since
+            && (chat.journalId.map(entryIDs.contains) ?? true)
+    }
+
+    static func source(_ chat: Chat, messages: [ChatMessage], since: Date, now: Date) -> MirrorSource? {
+        let turns = messages.filter {
+            $0.role == .user && $0.createdAt >= since && $0.createdAt <= now
+                && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard let last = turns.last else { return nil }
+        return MirrorSource(id: "chat:" + chat.id, type: "conversation", title: "Persona conversation",
+                            createdAt: last.createdAt, content: String(turns.suffix(6).map(\.text).joined(separator: "\n").suffix(800)))
+    }
 }

@@ -78,7 +78,7 @@ struct VaultDocumentSpec {
         type: "report", kind: "mirror-inputs", idPrefix: VaultRecordIds.mirrorInputsPrefix,
         encrypted: [
             ("sources", "dailyEncouragementInputs.sources"), ("system", "dailyEncouragementInputs.system"),
-            ("user", "dailyEncouragementInputs.user"),
+            ("user", "dailyEncouragementInputs.user"), ("carousel", "dailyEncouragementInputs.carousel"),
         ],
         created: ["createdAt"], updated: ["createdAt"], timestamps: ["createdAt"])
 

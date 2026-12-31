@@ -82,3 +82,17 @@ export function parseMirrorEchoes(raw: string, previous: readonly string[] = [])
 function normalizeEcho(text: string): string {
   return text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 }
+
+// Only these constants can cross the photo-provider boundary.
+export function mirrorStory(raw: string) {
+  const queries = new Map([['return', 'forest trail'], ['pause', 'quiet lake'], ['connection', 'coastal bridge'], ['practice', 'mountain sunrise']])
+  try {
+    const { theme, story, cardThemes } = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? '')
+    const query = queries.get(theme)
+    if (query && typeof story === 'string' && story.trim() && story.length <= 480) {
+      const valid = Array.isArray(cardThemes) && cardThemes.length === 4 && cardThemes[3] === theme
+        && cardThemes.every(id => queries.has(id))
+      return { theme, story: story.trim(), query, cardThemes: valid ? cardThemes : undefined }
+    }
+  } catch { /* Older or incomplete responses still have usable notifications. */ }
+}
