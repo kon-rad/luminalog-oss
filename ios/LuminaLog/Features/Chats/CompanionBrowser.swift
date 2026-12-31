@@ -105,7 +105,11 @@ struct JournalCompanion: Decodable, Identifiable, Hashable {
     var gallery: [URL] {
         var seen = Set<URL>()
         let photos = ([avatarURL].compactMap { $0 } + (storedImages ?? [])).filter { seen.insert($0).inserted }
-        return photos.isEmpty ? [thumbnail].compactMap { $0 } : photos
+        guard !photos.isEmpty else { return [thumbnail].compactMap { $0 } }
+        switch kind {
+        case "original", "historical", "public_domain": return Array(photos.prefix(5))
+        default: return photos
+        }
     }
 
     var group: String {
@@ -499,6 +503,7 @@ struct PersonaPhoto: View {
     let person: JournalCompanion
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
+    var contentMode: ContentMode = .fill
     @State private var loaded: UIImage?
     @State private var finished = false
 
@@ -509,7 +514,7 @@ struct PersonaPhoto: View {
             .overlay {
                 if let image = loaded ?? preview {
                     Image(uiImage: image).resizable()
-                        .scaledToFill()
+                        .aspectRatio(contentMode: contentMode)
                 } else {
                     if !finished {
                         ProgressView()
@@ -531,7 +536,7 @@ struct PersonaPhoto: View {
                     loaded = UIImage(contentsOfFile: localURL.path)
                     return
                 }
-                if avatar && preview == nil, let thumb = await CardImageLoader.load(person.thumbnail) {
+                if avatar, let thumb = await CardImageLoader.load(person.thumbnail) {
                     guard !Task.isCancelled else { return }
                     loaded = thumb
                 }
@@ -726,8 +731,7 @@ private struct PersonaProfile: View {
         }
         .fullScreenCover(isPresented: $enlarged) {
             NavigationStack {
-                slides
-                    .ignoresSafeArea()
+                slides(contentMode: .fit)
                     .toolbarBackground(.hidden, for: .navigationBar)
                     .background(Color.appBackground)
                     .navigationTitle(person.name)
@@ -930,11 +934,11 @@ private struct PersonaProfile: View {
         }
     }
 
-    private var slides: some View {
+    private func slides(contentMode: ContentMode) -> some View {
         let photos = person.gallery
         return TabView(selection: $page) {
             ForEach(photos.indices, id: \.self) { index in
-                PersonaPhoto(person: person, fullSize: photos[index])
+                PersonaPhoto(person: person, fullSize: photos[index], contentMode: contentMode)
                     .accessibilityHidden(false)
                     .accessibilityLabel("\(person.name), photo \(index + 1) of \(photos.count)")
                     .tag(index)
@@ -946,7 +950,7 @@ private struct PersonaProfile: View {
     private var gallery: some View {
         let photos = person.gallery
         return Color.clear.aspectRatio(0.85, contentMode: .fit)
-            .overlay { slides }
+            .overlay { slides(contentMode: .fill) }
             .overlay(alignment: .top) {
                 if photos.count > 1 {
                     HStack(spacing: Spacing.xs) {
