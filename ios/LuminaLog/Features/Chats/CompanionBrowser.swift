@@ -591,6 +591,8 @@ private struct PersonaProfile: View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 if !person.gallery.isEmpty {
                     gallery
+                        .frame(maxWidth: 500)
+                        .frame(maxWidth: .infinity)
                     if let credits = person.credits, credits.indices.contains(page) {
                         let credit = credits[page]
                         HStack(spacing: Spacing.xs) {
