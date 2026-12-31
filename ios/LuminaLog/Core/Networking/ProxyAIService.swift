@@ -379,9 +379,9 @@ final class ProxyAIService: AIService {
         let reference = now()
         guard let owner = signedInAccountID, canGenerateMirror(owner: owner), let journals, let chats,
               let since = Calendar.current.date(byAdding: .day, value: -7, to: reference) else { return empty }
-        let entries = MirrorSelection.entries(try await journals.entries(after: nil, limit: 120), owner: owner, since: since, now: reference)
+        let entries = MirrorSelection.entries(try await journals.entriesSince(since), owner: owner, since: since, now: reference)
         let ids = Set(entries.map(\.id))
-        var sources = Model1Requests.mirrorSources(from: entries, since: since)
+        var sources = Model1Requests.mirrorSources(from: entries, since: since, limit: entries.count)
         guard canGenerateMirror(owner: owner) else { throw CancellationError() }
         let threads = try await chats.fetchAllChatsWithSource().chats
         for thread in threads where MirrorSelection.eligible(thread, owner: owner, since: since, entryIDs: ids) {
@@ -392,7 +392,9 @@ final class ProxyAIService: AIService {
             }
         }
         guard !sources.isEmpty else { return empty }
-        sources.sort { $0.createdAt > $1.createdAt }
+        // Divide the excerpt budget across all eligible records so a prolific
+        // journal or persona cannot displace the other conversations.
+        sources = MirrorSelection.budgeted(sources)
         let profile = await loadProfile()
         guard profile?.id == owner, canGenerateMirror(owner: owner), !Task.isCancelled else { throw CancellationError() }
         let dateFormatter = DateFormatter()

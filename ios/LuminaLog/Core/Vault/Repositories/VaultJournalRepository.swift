@@ -59,6 +59,10 @@ final class VaultJournalRepository: JournalRepository {
         }
     }
 
+    func entriesSince(_ date: Date) async throws -> [JournalEntry] {
+        try await page(from: nil, limit: .max) { $0.createdAt >= date }.entries
+    }
+
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry] {
         try await page(from: after.map(cursor(before:)), limit: limit).entries
     }

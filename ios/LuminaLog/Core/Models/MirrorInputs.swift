@@ -64,6 +64,14 @@ enum MirrorSelection {
         }.sorted { $0.createdAt > $1.createdAt }
     }
 
+    static func budgeted(_ sources: [MirrorSource]) -> [MirrorSource] {
+        let length = min(800, 24_000 / max(1, sources.count))
+        return sources.sorted { $0.createdAt > $1.createdAt }.map {
+            MirrorSource(id: $0.id, type: $0.type, title: String($0.title.prefix(80)), createdAt: $0.createdAt,
+                         content: String($0.content.prefix(length)))
+        }
+    }
+
     static func eligible(_ chat: Chat, owner: String, since: Date, entryIDs: Set<String>) -> Bool {
         chat.userId == owner && chat.sharesContext && !chat.isTemporary && chat.lastMessageAt >= since
             && (chat.journalId.map(entryIDs.contains) ?? true)

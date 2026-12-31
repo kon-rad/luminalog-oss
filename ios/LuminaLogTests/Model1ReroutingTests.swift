@@ -307,6 +307,16 @@ final class MirrorCarouselTests: XCTestCase {
         XCTAssertEqual(json["carousel"] as? Bool, true)
     }
 
+    func testLargeWeekKeepsEverySourceWithinExcerptBudget() {
+        let rows = (0..<120).map { index in
+            MirrorSource(id: String(index), type: "text", title: "T", createdAt: Date(),
+                         content: String(repeating: "x", count: 800))
+        }
+        let result = MirrorSelection.budgeted(rows)
+        XCTAssertEqual(Set(result.map(\.id)).count, 120)
+        XCTAssertEqual(result.map { $0.content.count }.reduce(0, +), 24_000)
+    }
+
     @MainActor
     func testSharePayloadContainsOnlyFourRenderedCards() async throws {
         XCTAssertNil(MirrorEdition(rawValue: "private source"))
@@ -320,6 +330,12 @@ final class MirrorCarouselTests: XCTestCase {
         }
         for edition in MirrorEdition.allCases {
             let images = edition.images(background: edition == .pause ? nil : photo, credit: nil)
+            if let last = images.last {
+                let preview = XCTAttachment(image: last)
+                preview.name = "Mirror " + edition.rawValue
+                preview.lifetime = .keepAlways
+                add(preview)
+            }
             let share = ActivityView(items: images)
             XCTAssertEqual(share.items.count, 4)
             XCTAssertEqual(Set(images.compactMap { $0.pngData() }).count, 4)
