@@ -50,7 +50,12 @@ final class ArtFeedTests: XCTestCase {
 
     func testShareRasterizesCardWithoutNetwork() async {
         let report = history(1).storedHistory[0]
-        let image = InsightsCardView(report: report).renderAsUIImage()
+        let card = ArtCard(report: report, photo: nil)
+        let preview = card.view(insets: EdgeInsets(top: 60, leading: 0, bottom: 110, trailing: 0))
+            .frame(width: 390, height: 844).renderAsUIImage()
+        XCTAssertEqual(preview.cgImage?.width, 1170)
+        XCTAssertEqual(preview.cgImage?.height, 2532)
+        let image = card.view().renderAsUIImage()
         XCTAssertEqual(image.cgImage?.width, 960)
         XCTAssertEqual(image.cgImage?.height, 2076)
     }
@@ -60,7 +65,7 @@ extension ArtFeedTests {
     func testVerticalPagingRequestsSecondBatchBeforeLastCard() async throws {
         let store = history(25)
         for i in store.storedHistory.indices { store.storedHistory[i].imageUrl = nil }
-        let host = UIHostingController(rootView: ArtFeedView(repository: store))
+        let host = UIHostingController(rootView: ArtFeedView(repository: store, onClose: {}))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = host
@@ -78,7 +83,7 @@ extension ArtFeedTests {
         try await Task.sleep(for: .seconds(1))
         let scroll = try XCTUnwrap(scrollView(in: host.view))
         let height = scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom
-        XCTAssertGreaterThan(height, 0)
+        XCTAssertEqual(height, window.bounds.height, accuracy: 1)
         XCTAssertEqual(scroll.contentSize.height, 12 * height, accuracy: 12)
         scroll.setContentOffset(CGPoint(x: 0, y: height * 8 - scroll.adjustedContentInset.top), animated: true)
         try await Task.sleep(for: .seconds(1))
