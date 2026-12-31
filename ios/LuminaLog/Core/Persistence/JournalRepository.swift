@@ -27,6 +27,8 @@ protocol JournalRepository {
     /// creation and must be re-created on auth changes.
     func recentEntries(limit: Int) -> AsyncStream<[JournalEntry]>
 
+    func entriesSince(_ date: Date) async throws -> [JournalEntry]
+
     /// One page of entries strictly older than `after` (newest first).
     /// Pass nil for the first page.
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry]
@@ -127,6 +129,10 @@ protocol JournalRepository {
 }
 
 extension JournalRepository {
+    func entriesSince(_ date: Date) async throws -> [JournalEntry] {
+        try await fetchAllEntries().filter { $0.createdAt >= date }
+    }
+
     func appendPhoto(id: String, item: MediaItem) async throws { throw URLError(.unsupportedURL) }
 
     /// Default: read each id through its single-entry stream. Never reads the

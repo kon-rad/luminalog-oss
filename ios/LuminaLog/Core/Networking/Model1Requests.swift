@@ -136,6 +136,7 @@ enum Model1Requests {
     /// Body for `POST /v1/ai/daily-mirror`. Only the inputs the prompt uses
     /// leave the device; the profile and name remain local.
     struct DailyMirrorBody: Encodable {
+        let carousel = true
         let entries: [Entry]
         let previousMirrors: [String]
         let localDate: String

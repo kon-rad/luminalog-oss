@@ -1060,7 +1060,7 @@ struct SettingsView: View {
                 Text(EncouragementPrefs.displayName)
                     .font(.uiBody)
                     .foregroundStyle(Color.textPrimary)
-                Text("Use AI credits to create up to three daily reflections from your recent entries, even on days you don’t open Argo.")
+                Text("Use AI credits for daily reflections from recent eligible entries and your words in shared-context persona chats. Preview cards before sharing. Runs even when Argo is closed.")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
             }

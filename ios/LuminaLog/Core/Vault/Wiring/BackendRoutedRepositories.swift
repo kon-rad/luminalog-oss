@@ -15,6 +15,10 @@ final class RoutedJournalRepository: JournalRepository {
         router.stream(vault: { $0.journals.recentEntries(limit: limit) }, markdown: { $0.recentEntries(limit: limit) })
     }
 
+    func entriesSince(_ date: Date) async throws -> [JournalEntry] {
+        try await journals().entriesSince(date)
+    }
+
     func entries(after: Date?, limit: Int) async throws -> [JournalEntry] {
         return try await journals().entries(after: after, limit: limit)
     }

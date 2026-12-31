@@ -22,7 +22,8 @@ import {
   parseEncouragements, fallbackEncouragements,
   ENCOURAGEMENT_COUNT, ENCOURAGEMENT_TITLE_MAX, ENCOURAGEMENT_BODY_MAX,
 } from '../services/dailyEncouragements'
-import { parseMirrorEchoes, emptyMirrorEchoes } from '../services/dailyMirror'
+import { searchPhoto } from '../services/unsplashService'
+import { mirrorStory, parseMirrorEchoes, emptyMirrorEchoes } from '../services/dailyMirror'
 import { dailyReportHandler } from './dailyReport'
 import { userFactsHandler } from './userFacts'
 
@@ -420,6 +421,7 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
       entries?: JournalContextEntry[]
       profile?: ProfileFields
       name?: string
+      carousel?: boolean
       previousMirrors?: string[]
       localDate?: string
     }
@@ -443,19 +445,27 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
       : []
     const localDate = typeof body.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.localDate)
       ? body.localDate : undefined
-    const systemPrompt = PROMPTS.mirrorEchoes({ journalContext, previousMirrors, localDate })
+    const systemPrompt = PROMPTS.mirrorEchoes({ journalContext, previousMirrors, localDate, carousel: body.carousel === true })
     let attempts = 1
-    let echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER), previousMirrors)
+    let raw = await generate(systemPrompt, MIRROR_TRIGGER)
+    let echoes = parseMirrorEchoes(raw, previousMirrors)
     if (!echoes) {
       attempts = 2
-      echoes = parseMirrorEchoes(await generate(systemPrompt, MIRROR_TRIGGER), previousMirrors)
+      raw = await generate(systemPrompt, MIRROR_TRIGGER)
+      echoes = parseMirrorEchoes(raw, previousMirrors)
     }
     if (!echoes) echoes = emptyMirrorEchoes()
 
+    const arc = body.carousel === true && Object.values(echoes).some(Boolean) ? mirrorStory(raw) : undefined
+    const carousel = arc && {
+      theme: arc.theme, story: arc.story, cardThemes: arc.cardThemes,
+      photo: await searchPhoto(arc.query).catch(() => null),
+    }
     // The exact strings sent to the model, so the client can show what it saw.
     // Built from plaintext the client sent; nothing is persisted here.
     res.json({
       ...echoes,
+      ...(carousel && { carousel }),
       sourceEntryIds,
       prompt: {
         system: systemPrompt,
@@ -465,9 +475,8 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
         fallbackSlots: [],
       },
     })
-  } catch (err: any) {
-    console.error('[ai/daily-mirror]', err)
-    res.status(500).json({ error: err.message })
+  } catch {
+    res.status(500).json({ error: 'Could not generate Daily Mirror' })
   }
 }
 

@@ -240,7 +240,7 @@ final class VaultPersonalRepositoryTests: XCTestCase {
             id: "2026-12-01_morning", timeOfDay: .morning, text: "Begin gently.", createdAt: at(base), deliveredAt: at(base + 7))
         let inputs = MirrorInputs(
             dateKey: "2026-12-01", sources: [], system: "s", user: nil, model: "m", attempts: 1, fallbackSlots: [],
-            createdAt: at(base + 1))
+            createdAt: at(base + 1), carousel: MirrorCarousel(theme: "pause", story: "Private", photo: nil))
         try await VaultEncouragementRepository(session: session, index: index).save([message], inputs: inputs)
         let facts = VaultUserFactRepository(session: session)
         try await facts.save(fact("fact-a", statement: "Maya is your younger sister."))
@@ -271,6 +271,7 @@ final class VaultPersonalRepositoryTests: XCTestCase {
         let mirror = try XCTUnwrap(records["report:mirror-inputs:2026-12-01"])
         XCTAssertEqual(mirror.json["kind"]?.stringValue, "mirror-inputs")
         XCTAssertEqual(VaultSealedField(json: mirror.json["fields"]?["sources"])?.aad, "dailyEncouragementInputs.sources")
+        XCTAssertEqual(VaultSealedField(json: mirror.json["fields"]?["carousel"])?.aad, "dailyEncouragementInputs.carousel")
         XCTAssertNil(mirror.json["fields"]?["user"])
 
         let memory = try XCTUnwrap(records["fact-a"])

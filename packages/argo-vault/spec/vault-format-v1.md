@@ -476,7 +476,7 @@ Field strings that predate the vault and stay valid forever:
 | `report`, kind `daily` | `insights`, `findings`, `question`, `emotionSummary` | `dailyReports.<field>` |
 | `report`, kind `encouragement` | `text` | `dailyEncouragements.text` |
 | `report`, kind `encouragement` (first version, no `text`) | `title`, `body` | `dailyEncouragements.title`, `dailyEncouragements.body` |
-| `report`, kind `mirror-inputs` | `sources`, `system`, `user` | `dailyEncouragementInputs.<field>` |
+| `report`, kind `mirror-inputs` | `sources`, `system`, `user`, optional `carousel` | `dailyEncouragementInputs.<field>` |
 | `memory` | `category`, `subject`, `statement`, `proposal`, `meta` | `userFacts.<field>` |
 
 A reader does not need this table to decrypt: every sealed field carries its own context string. The table is what writers use. New fields introduced with or after version 1 take a context string under the `vault.v1.` prefix.

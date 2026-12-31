@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import LuminaLog
 
@@ -239,5 +240,110 @@ final class Model1ChatPersistenceTests: XCTestCase {
 
         XCTAssertTrue(repo.appended.isEmpty,
                       "Legacy path must not write messages — the server already does")
+    }
+}
+
+final class MirrorCarouselTests: XCTestCase {
+    @MainActor
+    func testOwnerOnlyOptedInJournalAndPersonaRequest() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BodyCapturingURLProtocol.self]
+        let api = ProxyAPIClient(baseURL: URL(string: "https://example.test")!,
+                                 tokenProvider: StubTokenProvider(), session: URLSession(configuration: config))
+        var profile = MockData.profile
+        profile.id = "owner"
+        let entry = JournalEntry(id: "one", userId: "owner", type: .text, title: "T", createdAt: Date(), content: "Eligible")
+        var excluded = entry
+        excluded.id = "excluded"
+        excluded.excludeFromShare = true
+        var foreign = entry
+        foreign.id = "foreign"
+        foreign.userId = "other"
+        var chat = Chat(id: "one", userId: "owner")
+        chat.personaId = "sage"
+        chat.companionSharing = true
+        var voice = Chat(id: "two", userId: "owner", kind: .voice)
+        voice.personaId = "mentor"
+        voice.companionSharing = true
+        var optedOut = chat
+        optedOut.id = "off"
+        optedOut.companionSharing = false
+        var other = chat
+        other.id = "elsewhere"
+        other.userId = "other"
+        var temporary = chat
+        temporary.id = "temporary-companion-test"
+        var anchored = voice
+        anchored.id = "linked"
+        anchored.journalId = excluded.id
+        let threads = [chat, voice, optedOut, other, temporary, anchored]
+        let messages = Dictionary(uniqueKeysWithValues: threads.map {
+            ($0.id, [ChatMessage(role: .user, text: $0.id), ChatMessage(role: .assistant, text: "never send")])
+        })
+        let service = ProxyAIService(api: api, journals: MockJournalRepository(entries: [entry, excluded, foreign]),
+                                     profiles: MockProfileRepository(profile: profile),
+                                     chats: MockChatRepository(chats: threads, messages: messages))
+        BodyCapturingURLProtocol.lastBody = nil
+        let original = BodyCapturingURLProtocol.responseJSON
+        defer { BodyCapturingURLProtocol.responseJSON = original; BodyCapturingURLProtocol.lastBody = nil }
+        service.accountProvider = { "owner" }
+        service.mirrorUnlocked = { _ in true }
+        service.aiConsentGuard = { false }
+        _ = try await service.generateMirrorEchoes(previousMirrors: [])
+        service.aiConsentGuard = { true }
+        service.mirrorUnlocked = { _ in false }
+        _ = try await service.generateMirrorEchoes(previousMirrors: [])
+        XCTAssertNil(BodyCapturingURLProtocol.lastBody)
+        service.mirrorUnlocked = { _ in true }
+        XCTAssertFalse(service.canGenerateMirror(owner: "other"))
+        BodyCapturingURLProtocol.responseJSON = Data(#"{"morning":"A","carousel":{"theme":"pause","story":"Private"}}"#.utf8)
+        let batch = try await service.generateMirrorEchoes(previousMirrors: [])
+        XCTAssertEqual(batch.carousel?.story, "Private")
+        let data = try XCTUnwrap(BodyCapturingURLProtocol.lastBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let entries = try XCTUnwrap(json["entries"] as? [[String: String]])
+        XCTAssertEqual(Set(entries.compactMap { $0["content"] }), ["Eligible", "one", "two"])
+        XCTAssertEqual(entries.count, 3)
+        XCTAssertEqual(json["carousel"] as? Bool, true)
+    }
+
+    func testLargeWeekKeepsEverySourceWithinExcerptBudget() {
+        let rows = (0..<120).map { index in
+            MirrorSource(id: String(index), type: "text", title: "T", createdAt: Date(),
+                         content: String(repeating: "x", count: 800))
+        }
+        let result = MirrorSelection.budgeted(rows)
+        XCTAssertEqual(Set(result.map(\.id)).count, 120)
+        XCTAssertEqual(result.map { $0.content.count }.reduce(0, +), 24_000)
+    }
+
+    @MainActor
+    func testSharePayloadContainsOnlyFourRenderedCards() async throws {
+        XCTAssertNil(MirrorEdition(rawValue: "private source"))
+        let captions = MirrorEdition.pause.selected(["return", "private source", "practice", "pause"])
+        XCTAssertEqual(captions[0], MirrorEdition.return.captions[0])
+        XCTAssertEqual(captions[1], MirrorEdition.pause.captions[1])
+        XCTAssertNil(MirrorCarousel.Photo(imageUrl: "https://images.unsplash.com.evil.test/a", photographerName: "", photographerUrl: "").url)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 30)).image { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 20, height: 30))
+        }
+        for edition in MirrorEdition.allCases {
+            let images = edition.images(background: edition == .pause ? nil : photo, credit: nil)
+            if let last = images.last {
+                let preview = XCTAttachment(image: last)
+                preview.name = "Mirror " + edition.rawValue
+                preview.lifetime = .keepAlways
+                add(preview)
+            }
+            let share = ActivityView(items: images)
+            XCTAssertEqual(share.items.count, 4)
+            XCTAssertEqual(Set(images.compactMap { $0.pngData() }).count, 4)
+            for item in share.items {
+                let image = try XCTUnwrap(item as? UIImage)
+                XCTAssertEqual(image.cgImage?.width, 1080)
+                XCTAssertEqual(image.cgImage?.height, 1350)
+            }
+        }
     }
 }

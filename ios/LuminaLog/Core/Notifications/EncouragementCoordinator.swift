@@ -90,7 +90,7 @@ final class EncouragementCoordinator: ObservableObject {
         do {
             let today = try await dailyMessages(dateKey: key, reference: reference, profileId: profile?.id,
                                                 timezone: timezone, canNotify: canNotify)
-            guard canNotify, isEnabled, !Task.isCancelled else { return }
+            guard canNotify, isEnabled, !Task.isCancelled, ai.canGenerateMirror(owner: profile?.id) else { return }
             let plan = EncouragementPlanner.plan(
                 now: reference, today: today, slots: EncouragementSlot.all, timezone: timezone
             )
@@ -113,7 +113,9 @@ final class EncouragementCoordinator: ObservableObject {
     /// Calls the AI at most once per local day when there is journal context.
     /// A day with no entries can retry after the user writes an entry.
     private func dailyMessages(dateKey: String, reference: Date, profileId: String?, timezone: TimeZone, canNotify: Bool) async throws -> [EncouragementMessage] {
+        guard ai.canGenerateMirror(owner: profileId) else { return [] }
         let existing = try await repository.messages(forDateKey: dateKey)
+        guard ai.canGenerateMirror(owner: profileId) else { return [] }
         if !existing.isEmpty { return existing }
         let emptyKey = profileId.map { "ll-mirror.emptyBatch.\($0)" }
         if let emptyKey, defaults.string(forKey: emptyKey) == dateKey { return [] }
@@ -121,7 +123,7 @@ final class EncouragementCoordinator: ObservableObject {
         // History is encrypted at rest and decrypted only on device. If it is
         // unavailable, generation still proceeds with the week's entries.
         let previous = (try? await repository.recentDelivered(limit: 12, before: reference, after: nil)) ?? []
-        guard isEnabled, !Task.isCancelled else { return [] }
+        guard isEnabled, !Task.isCancelled, ai.canGenerateMirror(owner: profileId) else { return [] }
         // Daily content is automatic work.
         let echoes = try await AIRequestContext.$origin.withValue(.background) {
             try await ai.generateMirrorEchoes(previousMirrors: previous.map(\.text))
@@ -151,7 +153,7 @@ final class EncouragementCoordinator: ObservableObject {
             model: echoes.prompt?.model,
             attempts: echoes.prompt?.attempts,
             fallbackSlots: (echoes.prompt?.fallbackSlots ?? []).compactMap(TimeOfDay.init(rawValue:)),
-            createdAt: reference
+            createdAt: reference, carousel: echoes.carousel
         )
         guard isEnabled, !Task.isCancelled else { return [] }
         // Include the scheduled dates in the same encrypted batch.
@@ -160,6 +162,7 @@ final class EncouragementCoordinator: ObservableObject {
                 if let i = messages.firstIndex(where: { $0.id == slot.message.id }) { messages[i].deliveredAt = slot.fireDate }
             }
         }
+        guard ai.canGenerateMirror(owner: profileId) else { return [] }
         try await repository.save(messages, inputs: inputs)
         return messages
     }

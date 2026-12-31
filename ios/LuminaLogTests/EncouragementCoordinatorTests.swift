@@ -344,13 +344,15 @@ final class EncouragementCoordinatorTests: XCTestCase {
         ai.result = GeneratedMirrorEchoes(
             morning: "m", afternoon: "a", evening: "e",
             sources: [MirrorSource(id: "e1", type: "text", title: "T", createdAt: Date(), content: "c")],
-            prompt: MirrorPrompt(system: "S", user: "U", model: "mod", attempts: 1, fallbackSlots: ["evening"])
+            prompt: MirrorPrompt(system: "S", user: "U", model: "mod", attempts: 1, fallbackSlots: ["evening"]),
+            carousel: MirrorCarousel(theme: "pause", story: "Private", photo: nil)
         )
         let coordinator = makeCoordinator(ai: ai, repo: repo, scheduler: scheduler)
 
         await coordinator.runCycle(profile: utcProfile())
 
         let inputs = try XCTUnwrap(repo.savedInputs.last)
+        XCTAssertEqual(inputs.carousel, ai.result.carousel)
         XCTAssertEqual(inputs.system, "S")
         XCTAssertEqual(inputs.user, "U")
         XCTAssertEqual(inputs.fallbackSlots, [.evening])

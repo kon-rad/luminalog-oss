@@ -56,6 +56,7 @@ struct MirrorDetailView: View {
                 Text("\(echo.timeOfDay.label) · \(Self.timestampLabel(echo.deliveredAt ?? echo.createdAt))")
                     .font(.captionText)
                     .foregroundStyle(Color.textSecondary)
+                if let carousel = inputs?.carousel { MirrorCarouselView(carousel: carousel) }
                 detailsSection(inputs)
                 chatButton
             }
@@ -157,7 +158,7 @@ struct MirrorDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .argoPlainButton()
-                .disabled(onOpenEntry == nil)
+                .disabled(onOpenEntry == nil || source.type == "conversation")
             }
         }
     }
