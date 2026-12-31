@@ -52,6 +52,7 @@ struct VoiceTurnDetector {
     private var totalFrames = 0
     private var speechPower: Float = 0
     private var quietTail = 0
+    private var silenceVotes = 0
     let config: Config
 
     init(config: Config = .default) {
@@ -67,6 +68,7 @@ struct VoiceTurnDetector {
         silenceRun = 0
         totalFrames = 0
         speechPower = 0
+        silenceVotes = 0
         quietTail = 0
     }
 
@@ -94,6 +96,19 @@ struct VoiceTurnDetector {
         }
 
         totalFrames += 1
+        // In regular calls, tolerate a single lower-energy, uncertain frame
+        // between silent frames. Three silence votes then span at most five
+        // frames. Never count or trim the uncertain audio as silence.
+        if config == .default, didConfirm, let power {
+            if probability < config.endThreshold {
+                silenceVotes += 1
+            } else if silenceRun == 0 || probability >= config.startThreshold || power >= speechPower * 0.5 {
+                silenceVotes = 0
+            }
+        } else {
+            silenceVotes = 0
+        }
+
         // A borderline score can keep clearing the standard silence counter.
         // Only after confirmed speech, allow a sustained drop in microphone
         // power to finish a regular turn. Interviews retain their longer pause.
@@ -142,7 +157,12 @@ struct VoiceTurnDetector {
         // Bound regular pauses to four quiet frames (1.024 s), even if Smart
         // Turn expects a continuation. Trim only classifier-confirmed silence
         // so quiet final words survive and stale tentative text is discarded.
-        if silenceRun >= required || quietTail >= Config.quietTailLimit || totalFrames >= config.maxUtteranceFrames {
+        // Only finish on actual silence, after at least one gap. A clean
+        // pause still respects Smart Turn's longer continuation window.
+        let mixedPause = silenceVotes >= config.endSilenceFrames
+            && silenceRun > 0 && silenceRun < silenceVotes
+        if silenceRun >= required || mixedPause || quietTail >= Config.quietTailLimit
+            || totalFrames >= config.maxUtteranceFrames {
             events.append(.ended(voicedFrames: voicedFrames, trailingSilenceFrames: silenceRun))
             reset()
         }
