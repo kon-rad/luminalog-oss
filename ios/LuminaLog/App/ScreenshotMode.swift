@@ -452,8 +452,7 @@ struct ScreenshotHost: View {
                     voice: services.voice, credits: services.credits,
                     journals: services.journals, profiles: services.profiles, media: services.media)
             case .art:
-                ArtFeedView(repository: Self.artHistory())
-                    .padding(.bottom, AppTabBar.scrollBottomPadding - AppTabBar.barHeight)
+                ArtFeedView(repository: Self.artHistory(), onClose: {})
             case .settings:
                 SettingsView(
                     auth: services.auth, profiles: services.profiles,
@@ -464,7 +463,7 @@ struct ScreenshotHost: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            AppTabBar(selectedTab: .constant(selected), onCreateTapped: {})
+            if selected != .art { AppTabBar(selectedTab: .constant(selected), onCreateTapped: {}) }
         }
     }
 }

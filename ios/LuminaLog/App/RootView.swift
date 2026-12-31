@@ -8,7 +8,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Root navigation shell: switches between the four tabs above the custom
+/// Root navigation shell: switches between tabs above the custom
 /// bottom bar, presents the Create flow from the raised "+" button, and
 /// hides the bar while the keyboard is visible.
 struct RootView: View {
@@ -29,6 +29,7 @@ struct RootView: View {
 
     @State private var visited: Set<AppTab> = [.home]
     @State private var selectedTab: AppTab = .home
+    @State private var returnTab: AppTab = .home
     /// Bumped per tab on each tab bar tap; the tab's stack pops to its first page.
     @State private var tabResetTokens: [AppTab: Int] = [:]
     @State private var createRequest: CreateEntryRequest?
@@ -153,9 +154,8 @@ struct RootView: View {
             // Discard decrypted artwork when leaving Art. Reopen against the
             // current vault so newly generated and deleted reports are reflected.
             if selectedTab == .art {
-                ArtFeedView(repository: services.dailyReports)
+                ArtFeedView(repository: services.dailyReports) { selectedTab = returnTab }
                     .id(services.auth.currentUserId)
-                    .padding(.bottom, AppTabBar.scrollBottomPadding - AppTabBar.barHeight)
             }
             tabContent(for: .settings) {
                 SettingsView(
@@ -181,7 +181,7 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isKeyboardVisible && !chrome.tabBarHidden {
+            if isTabBarVisible {
                 AppTabBar(
                     selectedTab: $selectedTab,
                     onCreateTapped: { createRequest = CreateEntryRequest() },
@@ -193,7 +193,8 @@ struct RootView: View {
         .environmentObject(chrome)
         .environmentObject(reminders)
         .observingKeyboard(isVisible: $isKeyboardVisible)
-        .onChange(of: selectedTab) { _, tab in
+        .onChange(of: selectedTab) { previous, tab in
+            if tab == .art { returnTab = previous }
             visited.insert(tab)
             services.activity.setOnHomeTab(tab == .home)
         }
@@ -337,7 +338,7 @@ struct RootView: View {
 
     /// True whenever the custom bottom navigation bar is shown over tab content.
     private var isTabBarVisible: Bool {
-        !isKeyboardVisible && !chrome.tabBarHidden
+        selectedTab != .art && !isKeyboardVisible && !chrome.tabBarHidden
     }
 
     /// Keeps a tab's view in the hierarchy while hiding it when unselected,

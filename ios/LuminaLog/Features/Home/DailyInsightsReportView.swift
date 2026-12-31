@@ -231,9 +231,11 @@ struct InsightsCardView: View {
     let report: DailyInsightsReport
     /// Pre-loaded UIImage for the background; required for ImageRenderer to capture it synchronously.
     var backgroundImage: UIImage? = nil
+    /// Only the gallery supplies insets. The standalone image keeps its fixed canvas.
+    var viewportInsets: EdgeInsets? = nil
 
     var body: some View {
-        // Fixed 320×692 canvas. The header sits at the top-left, the gem/haiku is
+        // Exports use a 320×692 canvas. The header sits at the top-left, the gem/haiku is
         // the centered hero, and the stats sit de-emphasized near the bottom. The
         // background photo + gradient are applied via `.background` so scaledToFill
         // cannot push layout.
@@ -264,7 +266,8 @@ struct InsightsCardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.l)
-        .frame(width: 320, height: 692)
+        .padding(viewportInsets ?? EdgeInsets())
+        .frame(width: viewportInsets == nil ? 320 : nil, height: viewportInsets == nil ? 692 : nil)
         .foregroundStyle(ink)
         .background {
             ZStack {
@@ -276,9 +279,13 @@ struct InsightsCardView: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
-            .stroke(Color.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: viewportInsets == nil ? CornerRadius.xLarge : 0, style: .continuous))
+        .overlay {
+            if viewportInsets == nil {
+                RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
+                    .stroke(Color.line, lineWidth: 1)
+            }
+        }
         // ImageRenderer sits outside the app's themed root, so pin the scheme.
         .environment(\.colorScheme, AppearanceStore.shared.activeTheme.isDark ? .dark : .light)
     }

@@ -67,6 +67,10 @@ final class ArtFeed: ObservableObject {
 
 struct ArtFeedView: View {
     let repository: DailyReportRepository
+    let onClose: () -> Void
+    @State private var saving = false
+    @State private var denied = false
+    @State private var message: String?
     @StateObject private var feed = ArtFeed()
     @State private var index = 0
     @State private var share: Share?
@@ -87,30 +91,37 @@ struct ArtFeedView: View {
                     ProgressView()
                 }
             } else {
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(feed.reports.indices, id: \.self) { row in
-                            page(feed.reports[row])
-                                .containerRelativeFrame([.horizontal, .vertical])
-                                .onGeometryChange(for: Bool.self) { proxy in
-                                    let frame = proxy.frame(in: .named("artViewport"))
-                                    return abs(frame.minY) < frame.height / 2
-                                } action: { visible in
-                                    if visible { index = row }
-                                }
-                        }
+                GeometryReader { viewport in
+                    // Measure the full scroll viewport separately from the
+                    // safe insets reserved for text and controls.
+                    GeometryReader { screen in
+                        pages(size: screen.size, insets: viewport.safeAreaInsets)
                     }
-                    .scrollTargetLayout()
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.paging)
-                .coordinateSpace(name: "artViewport")
-                .overlay(alignment: .top) {
-                    if feed.failed { retry.background(.regularMaterial, in: Capsule()) }
+                    .ignoresSafeArea()
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.headline)
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: Circle())
+            }
+            .foregroundStyle(.primary)
+            .accessibilityLabel("Close Art")
+            .padding(12)
+        }
+        .accessibilityAction(.escape, onClose)
+        .toast(message: $message)
+        .alert("Photo Access Needed", isPresented: $denied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Allow Argo to add photos to save this card.")
+        }
         .task(id: feed.reports.count - index <= 5 ? feed.reports.count : -1) {
             if feed.reports.count - index <= 5 && !feed.failed {
                 await feed.loadMore(from: repository)
@@ -122,6 +133,30 @@ struct ArtFeedView: View {
         .sheet(item: $share) { item in ActivityView(items: [item.image]) }
     }
 
+    private func pages(size: CGSize, insets: EdgeInsets) -> some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(feed.reports.indices, id: \.self) { row in
+                    page(feed.reports[row], insets: insets)
+                        .frame(width: size.width, height: size.height)
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            let frame = proxy.frame(in: .named("artViewport"))
+                            return abs(frame.minY) < frame.height / 2
+                        } action: { visible in
+                            if visible { index = row }
+                        }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .coordinateSpace(name: "artViewport")
+        .overlay(alignment: .top) {
+            if feed.failed { retry.background(.regularMaterial, in: Capsule()).padding(.top, insets.top + 60) }
+        }
+    }
+
     private var retry: some View {
         Button("Retry loading cards") {
             Task { await feed.loadMore(from: repository) }
@@ -129,28 +164,72 @@ struct ArtFeedView: View {
         .padding()
     }
 
-    private func page(_ report: DailyInsightsReport) -> some View {
-        // Only the window loader fetches photos. Avoid a second AsyncImage
-        // request and use the same themed fallback in the preview and export.
-        var preview = report
-        preview.imageUrl = nil
-        let card = InsightsCardView(report: preview, backgroundImage: feed.photos[report.id])
-        return VStack(spacing: 8) {
-            GeometryReader { bounds in
-                card.scaleEffect(min(bounds.size.width / 320, bounds.size.height / 692))
-                    .frame(width: bounds.size.width, height: bounds.size.height)
+    private func page(_ report: DailyInsightsReport, insets: EdgeInsets) -> some View {
+        let card = ArtCard(report: report, photo: feed.photos[report.id])
+        var content = insets
+        content.bottom += 68
+        return card.view(insets: content)
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 12) {
+                    Button {
+                        export(card) { image in
+                            share = Share(id: report.id, image: image)
+                        }
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                            .padding(.horizontal, 20).frame(minHeight: 48)
+                            .foregroundStyle(Color.onAccent)
+                            .background(Color.accentWarm, in: Capsule())
+                    }
+                    Button {
+                        export(card, action: download)
+                    } label: {
+                        Label("Download", systemImage: "arrow.down.to.line")
+                            .padding(.horizontal, 16).frame(minHeight: 48)
+                            .foregroundStyle(.primary)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .disabled(feed.pending.contains(report.id) || saving)
+                .padding(.horizontal, 10)
+                .padding(.bottom, insets.bottom + 12)
             }
-            Button {
-                share = Share(id: report.id, image: card.renderAsUIImage())
-            } label: {
-                Label("Share card", systemImage: "square.and.arrow.up")
-                    .font(.uiBody.weight(.semibold))
-                    .frame(minHeight: 44)
-            }
-            .foregroundStyle(Color.accentText)
-            .disabled(feed.pending.contains(report.id))
+    }
+
+    private func export(_ card: ArtCard, action: (UIImage) -> Void) {
+        let image = card.view().renderAsUIImage()
+        guard image.cgImage != nil else {
+            message = "Couldn’t prepare card"
+            return
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
+        action(image)
+    }
+
+    private func download(_ image: UIImage) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            switch await PhotoSaver.save(image) {
+            case .saved: message = "Saved to Photos"
+            case .denied: denied = true
+            case .failed: message = "Couldn’t save card"
+            }
+        }
+    }
+}
+
+/// The preview and both export actions share the exact same photo snapshot.
+struct ArtCard {
+    let report: DailyInsightsReport
+    let photo: UIImage?
+
+    func view(insets: EdgeInsets? = nil) -> InsightsCardView {
+        var snapshot = report
+        snapshot.imageUrl = nil
+        return InsightsCardView(report: snapshot, backgroundImage: photo, viewportInsets: insets)
     }
 }
