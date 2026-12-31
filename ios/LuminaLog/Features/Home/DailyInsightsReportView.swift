@@ -336,6 +336,8 @@ struct InsightsCardView: View {
             Text("A GEM").font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(label).kerning(3)
             Text(report.gem)
+                .lineLimit(report.gem.split(separator: "\n").count == 3 ? 3 : nil)
+                .minimumScaleFactor(0.65)
                 .font(.system(.title2, design: .serif))
                 .foregroundStyle(ink)
                 .lineSpacing(6)

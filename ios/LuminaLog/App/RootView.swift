@@ -150,6 +150,13 @@ struct RootView: View {
                     media: services.media
                 )
             }
+            // Discard decrypted artwork when leaving Art. Reopen against the
+            // current vault so newly generated and deleted reports are reflected.
+            if selectedTab == .art {
+                ArtFeedView(repository: services.dailyReports)
+                    .id(services.auth.currentUserId)
+                    .padding(.bottom, AppTabBar.scrollBottomPadding - AppTabBar.barHeight)
+            }
             tabContent(for: .settings) {
                 SettingsView(
                     auth: services.auth,

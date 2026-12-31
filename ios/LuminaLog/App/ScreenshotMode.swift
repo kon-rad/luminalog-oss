@@ -194,6 +194,7 @@ struct ScreenshotHost: View {
         // MARK: Tabs
         case "home": tabShell(.home)
         case "journal-list": tabShell(.journal)
+        case "art": tabShell(.art)
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
         case "reflection-cards":
@@ -415,6 +416,16 @@ struct ScreenshotHost: View {
         }
     }
 
+    private static func artHistory() -> MockDailyReportRepository {
+        let history = MockDailyReportRepository()
+        history.stored = DailyInsightsReport(
+            id: "demo-art", date: "2026-06-22", findings: "",
+            gem: "Piano at dusk\nA sparrow picks up the tune\nI let the note ring",
+            emotionSummary: "", totalWords: 847, wordsToday: 211, streakCount: 14,
+            emotions: [.init(name: "Calm", score: 0.72), .init(name: "Joy", score: 0.58)])
+        return history
+    }
+
     /// A tab's root view above the real bottom bar, mirroring `RootView`.
     @ViewBuilder
     private func tabShell(_ selected: AppTab) -> some View {
@@ -440,6 +451,9 @@ struct ScreenshotHost: View {
                     chats: services.chats, ai: services.ai, speech: services.speech,
                     voice: services.voice, credits: services.credits,
                     journals: services.journals, profiles: services.profiles, media: services.media)
+            case .art:
+                ArtFeedView(repository: Self.artHistory())
+                    .padding(.bottom, AppTabBar.scrollBottomPadding - AppTabBar.barHeight)
             case .settings:
                 SettingsView(
                     auth: services.auth, profiles: services.profiles,
