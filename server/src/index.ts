@@ -27,6 +27,7 @@ import { cardGameRouter } from './routes/cardGame'
 import { inboxRouter } from './routes/inbox'
 import { infoAnswerRouter } from './routes/infoAnswer'
 import { vaultRouter } from './routes/vault'
+import { markdownJobRouter } from './routes/markdownJob'
 import { vaultMigrationRunRouter } from './routes/vaultMigrationRun' // TEMPORARY: delete with the server-side vault migration
 import { createDeletionRouter } from './accountDeletion/routes'
 import { createUserDataDeleter } from './accountDeletion/deleteUserData'
@@ -57,6 +58,7 @@ app.use('/v1/ai', aiCors)
 // its POST body carries the account data key, so the route parses that body itself and
 // no shared parser or error handler ever holds it.
 app.use('/v1/vault/migration/run', vaultMigrationRunRouter)
+app.use('/v1/vault/markdown-job', markdownJobRouter)
 
 app.use(express.json({ limit: '10mb' }))
 

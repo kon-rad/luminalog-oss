@@ -37,6 +37,20 @@ private final class RecordingTransport: VaultHTTPTransport, @unchecked Sendable 
 
 final class VaultSyncTransportTests: XCTestCase {
 
+    @MainActor
+    func testMarkdownJobStatusAfterRelaunchNeedsNoKey() async throws {
+        let recorder = RecordingTransport { _, _ in
+            .init(body: Data(#"{"state":"running","stage":"media","done":6,"total":723}"#.utf8))
+        }
+        _ = try await client(recorder).markdownJob(key: Data(repeating: 1, count: 32))
+        let status = try await client(recorder).markdownJob()
+        XCTAssertEqual(recorder.requests.map { $0.httpMethod }, ["POST", "GET"])
+        XCTAssertEqual(recorder.requests.first?.url?.lastPathComponent, "markdown-job")
+        XCTAssertNil(recorder.requests.last?.httpBody)
+        XCTAssertTrue(JournalArchive.copyStatus(status).contains("6 of 723"))
+        XCTAssertTrue(JournalArchive.copyStatus(["state":"partial","missing":8]).contains("Missing 8"))
+    }
+
     func testMediaPreparationRetriesTimeoutWithoutExtendingLiveWrites() async throws {
         let recorder = RecordingTransport { _, index in
             if index == 0 || index == 2 { throw URLError(.timedOut) }

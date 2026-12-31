@@ -85,10 +85,12 @@ final class VaultSession {
 
     func key() throws -> VaultKey { try keyProvider() }
 
-    func sendMarkdownCopy(_ request: VaultJSON) async throws -> VaultJSON {
+    func markdownJob(start: Bool) async throws -> VaultJSON {
         guard !disposed, let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
-        _ = try key()
-        return try await client.markdown(request)
+        if !start { return try await client.markdownJob() }
+        _ = try await exportAccount()
+        let raw = try key().symmetricKey.withUnsafeBytes { Data($0) }
+        return try await client.markdownJob(key: raw)
     }
 
     func exportAccount() async throws -> VaultAccount {

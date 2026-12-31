@@ -487,6 +487,13 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
         }
     }
 
+    func markdownJob(key: Data? = nil) async throws -> VaultJSON {
+        if let key {
+            return try await request("POST", "markdown-job", body: ["dataKey": .string(key.base64EncodedString())])
+        }
+        return try await request("GET", "markdown-job")
+    }
+
     func markdown(_ body: VaultJSON) async throws -> VaultJSON {
         // Retry only replayable preparation calls, never live conditional writes.
         let preparing = ["copyMedia", "stageDocument", "stageIndex"].contains(body["op"]?.stringValue ?? "")

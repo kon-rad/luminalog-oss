@@ -11,6 +11,9 @@ struct JournalArchiveSection: View {
     @State private var confirm = false
 
     @State private var prepare = false
+    @State private var monitor: Task<Void, Never>?
+    @State private var running = false
+    @State private var eligible = false
     var body: some View {
         ThemedSection(header: "Export journal") {
             VStack(alignment: .leading, spacing: 12) {
@@ -28,29 +31,16 @@ struct JournalArchiveSection: View {
                         Label("Export Markdown and media", systemImage: "archivebox")
                     }
                 }
-                if job == nil && result == nil {
+                if job == nil && result == nil && !running && eligible {
                     Button { prepare = true } label: {
-                        Label("Prepare Markdown migration", systemImage: "icloud.and.arrow.up")
+                        Label("Prepare Markdown on server", systemImage: "icloud.and.arrow.up")
                     }
-                    .confirmationDialog("Prepare an encrypted copy for this account?", isPresented: $prepare) {
-                        Button("Prepare encrypted copy") {
-                            job = Task {
-                                let idle = UIApplication.shared.isIdleTimerDisabled
-                                UIApplication.shared.isIdleTimerDisabled = true
-                                defer { UIApplication.shared.isIdleTimerDisabled = idle; job = nil }
-                                do {
-                                    detail = "Checking sync…"
-                                    let summary = try await JournalArchive.prepareCopy(router: router) { detail = $0 }
-                                    detail = summary
-                                } catch {
-                                    detail = Task.isCancelled ? "Stopped. Current storage unchanged." :
-                                        "Copy unconfirmed. Current storage unchanged. Unlock, finish syncing and retry. Last step: " + detail
-                                }
-                            }
-                        }
+                    .confirmationDialog("Prepare an encrypted copy on Argo’s server?", isPresented: $prepare) {
+                        Button("Start server copy") { observe(start: true) }
                     } message: {
-                        Text("Keep Argo open. Copies entries, chats and available media to encrypted cloud storage. Missing legacy files are counted. Your journal keeps using current storage.")
+                        Text("Argo’s server will temporarily use your journal key in memory to read and convert this account. After the server accepts the job you can close Argo. Current storage stays active.")
                     }
+                    Button("Check server copy") { observe(start: false, explicit: true) }
                 }
                 if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
             }
@@ -81,13 +71,47 @@ struct JournalArchiveSection: View {
         } message: {
             Text("Argo will keep the screen awake. Leave Storage open and do not lock your iPhone until the ZIP is ready. Missing legacy media will be listed separately. Save the ZIP somewhere private.")
         }
-        .onDisappear { job?.cancel(); clear() }
+        .onAppear { observe(start: false) }
+        .onDisappear { monitor?.cancel(); job?.cancel(); clear() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
             lockedDuringExport = job != nil
             job?.cancel()
             clear()
         }
     }
+    private func observe(start: Bool, explicit: Bool = false) {
+        monitor?.cancel()
+        if start { running = true; detail = "Submitting to Argo. Keep this screen open until accepted." }
+        monitor = Task { @MainActor in
+            var watching = start || explicit
+            do {
+                let session = try await router.vault().session
+                var submit = start
+                while !Task.isCancelled {
+                    let response = try await session.markdownJob(start: submit)
+                    try Task.checkCancellation()
+                    submit = false
+                    let state = response["state"]?.stringValue
+                    eligible = state != nil && state != "unavailable"
+                    running = state == "running"
+                    if !eligible { return }
+                    if running { watching = true }
+                    if job == nil && result == nil && (state != "idle" || watching) {
+                        detail = JournalArchive.copyStatus(response)
+                    }
+                    if !running { return }
+                    try await Task.sleep(for: .seconds(5))
+                }
+            } catch {
+                if Task.isCancelled { return }
+                running = false
+                if watching && job == nil {
+                    detail = "Server copy unconfirmed. Unlock, finish syncing and check server copy before retrying."
+                }
+            }
+        }
+    }
+
     private func clear() {
         if let result { try? FileManager.default.removeItem(at: result.deletingLastPathComponent()) }
         result = nil
@@ -222,89 +246,23 @@ enum JournalArchive {
         if let error = coordination ?? (failure as NSError?) { throw error }
     }
 
-    @MainActor static func prepareCopy(router: VaultBackendRouter, progress: (String) -> Void) async throws -> String {
-        let stack = try await router.vault()
-        let session = stack.session
-        let account = try await session.exportAccount()
-        let snapshot = try await stack.engine.head(fresh: true)
-        guard !snapshot.readOnly, snapshot.header.vaultId == account.vaultId,
-              snapshot.revision == account.headRevision, let manifest = account.headManifestSha256,
-              snapshot.pointer?.manifestSha256 == manifest else { throw MarkdownFile.invalid }
-        let state = snapshot.state
-        let vault = account.vaultId
-        func send(_ fields: VaultJSONObject) async throws -> VaultJSON {
-            try Task.checkCancellation()
-            var request = fields
-            request["format"] = "argo-md/1"
-            request["vaultId"] = .string(vault)
-            request["storageGeneration"] = .int(account.storageGeneration)
-            request["revision"] = .int(snapshot.revision)
-            request["manifest"] = .string(manifest)
-            return try await session.sendMarkdownCopy(.object(request))
+    static func copyStatus(_ response: VaultJSON) -> String {
+        let revision = response["revision"]?.safeInt ?? 0
+        let done = response["done"]?.safeInt ?? 0
+        let total = response["total"]?.safeInt ?? 0
+        let missing = response["missing"]?.safeInt ?? 0
+        switch response["state"]?.stringValue {
+        case "running":
+            let stage = response["stage"]?.stringValue ?? ""
+            let label = stage == "media" ? "Checking media" : stage == "documents" ? "Saving Markdown" : "Verifying copy"
+            let progress = total > 0 ? " \(done) of \(total)" : ""
+            return "Server accepted. You can close Argo. " + label + progress + "."
+        case "prepared": return "Encrypted copy prepared for revision \(revision). Current storage unchanged."
+        case "partial": return "Partial copy for revision \(revision). Missing \(missing) legacy files. Current storage unchanged."
+        case "stale": return "The journal changed after the last copy. Start a fresh server copy."
+        case "failed": return "Server copy stopped. Current storage unchanged. Finish syncing and retry."
+        default: return "No server job in memory. If the server restarted, unlock and start again."
         }
-        func upload(_ text: String, address: String?) async throws -> String {
-            let context = address ?? "index|" + manifest
-            let envelope = try session.key().sealEnvelope(text, aad: "argo-md/1|\(vault)|\(context)|1")
-            let wire: VaultJSON = ["revision": 1, "envelope": VaultEnvelope.json(envelope)]
-            let bytes = Data(wire.encodedString().utf8)
-            var request: VaultJSONObject = ["op": address == nil ? "stageIndex" : "stageDocument",
-                                           "bytes": .string(bytes.base64EncodedString())]
-            if let address { request["address"] = .string(address) }
-            let response = try await send(request)
-            let hash = VaultHash.sha256Hex(bytes)
-            guard response["digest"] == .string(hash) else { throw MarkdownFile.invalid }
-            return hash
-        }
-        var skipped = Set<String>()
-        var assets = [String: VaultJSON]()
-        let refs = state.mediaRefs
-        for (i, media) in refs.enumerated() {
-            progress("Checking media \(i + 1) of \(refs.count)…")
-            let result = try await send(["op": "copyMedia", "ref": .string(media.ref), "sha": VaultJSON(optional: media.sha256)])
-            if result["missing"] == .bool(true), media.ref.hasPrefix("journals/") || media.ref.hasPrefix("voice/") {
-                skipped.insert(media.ref)
-                continue
-            }
-            guard let hash = result["digest"]?.stringValue, VaultHash.isHex64(result["digest"]),
-                  media.sha256 == nil || media.sha256 == hash, let bytes = result["bytes"]?.safeInt else { throw MarkdownFile.invalid }
-            assets[media.ref] = ["digest": .string(hash), "bytes": .int(bytes), "name": .string(hash),
-                                 "mime": "application/octet-stream"]
-        }
-        for row in state.liveRecords {
-            for ref in VaultState.mediaRefs(of: row) where !skipped.contains(ref.ref) {
-                guard let asset = assets[ref.ref], ref.sha256 == nil || asset["digest"]?.stringValue == ref.sha256 else {
-                    throw MarkdownFile.invalid
-                }
-            }
-        }
-        let rows = state.entries + state.conversations
-        var heads = VaultJSONObject()
-        var messages = 0
-        for (i, row) in rows.enumerated() {
-            progress("Saving Markdown \(i + 1) of \(rows.count)…")
-            let file = try project(row, state: state, key: session.key(), assets: assets, skipped: skipped)
-            if row.type == VaultRecordType.conversation { messages += try MarkdownTurn.read(file.body).count }
-            let address = try file.address()
-            guard heads[address] == nil else { throw MarkdownFile.invalid }
-            heads[address] = .string(try await upload(file.encoded(), address: address))
-        }
-        guard messages == state.liveRecords.filter({ $0.type == VaultRecordType.messages }).reduce(0, { $0 + $1.messages.count }) else {
-            throw MarkdownFile.invalid
-        }
-        progress("Verifying source revision…")
-        func verify() async throws {
-            let end = try await session.exportAccount()
-            guard end.storageGeneration == account.storageGeneration, end.headRevision == snapshot.revision,
-                  end.headManifestSha256 == manifest else { throw MarkdownFile.invalid }
-        }
-        try await verify()
-        var mediaIndex = VaultJSONObject()
-        for (ref, value) in assets { mediaIndex[ref] = value }
-        let index: VaultJSON = ["manifest": .string(manifest), "revision": .int(snapshot.revision),
-            "documents": .object(heads), "media": .object(mediaIndex), "missing": .array(skipped.sorted().map { .string($0) })]
-        _ = try await upload(index.encodedString(), address: nil)
-        try await verify()
-        return "Encrypted copy prepared. \(state.entries.count) entries, \(state.conversations.count) chats, \(assets.count) media files. Skipped \(skipped.count) missing legacy files. Current storage unchanged."
     }
 
     @MainActor static func create(router: VaultBackendRouter, progress: (String) -> Void) async throws -> Result {
