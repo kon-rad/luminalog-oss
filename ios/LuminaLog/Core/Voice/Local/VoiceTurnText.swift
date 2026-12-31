@@ -10,8 +10,11 @@ struct VoiceSentenceChunker {
     private var buffer = ""
     private var openingPhrase: Bool
 
-    init(minimumLength: Int = 12, openingPhrase: Bool = false) {
-        self.openingPhrase = openingPhrase
+    private let personalVoice: Bool
+
+    init(minimumLength: Int = 12, openingPhrase: Bool = false, personalVoice: Bool = false) {
+        self.personalVoice = personalVoice
+        self.openingPhrase = openingPhrase || personalVoice
         self.minimumLength = minimumLength
     }
 
@@ -19,13 +22,26 @@ struct VoiceSentenceChunker {
     mutating func feed(_ delta: String) -> [String] {
         buffer += delta
         var out: [String] = []
-        while let end = Self.sentenceEnd(in: buffer, minimumLength: minimumLength, opening: openingPhrase) {
+        while let end = nextBoundary() {
             openingPhrase = false
             let sentence = buffer[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
             buffer = String(buffer[end...])
             if !sentence.isEmpty { out.append(sentence) }
         }
         return out
+    }
+
+    private func nextBoundary() -> String.Index? {
+        let sentence = Self.sentenceEnd(in: buffer, minimumLength: minimumLength, opening: openingPhrase)
+        guard personalVoice, openingPhrase else { return sentence }
+
+        // Pocket renders a whole clip before playback. Keep natural pauses,
+        // but start a long opening early, leaving at least two words to follow.
+        let words = buffer.split(maxSplits: 8, whereSeparator: \.isWhitespace)
+        guard words.count >= 8 else { return sentence }
+        // Keep a seventh word with its sentence when it closes the clause.
+        if let sentence, sentence <= words[7].startIndex { return sentence }
+        return words[5].endIndex
     }
 
     /// The trailing text once the stream is over (may lack end punctuation).
