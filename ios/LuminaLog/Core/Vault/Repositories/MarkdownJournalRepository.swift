@@ -178,6 +178,10 @@ final class MarkdownJournalRepository: JournalRepository {
         value.updatedAt = Date()
         try await save(value)
     }
+    func appendPhoto(id: String, item: MediaItem) async throws {
+        try await change(id) { $0.media.append(item) }
+    }
+
     func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {
         try await change(id) {
             $0.content = content

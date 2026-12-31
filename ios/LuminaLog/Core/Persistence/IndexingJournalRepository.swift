@@ -70,6 +70,10 @@ final class IndexingJournalRepository: JournalRepository {
         index(id: entry.id, text: entry.content, createdAt: entry.createdAt)
     }
 
+    func appendPhoto(id: String, item: MediaItem) async throws {
+        try await base.appendPhoto(id: id, item: item)
+    }
+
     func updateContent(
         id: String,
         content: String,

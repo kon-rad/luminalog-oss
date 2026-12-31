@@ -213,6 +213,14 @@ final class VaultJournalRepository: JournalRepository {
         try await session.stagePatch(record, itemType: VaultRecordType.entry, patch: patch)
     }
 
+    func appendPhoto(id: String, item: MediaItem) async throws {
+        let record = try await requireEntry(id)
+        var patch = VaultRecordPatch()
+        patch.set["updatedAtMs"] = .int(session.now())
+        patch.appendAttachments = [try VaultRecordMapping.attachment(item, uid: session.uid)]
+        try await session.stagePatch(record, itemType: VaultRecordType.entry, patch: patch)
+    }
+
     func updateContent(id: String, content: String, wordCount: Int, contentEditedAt: Date, appendedMedia: [MediaItem]) async throws {
         let record = try await requireEntry(id)
         var patch = VaultRecordPatch()

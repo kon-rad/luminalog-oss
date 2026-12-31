@@ -7,6 +7,7 @@ import NaturalLanguage
 @MainActor
 final class JournalSpace: ObservableObject {
     enum Content {
+        case world(WorldKind, Data)
         case graph(JournalGraph, Bool, (String) -> Void)
         case spheres(JournalGraph, JournalRepository, MediaUploader, (String) -> Void)
         case call(VoiceCallViewModel, JournalCompanion)
@@ -76,6 +77,8 @@ struct JournalSpaceView: View {
     var body: some View {
         Group {
             switch space.content {
+            case let .world(kind, bytes):
+                WorldViewer(kind: kind, bytes: bytes) { space.content = nil }
             case let .graph(graph, timeline, select):
                 SpatialEntries(graph: graph, timeline: timeline) { id in
                     Task {

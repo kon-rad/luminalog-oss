@@ -150,6 +150,14 @@ final class MockJournalRepository: JournalRepository {
         broadcast(changedId: id)
     }
 
+    func appendPhoto(id: String, item: MediaItem) async throws {
+        guard let index = store.firstIndex(where: { $0.id == id }) else {
+            throw JournalRepositoryError.entryNotFound(id: id)
+        }
+        store[index].media.append(item)
+        broadcast(changedId: id)
+    }
+
     func updateContent(
         id: String,
         content: String,

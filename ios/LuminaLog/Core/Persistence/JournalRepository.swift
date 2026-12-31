@@ -87,6 +87,8 @@ protocol JournalRepository {
     /// NEVER recreate a deleted entry.
     func updateCognitiveMap(id: String, map: CognitiveMapGeneration) async throws
 
+    func appendPhoto(id: String, item: MediaItem) async throws
+
     /// Updates an entry's canonical text and appends audio attachments.
     /// Seals `content`, sets `contentEditedAt`, and array-unions
     /// `appendedMedia`. Throws `JournalRepositoryError.entryNotFound` if the
@@ -125,6 +127,8 @@ protocol JournalRepository {
 }
 
 extension JournalRepository {
+    func appendPhoto(id: String, item: MediaItem) async throws { throw URLError(.unsupportedURL) }
+
     /// Default: read each id through its single-entry stream. Never reads the
     /// whole library.
     func fetchEntries(ids: [String]) async throws -> [JournalEntry] {
