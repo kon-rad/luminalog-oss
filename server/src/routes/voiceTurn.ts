@@ -1,3 +1,4 @@
+import { withoutLibrary } from '../services/bookTool'
 import { recordExchange } from '../personas/popularity'
 import { runTurnTools, planPrivateSearch } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
@@ -113,6 +114,7 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
       return
     }
     const body = parsed.data
+    body.history = withoutLibrary(body.history)
 
     const uid = (req as any).uid
     // A saved iOS call retains its live UUID. Resuming it requires an owned
@@ -227,8 +229,13 @@ export async function voiceTurnHandler(req: Request, res: Response): Promise<voi
         'voice', (tool, active) => {
           beginStream()
           res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
-        }, () => res.destroyed, provider)
+        }, () => res.destroyed, provider, { uid, chatId: body.chatId, personaId: body.personaId })
       if (res.destroyed) return
+      if (toolCalls && 'reply' in toolCalls) {
+        res.write('data: ' + JSON.stringify({ delta: toolCalls.reply }) + '\n\n')
+        res.end('data: [DONE]\n\n')
+        return
+      }
     }
     const started = Date.now()
     const aiRes = await chatCompletion(messages, {
