@@ -41,6 +41,7 @@ struct MirrorCarousel: Codable, Equatable, Sendable {
     let story: String
     let photo: Photo?
     var cardThemes: [String]? = nil
+    var shareCaptions: [String]? = nil
 
     struct Photo: Codable, Equatable, Sendable {
         let imageUrl: String

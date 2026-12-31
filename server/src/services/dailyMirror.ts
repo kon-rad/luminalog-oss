@@ -84,15 +84,35 @@ function normalizeEcho(text: string): string {
 }
 
 // Only these constants can cross the photo-provider boundary.
-export function mirrorStory(raw: string) {
+export function mirrorStory(raw: string, privateContext: string) {
   const queries = new Map([['return', 'forest trail'], ['pause', 'quiet lake'], ['connection', 'coastal bridge'], ['practice', 'mountain sunrise']])
   try {
-    const { theme, story, cardThemes } = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? '')
+    const { theme, story, cardThemes, shareCaptions } = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? '')
     const query = queries.get(theme)
     if (query && typeof story === 'string' && story.trim() && story.length <= 480) {
       const valid = Array.isArray(cardThemes) && cardThemes.length === 4 && cardThemes[3] === theme
         && cardThemes.every(id => queries.has(id))
-      return { theme, story: story.trim(), query, cardThemes: valid ? cardThemes : undefined }
+      return { theme, story: story.trim(), query, cardThemes: valid ? cardThemes : undefined,
+        shareCaptions: screenDrafts(shareCaptions, [privateContext, story].join('\n')) }
     }
   } catch { /* Older or incomplete responses still have usable notifications. */ }
+}
+
+// Reject the whole draft on malformed output, contact details or copied passages.
+// This is a preliminary filter. The owner reviews every image before sharing.
+function screenDrafts(value: unknown, context: string): string[] | undefined {
+  if (!Array.isArray(value) || value.length !== 4) return
+  const source = ' ' + normalizeEcho(context) + ' '
+  const seen = new Set<string>()
+  for (const line of value) {
+    if (typeof line !== 'string' || line.length > 125 || /[\p{N}\p{C}@#/:<>"]|\w\.\w/iu.test(line)) return
+    const key = normalizeEcho(line)
+    if (!key || seen.has(key) || source.includes(' ' + key + ' ')) return
+    const words = key.split(' ')
+    for (let i = 0; i + 5 <= words.length; i++) {
+      if (source.includes(' ' + words.slice(i, i + 5).join(' ') + ' ')) return
+    }
+    seen.add(key)
+  }
+  return value.map(line => line.trim())
 }
