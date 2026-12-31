@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Only the theme crosses from the private reflection into the public wording.
-/// No free-form model text, account data, dates or source excerpts reach the renderer.
+/// Legacy batches and rejected drafts use the theme library.
+/// Private Mirror text is never used as a fallback.
 enum MirrorEdition: String, CaseIterable {
     case practice, pause, connection, `return`
 
@@ -32,15 +32,19 @@ enum MirrorEdition: String, CaseIterable {
 
     static let headings = ["Insight", "Reminder", "Perspective", "A small story"]
 
-    func selected(_ themes: [String]?) -> [String] {
+    func selected(_ themes: [String]?, drafts: [String]? = nil) -> [String] {
+        if let drafts, drafts.count == 4, Set(drafts).count == 4,
+           drafts.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 125 }) {
+            return drafts
+        }
         guard let themes, themes.count == 4 else { return captions }
         return themes.enumerated().map { index, theme in
             (MirrorEdition(rawValue: theme) ?? self).captions[index]
         }
     }
 
-    @MainActor func images(background: UIImage?, credit: String?, themes: [String]? = nil) -> [UIImage] {
-        selected(themes).enumerated().compactMap { index, caption in
+    @MainActor func images(background: UIImage?, credit: String?, themes: [String]? = nil, drafts: [String]? = nil) -> [UIImage] {
+        selected(themes, drafts: drafts).enumerated().compactMap { index, caption in
             let card = ZStack(alignment: .leading) {
                 Color(red: 0.09, green: 0.17, blue: 0.19)
                 if let background {
@@ -59,7 +63,7 @@ enum MirrorEdition: String, CaseIterable {
                     Text(Self.headings[index].uppercased()).tracking(3)
                         .font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 1, green: 0.85, blue: 0.61))
                     Text(caption).font(.system(size: 40, weight: .medium, design: .serif))
-                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(4).minimumScaleFactor(0.6).lineLimit(10)
                     Divider().overlay(.white.opacity(0.5))
                     Text(credit ?? "Argo Private AI Journal").font(.system(size: 14)).lineLimit(1)
                 }.padding(40).foregroundStyle(.white)
@@ -83,7 +87,7 @@ struct MirrorCarouselView: View {
                 Button { preview = true } label: {
                     Label("Preview 4 share cards", systemImage: "rectangle.stack")
                 }.buttonStyle(.borderedProminent)
-                    .sheet(isPresented: $preview) { MirrorPreview(edition: edition, photo: carousel.photo, themes: carousel.cardThemes) }
+                    .sheet(isPresented: $preview) { MirrorPreview(edition: edition, photo: carousel.photo, themes: carousel.cardThemes, drafts: carousel.shareCaptions) }
             }
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentWarm.opacity(0.09), in: RoundedRectangle(cornerRadius: 20))
@@ -94,6 +98,8 @@ private struct MirrorPreview: View {
     let edition: MirrorEdition
     let photo: MirrorCarousel.Photo?
     let themes: [String]?
+    let drafts: [String]?
+    @State private var reviewed = false
     @Environment(\.dismiss) private var dismiss
     @State private var images: [UIImage] = []
     @State private var sharing = false
@@ -111,16 +117,17 @@ private struct MirrorPreview: View {
                     TabView {
                         ForEach(images.indices, id: \.self) { index in
                             Image(uiImage: images[index]).resizable().scaledToFit()
-                                .accessibilityLabel(edition.selected(themes)[index]).padding(.bottom, 36)
+                                .accessibilityLabel(edition.selected(themes, drafts: drafts)[index]).padding(.bottom, 36)
                         }
                     }.tabViewStyle(.page).indexViewStyle(.page(backgroundDisplayMode: .always))
                     if usedPhoto, let photo, let link = URL(string: photo.photographerUrl),
                        link.scheme == "https", link.host == "unsplash.com" {
                         Link("Photo by \(photo.photographerName) on Unsplash", destination: link).font(.caption)
                     }
-                    Text("Only these four images will be shared. Your private story stays in Mirror.")
+                    Toggle("I checked all four cards for private details", isOn: $reviewed)
                         .font(.footnote).multilineTextAlignment(.center)
                     Button("Share 4 images") { sharing = true }.buttonStyle(.borderedProminent)
+                        .disabled(!reviewed)
                         .sheet(isPresented: $sharing) { ActivityView(items: images) }
                 }
             }.padding().navigationTitle("Share preview").navigationBarTitleDisplayMode(.inline)
@@ -136,7 +143,7 @@ private struct MirrorPreview: View {
             guard !Task.isCancelled else { return }
             usedPhoto = background != nil
             let credit = usedPhoto ? photo.map { "Photo by \($0.photographerName) on Unsplash" } : nil
-            images = edition.images(background: background, credit: credit, themes: themes)
+            images = edition.images(background: background, credit: credit, themes: themes, drafts: drafts)
             failed = images.count != 4
         }
     }

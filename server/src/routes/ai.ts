@@ -447,18 +447,21 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
       ? body.localDate : undefined
     const systemPrompt = PROMPTS.mirrorEchoes({ journalContext, previousMirrors, localDate, carousel: body.carousel === true })
     let attempts = 1
-    let raw = await generate(systemPrompt, MIRROR_TRIGGER)
+    const trigger = body.carousel === true
+      ? 'Return the three echoes, private story, themes and four anonymous shareCaptions as strict JSON.'
+      : MIRROR_TRIGGER
+    let raw = await generate(systemPrompt, trigger)
     let echoes = parseMirrorEchoes(raw, previousMirrors)
     if (!echoes) {
       attempts = 2
-      raw = await generate(systemPrompt, MIRROR_TRIGGER)
+      raw = await generate(systemPrompt, trigger)
       echoes = parseMirrorEchoes(raw, previousMirrors)
     }
     if (!echoes) echoes = emptyMirrorEchoes()
 
-    const arc = body.carousel === true && Object.values(echoes).some(Boolean) ? mirrorStory(raw) : undefined
+    const arc = body.carousel === true && Object.values(echoes).some(Boolean) ? mirrorStory(raw, [journalContext, ...Object.values(echoes), ...previousMirrors].join('\n')) : undefined
     const carousel = arc && {
-      theme: arc.theme, story: arc.story, cardThemes: arc.cardThemes,
+      theme: arc.theme, story: arc.story, cardThemes: arc.cardThemes, shareCaptions: arc.shareCaptions,
       photo: await searchPhoto(arc.query).catch(() => null),
     }
     // The exact strings sent to the model, so the client can show what it saw.
@@ -469,7 +472,7 @@ export async function dailyMirrorHandler(req: Request, res: Response): Promise<v
       sourceEntryIds,
       prompt: {
         system: systemPrompt,
-        user: MIRROR_TRIGGER,
+        user: trigger,
         model: activeChatModel(),
         attempts,
         fallbackSlots: [],

@@ -347,3 +347,20 @@ final class MirrorCarouselTests: XCTestCase {
         }
     }
 }
+
+extension MirrorCarouselTests {
+    @MainActor
+    func testFreshCaptionsRenderInOrderWithLegacyFallback() {
+        let drafts = ["The page grew easier after the first mark.", "Leave a pencil nearby.",
+                      "A rough sketch still shows the way.", "A smudge turned into a tree."]
+        let edition = MirrorEdition.practice
+        XCTAssertEqual(edition.selected(nil, drafts: drafts), drafts)
+        XCTAssertEqual(edition.selected(nil, drafts: ["private"]), edition.captions)
+        let fresh = edition.images(background: nil, credit: nil, drafts: drafts)
+        let legacy = edition.images(background: nil, credit: nil)
+        XCTAssertEqual(fresh.count, 4)
+        for (new, old) in zip(fresh, legacy) {
+            XCTAssertNotEqual(new.pngData(), old.pngData())
+        }
+    }
+}

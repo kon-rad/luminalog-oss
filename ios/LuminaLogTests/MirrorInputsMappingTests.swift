@@ -23,7 +23,7 @@ final class MirrorInputsMappingTests: XCTestCase {
 
     func testCarouselIsOptionalAndEncrypted() throws {
         var inputs = sample()
-        inputs.carousel = MirrorCarousel(theme: "pause", story: "Private story", photo: nil)
+        inputs.carousel = MirrorCarousel(theme: "pause", story: "Private story", photo: nil, shareCaptions: ["A", "B", "C", "D"])
         let data = try inputs.firestoreData(cipher: cipher)
         XCTAssertFalse(String(describing: data).contains("Private story"))
         XCTAssertEqual(try MirrorInputs(firestore: data, dateKey: inputs.dateKey, cipher: cipher), inputs)

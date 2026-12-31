@@ -277,3 +277,24 @@ it('makes one grounded batch and never sends model or source text to Unsplash', 
   expect(res.body.carousel).toBeUndefined()
   expect(photo).toHaveBeenCalledTimes(1)
 })
+
+it('keeps fresh share drafts separate from private text and rejects copied or identifying sets', async () => {
+  const safe = ['A blank page felt easier after a walk.', 'Leave a pencil nearby.',
+    'Small sketches count too.', 'A stray line turned into a tree.']
+  const source = 'Every Wednesday we practice the same difficult passage together'
+  photo.mockResolvedValue(null)
+  for (const first of [safe[0], 'Call +12345678', 'me@example.org', 'We practice the same difficult passage today.',
+    'Private story.', safe[1], 'a'.repeat(126)]) {
+    const shareCaptions = [first, ...safe.slice(1)]
+    const reply = { morning: 'One.', afternoon: 'Two.', evening: 'Three.', story: 'Private story.',
+      theme: 'practice', shareCaptions }
+    chatCompletion.mockResolvedValue(modelReply(JSON.stringify(reply)))
+    const res = mockRes()
+    await dailyMirrorHandler({ body: { entries: [{ content: source }], carousel: true } } as any, res)
+    expect(res.body.carousel.story).toEqual(reply.story)
+    expect(res.body.carousel.shareCaptions).toEqual(first === safe[0] ? safe : undefined)
+    expect(res.body.prompt.system).toContain('shareCaptions')
+    expect(res.body.prompt.user).toContain('four anonymous shareCaptions')
+    expect(photo).toHaveBeenLastCalledWith('mountain sunrise')
+  }
+})
