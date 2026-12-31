@@ -75,6 +75,22 @@ final class PersonaVoiceAndCloneTests: XCTestCase {
         XCTAssertEqual(badFemale.resolvedCallVoice, .bella)
     }
 
+    func testPortraitGalleryPreservesPrimaryAndFallback() {
+        let urls = (1...7).map { URL(fileURLWithPath: "/portraits/\($0).jpg") }
+        func gallery(_ kind: String, avatar: URL?, thumb: URL?, images: [URL]) -> [URL] {
+            JournalCompanion(id: "sample", name: "Sample", tagline: "", description: "",
+                             openingLine: "", kind: kind, tags: [], avatarURL: avatar,
+                             thumbnail: thumb, images: images).gallery
+        }
+        for kind in ["historical", "public_domain", "original"] {
+            XCTAssertEqual(gallery(kind, avatar: nil, thumb: nil, images: []), [])
+            XCTAssertEqual(gallery(kind, avatar: nil, thumb: urls[0], images: []), [urls[0]])
+            XCTAssertEqual(gallery(kind, avatar: urls[0], thumb: urls[6], images: urls),
+                           Array(urls.prefix(5)))
+        }
+        XCTAssertEqual(gallery("public_figure", avatar: urls[0], thumb: nil, images: urls), urls)
+    }
+
     func testAiCloneUsesProfileNameAvatarAndBiography() {
         let avatar = URL(string: "https://example.com/me.jpg")!
         let profile = UserProfile(
