@@ -213,6 +213,29 @@ final class LocalVoiceTurnTests: XCTestCase {
 
     // MARK: - VoiceSentenceChunker
 
+    func testPersonalOpeningStartsBeforeLongSentenceFinishes() {
+        var chunker = VoiceSentenceChunker(personalVoice: true)
+        XCTAssertEqual(chunker.feed("Tell me about the last ti"), [])
+        XCTAssertEqual(chunker.feed("me you felt"), ["Tell me about the last time"])
+        XCTAssertEqual(chunker.feed(" a little more comfortable with this idea"), [])
+        XCTAssertEqual(chunker.flush(), "you felt a little more comfortable with this idea")
+        XCTAssertNil(chunker.flush())
+    }
+
+    func testPersonalOpeningKeepsEarlierPausesAndShortReplies() {
+        var chunker = VoiceSentenceChunker(personalVoice: true)
+        XCTAssertEqual(chunker.feed("Good morning, how did you sleep last night?"), ["Good morning,"])
+        XCTAssertEqual(chunker.flush(), "how did you sleep last night?")
+        var short = VoiceSentenceChunker(personalVoice: true)
+        XCTAssertEqual(short.feed("Did you run 3.5 miles this morning? Tell me more."), ["Did you run 3.5 miles this morning?"])
+        XCTAssertEqual(short.flush(), "Tell me more.")
+    }
+
+    func testStockOpeningWaitsForPunctuation() {
+        var chunker = VoiceSentenceChunker(openingPhrase: true)
+        XCTAssertEqual(chunker.feed("Tell me about the last time you felt"), [])
+    }
+
     func testSentencesAreReleasedAsTheyComplete() {
         var chunker = VoiceSentenceChunker()
         XCTAssertEqual(chunker.feed("That sounds like a "), [])

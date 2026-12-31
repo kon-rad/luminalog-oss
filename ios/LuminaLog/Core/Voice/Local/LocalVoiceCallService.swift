@@ -466,7 +466,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await play(sentences: sentences, generation: turnGeneration, timings: timings, startup: true, audioReady: audioReady)
         }
 
-        var chunker = VoiceSentenceChunker(openingPhrase: true)
+        var chunker = VoiceSentenceChunker(openingPhrase: true, personalVoice: activeCallVoice == .personal)
         var receivedAny = false
         var terminalReason: String?
         do {
@@ -590,7 +590,7 @@ final class LocalVoiceCallService: VoiceCallService {
             await play(sentences: sentences, generation: turnGeneration, timings: timings, startup: firstAnswer)
         }
 
-        var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil || activeCallVoice == .personal)
+        var chunker = VoiceSentenceChunker(openingPhrase: sitting == nil, personalVoice: activeCallVoice == .personal)
         var receivedAny = false
         var pendingProgress: VoiceReplyChunk.InterviewProgress?
         var terminalReason: String?
