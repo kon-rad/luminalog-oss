@@ -117,6 +117,47 @@ final class LocalVoiceTurnTests: XCTestCase {
         [Float](repeating: value, count: VoiceCapturePipeline.frameSize)
     }
 
+    func testIntermittentBackgroundAfterSpeechHandsOffOnceWithoutClipping() async {
+        let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier(
+            [0.9, 0.9, 0.1, 0.46, 0.1, 0.45, 0.1, 0.1, 0.1]
+        ))
+        var events: [VoiceCaptureEvent] = []
+        for value: Float in [0.1, 0.1, 0, 0.05, 0, 0.05, 0] {
+            events += await pipeline.ingest(frame(value))
+        }
+        guard case .utterance(let samples, let voiced, _)? = events.last else {
+            return XCTFail("Expected handoff by the fifth pause frame")
+        }
+        XCTAssertEqual(voiced, 2)
+        XCTAssertEqual(samples.count, 7 * VoiceCapturePipeline.frameSize)
+        XCTAssertEqual(events.filter { $0 == .speechResumed }.count, 2)
+        let remaining = await pipeline.ingest(frame(0) + frame(0))
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testResumedSpeechClearsEarlierSilenceVotes() {
+        for continuation: [Float] in [[0.9], [0.45, 0.45]] {
+            var detector = VoiceTurnDetector()
+            for score: Float in [0.9, 0.9, 0.1, 0.1] + continuation + [0.1, 0.1] {
+                _ = detector.ingest(probability: score, power: score > 0.6 ? 0.01 : 0.0025)
+                XCTAssertTrue(detector.isInSpeech)
+            }
+        }
+    }
+
+    func testMixedPausePreservesNormalVolumeSpeechAndInterviewTiming() {
+        for interview in [false, true] {
+            var config = VoiceTurnDetector.Config.default
+            if interview { config.endSilenceFrames = 6 }
+            var detector = VoiceTurnDetector(config: config)
+            for score: Float in [0.9, 0.9, 0.1, 0.45, 0.1, 0.45, 0.1] {
+                let power: Float = interview && score < 0.6 ? 0.0025 : 0.01
+                _ = detector.ingest(probability: score, power: power)
+            }
+            XCTAssertTrue(detector.isInSpeech)
+        }
+    }
+
     func testShortIntentionalTurnEmitsAnUtteranceWithLeadInAndOneTrailingFrame() async {
         // Frames: silence, speech, speech, silence x3.
         let pipeline = VoiceCapturePipeline(classifier: ScriptedClassifier([0.0, 0.9, 0.9, 0.0, 0.0, 0.0]))
