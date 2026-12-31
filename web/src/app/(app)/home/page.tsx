@@ -120,7 +120,9 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false
-    listDrafts()
+    if (!uid) return
+    setDrafts(null)
+    listDrafts(uid)
       .then((d) => {
         if (!cancelled) setDrafts(d)
       })
@@ -131,7 +133,7 @@ export default function HomePage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [uid])
 
   // Daily Prompt hero carousel (design M3-T3): resolve up to 5 personalized
   // prompts, cached per local calendar day in `localStorage`. States:

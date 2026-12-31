@@ -11,7 +11,7 @@ const wrapper = ({ children }: { children: ReactNode }) =>
 
 const isDark = () => document.documentElement.classList.contains('dark')
 
-/** The OS preference the old implementation followed. Nothing may read it now. */
+/** Simulate system appearance. */
 function stubOsPrefersDark(prefersDark: boolean) {
   const matchMedia = vi.fn().mockReturnValue({
     matches: prefersDark,
@@ -28,23 +28,21 @@ beforeEach(() => {
 })
 
 describe('ThemeProvider', () => {
-  it('defaults to light when nothing has been chosen, even if the OS prefers dark', async () => {
-    const matchMedia = stubOsPrefersDark(true)
-    const { result } = renderHook(() => useTheme(), { wrapper })
-
-    await waitFor(() => expect(result.current.resolvedMode).toBe('light'))
-    expect(isDark()).toBe(false)
-    // The OS preference must not even be consulted.
-    expect(matchMedia).not.toHaveBeenCalled()
-  })
-
-  it('ignores a legacy stored "system" value rather than following the OS', async () => {
+  it('follows the system by default and restores styles on unmount', async () => {
     stubOsPrefersDark(true)
-    window.localStorage.setItem('ll-theme', 'system')
-    const { result } = renderHook(() => useTheme(), { wrapper })
-
-    await waitFor(() => expect(result.current.resolvedMode).toBe('light'))
-    expect(isDark()).toBe(false)
+    const { result, unmount } = renderHook(() => useTheme(), { wrapper })
+    await waitFor(() => expect(result.current.resolvedMode).toBe('dark'))
+    act(() => result.current.update({ dark: 'midnight', step: 5, corners: 'soft' }))
+    const root = document.documentElement
+    expect(root.dataset.journalTheme).toBe('midnight')
+    expect(root.style.fontSize).toBe('125%')
+    expect(root.style.getPropertyValue('--r-card')).toBe('16px')
+    unmount()
+    expect(root.style.fontSize).toBe('')
+    expect(root.dataset.journalTheme).toBeUndefined()
+    const again = renderHook(() => useTheme(), { wrapper })
+    expect(again.result.current.prefs.dark).toBe('midnight')
+    again.unmount()
   })
 
   it('honours an explicit dark choice, because dark is still a supported mode', async () => {

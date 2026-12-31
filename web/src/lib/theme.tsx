@@ -1,106 +1,126 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import themes from './journalThemes.json'
 
-/* The OS colour-scheme preference is deliberately NOT consulted. Argo is a
- * light, warm-paper product; dark is an explicit opt-in only, never something a
- * system setting can impose. 'system' survives in the type solely so previously
- * persisted values still parse, and it resolves to light. */
 export type ThemeMode = 'system' | 'light' | 'dark'
+const defaults = { theme: 'paper', light: 'paper', dark: 'ink', follow: true,
+  density: 'default', corners: 'default', step: 3 }
+type Preferences = typeof defaults
+const key = 'll-appearance-v1'
+const densities = ['compact', 'default', 'comfortable']
+const corners = ['square', 'default', 'soft']
 
-const STORAGE_KEY = 'll-theme'
-const DEFAULT_MODE: ThemeMode = 'light'
+function restore(): Preferences {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')
+    if (!saved) {
+      const old = localStorage.getItem('ll-theme')
+      return old === 'light' || old === 'dark'
+        ? { ...defaults, follow: false, theme: old === 'dark' ? 'ink' : 'paper' } : defaults
+    }
+    return {
+      theme: themes.find(t => t.id === saved.theme)?.id ?? 'paper',
+      light: themes.find(t => !t.isDark && t.id === saved.light)?.id ?? 'paper',
+      dark: themes.find(t => t.isDark && t.id === saved.dark)?.id ?? 'ink',
+      follow: saved.follow !== false,
+      step: [1,2,3,4,5].includes(saved.step) ? saved.step : 3,
+      density: densities.includes(saved.density) ? saved.density : 'default',
+      corners: corners.includes(saved.corners) ? saved.corners : 'default',
+    }
+  } catch { return defaults }
+}
 
-interface ThemeContextType {
+const ThemeContext = createContext<{
   mode: ThemeMode
   resolvedMode: 'light' | 'dark'
   setMode: (mode: ThemeMode) => void
-}
-
-const ThemeContext = createContext<ThemeContextType>({
-  mode: DEFAULT_MODE,
-  resolvedMode: 'light',
-  setMode: () => {},
-})
-
-function resolve(mode: ThemeMode): 'light' | 'dark' {
-  // Only an explicit 'dark' is dark. 'system' (legacy stored value) is light.
-  return mode === 'dark' ? 'dark' : 'light'
-}
+  prefs: Preferences
+  update: (patch: Partial<Preferences>) => void
+}>({ mode: 'system', resolvedMode: 'light', setMode: () => {}, prefs: defaults, update: () => {} })
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>(DEFAULT_MODE)
-  const [hydrated, setHydrated] = useState(false)
-
-  // Read the persisted mode after mount (SSR-safe, avoids a hydration mismatch).
+  const [prefs, setPrefs] = useState(defaults)
+  const [ready, setReady] = useState(false)
+  const [dark, setDark] = useState(false)
+  useEffect(() => { setPrefs(restore()); setReady(true) }, [])
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
-    // A stored 'system' is intentionally ignored: it used to mean "follow the
-    // OS", which is exactly the behaviour being removed.
-    if (stored === 'light' || stored === 'dark') {
-      setModeState(stored)
+    if (!ready || !prefs.follow || !window.matchMedia) return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => setDark(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [ready, prefs.follow])
+  const id = prefs.follow ? (dark ? prefs.dark : prefs.light) : prefs.theme
+  const theme = themes.find(t => t.id === id) ?? themes[0]
+  const resolvedMode = theme.isDark ? 'dark' : 'light'
+  useEffect(() => {
+    if (!ready) return
+    const root = document.documentElement
+    const c = theme.colors
+    const d = densities.indexOf(prefs.density)
+    const r = corners.indexOf(prefs.corners)
+    const scale = [0.94,0.97,1,1.07,1.15][prefs.step - 1]
+    const styles: Record<string, string> = {
+      '--bg': c.background, '--bgElev': c.backgroundElevated, '--surface': c.card,
+      '--surfaceAlt': c.backgroundElevated, '--text': c.textPrimary, '--text2': c.textSecondary,
+      '--text3': c.textTertiary, '--accent': c.accent, '--accentDeep': c.accentText,
+      '--accentSoft': c.accentTint, '--accentTint': c.accentTint, '--danger': c.danger,
+      '--hairline': c.line, '--hairline2': c.line, '--onAccent': c.onAccent,
+      '--r-card': [4,8,16][r]+'px', '--r-btn': [4,8,14][r]+'px',
+      '--journal-padding': [8,10,14][d]*scale+'px '+[10,12,16][d]*scale+'px',
+      '--journal-gap': [6,8,12][d]*scale+'px',
+      'font-size': [90,95,100,112,125][prefs.step - 1]+'%', 'color-scheme': resolvedMode,
     }
-    setHydrated(true)
-  }, [])
-
-  const resolvedMode = resolve(mode)
-
-  // Apply .dark to <html> whenever the resolved mode changes, and strip it on
-  // unmount. Without the cleanup the class outlives this provider: it is only
-  // mounted under (app), so a client-side navigation out to a marketing page
-  // (which has no ThemeProvider to reset it) would leave that page dark.
-  useEffect(() => {
-    if (!hydrated) return
-    document.documentElement.classList.toggle('dark', resolvedMode === 'dark')
-    return () => document.documentElement.classList.remove('dark')
-  }, [resolvedMode, hydrated])
-
-  const setMode = (next: ThemeMode) => {
-    setModeState(next)
-    window.localStorage.setItem(STORAGE_KEY, next)
+    const previous = Object.keys(styles).map(name => [name, root.style.getPropertyValue(name)])
+    root.classList.toggle('dark', theme.isDark)
+    root.dataset.journalTheme = theme.id
+    for (const [name, value] of Object.entries(styles)) root.style.setProperty(name, value)
+    return () => {
+      root.classList.remove('dark')
+      delete root.dataset.journalTheme
+      for (const [name, value] of previous) root.style.setProperty(name, value)
+    }
+  }, [ready, prefs, theme, resolvedMode])
+  function update(patch: Partial<Preferences>) {
+    const next = { ...prefs, ...patch }
+    setPrefs(next)
+    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* In-memory preferences remain usable. */ }
   }
-
-  return (
-    <ThemeContext.Provider value={{ mode, resolvedMode, setMode }}>
-      {children}
-    </ThemeContext.Provider>
-  )
+  function setMode(mode: ThemeMode) {
+    update(mode === 'system' ? { follow: true } : { follow: false, theme: prefs[mode] })
+    try { localStorage.setItem('ll-theme', mode) } catch { /* Storage disabled. */ }
+  }
+  return <ThemeContext.Provider value={{ mode: prefs.follow ? 'system' : resolvedMode, resolvedMode, setMode, prefs, update }}>
+    {children}
+  </ThemeContext.Provider>
 }
 
 export const useTheme = () => useContext(ThemeContext)
 
-/* No 'System' option: following the OS is no longer a behaviour we offer, so
- * showing it would promise something the resolver does not do. */
-const OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
-
 export function ThemeToggle() {
-  const { mode, setMode } = useTheme()
-
-  return (
-    <div
-      className="inline-flex items-center rounded-btn p-1"
-      style={{ background: 'var(--surfaceAlt)', border: '1px solid var(--hairline)' }}
-    >
-      {OPTIONS.map((opt) => {
-        const active = mode === opt.value
-        return (
-          <button
-            key={opt.value}
-            onClick={() => setMode(opt.value)}
-            className="rounded-[10px] px-3.5 py-1.5 text-sm font-semibold transition-all duration-150"
-            style={
-              active
-                ? { background: 'var(--accent)', color: '#fff' }
-                : { color: 'var(--text2)' }
-            }
-          >
-            {opt.label}
-          </button>
-        )
-      })}
-    </div>
-  )
+  const { prefs, update } = useTheme()
+  const picker = (label: string, field: 'theme' | 'light' | 'dark' | 'density' | 'corners', options: string[]) =>
+    <label className="flex flex-wrap items-center justify-between gap-2">{label}
+      <select className="min-h-11 max-w-full rounded-btn border px-3 capitalize" style={{background:'var(--surfaceAlt)',borderColor:'var(--hairline)'}}
+        value={prefs[field]} onChange={e => update({ [field]: e.target.value })}>
+        {options.map(id => <option value={id} key={id}>{themes.find(t => t.id === id)?.name ?? id}</option>)}
+      </select>
+    </label>
+  return <>
+    <label className="flex min-h-11 items-center justify-between">Match system
+      <input type="checkbox" className="size-5" checked={prefs.follow} onChange={e => update({ follow: e.target.checked })}/>
+    </label>
+    {prefs.follow ? <>
+      {picker('Light theme', 'light', themes.filter(t => !t.isDark).map(t => t.id))}
+      {picker('Dark theme', 'dark', themes.filter(t => t.isDark).map(t => t.id))}
+    </> : picker('Theme', 'theme', themes.map(t => t.id))}
+    <label>Text size · {prefs.step} of 5
+      <input className="block min-h-11 w-full" type="range" min="1" max="5" value={prefs.step} onChange={e => update({ step: Number(e.target.value) })}/>
+    </label>
+    {picker('Density', 'density', densities)}
+    {picker('Corners', 'corners', corners)}
+    <button className="min-h-11 text-left font-semibold" style={{color:'var(--accentDeep)'}} onClick={() => update(defaults)}>Reset to Argo defaults</button>
+  </>
 }

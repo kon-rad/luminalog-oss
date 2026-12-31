@@ -569,3 +569,12 @@ button { cursor: pointer; font-family: inherit; border: none; background: none; 
 
 /* Never let a wide mockup push the page into horizontal scroll. */
 html, body { overflow-x: hidden; }
+
+html[data-journal-theme] .card {
+  border-radius: var(--r-card);
+  padding: var(--journal-padding);
+}
+html[data-journal-theme] .rounded-btn { border-radius: var(--r-btn); }
+html[data-journal-theme] .rounded-card { border-radius: var(--r-card); }
+html[data-journal-theme] .flex-col:has(> .card) { row-gap: var(--journal-gap); }
+html[data-journal-theme] .btn-amber-full { color: var(--onAccent); }
