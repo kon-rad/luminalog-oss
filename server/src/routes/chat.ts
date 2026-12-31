@@ -1,3 +1,4 @@
+import { withoutLibrary } from '../services/bookTool'
 import { recordExchange } from '../personas/popularity'
 import { runTurnTools } from '../services/turnSearch'
 import { promptDetails, promptReceiptWriter } from '../services/promptDetails'
@@ -62,10 +63,10 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     let name = body.name ?? ''
     let bio = body.bio ?? ''
     let profile: ProfileFields = body.profile ?? {}
-    const history = body.history.map(m => ({
+    const history = withoutLibrary(body.history.map(m => ({
       role: String(m.role ?? 'user'),
       content: String(m.content ?? ''),
-    }))
+    })))
     let journalContext = body.journalContext ?? ''
     let focalEntry = body.focalEntry || undefined
     const now = body.now || undefined
@@ -139,8 +140,13 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
         'chat', (tool, active) => {
           beginStream()
           res.write(`data: ${JSON.stringify({ tool, active })}\n\n`)
-        }, () => res.destroyed)
+        }, () => res.destroyed, undefined, { uid, chatId, personaId: body.personaId })
       if (res.destroyed) return
+      if (toolCalls && 'reply' in toolCalls) {
+        res.write('data: ' + JSON.stringify({ delta: toolCalls.reply }) + '\n\n')
+        res.end('data: [DONE]\n\n')
+        return
+      }
     }
     const aiRes = await chatCompletion(messages, { stream: true })
     if (!aiRes.ok || !aiRes.body) {
