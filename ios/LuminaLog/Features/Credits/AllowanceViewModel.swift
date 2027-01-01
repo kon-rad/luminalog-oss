@@ -108,6 +108,7 @@ final class AllowanceViewModel: ObservableObject {
         case "chat": return "Journal chat"
         case "companion_chat": return "Companion chat"
         case "companion_voice": return "Companion voice call"
+        case "companion_video": return "Premium persona video"
         case "companion_image": return "Companion image"
         case "voice_turn", "voice": return "Voice call"
         case "voice_speech", "speech": return "Hosted voice"

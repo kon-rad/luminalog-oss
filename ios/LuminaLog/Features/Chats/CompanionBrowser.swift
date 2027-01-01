@@ -504,6 +504,7 @@ struct PersonaPhoto: View {
     // A nil fullSize is a directory cell. Only the first slide uses the avatar.
     let fullSize: URL?
     var contentMode: ContentMode = .fill
+    var mouthLevel: CGFloat? = nil
     @State private var loaded: UIImage?
     @State private var finished = false
 
@@ -513,8 +514,11 @@ struct PersonaPhoto: View {
         Color.accentTint
             .overlay {
                 if let image = loaded ?? preview {
-                    Image(uiImage: image).resizable()
-                        .aspectRatio(contentMode: contentMode)
+                    if let mouthLevel {
+                        CallPortrait(image: image, level: mouthLevel)
+                    } else {
+                        Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+                    }
                 } else {
                     if !finished {
                         ProgressView()
