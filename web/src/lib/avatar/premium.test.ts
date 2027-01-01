@@ -46,3 +46,10 @@ it('falls back without requesting more renders after credit denial',async()=>{
   expect(post).toHaveBeenCalledTimes(2)
   expect(update).toHaveBeenLastCalledWith(expect.stringContaining('Insufficient'),false)
 })
+it('stops submitting speech at the confirmed cap and requires a new activation',async()=>{
+  const {video,post,update}=setup()
+  await video.enable()
+  for(let n=0;n<61;n++) await video.prepare(clip)
+  expect(post).toHaveBeenCalledTimes(61) // one quote, sixty seconds
+  expect(update).toHaveBeenLastCalledWith(expect.stringContaining('limit'),false)
+})

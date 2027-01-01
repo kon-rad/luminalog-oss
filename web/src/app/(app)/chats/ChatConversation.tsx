@@ -93,7 +93,13 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
     if (!store || chat?.kind !== 'voice' || !chat.personaId || chat.localModelID !== undefined) return
     const video = new PremiumVideo(chat.personaId,(text,active)=>setTier({active,text}),setVideoFrame)
     premium.current = video
-    return () => { video.disable(); premium.current = null }
+    const leave = () => { if (document.hidden) video.disable() }
+    document.addEventListener('visibilitychange', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', leave)
+      video.disable()
+      premium.current = null
+    }
   }, [chat?.kind,chat?.personaId,chat?.localModelID,chatId,store])
 
   const ensurePcmQueue = useCallback(() => {
@@ -478,8 +484,8 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         title={chat.title || 'Persona call'}
         profile={personaProfile}
         videoFrame={videoFrame}
-        videoTier={{...tier, toggle:()=>tier.active ? premium.current?.disable() : void premium.current?.enable(),
-          available:!!chat.personaId && chat.localModelID === undefined && !tier.text.startsWith('Checking')}}
+        videoTier={['original','public_domain'].includes(personaProfile?.kind ?? '') ? {...tier, toggle:()=>tier.active ? premium.current?.disable() : void premium.current?.enable(),
+          available:!!chat.personaId && chat.localModelID === undefined && !tier.text.startsWith('Checking')} : undefined}
         messages={messages}
         pendingUser={pendingUser}
         streamingReply={streamingReply}

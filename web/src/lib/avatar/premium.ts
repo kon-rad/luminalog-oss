@@ -24,7 +24,7 @@ export class PremiumVideo {
     if (auth.currentUser?.uid !== this.uid) throw Error()
     const response = await fetch('/api/ai/persona-video',{
       method:'POST', cache:'no-store', signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),
-      headers:{authorization:'Bearer '+token,'content-type':'application/json','x-argo-ai-consent':'granted'},
+      headers:{authorization:'Bearer '+token,'content-type':'application/json'},
       body:JSON.stringify({personaId:this.personaId,...data}),
     })
     if (!response.ok) throw Error(String(response.status))
@@ -70,6 +70,7 @@ export class PremiumVideo {
 
   async prepare(clip:PcmClip) {
     if (!this.rate) return
+    if (typeof document !== 'undefined' && document.hidden) { this.disable(); return }
     const bytes = new Uint8Array(clip.buffer)
     const cost=clipCost(bytes.length,this.rate)
     if (cost+this.spent>this.rate || bytes.length>576000 || clip.sampleRate!==24000) {
