@@ -108,6 +108,11 @@ final class VoiceCallViewModel: ObservableObject {
     /// Optional callback fired once a voice call or Life Story sitting ends with transcript messages.
     var onCallEnded: ((Chat, [ChatMessage]) -> Void)?
     let companion: JournalCompanion?
+    #if os(visionOS)
+    var supportsStandingArgo: Bool {
+        mirrorId == nil && interview == nil && (companion?.isArgo ?? true)
+    }
+    #endif
     let journalTitle: String?
     private let journalId: String?
     private let mirrorId: String?
