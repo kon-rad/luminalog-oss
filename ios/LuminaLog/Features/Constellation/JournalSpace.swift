@@ -34,7 +34,9 @@ struct EnterJournalSpace: View {
     @State private var opening = false
 
     private var entryTitle: String {
-        if case .call = content { return "Immersive call" }
+        if case let .call(model, _) = content {
+            return model.supportsStandingArgo ? "Meet Argo in 3D" : "Immersive call"
+        }
         return "Enter space"
     }
 
@@ -234,28 +236,45 @@ private struct SpatialCall: View {
     let leave: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    private struct AnimationID: Equatable {
+        let figure: ObjectIdentifier?
+        let reduced: Bool
+    }
+
+    @State private var figure: StandingCompanion?
+
     var body: some View {
         RealityView { content, attachments in
-            let orb = ModelEntity(mesh: .generateSphere(radius: 0.18),
-                                  materials: [SimpleMaterial(color: .systemTeal, roughness: 0.22, isMetallic: true)])
-            orb.position = [0, 1.62, -1.63]
-            content.add(orb)
-            if let portrait = attachments.entity(for: "portrait") {
-                portrait.position = [0, 1.62, -1.38]
-                let width = portrait.visualBounds(relativeTo: nil).extents.x
-                if width > 0 { portrait.scale = SIMD3(repeating: 0.47 / width) }
-                content.add(portrait)
+            if model.supportsStandingArgo {
+                let argo = StandingCompanion()
+                content.add(argo.root)
+                figure = argo
+            } else {
+                let orb = ModelEntity(mesh: .generateSphere(radius: 0.18),
+                                      materials: [SimpleMaterial(color: .systemTeal, roughness: 0.22, isMetallic: true)])
+                orb.position = [0, 1.62, -1.63]
+                content.add(orb)
+                if let portrait = attachments.entity(for: "portrait") {
+                    portrait.position = [0, 1.62, -1.38]
+                    let width = portrait.visualBounds(relativeTo: nil).extents.x
+                    if width > 0 { portrait.scale = SIMD3(repeating: 0.47 / width) }
+                    content.add(portrait)
+                }
             }
             if let controls = attachments.entity(for: "captions") {
-                controls.position = [0, 1.18, -1.37]
+                controls.position = model.supportsStandingArgo ? [0.65, 1.18, -1.55] : [0, 1.18, -1.37]
                 content.add(controls)
             }
         } update: { content, _ in
-            let energy = !reduce && model.activeWaveformSource == .assistant ? Float(model.audioLevel) : 0
-            content.entities.first?.scale = SIMD3(repeating: 1 + energy * 0.16)
+            if !model.supportsStandingArgo {
+                let energy = !reduce && model.activeWaveformSource == .assistant ? Float(model.audioLevel) : 0
+                content.entities.first?.scale = SIMD3(repeating: 1 + energy * 0.16)
+            }
         } attachments: {
-            Attachment(id: "portrait") {
-                PersonaOrb(person: person, model: model).frame(width: 460, height: 460)
+            if !model.supportsStandingArgo {
+                Attachment(id: "portrait") {
+                    PersonaOrb(person: person, model: model).frame(width: 460, height: 460)
+                }
             }
             Attachment(id: "captions") {
                 VStack(spacing: 12) {
@@ -274,6 +293,9 @@ private struct SpatialCall: View {
                 }
                 .padding(22).frame(width: 680).glassBackgroundEffect()
             }
+        }
+        .task(id: AnimationID(figure: figure.map(ObjectIdentifier.init), reduced: reduce)) {
+            await figure?.animate(model, reduced: reduce)
         }
         .onChange(of: model.phase) { _, phase in
             if phase != .active { leave() }

@@ -1,0 +1,20 @@
+name: Vision companion
+on:
+  pull_request:
+    paths:
+      - ios/LuminaLog/Features/Constellation/**
+      - ios/LuminaLog/Features/Chats/VoiceCallViewModel.swift
+      - ios/tools/encounter/**
+      - .github/workflows/encounter.yml
+permissions:
+  contents: read
+jobs:
+  rig:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify encounter motion
+        working-directory: ios
+        run: |
+          swiftc LuminaLog/Features/Constellation/EncounterPose.swift tools/encounter/main.swift -o "$RUNNER_TEMP/encounter"
+          "$RUNNER_TEMP/encounter"
