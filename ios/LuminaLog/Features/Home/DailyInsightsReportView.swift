@@ -24,6 +24,7 @@ struct DailyInsightsReportView: View {
     @State private var shareImage: ShareableImage?
     /// Pre-loaded background photo — required so ImageRenderer captures it synchronously.
     @State private var backgroundImage: UIImage?
+    @State private var showArtGallery = false
     @State private var showDeleteConfirmation = false
     @State private var showCancelConfirmation = false
     @State private var loadTask: Task<Void, Never>?
@@ -79,7 +80,23 @@ struct DailyInsightsReportView: View {
                     await loadBackgroundImage(from: report.imageUrl)
                 }
             }
-            closeButton
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Button { showArtGallery = true } label: {
+                    Label("View art gallery", systemImage: "paintpalette")
+                        .font(.uiBody.weight(.semibold))
+                        .foregroundStyle(Color.accentText)
+                        .frame(minHeight: 44)
+                }
+                .padding(.leading, Spacing.m)
+                Spacer()
+                closeButton
+            }
+            .background(Color.appBackground)
+        }
+        .fullScreenCover(isPresented: $showArtGallery) {
+            ArtFeedView(repository: reports) { showArtGallery = false }
         }
         .sheet(item: $shareImage) { item in
             ActivityView(items: [item.image, ShareCopy.reportCardCaption])
@@ -107,8 +124,10 @@ struct DailyInsightsReportView: View {
         } message: {
             Text("This unfinished reflection will be removed. You can generate it again later.")
         }
-        .onAppear { startLoad(force: initialForce) }
-        .onDisappear { loadTask?.cancel() }
+        // Presenting history can hide this view. Keep the original request alive
+        // and never force a second generation when returning from the gallery.
+        .onAppear { if loadTask == nil { startLoad(force: initialForce) } }
+        .onDisappear { if !showArtGallery { loadTask?.cancel() } }
     }
 
     private var closeButton: some View {
@@ -125,9 +144,6 @@ struct DailyInsightsReportView: View {
         .accessibilityLabel("Close")
     }
 
-    // Loading/failure fill the whole canvas and center their content, so they
-    // clear the top-trailing close button instead of being pinned in the corner
-    // (the ZStack's `.topTrailing` alignment is only meant for that button).
     private var loading: some View {
         VStack(spacing: Spacing.m) {
             ProgressView().tint(Color.accentWarm)
