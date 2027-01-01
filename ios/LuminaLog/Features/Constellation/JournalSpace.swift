@@ -12,6 +12,17 @@ final class JournalSpace: ObservableObject {
         case spheres(JournalGraph, JournalRepository, MediaUploader, (String) -> Void)
         case call(VoiceCallViewModel, JournalCompanion)
     }
+    enum Placement: String, CaseIterable {
+        case left = "Left", center = "Center", right = "Right"
+        var angle: Float {
+            switch self {
+            case .left: -0.59
+            case .center: 0
+            case .right: 0.59
+            }
+        }
+    }
+    @Published var placement = Placement.left
     @Published var content: Content?
 }
 
@@ -68,6 +79,12 @@ struct EnterJournalSpace: View {
                 Task { await close() }
             }
         }
+        if case let .call(model, _) = space.content, model.supportsStandingArgo,
+           case let .call(owner, _) = content, model === owner {
+            Picker("Argo position", selection: $space.placement) {
+                ForEach(JournalSpace.Placement.allCases, id: \.self) { Text($0.rawValue) }
+            }.pickerStyle(.segmented)
+        }
         if failed { Text("Couldn’t open this space. Close other immersive apps and try again.") }
     }
 }
@@ -98,7 +115,7 @@ struct JournalSpaceView: View {
                     }
                 }
             case let .call(model, person):
-                SpatialCall(model: model, person: person) { space.content = nil }
+                SpatialCall(model: model, person: person, placement: space.placement) { space.content = nil }
             case nil: EmptyView()
             }
         }
@@ -233,6 +250,7 @@ private struct SpatialEntries: View {
 private struct SpatialCall: View {
     @ObservedObject var model: VoiceCallViewModel
     let person: JournalCompanion
+    let placement: JournalSpace.Placement
     let leave: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -247,6 +265,7 @@ private struct SpatialCall: View {
         RealityView { content, attachments in
             if model.supportsStandingArgo {
                 let argo = StandingCompanion()
+                argo.place(at: placement.angle)
                 content.add(argo.root)
                 figure = argo
             } else {
@@ -265,8 +284,15 @@ private struct SpatialCall: View {
                 controls.position = model.supportsStandingArgo ? [0.65, 1.18, -1.55] : [0, 1.18, -1.37]
                 content.add(controls)
             }
-        } update: { content, _ in
-            if !model.supportsStandingArgo {
+        } update: { content, attachments in
+            if model.supportsStandingArgo {
+                figure?.place(at: placement.angle)
+                if let controls = attachments.entity(for: "captions") {
+                    let angle: Float = placement == .center ? 0.46 : placement.angle
+                    controls.position = [1.55 * sin(angle), 0.93, -1.55 * cos(angle)]
+                    controls.orientation = simd_quatf(angle: -angle, axis: [0, 1, 0])
+                }
+            } else {
                 let energy = !reduce && model.activeWaveformSource == .assistant ? Float(model.audioLevel) : 0
                 content.entities.first?.scale = SIMD3(repeating: 1 + energy * 0.16)
             }

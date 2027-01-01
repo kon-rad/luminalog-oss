@@ -16,8 +16,15 @@ final class StandingCompanion {
     private let mouth = Entity()
     private var target = SIMD3<Float>(0, 1.6, 0)
 
+    // Keep the figure beside the call window. The viewer can move that
+    // window and choose the centre position without restarting the call.
+    func place(at angle: Float) {
+        root.position = [2.25 * sin(angle), 0, -2.25 * cos(angle)]
+        root.orientation = simd_quatf(angle: -angle, axis: [0, 1, 0])
+    }
+
     init() {
-        root.position = [0, 0, -2.1]
+        place(at: -0.59)
         root.addChild(head)
         head.position.y = 1.59
         let skin = UIColor(red: 0.73, green: 0.45, blue: 0.32, alpha: 1)
@@ -102,7 +109,7 @@ final class StandingCompanion {
             let level = model.activeWaveformSource == .assistant && model.speakingState == .assistantSpeaking
                 ? Float(model.audioLevel) : 0
             let pose = EncounterPose(expression, seconds: Float(now - start), assistantLevel: level,
-                                     viewer: target - root.position - head.position, reduced: reduced)
+                                     viewer: root.orientation.inverse.act(target - root.position) - head.position, reduced: reduced)
             head.orientation = simd_quatf(angle: pose.yaw, axis: [0, 1, 0])
                 * simd_quatf(angle: pose.pitch, axis: [1, 0, 0])
             mouth.scale.y = 1 + pose.jaw / 0.004
