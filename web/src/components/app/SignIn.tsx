@@ -7,6 +7,8 @@
 // since neither is a real failure.
 
 import { useState } from 'react'
+import { signInWithEmailAndPassword } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
 import Image from 'next/image'
 import { FirebaseError } from 'firebase/app'
 import { useAuth } from '@/lib/auth-context'
@@ -14,7 +16,7 @@ import { useSolanaSignIn } from '@/lib/wallet/useSolanaSignIn'
 
 const IGNORED_ERROR_CODES = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request'])
 
-type Provider = 'apple' | 'google' | 'solana'
+type Provider = 'apple' | 'google' | 'solana' | 'email'
 
 export default function SignIn() {
   const { signInWithApple, signInWithGoogle } = useAuth()
@@ -53,6 +55,7 @@ export default function SignIn() {
     }
   }
 
+  const [emailOpen, setEmailOpen] = useState(false)
   const busy = loadingProvider !== null
 
   return (
@@ -71,6 +74,28 @@ export default function SignIn() {
       </div>
 
       <div className="flex w-full max-w-xs flex-col gap-3">
+        {emailOpen ? (
+          <form className="grid gap-3" onSubmit={async event => {
+            event.preventDefault()
+            if (busy) return
+            const data = new FormData(event.currentTarget)
+            setLoadingProvider('email')
+            setError(null)
+            try {
+              await signInWithEmailAndPassword(auth, String(data.get('email')).trim(), String(data.get('password')))
+            } catch {
+              setError('Sign-in failed. Check your email and password and try again.')
+            } finally {
+              setLoadingProvider(null)
+            }
+          }}>
+            <label>Email<input className="block w-full rounded-btn bg-transparent border p-3" type="email" name="email" autoComplete="username" required /></label>
+            <label>Password<input className="block w-full rounded-btn bg-transparent border p-3" type="password" name="password" autoComplete="current-password" required /></label>
+            <button type="submit" className="btn-amber-full" disabled={busy}>{loadingProvider === 'email' ? 'Signing in…' : 'Sign in'}</button>
+          </form>
+        ) : (
+          <button className="btn-ghost justify-center" disabled={busy} onClick={() => setEmailOpen(true)}>Continue with email</button>
+        )}
         <button
           type="button"
           onClick={() => handle('apple')}

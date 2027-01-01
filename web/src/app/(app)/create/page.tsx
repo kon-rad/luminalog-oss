@@ -16,6 +16,7 @@
 
 import { Suspense, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { useSession } from '@/lib/session/session-context'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { FirebaseError } from 'firebase/app'
 import { AudioLines, Camera, Loader2, Mic, Video as VideoIcon, X } from 'lucide-react'
@@ -68,6 +69,7 @@ export default function CreatePage() {
 }
 
 function CreateEntryScreen() {
+  const { uid } = useSession()
   const router = useRouter()
   const searchParams = useSearchParams()
 
@@ -92,10 +94,10 @@ function CreateEntryScreen() {
 
     const init = async () => {
       if (draftParam) {
-        draftIdRef.current = draftParam
         try {
-          const existing = await getDraft(draftParam)
+          const existing = await getDraft(uid ?? '', draftParam)
           if (!cancelled && existing) {
+            draftIdRef.current = existing.draftId
             setText(existing.text)
             setPromptText(existing.promptText)
             createdAtEpochRef.current = existing.createdAtEpoch
@@ -131,7 +133,7 @@ function CreateEntryScreen() {
       attachments: [],
     }
     try {
-      await saveOrPruneDraft(draft)
+      await saveOrPruneDraft(uid ?? '', draft)
     } catch (err) {
       console.error('[create] autosave failed:', err)
     }
@@ -175,7 +177,7 @@ function CreateEntryScreen() {
       }
 
       try {
-        await deleteDraft(entryId)
+        await deleteDraft(uid ?? '', entryId)
       } catch (err) {
         console.error('[create] deleteDraft after save failed:', err)
       }
@@ -206,7 +208,7 @@ function CreateEntryScreen() {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
     if (draftIdRef.current) {
       try {
-        await deleteDraft(draftIdRef.current)
+        await deleteDraft(uid ?? '', draftIdRef.current)
       } catch (err) {
         console.error('[create] discard failed:', err)
       }
@@ -263,7 +265,7 @@ function CreateEntryScreen() {
         // Not `disabled` while the `?draft=` resume is resolving: IndexedDB
         // reads are effectively instant, and disabling would make `autoFocus`
         // unreliable (a disabled field never gets focus) for no real benefit.
-        className="serif w-full flex-1 resize-none bg-transparent text-[17px] leading-[1.7] outline-none placeholder:text-[var(--text3)] placeholder:not-italic"
+        className="serif w-full flex-1 resize-none bg-transparent text-[1.0625rem] leading-[1.7] outline-none placeholder:text-[var(--text3)] placeholder:not-italic"
         style={textareaStyle}
       />
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useSession } from '@/lib/session/session-context'
 import { auth } from '@/lib/firebase'
 import { recheckJournalBackend, type BackendState } from '@/lib/data'
@@ -20,8 +20,8 @@ export default function VaultGate({ children }: { children: ReactNode }) {
     )
     return () => { active = false }
   }, [uid, retry])
-  if (!uid || check?.uid !== uid) return <p role="status">Opening your journal…</p>
-  if (check.kind === 'vault') return children
+  if (!uid || check?.uid !== uid) return <p className="grid min-h-dvh place-items-center" role="status">Opening your journal…</p>
+  if (check.kind === 'vault') return <Fragment key={uid}>{children}</Fragment>
   return <main className="mx-auto max-w-xl space-y-5 p-6">
     {check.kind === 'firestore'
       ? <MigrationScreen key={uid} />

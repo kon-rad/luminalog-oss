@@ -134,8 +134,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // No-op: same uid we already bootstrapped (e.g. a token-refresh emission).
     // `retryKeyResolve` clears `bootstrappedUid` first, so a retry gets through.
     if (nextUid && nextUid === bootstrappedUid.current) return
-    // No-op: already signed out and still signed out.
-    if (!nextUid && bootstrappedUid.current === null) return
 
     // Tear down any previous profile stream before switching users.
     unsubscribeProfile.current?.()

@@ -36,6 +36,9 @@ vi.mock('@/lib/auth-context', () => ({
   }),
 }))
 
+vi.mock('@/lib/firebase', () => ({ auth: {} }))
+vi.mock('firebase/auth', () => ({ signInWithEmailAndPassword: vi.fn() }))
+
 import SignIn from './SignIn'
 
 beforeEach(() => {
@@ -153,4 +156,16 @@ describe('SignIn: Connect Solana Wallet', () => {
     expect(screen.queryByText('Connect Solana Wallet')).toBeNull()
     expect(screen.queryByText(/Sign-in failed/)).toBeNull()
   })
+})
+
+it('uses email sign-in for an existing account and handles rejection', async () => {
+  const { signInWithEmailAndPassword } = await import('firebase/auth')
+  vi.mocked(signInWithEmailAndPassword).mockRejectedValueOnce(new Error('denied'))
+  render(<SignIn />)
+  fireEvent.click(screen.getByText('Continue with email'))
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'demo@example.invalid' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture' } })
+  fireEvent.click(screen.getByText('Sign in'))
+  await screen.findByText(/Check your email and password/)
+  expect(signInWithEmailAndPassword).toHaveBeenCalledWith({}, 'demo@example.invalid', 'fixture')
 })
