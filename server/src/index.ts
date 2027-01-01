@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { personaVideoRouter } from './routes/personaVideo'
 import express, { NextFunction, Request, Response } from 'express'
 import { config } from './config'
 import { healthRouter } from './routes/health'
@@ -79,6 +80,7 @@ app.use('/v1/account/deletion', createDeletionRouter({
 }))
 app.use('/v1/ai', aiSettingsRouter)
 app.use('/v1/ai/voice-turn', voiceTurnRouter) // stateless: one turn of a local (on-device STT/TTS) voice call; no audio, no DEK
+app.use('/v1/ai/persona-video', personaVideoRouter)
 app.use('/v1/ai/voice-speech', voiceSpeechRouter) // hosted Kokoro for a call reply while the phone's voice model loads; reply text only, nothing stored
 app.use('/v1/ai/chat', chatRouter)
 app.use('/v1/personas', personasRouter) // AI persona catalogue + favorites (personas_dev collections)

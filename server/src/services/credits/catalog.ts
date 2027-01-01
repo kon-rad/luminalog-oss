@@ -99,6 +99,7 @@ export const BILLABLE_FEATURES: Record<string, BillableFeatureSpec> = {
   companion_chat: { feature: 'companion_chat', label: 'Companion chat', unit: 'tokens', category: 'companion', defaultOrigin: 'user' },
   voice_turn: { feature: 'voice_turn', label: 'Voice call', unit: 'tokens', category: 'voice', defaultOrigin: 'user' },
   companion_voice: { feature: 'companion_voice', label: 'Companion voice call', unit: 'tokens', category: 'companion', defaultOrigin: 'user' },
+  companion_video: { feature: 'companion_video', label: 'Premium persona video', unit: 'video_seconds', category: 'video', defaultOrigin: 'user' },
   voice_speech: { feature: 'voice_speech', label: 'Hosted voice speech', unit: 'characters', category: 'voice', defaultOrigin: 'user' },
   transcription: { feature: 'transcription', label: 'Audio transcription', unit: 'audio_seconds', category: 'voice', defaultOrigin: 'user' },
   handwriting: { feature: 'handwriting', label: 'Handwriting transcription', unit: 'tokens', category: 'text', defaultOrigin: 'user' },

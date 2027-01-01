@@ -42,6 +42,8 @@ export class PcmAudioQueue {
   private onSpeakingChange?: (speaking: boolean) => void
   private speaking = false
 
+  prepareVideo?: (clip:PcmClip)=>Promise<((clock:AudioContext,start:number,duration:number)=>void)|undefined>
+
   constructor(opts?: { onSpeakingChange?: (speaking: boolean) => void }) {
     this.onSpeakingChange = opts?.onSpeakingChange
   }
@@ -147,6 +149,8 @@ export class PcmAudioQueue {
         if (samples.length === 0) continue
         const ctx = this.ensureContext()
         if (!ctx || !this.analyser) continue
+        const playVideo = this.prepareVideo && !this.muted ? await this.prepareVideo(clip) : undefined
+        if (item.generation !== this.generation) continue
         const audioBuffer = ctx.createBuffer(1, samples.length, clip.sampleRate || DEFAULT_PCM_SAMPLE_RATE)
         audioBuffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0)
         const source = ctx.createBufferSource()
@@ -166,6 +170,7 @@ export class PcmAudioQueue {
           }
         }
         source.start(startAt)
+        playVideo?.(ctx,startAt,audioBuffer.duration)
       }
     } finally {
       this.draining = false
