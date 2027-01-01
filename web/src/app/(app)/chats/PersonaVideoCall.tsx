@@ -148,7 +148,7 @@ export default function PersonaVideoCall({
   const cameraStreamRef = useRef<MediaStream | null>(null)
   const selfVideoRef = useRef<HTMLVideoElement | null>(null)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
-  const prevSpeakingRef = useRef(false)
+  const wasBusyRef = useRef(false)
   const sendRef = useRef(onSend)
   sendRef.current = onSend
 
@@ -228,6 +228,7 @@ export default function PersonaVideoCall({
         setListening(false)
         setInterimTranscript('')
         if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          setHandsFree(false)
           setMicError('Could not access microphone. Check browser permissions or type in the transcript.')
         }
       }
@@ -244,20 +245,22 @@ export default function PersonaVideoCall({
     } catch {
       recognitionRef.current = null
       setListening(false)
+      setHandsFree(false)
       setMicError('Microphone unavailable in this browser. Open the transcript drawer to type.')
     }
   }, [inputDisabled, onInterruptSpeech, onUnlockAudio, stopListening])
 
-  // Hands-free mode automatically re-opens the mic briefly after the persona finishes speaking.
+  // Streaming can outlast playback. Wait until both have finished.
+  const busy = speaking || responding || !hasLoaded
   useEffect(() => {
-    const justFinishedSpeaking = prevSpeakingRef.current && !speaking
-    prevSpeakingRef.current = speaking
-    if (!handsFree || !justFinishedSpeaking || inputDisabled || !speechSupported) return
+    const becameIdle = wasBusyRef.current && !busy
+    wasBusyRef.current = busy
+    if (!handsFree || !becameIdle || inputDisabled || !speechSupported || listening) return
     const timer = window.setTimeout(() => {
-      startListening()
+      if (!recognitionRef.current) startListening()
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [handsFree, speaking, inputDisabled, speechSupported, startListening])
+  }, [handsFree, busy, inputDisabled, speechSupported, listening, startListening])
 
   // Stop local camera tracks cleanly.
   const stopCamera = useCallback(() => {
@@ -521,9 +524,16 @@ export default function PersonaVideoCall({
               <button
                 type="button"
                 aria-pressed={handsFree}
+                disabled={!handsFree && !!failedSend}
                 onClick={() => {
-                  onUnlockAudio()
-                  setHandsFree(prev => !prev)
+                  if (handsFree) {
+                    setHandsFree(false)
+                    stopListening()
+                    return
+                  }
+                  setHandsFree(true)
+                  if (!busy && !recognitionRef.current) startListening()
+                  else onUnlockAudio()
                 }}
                 className="min-h-11 rounded-md border px-3 font-sans text-xs font-medium transition-colors"
                 style={{

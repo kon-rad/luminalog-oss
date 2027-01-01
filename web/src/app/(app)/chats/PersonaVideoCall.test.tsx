@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import PersonaVideoCall from './PersonaVideoCall'
 
 vi.mock('@/lib/avatar/TalkingHeadCanvas', () => ({
@@ -14,6 +14,8 @@ vi.mock('@/lib/avatar/TalkingHeadCanvas', () => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 function renderCall(overrides: Partial<Parameters<typeof PersonaVideoCall>[0]> = {}) {
@@ -93,4 +95,56 @@ describe('PersonaVideoCall UI', () => {
     expect(props.onInterruptSpeech).toHaveBeenCalled()
     expect(props.onEndCall).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('Hands-free microphone', () => {
+  function mockMic() {
+    const start = vi.fn()
+    const abort = vi.fn()
+    vi.stubGlobal('SpeechRecognition', class {
+      start = start
+      abort = abort
+    })
+    return { start, abort }
+  }
+
+  it('starts on the first idle tap and stops when disabled', () => {
+    const mic = mockMic()
+    renderCall({ speaking: false })
+    expect(mic.start).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Hands-free off'))
+    expect(mic.start).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('Hands-free on'))
+    expect(mic.abort).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for both playback and the response to finish and cancels a pending restart', () => {
+    vi.useFakeTimers()
+    const mic = mockMic()
+    const { props, rerender } = renderCall({ responding: true })
+    fireEvent.click(screen.getByText('Hands-free off'))
+    rerender(<PersonaVideoCall {...props} speaking={false} />)
+    act(() => vi.advanceTimersByTime(500))
+    expect(mic.start).not.toHaveBeenCalled()
+    rerender(<PersonaVideoCall {...props} speaking={false} responding={false} />)
+    act(() => vi.advanceTimersByTime(500))
+    expect(mic.start).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('Stop listening'))
+    rerender(<PersonaVideoCall {...props} />)
+    rerender(<PersonaVideoCall {...props} speaking={false} responding={false} />)
+    fireEvent.click(screen.getByText('Hands-free on'))
+    act(() => vi.advanceTimersByTime(500))
+    expect(mic.start).toHaveBeenCalledTimes(1)
+  })
+})
+
+it('turns hands-free off if microphone permission is denied', () => {
+  vi.stubGlobal('SpeechRecognition', class {
+    onerror?: (event: { error: string }) => void
+    start() { this.onerror?.({ error: 'not-allowed' }) }
+  })
+  renderCall({ speaking: false })
+  fireEvent.click(screen.getByText('Hands-free off'))
+  expect(screen.getByText('Hands-free off')).toBeTruthy()
+  expect(screen.getByText(/Could not access microphone/)).toBeTruthy()
 })
