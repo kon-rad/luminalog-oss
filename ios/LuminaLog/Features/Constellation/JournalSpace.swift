@@ -289,7 +289,7 @@ private struct SpatialCall: View {
                 figure?.place(at: placement.angle)
                 if let controls = attachments.entity(for: "captions") {
                     let angle: Float = placement == .center ? 0.46 : placement.angle
-                    controls.position = [1.55 * sin(angle), 0.93, -1.55 * cos(angle)]
+                    controls.position = [1.55 * sin(angle), 1.23, -1.55 * cos(angle)]
                     controls.orientation = simd_quatf(angle: -angle, axis: [0, 1, 0])
                 }
             } else {
