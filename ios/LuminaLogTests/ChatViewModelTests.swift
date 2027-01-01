@@ -220,6 +220,23 @@ final class ChatViewModelTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testImageProposalCanBeCancelledBeforeSending() async {
+        var chat = Chat(id: "companion-test", userId: "u", kind: .text, title: "Test")
+        chat.personaId = "test"
+        let repo = SpyChatRepository(chats: [chat])
+        let model = makeViewModel(repo: repo, ai: StubChatAIService(), chatId: chat.id)
+        await model.start()
+        for command in ["/image a beach", "Could you create an image of a beach"] {
+            model.draft = command
+            await model.send()
+            XCTAssertEqual(model.imagePrompt, "a beach")
+            model.imagePrompt = nil
+            XCTAssertEqual(model.draft, command)
+            XCTAssertTrue(repo.appended.isEmpty)
+        }
+    }
+
     // MARK: Send pipeline
 
     @MainActor

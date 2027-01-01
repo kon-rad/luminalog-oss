@@ -240,3 +240,57 @@ export async function purchasedUsage(uid: string, start: number | null, end: num
   )
   return result.rows[0].spent
 }
+
+// A terminal zero-sized hold is the replay fence even on an ambiguous timeout.
+// It contains no prompt, conversation identifier or media.
+export async function reserveImage(uid: string, operation: string, credits: number) {
+  return locked(uid, async c => {
+    const key = 'companion_image:' + operation
+    const state = await imageState(c,uid,key)
+    if (state) return { state }
+    const w = (await c.query(`SELECT w.*,
+      (SELECT coalesce(sum(included),0) FROM ai_hold WHERE uid=w.uid AND period=w.starts AND expires>clock_timestamp()) AS held,
+      (SELECT coalesce(sum(extra),0) FROM ai_hold WHERE uid=w.uid AND expires>clock_timestamp()) AS packs
+      FROM ai_wallet w WHERE uid=$1`, [uid])).rows[0]
+    const monthly = Number(w.ends)>Date.now() ? Math.max(0,w.allowance-w.spent-w.held) : 0
+    const included = Math.min(credits,monthly)
+    const extra = credits-included
+    if (w.legacy || extra > Math.max(0,w.purchased-w.packs)) return { state:'insufficient' }
+    const id = randomUUID()
+    await c.query("INSERT INTO ai_hold VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp()+interval '2 minutes')",
+      [id,uid,key,w.starts,included,extra])
+    return { state:'reserved', id }
+  })
+}
+
+export async function finishImage(uid:string, id:string, success?: { model:string; inputs:number; usd:number }) {
+  return locked(uid, async c => {
+    const h = (await c.query(`SELECT * FROM ai_hold WHERE uid=$1 AND id=$2
+      AND operation LIKE 'companion_image:%' AND included+extra>0 AND expires>clock_timestamp()`,[uid,id])).rows[0]
+    if (!h) return !!(await c.query('SELECT 1 FROM ai_usage WHERE uid=$1 AND id=$2',[uid,id])).rowCount
+    if (success) {
+      const updated = await c.query(`UPDATE ai_wallet SET spent=spent+$3,purchased=purchased-$4
+        WHERE uid=$1 AND (starts=$2 OR $3::numeric=0) AND (purchased >= $4 OR $4::numeric=0) AND spent+$3<=allowance`,
+        [uid,h.period,h.included,h.extra])
+      if (!updated.rowCount) throw new Error('Reservation changed')
+      await c.query("INSERT INTO ai_usage VALUES ($1,$2,$3,'companion_image','user',$4,$5,$6,$7,$8)",
+        [id,uid,Date.now(),success.model,CATALOG_VERSION,{provider:'venice',imageCount:1,inputImageCount:success.inputs,
+          providerCostUsd:success.usd,costSource:'catalog',hold:id,operation:h.operation.slice(16),
+          requested:Number(h.included)+Number(h.extra)},h.included,h.extra])
+    }
+    await c.query('UPDATE ai_hold SET expires=to_timestamp(0),included=0,extra=0 WHERE id=$1',[id])
+    return !!success
+  })
+}
+
+async function imageState(c:PoolClient, uid:string, key:string) {
+  const prior = (await c.query(`SELECT h.expires>clock_timestamp() AS active, u.id AS paid
+    FROM ai_hold h LEFT JOIN ai_usage u ON u.uid=h.uid AND u.id=h.id
+    WHERE h.uid=$1 AND h.operation=$2`, [uid,key])).rows[0]
+  if (!prior) return undefined
+  return prior.paid ? 'paid' : prior.active ? 'pending' : 'failed'
+}
+
+export async function imageStatus(uid:string, operation:string) {
+  return locked(uid, async c => (await imageState(c,uid,'companion_image:'+operation)) ?? 'unknown')
+}

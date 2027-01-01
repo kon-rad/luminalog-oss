@@ -226,9 +226,34 @@ final class ChatViewModel: ObservableObject {
 
     // MARK: - Sending
 
+    @Published var imagePrompt: String?
+
+    func prepareImage() async throws {
+        try checkAccount?()
+        guard let chat, !chat.isTemporary, chat.personaId != nil, !isReadOnly,
+              chat.id == chatId, !isResponding else { throw CancellationError() }
+        try await repository.prepareHostedChat(chatId: chatId)
+        try checkAccount?()
+    }
+
+    func saveImage(_ message: ChatMessage, owner: String) async throws {
+        try checkAccount?()
+        guard chat?.userId == owner, chat?.id == chatId else { throw CancellationError() }
+        try await repository.appendMessage(message, to: chatId)
+        draft = ""
+        imagePrompt = nil
+    }
+
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hasLoaded, chat != nil, !text.isEmpty, !isResponding, failedSend == nil, !isReadOnly else { return }
+        if chat?.personaId != nil, !chatId.hasPrefix("temporary-"),
+           let command = text.range(of: #"^(?:/image|(?:(?:can|could) you )?(?:please )?(?:draw|generate|create|make)(?: (?:a|an))? (?:picture|image|photo)(?: of)?)(?:[:,] *| +|$)"#,
+                                    options: [.regularExpression, .caseInsensitive]) {
+            stopDictation()
+            imagePrompt = String(text[command.upperBound...])
+            return
+        }
         openingFailed = false
         sentUserMessageInSession = true
         // Fires on send, not on response: this measures the user's action, and a

@@ -73,6 +73,7 @@ struct ChatMessage: Codable, Equatable, Identifiable, Sendable {
     /// Journal entries the assistant drew on for this reply (proxy-written).
     var sources: [MessageSource]?
     var promptDetails: PromptDetails?
+    var imageRef: String?
     var promptDetailsExceededStorageLimit: Bool?
 
     static func transcriptOrder(_ lhs: Self, _ rhs: Self) -> Bool {
