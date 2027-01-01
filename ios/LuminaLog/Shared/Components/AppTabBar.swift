@@ -3,12 +3,11 @@ import UIKit
 
 // MARK: - Tabs
 
-/// The five selectable tabs. The raised "+" is an action, not a tab.
+/// The four selectable tabs. The raised "+" is an action, not a tab.
 enum AppTab: String, CaseIterable, Identifiable {
     case home
     case journal
     case chats
-    case art
     case settings
 
     var id: String { rawValue }
@@ -18,7 +17,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "Home"
         case .journal: return "Journal"
         case .chats: return "Chats"
-        case .art: return "Art"
         case .settings: return "Menu"
         }
     }
@@ -28,7 +26,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: return "house"
         case .journal: return "book"
         case .chats: return "bubble.left.and.bubble.right"
-        case .art: return "paintpalette"
         case .settings: return "line.3.horizontal"
         }
     }
@@ -36,7 +33,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 // MARK: - Tab bar
 
-/// Custom bottom navigation bar (design §1): five tabs plus a raised
+/// Custom bottom navigation bar (design §1): four tabs plus a raised
 /// circular "+" create button whose center sits on the bar's top edge.
 struct AppTabBar: View {
 
@@ -63,7 +60,6 @@ struct AppTabBar: View {
             tabButton(.journal)
             createButton
             tabButton(.chats)
-            tabButton(.art)
             tabButton(.settings)
         }
         .frame(maxWidth: 600, minHeight: Self.barHeight, maxHeight: Self.barHeight)

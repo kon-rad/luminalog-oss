@@ -15,6 +15,10 @@ final class ArtFeedTests: XCTestCase {
         return store
     }
 
+    func testArtLivesOutsideBottomNavigation() {
+        XCTAssertEqual(AppTab.allCases, [.home, .journal, .chats, .settings])
+    }
+
     func testPagesPastSameDayReportsAndStopsAtEnd() async {
         let store = history(29)
         let feed = ArtFeed()

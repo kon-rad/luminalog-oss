@@ -101,6 +101,10 @@ struct ScreenshotHost: View {
             // Colours come from the store, so tell it the forced scheme.
             if ScreenshotMode.forceDark { AppearanceStore.shared.systemIsDark = true }
             ScreenshotMode.applyAppearanceArguments()
+            if ["settings", "daily-report"].contains(ScreenshotMode.route),
+               let history = services.dailyReports as? MockDailyReportRepository {
+                history.storedHistory = [Self.artHistory().stored].compactMap { $0 }
+            }
         }
     }
 
@@ -194,7 +198,7 @@ struct ScreenshotHost: View {
         // MARK: Tabs
         case "home": tabShell(.home)
         case "journal-list": tabShell(.journal)
-        case "art": tabShell(.art)
+        case "art": ArtFeedView(repository: Self.artHistory(), onClose: {})
         case "chat-list": tabShell(.chats)
         case "settings": tabShell(.settings)
         case "reflection-cards":
@@ -286,7 +290,7 @@ struct ScreenshotHost: View {
         case "daily-report":
             NavigationStack {
                 DailyInsightsReportView(ai: services.ai, reports: services.dailyReports, date: nil,
-                                        failedReports: services.failedReports)
+                                        failedReports: services.failedReports, initialForce: true)
             }
 
         // MARK: Settings and account
@@ -451,8 +455,6 @@ struct ScreenshotHost: View {
                     chats: services.chats, ai: services.ai, speech: services.speech,
                     voice: services.voice, credits: services.credits,
                     journals: services.journals, profiles: services.profiles, media: services.media)
-            case .art:
-                ArtFeedView(repository: Self.artHistory(), onClose: {})
             case .settings:
                 SettingsView(
                     auth: services.auth, profiles: services.profiles,
@@ -463,7 +465,7 @@ struct ScreenshotHost: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selected != .art { AppTabBar(selectedTab: .constant(selected), onCreateTapped: {}) }
+            AppTabBar(selectedTab: .constant(selected), onCreateTapped: {})
         }
     }
 }

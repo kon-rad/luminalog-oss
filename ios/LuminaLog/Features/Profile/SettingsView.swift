@@ -286,6 +286,7 @@ struct SettingsView: View {
                 VStack(spacing: Spacing.l) {
                     AnyView(profileCard)
                     AnyView(planCard)
+                    AnyView(artGalleryRow)
                     if services.api != nil {
                         Button { navigationPath.append(SettingsRoute.personas) } label: {
                             ThemedRow {
@@ -619,6 +620,32 @@ struct SettingsView: View {
         .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
         .accessibilityLabel("Life story")
         .accessibilityHint("Opens the guided interview about your life and your past interviews")
+    }
+
+    @State private var showArtGallery = false
+
+    private var artGalleryRow: some View {
+        Button { showArtGallery = true } label: {
+            ThemedRow {
+                HStack(spacing: Spacing.m) {
+                    Image(systemName: "paintpalette").foregroundStyle(Color.accentWarm)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Art gallery").font(.uiBody).foregroundStyle(Color.textPrimary)
+                        Text("Browse and share your saved haiku cards")
+                            .font(.captionText).foregroundStyle(Color.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
+                }
+            }
+            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: CornerRadius.large))
+        }
+        .argoPlainButton(RoundedRectangle(cornerRadius: CornerRadius.large, style: .continuous))
+        .accessibilityLabel("Art gallery")
+        .fullScreenCover(isPresented: $showArtGallery) {
+            ArtFeedView(repository: services.dailyReports) { showArtGallery = false }
+                .id(services.auth.currentUserId)
+        }
     }
 
     // MARK: - Memory row
