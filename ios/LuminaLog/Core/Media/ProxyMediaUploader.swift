@@ -55,6 +55,41 @@ final class ProxyMediaUploader: MediaUploader {
         }
     }
 
+    func storeChatImage(_ data: Data, owner: String) async throws -> String {
+        try requireOwner(owner)
+        guard let key = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
+        if let journals = try await markdownRoute?(), journals.uid == owner {
+            try requireOwner(owner)
+            return try journals.files.prepareMedia(data, name: "image.jpg", mime: "image/jpeg")
+        }
+        guard let route = try await vaultRoute?(), route.uid == owner else { throw MediaUploaderError.noUploadURL }
+        let ref = VaultFormat.newObjectKey()
+        var request = URLRequest(url: try await route.uploadURL(ref))
+        request.httpMethod = "PUT"
+        request.setValue(VaultMediaRoute.contentType, forHTTPHeaderField: "Content-Type")
+        try requireOwner(owner)
+        let (_, response) = try await session.upload(for: request, from: MediaCipher(key: key).sealPhoto(data))
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw MediaUploaderError.noUploadURL }
+        try requireOwner(owner)
+        return ref
+    }
+
+    func chatImage(_ ref: String, owner: String) async throws -> Data {
+        try requireOwner(owner)
+        guard let key = keys.currentDataKey else { throw CryptoUnavailableError.keyNotLoaded }
+        let data: Data
+        if let journals = try await markdownRoute?(), journals.uid == owner, ref.hasPrefix("assets/") {
+            data = try await journals.files.media(ref)
+        } else {
+            guard let route = try await vaultRoute?(), route.uid == owner, ref.hasPrefix(VaultFormat.objectPrefix)
+            else { throw MediaUploaderError.noUploadURL }
+            let (ciphertext, _) = try await session.data(from: route.downloadURL(ref))
+            data = try MediaCipher(key: key).openPhoto(ciphertext)
+        }
+        try requireOwner(owner)
+        return data
+    }
+
     // MARK: - DTOs
 
     private struct UploadURLsRequest: Encodable {

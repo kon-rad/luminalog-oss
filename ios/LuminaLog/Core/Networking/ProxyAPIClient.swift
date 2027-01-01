@@ -622,7 +622,7 @@ final class ProxyAPIClient {
 
     static func modelRedirectDelegate(for request: URLRequest) -> URLSessionTaskDelegate? {
         let hasSettings = request.allHTTPHeaderFields?.keys.contains { $0.lowercased().hasPrefix("x-argo-ai-") } == true
-        return hasSettings ? AIModelRedirectGuard.shared : nil
+        return hasSettings || request.url?.path.hasSuffix("/ai/chat/image") == true ? AIModelRedirectGuard.shared : nil
     }
 
     /// True when the response is a 403 whose body mentions "consent", the

@@ -31,6 +31,21 @@ struct MediaCipher {
         self.chunkSize = chunkSize
     }
 
+    // A bounded, single LLM1 chunk keeps generated photos off the plaintext file cache.
+    func sealPhoto(_ data: Data) throws -> Data {
+        guard !data.isEmpty, data.count <= 8_388_608,
+              let blob = try AES.GCM.seal(data, using: key, authenticating: Self.uint32BE(0)).combined
+        else { throw MediaCipherError.malformedFile }
+        return Self.magic + Self.uint32BE(UInt32(data.count)) + Self.uint32BE(UInt32(blob.count)) + blob
+    }
+
+    func openPhoto(_ data: Data) throws -> Data {
+        guard data.count > 40, data.count <= 8_388_648, data.prefix(4) == Self.magic,
+              Self.readUint32BE(data.subdata(in: 8..<12)) == data.count - 12 else { throw MediaCipherError.malformedFile }
+        return try AES.GCM.open(AES.GCM.SealedBox(combined: data.dropFirst(12)), using: key,
+                                authenticating: Self.uint32BE(0))
+    }
+
     func encryptFile(at source: URL, to destination: URL) throws {
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }

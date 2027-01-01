@@ -2,6 +2,7 @@ import 'dotenv/config'
 import express, { NextFunction, Request, Response } from 'express'
 import { config } from './config'
 import { healthRouter } from './routes/health'
+import { chatImageRouter } from './routes/chatImage'
 import { chatRouter } from './routes/chat'
 import { personasRouter } from './routes/personas'
 import { voiceTurnRouter } from './routes/voiceTurn'
@@ -60,6 +61,7 @@ app.use('/v1/ai', aiCors)
 app.use('/v1/vault/migration/run', vaultMigrationRunRouter)
 app.use('/v1/vault/markdown-job', markdownJobRouter)
 
+app.use('/v1/ai/chat/image', chatImageRouter)
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)

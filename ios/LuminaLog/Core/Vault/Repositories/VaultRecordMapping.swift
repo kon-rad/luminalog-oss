@@ -352,7 +352,9 @@ enum VaultRecordMapping {
         object["promptDetails"] = try message.promptDetails.map {
             try key.seal(String(decoding: try JSONEncoder().encode($0), as: UTF8.self), aad: "messages.promptDetails").json
         } ?? .null
-        object["attachments"] = []
+        object["attachments"] = .array(message.imageRef.map {
+            [VaultAttachment(role: "original", kind: "image", ref: $0).json]
+        } ?? [])
         if message.promptDetailsExceededStorageLimit == true { object["promptDetailsExceededStorageLimit"] = true }
         return .object(object)
     }
@@ -380,6 +382,7 @@ enum VaultRecordMapping {
             sources: sources.isEmpty ? nil : sources, voiceSequence: message["voiceSequence"]?.safeInt,
             modelUsage: decoded(message["modelUsage"], ConversationModelUsage.self),
             promptDetails: decoded(message["promptDetails"], PromptDetails.self))
+        result.imageRef = message["attachments"]?.arrayValue?.first(where: { $0["kind"] == "image" })?["ref"]?.stringValue
         result.promptDetailsExceededStorageLimit = message["promptDetailsExceededStorageLimit"]?.boolValue
         return result
     }

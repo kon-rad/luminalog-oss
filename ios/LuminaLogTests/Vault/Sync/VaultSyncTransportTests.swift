@@ -91,6 +91,36 @@ final class VaultSyncTransportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), bytes)
     }
 
+    @MainActor
+    func testGeneratedPhotoReopensWithItsMessage() throws {
+        let key = try VaultKey(rawBytes: Data(repeating: 7, count: 32))
+        let data = Data(repeating: 93, count: 4000)
+        let cipher = MediaCipher(key: key.symmetricKey)
+        let encrypted = try cipher.sealPhoto(data)
+        XCTAssertNil(encrypted.range(of: data))
+        XCTAssertEqual(try cipher.openPhoto(encrypted), data)
+        XCTAssertEqual(try VaultMedia.decrypt(encrypted, key: key), data)
+        XCTAssertThrowsError(try cipher.openPhoto(encrypted.dropLast()))
+        var message = ChatMessage(role: .assistant, text: "synthetic beach")
+        message.imageRef = VaultFormat.newObjectKey()
+        let saved = try VaultRecordMapping.message(message, voice: false, sessionId: nil, key: key)
+        XCTAssertFalse(saved.encodedString().contains(message.text))
+        XCTAssertEqual(VaultRecordMapping.chatMessage(saved, key: key)?.imageRef, message.imageRef)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vault = UUID().uuidString
+        func repo() throws -> MarkdownRepository {
+            try MarkdownRepository(owner: "test", vault: vault, generation: 1, directory: root,
+                unlocked: { key }, post: { _ in throw MarkdownFile.invalid })
+        }
+        message.imageRef = try repo().prepareMedia(data, name: "image.jpg", mime: "image/jpeg")
+        let block = try MarkdownTurn.make(message, session: nil).block()
+        let reopened = try XCTUnwrap(MarkdownTurn.read(block).first?.model())
+        let pair = try repo().prepared(XCTUnwrap(reopened.imageRef))
+        let bytes = try XCTUnwrap(pair.upload["bytes"]?.stringValue)
+        XCTAssertEqual(try VaultMedia.decrypt(XCTUnwrap(Data(base64Encoded: bytes)), key: key), data)
+    }
+
     private let api = URL(string: "https://api.example.test/v1/vault")!
     private let objectURLs = URL(string: "https://api.example.test/v1/vault/object-urls")!
 

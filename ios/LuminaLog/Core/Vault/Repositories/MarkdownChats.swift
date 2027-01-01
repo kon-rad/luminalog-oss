@@ -68,6 +68,7 @@ struct MarkdownTurn {
         var message = ChatMessage(id: marker["id"]!.stringValue!, role: role, text: text,
             createdAt: VaultRecordMapping.date(marker["atMs"]!.safeInt!), sources: sources.isEmpty ? nil : sources,
             voiceSequence: meta?["voiceSequence"]?.safeInt, modelUsage: decode("modelUsage"), promptDetails: decode("promptDetails"))
+        message.imageRef = meta?["attachments"]?.arrayValue?.first(where: { $0["kind"] == "image" })?["ref"]?.stringValue
         message.promptDetailsExceededStorageLimit = meta?["promptDetailsExceededStorageLimit"]?.boolValue
         return message
     }
@@ -76,6 +77,9 @@ struct MarkdownTurn {
         var meta: VaultJSONObject = ["inputMode": session == nil ? "typed" : "voice",
             "sessionId": VaultJSON(optional: session), "voiceSequence": VaultJSON(optional: m.voiceSequence),
             "sources": try VaultJSON.parse(JSONEncoder().encode(m.sources ?? [])), "attachments": []]
+        if let ref = m.imageRef {
+            meta["attachments"] = [VaultAttachment(role: "original", kind: "image", ref: ref).json]
+        }
         if let usage = m.modelUsage { meta["modelUsage"] = .string(String(decoding: try JSONEncoder().encode(usage), as: UTF8.self)) }
         if let prompt = m.promptDetails { meta["promptDetails"] = .string(String(decoding: try JSONEncoder().encode(prompt), as: UTF8.self)) }
         if let flag = m.promptDetailsExceededStorageLimit { meta["promptDetailsExceededStorageLimit"] = .bool(flag) }
@@ -238,6 +242,13 @@ final class MarkdownChats: ChatRepository {
                 continue
             }
             if m.id == "opening" && !next.body.isEmpty { continue }
+            if let ref = m.imageRef {
+                let pair = try files.prepared(ref)
+                var meta = next.header["meta"]?.objectValue ?? [:]
+                meta["assetLinks"] = .array((meta["assetLinks"]?.arrayValue ?? []) + [.string("![image](../" + ref + ")")])
+                next.header["meta"] = .object(meta)
+                next.header["assets"] = .array(next.assets + [pair.asset])
+            }
             next.body += try MarkdownTurn.make(m, session: voice ? file.header["id"]?.stringValue : nil).block()
             next.header["updatedAtMs"] = .int(max(next.header["updatedAtMs"]!.safeInt!, VaultRecordMapping.ms(m.createdAt)))
         }
@@ -248,7 +259,8 @@ final class MarkdownChats: ChatRepository {
         let prior = try await base(chatId, writing: true)
         let next = try adding([message], to: prior.file)
         if next.body.utf8.count == prior.file.body.utf8.count { return }
-        do { _ = try await files.retry(files.stage(next, base: prior)) }
+        let uploads = try message.imageRef.map { [try files.prepared($0).upload] } ?? []
+        do { _ = try await files.retry(files.stage(next, base: prior, uploads: uploads)) }
         catch let conflict as MarkdownRepository.Conflict {
             guard let live = conflict.current?.file, !live.deleted,
                   live.body.utf8.starts(with: prior.file.body.utf8) else { throw conflict }

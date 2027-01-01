@@ -11,7 +11,7 @@ export function withSeedGallery<T extends Pick<Persona, 'id' | 'images' | 'avata
   const count = counts.get(p.id)
   const storedCredits = p.credits && p.credits.length > 0 ? p.credits : creditsByID.get(p.id)
   if (!count) return storedCredits ? { ...p, credits: storedCredits } : p
-  const base = 'https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/' + p.id + '/'
+  const base = galleryBase(p.id)
   const photos = Array.from({ length: count }, (_, i) => base + (i + 1) + '.jpg')
   const extras = (p.images ?? []).filter(url => url.startsWith(base))
   return {
@@ -34,4 +34,19 @@ export function companionCard(p: Persona) {
     images: images ?? [], avatarURL, thumbnail, openingLine,
     ageGate, voiceId, voiceProvider, credits,
   }
+}
+
+
+function galleryBase(id: string) {
+  return 'https://augmi-ai-gen.s3.us-east-1.amazonaws.com/personas/' + id + '/'
+}
+
+// Match the phone's gallery order. Only numbered, first-party portraits may
+// leave the catalog. An unsupported asset must never fall back to a different one.
+export function imageGallery(p: Persona) {
+  const gallery = withSeedGallery(p)
+  const photos = [...new Set([gallery.avatarURL,...(gallery.images??[])].filter((url):url is string=>!!url))]
+  const cap = ['original','historical','public_domain'].includes(p.kind) ? 5 : 20
+  const prefix = galleryBase(p.id)
+  return photos.slice(0,cap).map(url=>url.startsWith(prefix) && /^[1-9][0-9]*\.jpg$/.test(url.slice(prefix.length)) ? url : undefined)
 }

@@ -12,7 +12,7 @@ import SocialLinks from '@/components/SocialLinks'
  * ────────────────────────────────────────────────────────────────────────── */
 
 export const LEGAL_UPDATED = 'December 27, 2026'
-export const PRIVACY_UPDATED = 'December 23, 2026'
+export const PRIVACY_UPDATED = 'January 1, 2027'
 
 export function LegalLayout({
   title,
@@ -187,6 +187,13 @@ export function PrivacyContent() {
       </P>
 
       <H2>5. AI processing</H2>
+      <P>
+        If you confirm an image in a companion chat, Argo processes your prompt and the
+        references shown in the preview through Venice AI. This tool uses models listed as
+        Private by Venice, with zero retention of input and output content after processing.
+        Argo removes image metadata and saves the generated image in your encrypted vault.
+        Billing records include the model, image count and cost. They exclude prompts and images.
+      </P>
       <P>
         Some features (AI insights, pattern analysis, daily insight cards, emotional analysis,
         and chat or live-voice conversations) are produced using the third-party AI providers

@@ -95,6 +95,20 @@ struct ChatView: View {
             }
         }
         .background(Color.appBackground.ignoresSafeArea())
+        .toolbar {
+            if let chat = viewModel.chat, !chat.isTemporary, chat.personaId != nil, !viewModel.isReadOnly {
+                Button {
+                    viewModel.stopDictation()
+                    viewModel.imagePrompt = viewModel.draft
+                } label: { Label("Create image", systemImage: "photo.badge.plus") }
+                .disabled(viewModel.isResponding)
+            }
+        }
+        .sheet(isPresented: Binding(get: { viewModel.imagePrompt != nil }, set: { if !$0 { viewModel.imagePrompt = nil } })) {
+            if let chat = viewModel.chat, let prompt = viewModel.imagePrompt {
+                ChatImageSheet(model: viewModel, chat: chat, prompt: prompt)
+            }
+        }
         .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -209,6 +223,9 @@ struct ChatView: View {
         let messages = viewModel.messages
         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
             MessageBubble(text: message.text, role: message.role)
+            if let ref = message.imageRef, let owner = viewModel.chat?.userId {
+                ChatImageBubble(ref: ref, owner: owner)
+            }
             if isEndOfGroup(index, in: messages) {
                 BubbleTimestamp(date: message.createdAt, role: message.role)
             }

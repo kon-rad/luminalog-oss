@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
+import { reserveImage, imageStatus, finishImage, grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
 import { MULTIPLIER } from './catalog'
 
 import { MemoryFirestore, asFirestore } from '../../test/memoryFirestore'
@@ -269,5 +269,29 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
       expect(account().isPro).toBe(false)
       expect((await wallet(uid)).tier).toBe('free')
     } finally { vi.unstubAllEnvs() }
+  })
+
+  it('reserves the full image cost, settles once and fences failures and expired retries', async () => {
+    const uid = 'image-user'
+    await wallet(uid)
+    const race = await Promise.all(Array.from({length:6},()=>reserveImage(uid,'same',14)))
+    expect(race.filter(x=>x.id)).toHaveLength(1)
+    const id = race.find(x=>x.id)!.id!
+    const other = await reserveImage(uid,'other',14)
+    expect((await reserveImage(uid,'third',3.5)).state).toBe('insufficient')
+    expect(await finishImage('another',id)).toBe(false)
+    const receipt = {model:'firered-image-edit',inputs:2,usd:0.04}
+    expect(await Promise.all(Array.from({length:12},()=>finishImage(uid,id,receipt)))).toEqual(Array(12).fill(true))
+    expect(await imageStatus(uid,'same')).toBe('paid')
+    expect(await imageStatus('another','same')).toBe('unknown')
+    expect((await reserveImage(uid,'same',14)).state).toBe('paid')
+    await finishImage(uid,other.id!)
+    expect((await reserveImage(uid,'other',14)).state).toBe('failed')
+    const timeout = await reserveImage(uid,'timeout',14)
+    await pool.query('UPDATE ai_hold SET expires=now() WHERE id=$1',[timeout.id])
+    expect(await finishImage(uid,timeout.id!,receipt)).toBe(false)
+    expect((await reserveImage(uid,'timeout',14)).state).toBe('failed')
+    expect((await wallet(uid)).remainingCredits).toBe(16)
+    expect((await pool.query('SELECT * FROM ai_usage WHERE uid=$1',[uid])).rows).toHaveLength(1)
   })
 })

@@ -203,6 +203,8 @@ export interface ImageRateCard {
 
 /** Per-image / multi-image-edit fallback rates (Venice public models snapshot). */
 export const IMAGE_USD_PER_CALL: Record<string, ImageRateCard> = {
+  'z-image-turbo': { baseUsd: 0.01 },
+  'firered-image-edit': { baseUsd: 0.04 },
   'grok-imagine-edit': { baseUsd: 0.03, includedInputImages: 0, additionalInputImageUsd: 0.0023 },
   'grok-imagine-image': { baseUsd: 0.03 },
   'seedream-v5-5-edit': { baseUsd: 0.0255, includedInputImages: 0, additionalInputImageUsd: 0.0102 },
