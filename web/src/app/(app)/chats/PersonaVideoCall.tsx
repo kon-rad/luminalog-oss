@@ -62,6 +62,8 @@ function formatDuration(seconds: number): string {
 }
 
 export interface PersonaVideoCallProps {
+  videoFrame?: string | null
+  videoTier?: {active:boolean; text:string; toggle:()=>void; available:boolean}
   title: string
   profile: PersonaCallProfile | null
   messages: ChatMessage[]
@@ -98,6 +100,7 @@ export interface PersonaVideoCallProps {
 }
 
 export default function PersonaVideoCall({
+  videoFrame, videoTier,
   title,
   profile,
   messages,
@@ -425,6 +428,14 @@ export default function PersonaVideoCall({
         </div>
       </header>
 
+      {videoTier && <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="font-medium">{videoTier.active ? 'Premium video' : 'Standard · local animation'}</span>
+        <button type="button" disabled={!videoTier.available} onClick={videoTier.toggle}
+          className="min-h-11 rounded-md border border-[var(--hairline)] px-4 font-medium disabled:opacity-50">
+          {videoTier.active ? 'Switch to Standard' : 'Check Premium price'}
+        </button>
+        <span role="status">{videoTier.text}</span>
+      </div>}
       {/* Main video call stage + optional side transcript */}
       <div className={`grid gap-3 ${showTranscript ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : 'grid-cols-1'}`}>
         <section
@@ -456,6 +467,8 @@ export default function PersonaVideoCall({
               onRigStatusChange={setRigStatus}
             />
 
+            {videoFrame && <img alt="" className="absolute inset-0 h-full w-full bg-black object-contain"
+              src={'data:image/jpeg;base64,'+videoFrame} />}
             {/* Optional local-only self-view camera PiP */}
             {cameraOn && (
               <div className="absolute bottom-20 right-3 z-20 h-32 w-24 overflow-hidden rounded-lg border border-white/25 bg-black shadow-lg sm:h-40 sm:w-28">
@@ -739,7 +752,7 @@ export default function PersonaVideoCall({
         )}
 
         <p className="font-sans text-[11px]" style={{ color: 'var(--text3)' }}>
-          Portrait animation and optional camera preview stay local to your browser. Spoken replies use Argo&rsquo;s open-source Kokoro voice and count toward your account AI usage.
+          Standard animation and optional camera preview stay local. Premium uses a remote renderer for AI speech and portrait. Spoken replies use Argo&rsquo;s open-source Kokoro voice and count toward your account AI usage.
         </p>
       </div>
     </div>

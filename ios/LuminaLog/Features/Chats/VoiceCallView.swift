@@ -338,6 +338,12 @@ struct VoiceCallView: View {
             if let person = viewModel.companion {
                 PersonaOrb(person: person, model: viewModel)
                     .frame(maxWidth: 270, maxHeight: 270)
+                #if os(iOS)
+                if let service = viewModel.videoService, !person.isUserClone,
+                   ["original", "public_domain"].contains(person.kind) {
+                    VideoTierControl(video: service.video, check: service.checkVideoPrice)
+                }
+                #endif
             } else {
                 VoiceWavelengthView(
                     state: viewModel.speakingState,
@@ -906,6 +912,15 @@ private struct VoiceCallPreview: View {
 
 #endif
 
+private struct RenderedPortrait: View {
+    @ObservedObject var video: PersonaVideo
+    var body: some View {
+        if let frame = video.frame {
+            Image(uiImage: frame).resizable().scaledToFill()
+        }
+    }
+}
+
 struct PersonaOrb: View {
     let person: JournalCompanion
     @ObservedObject var model: VoiceCallViewModel
@@ -940,7 +955,13 @@ struct PersonaOrb: View {
                                    style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 }.allowsHitTesting(false)
             }
-            PersonaPhoto(person: person, fullSize: person.gallery.first)
+            let animate = !reduce && !person.isUserClone && ["original", "public_domain"].contains(person.kind)
+            PersonaPhoto(person: person, fullSize: person.gallery.first, mouthLevel: animate ? power : nil)
+                .overlay {
+                    if animate, let service = model.videoService {
+                        RenderedPortrait(video: service.video)
+                    }
+                }
                 .clipShape(Circle())
                 .overlay(Circle().stroke(LinearGradient(colors: [.white, tint, tint.opacity(0.35)],
                                                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3))

@@ -213,6 +213,14 @@ export function PrivacyContent() {
         Your journal is never used to train AI models, not ours, and not those of our providers.
       </P>
 
+      <H3>Persona video</H3>
+      <p>
+        Standard animates the portrait on your device. Optional Premium video sends the
+        persona portrait and the assistant&apos;s spoken replies to a remote video renderer
+        after you confirm the price. Replies may include private details from your journal.
+        The renderer does not need your camera, microphone recording or journal history.
+        Rendering credits are separate from AI and speech usage.
+      </p>
       <H3>Live voice calls</H3>
       <P>
         For storage and text features, our servers cannot read your journal: entries are kept

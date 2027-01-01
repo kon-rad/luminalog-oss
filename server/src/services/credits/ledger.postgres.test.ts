@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { reserveImage, imageStatus, finishImage, grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
+import { reserveVideo, finishVideo, reserveImage, imageStatus, finishImage, grant, history, periodUsage, purchasedUsage, release, settle, wallet } from './ledger'
 import { MULTIPLIER } from './catalog'
 
 import { MemoryFirestore, asFirestore } from '../../test/memoryFirestore'
@@ -269,6 +269,21 @@ describe.skipIf(!supported)('credit ledger on temporary PostgreSQL', () => {
       expect(account().isPro).toBe(false)
       expect((await wallet(uid)).tier).toBe('free')
     } finally { vi.unstubAllEnvs() }
+  })
+
+  it('debits a Premium clip once and releases failed clips without touching image holds', async () => {
+    const uid = 'video-user'
+    await wallet(uid)
+    const a = await reserveVideo(uid,'test',1.125)
+    expect((await reserveVideo(uid,'test',1.125)).state).toBe('pending')
+    expect(await finishImage(uid,a.id!)).toBe(false)
+    expect(await finishVideo('other',a.id!,2)).toBe(false)
+    await Promise.all([finishVideo(uid,a.id!,2),finishVideo(uid,a.id!,2)])
+    expect((await reserveVideo(uid,'test',1.125)).state).toBe('paid')
+    const b = await reserveVideo(uid,'cancel',2)
+    await finishVideo(uid,b.id!)
+    expect((await wallet(uid)).remainingCredits).toBe(28.875)
+    expect((await reserveVideo(uid,'large',29)).state).toBe('insufficient')
   })
 
   it('reserves the full image cost, settles once and fences failures and expired retries', async () => {

@@ -17,6 +17,7 @@ import { loadPersonaProfile, speakReply, type PersonaCallProfile } from './CallC
 import PersonaVideoCall from './PersonaVideoCall'
 import EmptyState from '@/components/app/EmptyState'
 import { PcmAudioQueue, type PcmClip } from '@/lib/avatar/pcmPlayer'
+import { PremiumVideo } from '@/lib/avatar/premium'
 import { SentenceChunker } from '@/lib/avatar/sentenceChunker'
 import { resolveKokoroVoice, synthesizePersonaSpeech } from '@/lib/avatar/voiceSpeechClient'
 
@@ -85,18 +86,36 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
+  const premium = useRef<PremiumVideo | null>(null)
+  const [videoFrame, setVideoFrame] = useState<string | null>(null)
+  const [tier, setTier] = useState({active:false, text:''})
+  useEffect(() => {
+    if (!store || chat?.kind !== 'voice' || !chat.personaId || chat.localModelID !== undefined) return
+    const video = new PremiumVideo(chat.personaId,(text,active)=>setTier({active,text}),setVideoFrame)
+    premium.current = video
+    const leave = () => { if (document.hidden) video.disable() }
+    document.addEventListener('visibilitychange', leave)
+    return () => {
+      document.removeEventListener('visibilitychange', leave)
+      video.disable()
+      premium.current = null
+    }
+  }, [chat?.kind,chat?.personaId,chat?.localModelID,chatId,store])
+
   const ensurePcmQueue = useCallback(() => {
     if (!pcmQueueRef.current) {
       pcmQueueRef.current = new PcmAudioQueue({
         onSpeakingChange: active => setSpeaking(active),
       })
     }
+    pcmQueueRef.current.prepareVideo = async clip => premium.current?.prepare(clip)
     return pcmQueueRef.current
   }, [])
 
   const interruptSpeech = useCallback(() => {
     speechAbortRef.current?.abort()
     speechAbortRef.current = null
+    premium.current?.interrupt()
     pcmQueueRef.current?.stop()
     if (typeof window !== 'undefined') {
       window.speechSynthesis?.cancel()
@@ -464,6 +483,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       <PersonaVideoCall
         title={chat.title || 'Persona call'}
         profile={personaProfile}
+        videoFrame={videoFrame}
+        videoTier={['original','public_domain'].includes(personaProfile?.kind ?? '') ? {...tier, toggle:()=>tier.active ? premium.current?.disable() : void premium.current?.enable(),
+          available:!!chat.personaId && chat.localModelID === undefined && !tier.text.startsWith('Checking')} : undefined}
         messages={messages}
         pendingUser={pendingUser}
         streamingReply={streamingReply}

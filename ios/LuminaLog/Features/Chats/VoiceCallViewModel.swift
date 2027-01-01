@@ -97,6 +97,7 @@ final class VoiceCallViewModel: ObservableObject {
     @Published private(set) var interviewSectionComplete = false
 
     private var conversation: VoiceCallConversation?
+    var videoService: LocalVoiceCallService? { voice as? LocalVoiceCallService }
     var usesOnDeviceSpeech: Bool { voice is LocalVoiceCallService }
     /// Only Argo (your journaling companion) supports changing the call voice.
     /// All other personas use their predefined voice (or your cloned voice for your AI clone).

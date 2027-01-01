@@ -22,6 +22,7 @@ const FEATURE_LABELS: Record<string, string> = {
   chat: 'Chat',
   companion_chat: 'Companion chat',
   companion_voice: 'Companion voice call',
+  companion_video: 'Premium persona video',
   companion_image: 'Companion image',
   summary: 'Summary',
   entry_ai: 'Entry insights',

@@ -244,8 +244,17 @@ export async function purchasedUsage(uid: string, start: number | null, end: num
 // A terminal zero-sized hold is the replay fence even on an ambiguous timeout.
 // It contains no prompt, conversation identifier or media.
 export async function reserveImage(uid: string, operation: string, credits: number) {
+  return reserveMedia(uid,'companion_image',operation,credits)
+}
+
+export function reserveVideo(uid:string, operation:string, credits:number) {
+  return reserveMedia(uid,'companion_video',operation,credits)
+}
+
+async function reserveMedia(uid:string, feature:'companion_image'|'companion_video', operation:string, credits:number) {
+  if (!Number.isFinite(credits) || credits<=0) throw new Error('Invalid reservation')
   return locked(uid, async c => {
-    const key = 'companion_image:' + operation
+    const key = feature + ':' + operation
     const state = await imageState(c,uid,key)
     if (state) return { state }
     const w = (await c.query(`SELECT w.*,
@@ -264,18 +273,29 @@ export async function reserveImage(uid: string, operation: string, credits: numb
 }
 
 export async function finishImage(uid:string, id:string, success?: { model:string; inputs:number; usd:number }) {
+  return finishMedia(uid,id,'companion_image',success && {model:success.model,meta:{
+    provider:'venice',imageCount:1,inputImageCount:success.inputs,providerCostUsd:success.usd,costSource:'catalog'
+  }})
+}
+
+export function finishVideo(uid:string,id:string, seconds?:number) {
+  return finishMedia(uid,id,'companion_video',seconds ? {model:'openspline-low',meta:{
+    provider:'openspline',videoSeconds:seconds,costSource:'unknown'
+  }} : undefined)
+}
+
+async function finishMedia(uid:string,id:string,feature:'companion_image'|'companion_video',success?:{model:string;meta:object}) {
   return locked(uid, async c => {
     const h = (await c.query(`SELECT * FROM ai_hold WHERE uid=$1 AND id=$2
-      AND operation LIKE 'companion_image:%' AND included+extra>0 AND expires>clock_timestamp()`,[uid,id])).rows[0]
-    if (!h) return !!(await c.query('SELECT 1 FROM ai_usage WHERE uid=$1 AND id=$2',[uid,id])).rowCount
+      AND split_part(operation,':',1)=$3 AND included+extra>0 AND expires>clock_timestamp()`,[uid,id,feature])).rows[0]
+    if (!h) return !!(await c.query('SELECT 1 FROM ai_usage WHERE uid=$1 AND id=$2 AND feature=$3',[uid,id,feature])).rowCount
     if (success) {
       const updated = await c.query(`UPDATE ai_wallet SET spent=spent+$3,purchased=purchased-$4
         WHERE uid=$1 AND (starts=$2 OR $3::numeric=0) AND (purchased >= $4 OR $4::numeric=0) AND spent+$3<=allowance`,
         [uid,h.period,h.included,h.extra])
       if (!updated.rowCount) throw new Error('Reservation changed')
-      await c.query("INSERT INTO ai_usage VALUES ($1,$2,$3,'companion_image','user',$4,$5,$6,$7,$8)",
-        [id,uid,Date.now(),success.model,CATALOG_VERSION,{provider:'venice',imageCount:1,inputImageCount:success.inputs,
-          providerCostUsd:success.usd,costSource:'catalog',hold:id,operation:h.operation.slice(16),
+      await c.query("INSERT INTO ai_usage VALUES ($1,$2,$3,$4,'user',$5,$6,$7,$8,$9)",
+        [id,uid,Date.now(),feature,success.model,CATALOG_VERSION,{...success.meta,hold:id,operation:h.operation.slice(feature.length+1),
           requested:Number(h.included)+Number(h.extra)},h.included,h.extra])
     }
     await c.query('UPDATE ai_hold SET expires=to_timestamp(0),included=0,extra=0 WHERE id=$1',[id])

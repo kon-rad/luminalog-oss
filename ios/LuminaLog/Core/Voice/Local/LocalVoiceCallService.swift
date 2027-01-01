@@ -12,6 +12,12 @@ final class LocalVoiceCallService: VoiceCallService {
 
     private static let logger = Logger(subsystem: "com.konradgnat.luminalog", category: "voice")
 
+    let video = PersonaVideo()
+    func checkVideoPrice() async {
+        guard let conversation, (try? conversation.checkAccount()) != nil else { return }
+        await video.requestPrice(api: api, chat: conversation.chat)
+    }
+
     private let api: ProxyAPIClient
     private let ai: AIService
     private let media: MediaUploader?
@@ -398,6 +404,7 @@ final class LocalVoiceCallService: VoiceCallService {
         turnTask?.cancel()
         activeSynthesis?.cancel()
         activeSynthesis = nil
+        video.interrupt()
         audio?.stopPlayback()
         // Record what was actually heard, so the next turn's history matches reality.
         commitAssistantMessage()
@@ -838,6 +845,11 @@ final class LocalVoiceCallService: VoiceCallService {
         for await clip in clips {
             guard isCurrent(turnGeneration) else { break }
             if timings.firstAudioMs < 0 { timings.firstAudioMs = Self.milliseconds(since: timings.turnStart) }
+            var frames = [Data]()
+            if video.enabled, let conversation {
+                frames = await video.prepare(samples: clip.samples, api: api, chat: conversation.chat)
+                guard isCurrent(turnGeneration), !Task.isCancelled else { return }
+            }
             func startedPlaying() {
                 guard isCurrent(turnGeneration) else { return }
                 if !isPlaybackActive {
@@ -849,6 +861,7 @@ final class LocalVoiceCallService: VoiceCallService {
                 } else if clip.voiceID == "pocket-tts:personal" {
                     CallVoicePreference.shared.reportEffective(.personal)
                 }
+                video.show(frames, samples: clip.samples.count)
                 isPlaybackActive = true
                 spokenText = spokenText.isEmpty ? clip.text : spokenText + " " + clip.text
                 if let voiceID = clip.voiceID, !spokenVoiceIDs.contains(voiceID) { spokenVoiceIDs.append(voiceID) }
@@ -993,6 +1006,7 @@ final class LocalVoiceCallService: VoiceCallService {
 
     @discardableResult
     private func teardown(discardRecording: Bool = true) -> VoiceCallRecorder? {
+        video.disable()
         generation += 1
         turnTask?.cancel()
         activeSynthesis?.cancel()
