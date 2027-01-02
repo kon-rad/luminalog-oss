@@ -38,7 +38,7 @@ struct JournalArchiveSection: View {
                     .confirmationDialog("Prepare an encrypted copy on Argo’s server?", isPresented: $prepare) {
                         Button("Start server copy") { observe(start: true) }
                     } message: {
-                        Text("Argo’s server will temporarily use your journal key in memory to read and convert this account. After the server accepts the job you can close Argo. Current storage stays active.")
+                        Text("Argo’s server will temporarily use your journal key in memory to read and convert this account. After the server accepts the job you can close Argo. Only synced data is copied. Pending changes stay on this device. Current storage stays active.")
                     }
                     Button("Check server copy") { observe(start: false, explicit: true) }
                 }
@@ -87,6 +87,15 @@ struct JournalArchiveSection: View {
             do {
                 let session = try await router.vault().session
                 var submit = start
+                var pending = 0
+                if start {
+                    pending = try await session.engine.loadQueue().count
+                    if pending > 0 {
+                        detail = "Syncing \(pending) pending changes before preparing the cloud copy…"
+                        _ = await session.engine.drain()
+                        pending = try await session.engine.loadQueue().count
+                    }
+                }
                 while !Task.isCancelled {
                     let response = try await session.markdownJob(start: submit)
                     try Task.checkCancellation()
@@ -97,16 +106,20 @@ struct JournalArchiveSection: View {
                     if !eligible { return }
                     if running { watching = true }
                     if job == nil && result == nil && (state != "idle" || watching) {
-                        detail = JournalArchive.copyStatus(response)
+                        detail = JournalArchive.copyStatus(response, pending: pending)
                     }
                     if !running { return }
                     try await Task.sleep(for: .seconds(5))
                 }
+            } catch VaultCatalogError.vaultMismatch {
+                if Task.isCancelled { return }
+                running = false
+                if watching { detail = "Account or storage changed. Reopen Storage to check the current journal." }
             } catch {
                 if Task.isCancelled { return }
                 running = false
                 if watching && job == nil {
-                    detail = "Server copy unconfirmed. Unlock, finish syncing and check server copy before retrying."
+                    detail = "Could not confirm the server copy. Check server copy before retrying."
                 }
             }
         }
@@ -246,7 +259,10 @@ enum JournalArchive {
         if let error = coordination ?? (failure as NSError?) { throw error }
     }
 
-    static func copyStatus(_ response: VaultJSON) -> String {
+    static func copyStatus(_ response: VaultJSON, pending: Int = 0) -> String {
+        if pending > 0 {
+            return "Cloud snapshot only. Pending changes at submission: \(pending). Sync before switching. " + copyStatus(response)
+        }
         let revision = response["revision"]?.safeInt ?? 0
         let done = response["done"]?.safeInt ?? 0
         let total = response["total"]?.safeInt ?? 0
