@@ -50,13 +50,13 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
     getToken,
     storageGeneration: account.storageGeneration,
     // The object URL route checks the client's vault format before it signs a write.
-    formatVersion: account.fileMode ? 2 : CLIENT_FORMAT_VERSION,
+    formatVersion: account.documentFormat ? 3 : account.fileMode ? 2 : CLIENT_FORMAT_VERSION,
   })
   const session = new VaultSession({
     uid,
     account,
     store,
-    catalog: new CatalogClient({ account: uid, currentAccount, getToken, deviceId }),
+    catalog: new CatalogClient({ account: uid, currentAccount, getToken, deviceId, metadataOnly: !!account.documentFormat }),
     pending,
     dek: sessionVaultKey,
     deviceId,
@@ -76,10 +76,7 @@ async function open(uid: string, account: VaultAccount): Promise<VaultSession> {
 /** The session of the signed-in vault account, created on first use. */
 export function browserVaultSession(uid: string, account: VaultAccount): Promise<VaultSession> {
   listen()
-  if (account.documentFormat) {
-    closeCurrent()
-    return Promise.reject(new Error('Markdown requires the native document repository'))
-  }
+  // Only ancillary repositories use this session when journal documents are Markdown.
   if (current && (current.uid !== uid || current.generation !== account.storageGeneration)) closeCurrent()
   if (!current) {
     const session = open(uid, account)
@@ -99,7 +96,6 @@ export function closeBrowserVaultSession(): void {
 /** Shared by native entry and whole-conversation callers after account discovery. */
 export async function browserDocumentRepository(uid: string, account: VaultAccount) {
   if (!account.documentFormat) return browserVaultSession(uid, account)
-  closeCurrent()
   const user = auth.currentUser
   if (!user || user.uid !== uid) throw new AccountChangedError()
   const currentAccount = () => auth.currentUser?.uid ?? null

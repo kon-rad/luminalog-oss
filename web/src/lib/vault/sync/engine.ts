@@ -117,6 +117,7 @@ const STICKY: ReadonlySet<SyncBlock> = new Set([
 ])
 
 export interface SyncEngineOptions {
+  metadataOnly?: boolean
   fileMode?: boolean
   uid: string
   vaultId: string
@@ -199,6 +200,7 @@ export class VaultSyncEngine {
   private lastSeen: LastSeen | null = null
   private queue: PendingOperation[] = []
   private queueLoaded = false
+  private readonly metadataOnly: boolean
   fileMode = false
   private reconciled = false
   private running: Promise<SyncStatus> | null = null
@@ -211,6 +213,7 @@ export class VaultSyncEngine {
   private readonly commitWaiters = new Map<string, ((notes: ConflictNote[] | null) => void)[]>()
 
   constructor(options: SyncEngineOptions) {
+    this.metadataOnly = options.metadataOnly ?? false
     this.uid = options.uid
     this.fileMode = options.fileMode ?? false
     this.vaultId = options.vaultId
@@ -359,7 +362,9 @@ export class VaultSyncEngine {
     if (account.storageGeneration !== this.storageGeneration) {
       throw new StaleGenerationError(account.storageGeneration)
     }
-    if (account.documentFormat) throw new ClientUpdateRequiredError(account.minFormatVersion)
+    if (!!account.documentFormat !== this.metadataOnly ||
+        (this.metadataOnly && (account.minFormatVersion !== 3 || account.vaultId !== this.vaultId || account.fileMode)))
+      throw new ClientUpdateRequiredError(account.minFormatVersion)
     if (account.fileMode) {
       if (account.minFormatVersion !== 2 || account.vaultId !== this.vaultId || !this.catalog.saveFiles)
         throw new ClientUpdateRequiredError(account.minFormatVersion)
@@ -369,7 +374,7 @@ export class VaultSyncEngine {
       return
     }
     if (this.fileMode) throw new StaleGenerationError(account.storageGeneration)
-    if (account.minFormatVersion > CLIENT_FORMAT_VERSION) {
+    if (!this.metadataOnly && account.minFormatVersion > CLIENT_FORMAT_VERSION) {
       throw new ClientUpdateRequiredError(account.minFormatVersion)
     }
     // The pointer alone answers "is the catalog at the vault head". The whole

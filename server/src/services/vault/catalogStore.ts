@@ -397,7 +397,7 @@ export function checkWritable(
     throw new StaleGenerationError(account.storageGeneration)
   }
   if (account.writesPaused && !writesThroughFence(account, run)) throw new WritesPausedError()
-  if (account.documentFormat || guard.formatVersion < account.minFormatVersion) {
+  if ((account.documentFormat && guard.formatVersion !== 3) || guard.formatVersion < account.minFormatVersion) {
     throw new ClientUpdateRequiredError(account.minFormatVersion)
   }
   return account
@@ -411,6 +411,12 @@ export function checkCommit(
   account: AccountState | null, input: CommitInput, run: MigrationRun | null = null,
 ): AccountState {
   const ok = checkWritable(account, input, run)
+  // The metadata catalog can still advance for reports, memories and settings.
+  // Journal documents have independent conditional heads, never catalog deltas.
+  if (ok.documentFormat && (!input.delta.length || input.delta.some(row =>
+    !['profile', 'preferences', 'memory', 'report', 'state'].includes(row.itemType)))) {
+    throw new ClientUpdateRequiredError(3)
+  }
   if (input.expectedPredecessor !== ok.headRevision || input.revision !== ok.headRevision + 1) {
     throw new PredecessorMismatchError(ok.headRevision)
   }
@@ -596,6 +602,15 @@ export function planMigration(
           migrationState: 'switched',
           storageGeneration: account.storageGeneration + 1,
           storageKind: step.storageKind,
+          // Counts must have been rechecked after the fence. Never infer an
+          // empty journal from missing counts, a missing account or a failed read.
+          ...(step.storageKind === 'argo_s3' && account.storageGeneration === 0 &&
+              !account.documentFormat && !account.fileMode && account.firstVaultWriteAtMs === null &&
+              ['entry','conversation','message'].every(k => run.sourceCounts?.[k] === 0) &&
+              Object.keys(run.sourceCounts).every(k =>
+                ['entry','conversation','message','profile','preferences','state'].includes(k) ||
+                run.sourceCounts?.[k] === 0)
+            ? { documentFormat: 'argo-md/1' as const, minFormatVersion: 3 } : {}),
           writesPaused: false,
         },
         run: { ...run, state: 'switched' },
@@ -614,6 +629,7 @@ export function planMigration(
           ...account,
           backend: 'firestore',
           migrationState: 'rolled_back',
+          ...(account.documentFormat ? {documentFormat: undefined, minFormatVersion: 1} : {}),
           writesPaused: false,
           // A client that already saw the switch must not keep committing.
           storageGeneration: account.storageGeneration + (run.state === 'switched' ? 1 : 0),
@@ -770,9 +786,11 @@ export class SqlCatalogStore implements CatalogStore {
   private async saveAccount(db: PoolClient, a: AccountState): Promise<AccountState> {
     const { rows } = await db.query(
       `UPDATE journal_accounts SET backend = $2, migration_state = $3, storage_generation = $4,
-         storage_kind = $5, vault_id = $6, writes_paused = $7, updated_at = now()
+         storage_kind = $5, vault_id = $6, writes_paused = $7, updated_at = now(),
+         markdown_generation = CASE WHEN $8::boolean THEN $4::integer ELSE NULL END,
+         min_format_version = $9
        WHERE uid = $1 RETURNING ${ACCOUNT_COLUMNS}`,
-      [a.uid, a.backend, a.migrationState, a.storageGeneration, a.storageKind, a.vaultId, a.writesPaused],
+      [a.uid, a.backend, a.migrationState, a.storageGeneration, a.storageKind, a.vaultId, a.writesPaused, !!a.documentFormat, a.minFormatVersion],
     )
     return toAccount(rows[0])
   }
@@ -902,7 +920,7 @@ export class SqlCatalogStore implements CatalogStore {
       // The row lock serialises every commit of one account.
       const account = await this.account(db, uid, true)
       if (!account) throw new AccountNotFoundError()
-      if (account.documentFormat) throw new ClientUpdateRequiredError(account.minFormatVersion)
+      if (account.documentFormat && input.formatVersion !== 3) throw new ClientUpdateRequiredError(account.minFormatVersion)
 
       // Replay before any other check: an operation that already committed keeps
       // returning its original answer, even if the head has moved on or writes
@@ -1086,6 +1104,12 @@ export class SqlCatalogStore implements CatalogStore {
       const account = await this.account(db, uid, true)
       const run = account ? await this.run(db, uid, runId) : null
       const next = planMigration(uid, runId, account, run, step)
+      if (next.account.documentFormat && !account?.documentFormat) {
+        const occupied = await db.query(
+          `SELECT 1 FROM vault_items WHERE uid=$1 AND item_type IN ('entry','conversation','messages')
+           UNION ALL SELECT 1 FROM vault_markdown_heads WHERE uid=$1 LIMIT 1`, [uid])
+        if (occupied.rows.length) throw new MigrationCountsError('mismatch')
+      }
       const saved = await this.saveAccount(db, next.account)
       const r = next.run
       await db.query(

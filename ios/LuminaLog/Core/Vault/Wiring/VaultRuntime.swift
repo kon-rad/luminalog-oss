@@ -137,8 +137,11 @@ final class VaultRuntime {
     func existing(_ uid: String) -> VaultStack? { stacks[uid] }
 
     func stack(uid: String, account: VaultAccount) async throws -> VaultStack {
-        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
-        if let stack = stacks[uid], stack.account.vaultId == account.vaultId {
+        if account.documentFormat != nil {
+            guard account.documentFormat == "argo-md/1", account.minFormatVersion == 3,
+                  account.storageKind == "argo_s3", !account.fileMode else { throw VaultCatalogError.vaultMismatch }
+        }
+        if let stack = stacks[uid], stack.account.vaultId == account.vaultId, stack.account.documentFormat == account.documentFormat {
             await stack.adopt(account)
             return stack
         }
@@ -260,15 +263,18 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
 
     func open(uid: String, account: VaultAccount) async throws -> VaultOpenedSession {
         let gate = VaultAccountGate(account: uid, currentAccount: currentAccount)
-        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
+        if account.documentFormat != nil {
+            guard account.documentFormat == "argo-md/1", account.minFormatVersion == 3,
+                  account.storageKind == "argo_s3", !account.fileMode else { throw VaultCatalogError.vaultMismatch }
+        }
         let generation = VaultAtomic(account.storageGeneration)
         let store = SignedURLVaultObjectStore(
             endpoint: vaultURL.appendingPathComponent("object-urls"), gate: gate,
-            storageGeneration: { generation.value }, token: token, formatVersion: account.fileMode ? 2 : 1)
+            storageGeneration: { generation.value }, token: token, formatVersion: account.documentFormat != nil ? 3 : account.fileMode ? 2 : 1)
         let directory = try VaultPendingOperationStore.defaultDirectory()
         let pending = try VaultPendingOperationStore(uid: uid, directory: directory)
         let deviceId = try await pending.deviceId()
-        let catalog = URLSessionCatalogClient(baseURL: vaultURL, gate: gate, deviceId: deviceId, token: token)
+        let catalog = URLSessionCatalogClient(baseURL: vaultURL, gate: gate, deviceId: deviceId, token: token, metadataOnly: account.documentFormat != nil)
 
         // The data key is the account's own key. It is read on the main actor and
         // handed to the engine through a box, and removed when the key is revoked.
@@ -283,7 +289,7 @@ final class LiveVaultSessionFactory: VaultSessionFactory {
 
         let engine = try VaultSyncEngine(
             uid: uid, vaultId: account.vaultId, storageGeneration: account.storageGeneration, store: store,
-            catalog: catalog, pending: pending, deviceId: deviceId, key: key, fileMode: account.fileMode)
+            catalog: catalog, pending: pending, deviceId: deviceId, key: key, fileMode: account.fileMode, metadataOnly: account.documentFormat != nil)
         // When the key arrives after the session opened, what was waiting for it starts uploading.
         let observer = keys.observeGeneration {
             refresh()

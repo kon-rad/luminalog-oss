@@ -28,10 +28,6 @@ final class VaultBackendRouter {
         case .unavailable:
             runtime.status.showUnavailable()
         case .vault(let account):
-            if account.documentFormat != nil {
-                Task { @MainActor [runtime] in await runtime.closeAll() }
-                return
-            }
             // Open the session now, so that changes left by an earlier session start uploading.
             Task { @MainActor [runtime] in _ = try? await runtime.stack(uid: uid, account: account) }
         }
@@ -132,8 +128,7 @@ final class VaultBackendRouter {
                         if let unavailable { await forward(unavailable()) }
                         return
                     case .vault(let account):
-                        if account.documentFormat != nil {
-                            guard let markdown else { return }
+                        if account.documentFormat != nil, let markdown {
                             if let journals = try? self.runtime.markdownJournals(uid: uid, account: account) {
                                 await forward(markdown(journals))
                                 return

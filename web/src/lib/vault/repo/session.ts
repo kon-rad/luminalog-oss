@@ -32,7 +32,7 @@ export interface EntrySearchIndex {
 
 export interface VaultSessionParts {
   uid: string
-  account: Pick<VaultAccount, 'vaultId' | 'storageGeneration' | 'headRevision' | 'fileMode'>
+  account: Pick<VaultAccount, 'vaultId' | 'storageGeneration' | 'headRevision' | 'fileMode' | 'documentFormat'>
   store: SessionStore
   catalog: CatalogApi
   pending: PendingOperationStore
@@ -84,6 +84,7 @@ export class VaultSession {
       vaultId: parts.account.vaultId,
       storageGeneration: parts.account.storageGeneration,
       fileMode: parts.account.fileMode,
+      metadataOnly: !!parts.account.documentFormat,
       store: parts.store,
       catalog: parts.catalog,
       pending: parts.pending,

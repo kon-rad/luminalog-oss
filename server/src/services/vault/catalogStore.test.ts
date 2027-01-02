@@ -1,3 +1,6 @@
+import type { S3Client } from '@aws-sdk/client-s3'
+import { markdownRequest } from './markdownStorage'
+import { importDek, sealField, openField, encodeMarkdown, sha256Hex, utf8 } from './migrationRunner/vendor/argo-vault/src/index.ts'
 import { randomUUID } from 'node:crypto'
 import { Client, Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -47,6 +50,57 @@ describe.skipIf(!url)('SqlCatalogStore on Postgres', () => {
   })
 
   catalogStoreContract('postgres', () => new SqlCatalogStore(pool))
+
+  it('enrolls new empty hosted journals on Markdown and refuses a legacy writer', async () => {
+    const uid = 'new-' + randomUUID()
+    const id = randomUUID()
+    const store = new SqlCatalogStore(pool)
+    const counts = {entry:0,conversation:0,message:0,report:0,memory:0,profile:1,state:0,preferences:1}
+    await store.startMigration(uid,id)
+    await store.fenceMigration(uid,id)
+    await store.recordMigrationCounts(uid,id,{source:counts,vault:counts})
+    await store.switchMigration(uid,id,{storageKind:'argo_s3'})
+    const a = await store.getAccount(uid)
+    expect(a).toMatchObject({documentFormat:'argo-md/1',minFormatVersion:3,storageGeneration:1})
+    await expect(store.assertWritable(uid,{formatVersion:1,storageGeneration:1})).rejects.toThrow()
+    expect(await store.withMarkdown(uid,a!.vaultId!,1,false,async ()=>'opened')).toEqual('opened')
+    await store.rollbackMigration(uid,id)
+    expect((await store.getAccount(uid))?.documentFormat).toBeUndefined()
+  })
+
+  it('writes and reopens an encrypted first Markdown entry and prevents rollback after writing', async () => {
+    const uid = 'native-' + randomUUID()
+    const id = randomUUID()
+    const store = new SqlCatalogStore(pool)
+    const counts = {entry:0,conversation:0,message:0,report:0,memory:0,profile:0,state:0,preferences:0}
+    await store.startMigration(uid,id)
+    await store.fenceMigration(uid,id)
+    await store.recordMigrationCounts(uid,id,{source:counts,vault:counts})
+    const {account} = await store.switchMigration(uid,id,{storageKind:'argo_s3'})
+    const key = await importDek(Buffer.alloc(32,7))
+    const address = await sha256Hex(utf8('entries/test.md'))
+    const aad = ['argo-md/1',account.vaultId,address,1].join('|')
+    const text = encodeMarkdown({kind:'entry',id:'test',title:'Hello',body:'My first entry',assets:[],createdAtMs:1,updatedAtMs:1})
+    const envelope = await sealField(key,text,aad)
+    const bytes = Buffer.from(JSON.stringify({revision:1,envelope})).toString('base64')
+    const path = 'vault/markdown/v1/documents/'+address
+    let data:Buffer | undefined
+    const fake = {send:async ({input}:any)=>{
+      expect(input.Key).toBe('users/'+uid+'/'+path)
+      if(input.Body){
+        expect(input.IfNoneMatch).toBe('*')
+        data=input.Body
+        return {ETag:'"one"'}
+      }
+      if(!data) throw Object.assign(Error(),{name:'NoSuchKey'})
+      return {ETag:'"one"',ContentLength:data.length,Body:{transformToByteArray:async()=>data}}
+    }} as unknown as S3Client
+    const base={format:account.documentFormat,storageGeneration:account.storageGeneration,vaultId:account.vaultId,key:path}
+    await markdownRequest(store,fake,'test',uid,{...base,op:'put',deleted:false,assets:[],ifNoneMatch:'*',bytes})
+    const result = await markdownRequest(new SqlCatalogStore(pool),fake,'test',uid,{...base,op:'get'})
+    expect(await openField(key,JSON.parse(Buffer.from(result.bytes!,'base64').toString()).envelope,aad)).toEqual(text)
+    expect((await store.rollbackMigration(uid,id)).reconcileRequired).toBe(true)
+  })
 
   it('isolates enrollment checks by owner without opening a vault', async () => {
     const store = new SqlCatalogStore(pool)
