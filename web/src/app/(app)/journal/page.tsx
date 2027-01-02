@@ -31,18 +31,6 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'prompted', label: 'Prompted' },
 ]
 
-// Per-type tint fills when a chip is selected (design A.2 journal-type
-// tints); All/Prompted use the single brand accent.
-const FILTER_SOLID: Record<FilterKey, string> = {
-  all: 'bg-accent dark:bg-accentDk',
-  text: 'bg-accent dark:bg-accentDk',
-  voice: 'bg-typeVoice dark:bg-typeVoiceDk',
-  video: 'bg-typeVideo dark:bg-typeVideoDk',
-  image: 'bg-typeImage dark:bg-typeImageDk',
-  hand: 'bg-typeImage dark:bg-typeImageDk',
-  prompted: 'bg-accent dark:bg-accentDk',
-}
-
 function matchesFilter(entry: JournalEntry, filter: FilterKey): boolean {
   if (filter === 'all') return true
   if (filter === 'prompted') return !!entry.promptText
@@ -113,13 +101,13 @@ export default function JournalPage() {
   const filteredEmpty = !loading && !loadError && !empty && filtered.length === 0
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="app-page">
       <div className="flex items-center justify-between">
-        <h1 className="serif text-[26px] font-semibold" style={{ color: 'var(--text)' }}>
+        <h1 className="app-title" style={{ color: 'var(--text)' }}>
           Journal
         </h1>
-        <div className="flex items-center gap-1">
-          <ToolbarButton icon={Search} label="Search" onClick={() => setSearchOpen(true)} />
+        <div className="app-toolbar">
+
           <ToolbarButton icon={Hexagon} label="Constellation" onClick={() => setConstellationOpen(true)} />
           <ToolbarButton icon={BarChart3} label="Insights" onClick={() => setInsightsOpen(true)} />
         </div>
@@ -129,7 +117,11 @@ export default function JournalPage() {
       <InsightsModal open={insightsOpen} onClose={() => setInsightsOpen(false)} entries={entries} />
       <ConstellationModal open={constellationOpen} onClose={() => setConstellationOpen(false)} />
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div className="grid min-w-0 gap-2">
+        <button className="app-search" onClick={()=>setSearchOpen(true)} aria-label="Search">
+          <Search size={18}/>Search journal
+        </button>
+      <div className="app-filters" role="group" aria-label="Entry type">
         {FILTERS.map(({ key, label }) => {
           const active = filter === key
           return (
@@ -137,23 +129,17 @@ export default function JournalPage() {
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 font-sans text-[13px] font-semibold transition-colors ${
-                active ? `${FILTER_SOLID[key]} text-white` : ''
-              }`}
-              style={
-                active
-                  ? undefined
-                  : { background: 'var(--surfaceAlt)', color: 'var(--text2)', border: '1px solid var(--hairline)' }
-              }
+              aria-pressed={active}
             >
               {label}
             </button>
           )
         })}
       </div>
+      </div>
 
       {loading && (
-        <div className="flex flex-col gap-3">
+        <div className="app-list">
           {Array.from({ length: 5 }).map((_, i) => (
             <SkeletonRow key={i} />
           ))}
@@ -181,16 +167,16 @@ export default function JournalPage() {
       {filteredEmpty && <EmptyState title="No matches" message="No entries match this filter yet." />}
 
       {!loading && !loadError && !empty && !filteredEmpty && (
-        <div className="flex flex-col gap-6">
+        <div className="app-page">
           {sections.map(([label, sectionEntries]) => (
             <section key={label}>
               <h2
-                className="mb-3 font-sans text-xs font-semibold uppercase tracking-wide"
+                className="app-label"
                 style={{ color: 'var(--text2)' }}
               >
                 {label}
               </h2>
-              <div className="flex flex-col gap-3">
+              <div className="app-list">
                 {sectionEntries.map((entry) => (
                   <EntryRow key={entry.id} entry={entry} />
                 ))}
@@ -225,7 +211,7 @@ function ToolbarButton({
         disabled
         title={`${label}, coming soon`}
         aria-label={label}
-        className="flex h-9 w-9 cursor-not-allowed items-center justify-center rounded-full opacity-40"
+        className="flex h-11 w-11 cursor-not-allowed items-center justify-center rounded-full opacity-40"
         style={{ color: 'var(--text2)' }}
       >
         <Icon size={18} strokeWidth={1.75} />
@@ -238,7 +224,7 @@ function ToolbarButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+      className="flex h-11 w-11 items-center justify-center rounded-full transition-colors"
       style={{ color: 'var(--text2)' }}
     >
       <Icon size={18} strokeWidth={1.75} />

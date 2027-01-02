@@ -30,11 +30,11 @@ function PanelShell({ children }: { children: React.ReactNode }) {
       style={{
         position: 'relative',
         width: '100%',
-        height: 'clamp(300px, 44vw, 400px)',
-        borderRadius: 28,
+        height: 'var(--soul-height, clamp(300px, 44vw, 400px))',
+        borderRadius: 'var(--r-card)',
         overflow: 'hidden',
         background: COSMIC_PANEL,
-        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06), 0 20px 60px rgba(8,6,20,0.45)',
+        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06), var(--soul-shadow, 0 20px 60px rgba(8,6,20,0.45))',
       }}
     >
       {children}

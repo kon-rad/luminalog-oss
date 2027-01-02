@@ -35,16 +35,16 @@ export default function EntryRow({ entry, href, onClick, className }: EntryRowPr
   const status = processingStatus(entry)
 
   const body = (
-    <Card className={`flex items-start justify-between gap-3 ${className ?? ''}`}>
+    <Card className={`entry-row flex items-start justify-between gap-3 ${className ?? ''}`}>
       <div className="min-w-0 flex-1">
         <p className="font-sans text-xs font-medium" style={{ color: 'var(--text2)' }}>
           {formatEntryDateTime(entry.createdAt)}
         </p>
-        <p className="serif mt-0.5 truncate text-[17px] font-semibold" style={{ color: 'var(--text)' }}>
+        <p className="serif mt-1 line-clamp-2 text-lg font-semibold" style={{ color: 'var(--text)' }}>
           {entry.title || 'Untitled'}
         </p>
         {preview && (
-          <p className="mt-1 line-clamp-2 text-sm" style={{ color: 'var(--text2)' }}>
+          <p className="mt-1 line-clamp-2 text-[0.94rem] leading-relaxed" style={{ color: 'var(--text2)' }}>
             {preview}
           </p>
         )}

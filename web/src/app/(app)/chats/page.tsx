@@ -1,14 +1,9 @@
 'use client'
 
-// Chats tab root (design B.10): a live inbox of `chats/{id}` conversations.
-// Compose menu creates a new text chat (voice is M6, disabled here); rows
-// link to the conversation; delete goes through an inline confirm dialog
-// (never `window.confirm`) before calling the cascading `deleteChat`.
-
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { AudioLines, BookText, Loader2, MessageCircle, SquarePen, Trash2 } from 'lucide-react'
+import { AudioLines, BookText, Loader2, MessageCircle, SquarePen, Trash2, Search, UsersRound } from 'lucide-react'
 import { useSession } from '@/lib/session/session-context'
 import { createChat, deleteChat, streamChats } from '@/lib/data/chats'
 import Card from '@/components/app/Card'
@@ -39,7 +34,8 @@ export default function ChatsPage() {
   const [chats, setChats] = useState<Chat[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [retryKey, setRetryKey] = useState(0)
-  const [composeOpen, setComposeOpen] = useState(false)
+  const [query,setQuery] = useState('')
+  const [kind,setKind] = useState('All')
   const [creating, setCreating] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -58,7 +54,6 @@ export default function ChatsPage() {
 
   async function handleStartTextChat() {
     if (creating) return
-    setComposeOpen(false)
     setCreating(true)
     try {
       const id = await createChat({ kind: 'text' })
@@ -89,64 +84,34 @@ export default function ChatsPage() {
   const loadError = error !== null
   const empty = !loading && !loadError && chats !== null && chats.length === 0
 
+  const visible = chats?.filter(chat =>
+    (kind === 'All' || (kind === 'Calls') === (chat.kind === 'voice')) &&
+    [chat.title || 'New chat', chat.journalTitle].some(value => value?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  )
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h1 className="serif text-[26px] font-semibold" style={{ color: 'var(--text)' }}>
-          Chats
-        </h1>
-        <Link className="ml-auto mr-3 py-3 font-medium text-[var(--accentDeep)]" href="/chats/companions">Companions</Link>
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setComposeOpen((o) => !o)}
-            disabled={creating}
-            aria-label="New chat"
-            aria-haspopup="menu"
-            aria-expanded={composeOpen}
-            className="flex h-10 w-10 items-center justify-center rounded-full transition-opacity hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ color: 'var(--accent)' }}
-          >
-            {creating ? (
-              <Loader2 size={20} strokeWidth={1.75} className="animate-spin" />
-            ) : (
-              <SquarePen size={20} strokeWidth={1.75} />
-            )}
+    <div className="app-page">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="app-title">Chats</h1>
+        <div className="app-toolbar">
+          <Link href="/chats/companions" className="app-back"><UsersRound size={18}/>Companions</Link>
+          <button aria-label="New chat" type="button" onClick={handleStartTextChat} disabled={creating}>
+            {creating ? <Loader2 className="animate-spin" size={20}/> : <SquarePen size={20}/>}
           </button>
-          {composeOpen && (
-            <div
-              role="menu"
-              aria-label="New chat options"
-              className="absolute right-0 top-11 z-10 w-56 rounded-2xl p-2"
-              style={{ background: 'var(--surface)', border: '1px solid var(--hairline)', boxShadow: 'var(--shadowHover)' }}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleStartTextChat}
-                disabled={creating}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-sans text-sm font-medium transition-colors disabled:opacity-50"
-                style={{ color: 'var(--text)' }}
-              >
-                <MessageCircle size={16} strokeWidth={1.75} style={{ color: 'var(--accent)' }} />
-                Start Text Chat
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled
-                title="Voice chat, coming soon"
-                className="flex w-full cursor-not-allowed items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-sans text-sm font-medium opacity-40"
-                style={{ color: 'var(--text2)' }}
-              >
-                <AudioLines size={16} strokeWidth={1.75} />
-                Start Voice Chat
-              </button>
-            </div>
-          )}
+        </div>
+      </header>
+      <div className="grid gap-2">
+        <label className="app-search"><Search size={18}/>
+          <input type="search" placeholder="Search chats" aria-label="Search chats" value={query} onChange={e=>setQuery(e.target.value)}/>
+        </label>
+        <div className="app-tabs" role="group" aria-label="Conversation type">
+          {['All','Text','Calls'].map(tab=><button key={tab} aria-pressed={kind===tab} onClick={()=>setKind(tab)}>{tab}</button>)}
         </div>
       </div>
-
+      {visible?.length===0 && !empty && !loadError && <div className="py-8 text-center">
+        <p>No matching conversations</p>
+        <button className="app-back" onClick={()=>{setKind('All');setQuery('')}}>Clear filters</button>
+      </div>}
       {loading && (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -174,8 +139,8 @@ export default function ChatsPage() {
       )}
 
       {!loading && !loadError && !empty && (
-        <div className="flex flex-col gap-3">
-          {chats!.map((chat) => (
+        <div className="app-list">
+          {visible?.map((chat) => (
             <ChatRow
               key={chat.id}
               chat={chat}
@@ -250,7 +215,7 @@ function ChatRow({
   const showJournalChip = Boolean(chat.journalTitle && chat.journalId)
 
   return (
-    <Card className="group flex items-center gap-3">
+    <Card className="chat-row group flex items-center gap-3">
       {/* The row link intentionally does NOT wrap the delete button below:
           a <button> nested inside an <a> is invalid HTML and would make the
           delete click also trigger navigation. The journal chip is rendered
@@ -264,12 +229,12 @@ function ChatRow({
           <Icon size={18} strokeWidth={1.75} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="serif truncate text-[17px] font-semibold" style={{ color: 'var(--text)' }}>
+          <p className="serif line-clamp-2 break-words text-lg font-semibold" style={{ color: 'var(--text)' }}>
             {chat.title || 'New chat'}
           </p>
           <div className="mt-0.5 flex min-w-0 items-center gap-2">
             <span className="shrink-0 font-sans text-xs" style={{ color: 'var(--text2)' }}>
-              {subtitle}
+              {subtitle} <span className="sm:hidden">· {formatRelativeTime(chat.lastMessageAt)}</span>
             </span>
             {showJournalChip && (
               <span
@@ -282,7 +247,7 @@ function ChatRow({
             )}
           </div>
         </div>
-        <span className="shrink-0 font-sans text-xs" style={{ color: 'var(--text3)' }}>
+        <span className="hidden sm:block shrink-0 font-sans text-xs" style={{ color: 'var(--text3)' }}>
           {formatRelativeTime(chat.lastMessageAt)}
         </span>
       </Link>
@@ -291,7 +256,7 @@ function ChatRow({
         onClick={onDeleteRequest}
         disabled={deleting}
         aria-label="Delete chat"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-danger opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--text2)] hover:text-[var(--danger)] transition-opacity focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {deleting ? (
           <Loader2 size={16} strokeWidth={2} className="animate-spin" />

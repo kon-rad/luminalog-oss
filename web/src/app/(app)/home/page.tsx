@@ -2,7 +2,7 @@
 
 // Home tab root (design B.7), the daily landing screen: a time-aware
 // greeting, the live Daily Prompt hero carousel (design M3-T3), the stats
-// row, a placeholder "Daily Reflections" scroller, and the latest
+// row, and the latest
 // entries/drafts interleaved. Single vertical scroll inside the centered app
 // column the T8 `AppShell` provides.
 
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { BookText, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react'
+import { BookText, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useSession } from '@/lib/session/session-context'
 import { streamEntries } from '@/lib/data/journals'
 import { listDrafts, type DraftEntry } from '@/lib/drafts/draftStore'
@@ -44,22 +44,8 @@ type DailyPromptCacheEntry = { dayKey: string; payload: DailyPromptResponse }
 
 type PromptHeroStatus = 'loading' | 'ready' | 'fallback'
 
-/** The hero card shell (design A.7 "Prompt card"), 24px radius, diagonal
- * amber gradient overlay, warm hairline + shadow. Shared by the loading,
- * ready-carousel, and fallback states so all three read as one component. */
 function PromptHeroShell({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className="overflow-hidden rounded-card"
-      style={{
-        background: 'linear-gradient(135deg, rgba(206,127,68,0.20), rgba(206,127,68,0.04))',
-        border: '1px solid var(--hairline)',
-        boxShadow: 'var(--shadow)',
-      }}
-    >
-      {children}
-    </div>
-  )
+  return <div className="app-prompt">{children}</div>
 }
 
 /** A life-area chip (design A.7 "Type pill" family), a small accent-tinted
@@ -76,17 +62,17 @@ function AreaChip({ area }: { area: string }) {
 }
 
 /** One page of the carousel: life-area chip + serif-italic curly-quoted
- * question + full-width "Start Journaling." CTA seeded with THIS card's
+ * question + full-width "Start journaling" CTA seeded with THIS card's
  * prompt text (design M3-T3 §2). */
 function PromptCard({ prompt }: { prompt: DailyPrompt }) {
   return (
-    <div className="flex w-full shrink-0 snap-center flex-col p-6">
+    <div className="flex w-full shrink-0 snap-center flex-col p-4">
       <AreaChip area={prompt.area} />
       <p className="serif mt-4 flex-1 text-xl italic leading-snug" style={{ color: 'var(--text)' }}>
         &ldquo;{prompt.text}&rdquo;
       </p>
       <Link href={`/create?prompt=${encodeURIComponent(prompt.text)}`} className="btn-amber-full mt-5">
-        Start Journaling.
+        Start journaling
       </Link>
     </div>
   )
@@ -273,22 +259,25 @@ export default function HomePage() {
   const feedLoading = feed === null
 
   return (
-    <div className="flex flex-col gap-8">
-      <header>
+    <div className="app-page app-home">
+      <header className="home-heading"><div>
         <p className="eyebrow">Argo</p>
         <h1
-          className="serif mt-1 text-[28px] font-semibold leading-tight"
+          className="app-title"
           style={{ color: 'var(--text)' }}
         >
           {timeOfDayGreeting()}, {firstName}
         </h1>
-        <AllowanceCard compact />
+        </div><AllowanceCard compact />
       </header>
 
       {/* Your Soul (design: soulbound-NFT constellation), the top block on
           Home, mirroring the iOS Home screen: the live constellation, an
           expand affordance, and the wallet address + BaseScan link. */}
-      <SoulCard />
+      <div className="home-grid">
+      <div className="home-soul"><h2 className="app-label">Your Soul</h2><SoulCard /></div>
+      <div className="home-writing">
+      <h2 className="app-label">Daily prompt</h2>
 
       {/* Daily Prompt hero carousel (design M3-T3 / A.7 "Prompt card"),
           the emotional focal point. loading -> ready (carousel) | fallback. */}
@@ -325,7 +314,7 @@ export default function HomePage() {
         </PromptHeroShell>
       ) : promptStatus === 'loading' ? (
         <PromptHeroShell>
-          <div className="flex flex-col p-6">
+          <div className="flex flex-col p-4">
             <span
               className="h-4 w-24 rounded-full"
               style={{ background: 'var(--hairline2)' }}
@@ -339,19 +328,19 @@ export default function HomePage() {
       ) : (
         /* fallback, a single static prompt so Home is never blocked. */
         <PromptHeroShell>
-          <div className="flex flex-col p-6">
+          <div className="flex flex-col p-4">
             <p className="serif text-xl italic leading-snug" style={{ color: 'var(--text)' }}>
               &ldquo;What&apos;s on your mind today?&rdquo;
             </p>
             <Link href="/create" className="btn-amber-full mt-5">
-              Start Journaling.
+              Start journaling
             </Link>
           </div>
         </PromptHeroShell>
       )}
 
       {/* Stats row (design B.7 §3): skeleton-redacted until `profile` loads. */}
-      <section className="grid gap-3">
+      <section className="home-stats" aria-label="Writing progress">
         <GoalProgressCard goalDayWords={goalDayWords} loading={!profile} />
         <StatCard
           icon={BookText}
@@ -361,34 +350,14 @@ export default function HomePage() {
         />
       </section>
 
-      {/* Daily Reflections (design B.7 §4), placeholder scroller; report
-          generation is a later milestone. */}
-      <section>
-        <h2 className="mb-3 font-sans text-[15px] font-semibold" style={{ color: 'var(--text)' }}>
-          Daily Reflections
-        </h2>
-        <div className="flex gap-3 overflow-x-auto pb-1">
-          <div
-            className="flex w-[136px] shrink-0 cursor-not-allowed flex-col items-center justify-center gap-2 rounded-card p-4 text-center opacity-60"
-            style={{ background: 'var(--surfaceAlt)', border: '1px dashed var(--hairline2)' }}
-            title="Coming soon"
-          >
-            <Sparkles size={22} strokeWidth={1.75} style={{ color: 'var(--accent)' }} />
-            <span className="font-sans text-xs font-medium" style={{ color: 'var(--text2)' }}>
-              Generate your daily report
-            </span>
-            <span className="font-sans text-[10px] uppercase tracking-wide" style={{ color: 'var(--text3)' }}>
-              Coming soon
-            </span>
-          </div>
-        </div>
-      </section>
+      </div>
+      </div>
 
       {/* Recent entries (design B.7 §5): latest 10 entries + local drafts,
           newest first. */}
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-sans text-[15px] font-semibold" style={{ color: 'var(--text)' }}>
+          <h2 className="app-label" style={{ color: 'var(--text)' }}>
             Recent entries
           </h2>
           {!feedLoading && feed.length > 0 && (
@@ -399,7 +368,7 @@ export default function HomePage() {
         </div>
 
         {feedLoading && (
-          <div className="flex flex-col gap-3">
+          <div className="app-list">
             {Array.from({ length: 4 }).map((_, i) => (
               <SkeletonRow key={i} />
             ))}
@@ -416,7 +385,7 @@ export default function HomePage() {
         )}
 
         {!feedLoading && feed.length > 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="app-list">
             {feed.map((item) =>
               item.kind === 'entry' ? (
                 <EntryRow key={item.entry.id} entry={item.entry} />

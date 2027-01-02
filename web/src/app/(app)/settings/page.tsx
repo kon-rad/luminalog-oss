@@ -2,22 +2,18 @@
 
 import JournalTransfer from '@/components/app/JournalTransfer'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, Sparkles } from 'lucide-react'
+import { ChevronRight, Sparkles, UserRound, Archive, LockKeyhole, SlidersHorizontal, ShieldAlert } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { useSession } from '@/lib/session/session-context'
-import { ThemeToggle } from '@/lib/theme'
+import { AppearanceLink } from '@/components/app/Appearance'
 import AISettingsCard from '@/components/app/AISettingsCard'
 import SubscriptionCard from '@/components/app/SubscriptionCard'
 import AllowanceCard from '@/components/app/AllowanceCard'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 
-// Settings tab root: Appearance, Subscription, Encryption, and Sign Out. The
-// rest of design B.17's cards (Profile, Leaderboard, User Information, Daily
-// Reminder, AI Summary Config, Legal) are later
-// milestones.
 export default function SettingsPage() {
   const { signOut } = useAuth()
   const { forgetThisBrowser } = useSession()
@@ -46,67 +42,53 @@ export default function SettingsPage() {
     }
   }
 
+  useEffect(() => {
+    function revealTransfer() {
+      if (location.hash !== '#transfer') return
+      const panel = document.querySelector<HTMLDetailsElement>('#transfer-panel')
+      if (panel) { panel.open = true; panel.scrollIntoView() }
+    }
+    revealTransfer()
+    window.addEventListener('hashchange', revealTransfer)
+    return () => window.removeEventListener('hashchange', revealTransfer)
+  }, [])
+
   return (
-    <div className="flex flex-col gap-5">
-      <h1 className="serif text-2xl font-semibold" style={{ color: 'var(--text)' }}>
-        Settings
-      </h1>
-
-      <JournalTransfer />
-
-      <section className="card flex flex-col gap-3 p-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--text2)' }}>
-          Appearance
-        </h2>
-        <ThemeToggle />
+    <div className="app-page settings-page">
+      <h1 className="app-title">Settings</h1>
+      <section>
+        <h2 className="app-label">Your journal</h2>
+        <div className="settings-group">
+          <details id="transfer-panel">
+            <summary className="settings-row">
+              <Archive/><span>Journal transfer<span className="settings-detail">Export, verify or import a journal</span></span><ChevronRight/>
+            </summary>
+            <JournalTransfer/>
+          </details>
+          <AppearanceLink/>
+          <Link href="/settings/about-me" className="settings-row"><UserRound/><span>About me</span><ChevronRight/></Link>
+          <Link href="/dashboard" className="settings-row"><Sparkles/><span>Your Soul<span className="settings-detail">One star per 750-word day</span></span><ChevronRight/></Link>
+        </div>
       </section>
 
-      <Link
-        href="/dashboard"
-        className="card flex items-center gap-3 p-4 no-underline"
-        style={{ color: 'var(--text)' }}
-      >
-        <span
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-          style={{ background: 'var(--surfaceAlt)', color: 'var(--accent)' }}
-        >
-          <Sparkles size={18} strokeWidth={2} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="serif text-base font-semibold" style={{ color: 'var(--text)' }}>
-            Your Soul
-          </span>
-          <span className="text-sm" style={{ color: 'var(--text2)' }}>
-            Your constellation, one star per 750-word day.
-          </span>
-        </span>
-        <ChevronRight size={18} strokeWidth={2} className="shrink-0" style={{ color: 'var(--text2)' }} />
-      </Link>
-
-      <Link href="/settings/about-me" className="card flex items-center justify-between p-4 no-underline" style={{ color: 'var(--text)' }}>
-        <span className="serif font-semibold">About me</span>
-        <ChevronRight size={18} />
-      </Link>
-
+      <section className="settings-stack">
+        <h2 className="app-label">Plan and usage</h2>
       <SubscriptionCard />
 
       <AllowanceCard />
 
-      <AISettingsCard />
+      </section>
 
-      <DeleteAccountCard />
-
-      {/* Later milestones: Profile, Leaderboard, User Information, Daily
-          Reminder, AI Summary Config, Legal
-          (design B.17). */}
-
-      <section className="card flex flex-col gap-2 p-4">
-        <h2
-          className="text-sm font-semibold uppercase tracking-wide"
-          style={{ color: 'var(--text2)' }}
-        >
-          Encryption
-        </h2>
+      <section>
+        <h2 className="app-label">Preferences and privacy</h2>
+        <div className="settings-group">
+          <details>
+            <summary className="settings-row"><SlidersHorizontal/><span>AI settings</span><ChevronRight/></summary>
+            <AISettingsCard />
+          </details>
+          <details>
+            <summary className="settings-row"><LockKeyhole/><span>Encryption</span><ChevronRight/></summary>
+            <div className="flex flex-col gap-2 p-4">
         <p className="text-sm" style={{ color: 'var(--text2)' }}>
           Your key is stored on this browser so you do not have to enter your recovery code every
           visit. Forgetting it removes the key from this device only. Your journal is untouched.
@@ -143,14 +125,21 @@ export default function SettingsPage() {
             Forget this browser
           </button>
         )}
+            </div>
+          </details>
+          <details>
+            <summary className="settings-row"><ShieldAlert/><span>Delete account</span><ChevronRight/></summary>
+            <DeleteAccountCard />
+          </details>
+        </div>
       </section>
 
-      <section className="card p-4">
+      <section className="card">
         <button
           type="button"
           onClick={handleSignOut}
           disabled={signingOut}
-          className="w-full text-center text-sm font-semibold transition-opacity duration-150"
+          className="min-h-11 w-full text-center text-sm font-semibold transition-opacity duration-150"
           style={{ color: 'var(--danger)', opacity: signingOut ? 0.6 : 1 }}
         >
           {signingOut ? 'Signing out…' : 'Sign Out'}

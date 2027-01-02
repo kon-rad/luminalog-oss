@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import themes from './journalThemes.json'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
-const defaults = { theme: 'paper', light: 'paper', dark: 'ink', follow: true,
+export const defaults = { theme: 'paper', light: 'paper', dark: 'ink', follow: true,
   density: 'default', corners: 'default', step: 3 }
 type Preferences = typeof defaults
 const key = 'll-appearance-v1'
@@ -68,8 +68,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       '--text3': c.textTertiary, '--accent': c.accent, '--accentDeep': c.accentText,
       '--accentSoft': c.accentTint, '--accentTint': c.accentTint, '--danger': c.danger,
       '--hairline': c.line, '--hairline2': c.line, '--onAccent': c.onAccent,
-      '--r-card': [4,8,16][r]+'px', '--r-btn': [4,8,14][r]+'px',
+      '--r-card': [4,8,16][r]+'px', '--r-btn': [4,6,14][r]+'px',
       '--journal-padding': [8,10,14][d]*scale+'px '+[10,12,16][d]*scale+'px',
+      '--journal-inset': [10,12,16][d]*scale+'px',
       '--journal-gap': [6,8,12][d]*scale+'px',
       'font-size': [90,95,100,112,125][prefs.step - 1]+'%', 'color-scheme': resolvedMode,
     }
@@ -98,29 +99,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export const useTheme = () => useContext(ThemeContext)
-
-export function ThemeToggle() {
-  const { prefs, update } = useTheme()
-  const picker = (label: string, field: 'theme' | 'light' | 'dark' | 'density' | 'corners', options: string[]) =>
-    <label className="flex flex-wrap items-center justify-between gap-2">{label}
-      <select className="min-h-11 max-w-full rounded-btn border px-3 capitalize" style={{background:'var(--surfaceAlt)',borderColor:'var(--hairline)'}}
-        value={prefs[field]} onChange={e => update({ [field]: e.target.value })}>
-        {options.map(id => <option value={id} key={id}>{themes.find(t => t.id === id)?.name ?? id}</option>)}
-      </select>
-    </label>
-  return <>
-    <label className="flex min-h-11 items-center justify-between">Match system
-      <input type="checkbox" className="size-5" checked={prefs.follow} onChange={e => update({ follow: e.target.checked })}/>
-    </label>
-    {prefs.follow ? <>
-      {picker('Light theme', 'light', themes.filter(t => !t.isDark).map(t => t.id))}
-      {picker('Dark theme', 'dark', themes.filter(t => t.isDark).map(t => t.id))}
-    </> : picker('Theme', 'theme', themes.map(t => t.id))}
-    <label>Text size · {prefs.step} of 5
-      <input className="block min-h-11 w-full" type="range" min="1" max="5" value={prefs.step} onChange={e => update({ step: Number(e.target.value) })}/>
-    </label>
-    {picker('Density', 'density', densities)}
-    {picker('Corners', 'corners', corners)}
-    <button className="min-h-11 text-left font-semibold" style={{color:'var(--accentDeep)'}} onClick={() => update(defaults)}>Reset to Argo defaults</button>
-  </>
-}

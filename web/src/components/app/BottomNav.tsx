@@ -7,7 +7,7 @@ import Fab from '@/components/app/Fab'
 
 // Persistent bottom nav (design B.0): blurred material bar, ~56px, top
 // hairline, four tabs — Home · Journal · [raised FAB +] · Chats · Settings.
-// Active tab = filled/accent icon + label; inactive = text-secondary. Hidden
+// Active tab = accent icon + label; inactive = text-secondary. Hidden
 // on immersive routes (create modal, an open chat conversation) — for M2 that
 // is just `/create` and `/chats/<id>` (the chats list root stays visible).
 const TABS = [
@@ -37,9 +37,10 @@ export default function BottomNav() {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-[560px] items-stretch justify-between px-2 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-[760px] items-stretch justify-between px-2 lg:hidden"
       style={{
-        height: 56,
+        height: 'calc(58px + env(safe-area-inset-bottom))',
+        paddingBottom: 'env(safe-area-inset-bottom)',
         background: 'color-mix(in srgb, var(--surface) 88%, transparent)',
         backdropFilter: 'blur(14px)',
         WebkitBackdropFilter: 'blur(14px)',
@@ -74,8 +75,8 @@ function NavItem({
 }) {
   const color = active ? 'var(--accent)' : 'var(--text2)'
   return (
-    <Link href={href} className="flex flex-1 flex-col items-center justify-center gap-0.5">
-      <Icon size={22} strokeWidth={1.75} color={color} fill={active ? color : 'none'} />
+    <Link href={href} aria-current={active ? 'page' : undefined} className="flex flex-1 flex-col items-center justify-center gap-0.5">
+      <Icon size={22} strokeWidth={active ? 2.4 : 1.75} color={color} />
       <span className="text-[11px] font-medium" style={{ color }}>
         {label}
       </span>
