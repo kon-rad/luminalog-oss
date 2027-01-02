@@ -331,12 +331,14 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
     private let gate: VaultAccountGate
     private let token: @Sendable (_ forceRefresh: Bool) async throws -> String
     private let deviceId: String
+    private let metadataOnly: Bool
     private let transport: VaultHTTPTransport
 
     /// `baseURL` is the vault route root, for example `https://<api host>/v1/vault`.
     init(baseURL: URL, gate: VaultAccountGate, deviceId: String,
          token: @escaping @Sendable (_ forceRefresh: Bool) async throws -> String,
-         transport: VaultHTTPTransport = URLSessionVaultTransport()) {
+         metadataOnly: Bool = false, transport: VaultHTTPTransport = URLSessionVaultTransport()) {
+        self.metadataOnly = metadataOnly
         self.baseURL = baseURL
         self.gate = gate
         self.deviceId = deviceId
@@ -475,7 +477,7 @@ final class URLSessionCatalogClient: CatalogClient, @unchecked Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if method == "POST" || device {
-            request.setValue(url.lastPathComponent == "files" ? "2" : String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
+            request.setValue(url.lastPathComponent == "files" ? "2" : metadataOnly ? "3" : String(VaultSyncConstants.clientFormatVersion), forHTTPHeaderField: VaultSyncConstants.formatHeader)
         }
         if device { request.setValue(deviceId, forHTTPHeaderField: VaultSyncConstants.deviceHeader) }
         request.httpBody = body

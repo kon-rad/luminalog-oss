@@ -308,8 +308,13 @@ final class MarkdownChats: ChatRepository {
         let name = voiceScope(chatId) + VaultHash.sha256Hex(Data(message.id.utf8)) + "-" + Self.launch
         let data = try JSONEncoder().encode(message)
         let sealed = try files.key().seal(data.base64EncodedString(), aad: name)
-        try Data(sealed.json.encodedString().utf8).write(to: files.directory.appendingPathComponent(name),
-                                                         options: [.atomic, .completeFileProtection])
+        let target = files.directory.appendingPathComponent(name)
+        #if os(macOS)
+        // The command-line interoperability peer runs outside iOS Data Protection.
+        try Data(sealed.json.encodedString().utf8).write(to: target, options: .atomic)
+        #else
+        try Data(sealed.json.encodedString().utf8).write(to: target, options: [.atomic, .completeFileProtection])
+        #endif
     }
 
     private func staged(_ id: String) throws -> [(URL, ChatMessage)] {

@@ -298,6 +298,7 @@ function parseChange(value: unknown): ChangeItem {
 // ---------------------------------------------------------------- client
 
 export interface CatalogClientOptions {
+  metadataOnly?: boolean
   /** The account (Firebase uid) this client belongs to. */
   account: string
   /** The account signed in right now, or null when signed out. */
@@ -395,7 +396,7 @@ export class CatalogClient implements CatalogApi {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` }
     if (method === 'POST') {
       headers['content-type'] = 'application/json'
-      headers[FORMAT_HEADER] = path === '/files' ? '2' : String(CLIENT_FORMAT_VERSION)
+      headers[FORMAT_HEADER] = path === '/files' ? '2' : this.options.metadataOnly ? '3' : String(CLIENT_FORMAT_VERSION)
     }
     if (device) headers[DEVICE_HEADER] = this.options.deviceId
     const doFetch = this.options.fetch ?? fetch

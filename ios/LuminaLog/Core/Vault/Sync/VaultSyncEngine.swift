@@ -156,6 +156,7 @@ actor VaultSyncEngine {
     private var queue: [VaultPendingOperation] = []
     private var queueLoaded = false
     private var reconciled = false
+    private let metadataOnly: Bool
     private(set) var fileMode = false
     private var entryBases = VaultBoundedCache<String, VaultRecord>(maxCount: 128)
     func savedEntry(_ id: String) -> VaultRecord? { entryBases.get(id) }
@@ -178,7 +179,8 @@ actor VaultSyncEngine {
     init(uid: String, vaultId: String, storageGeneration: Int, store: VaultObjectStore, catalog: CatalogClient,
          pending: VaultPendingOperationStore, deviceId: String, key: @escaping @Sendable () throws -> VaultKey,
          now: @escaping @Sendable () -> Int = { Int(Date().timeIntervalSince1970 * 1000) },
-         maxRebaseAttempts: Int = 8, autoDrain: Bool = true, fileMode: Bool = false) throws {
+         maxRebaseAttempts: Int = 8, autoDrain: Bool = true, fileMode: Bool = false, metadataOnly: Bool = false) throws {
+        self.metadataOnly = metadataOnly
         guard pending.uid == uid else { throw VaultError.storage("The pending store belongs to another account") }
         self.uid = uid
         self.vaultId = vaultId
@@ -361,7 +363,9 @@ actor VaultSyncEngine {
         if account.storageGeneration != storageGeneration {
             throw VaultCatalogError.staleGeneration(storageGeneration: account.storageGeneration)
         }
-        guard account.documentFormat == nil else { throw VaultCatalogError.vaultMismatch }
+        guard metadataOnly == (account.documentFormat != nil),
+              !metadataOnly || (account.minFormatVersion == 3 && !account.fileMode && account.vaultId == vaultId)
+        else { throw VaultCatalogError.vaultMismatch }
         if account.fileMode {
             guard account.minFormatVersion == 2, account.vaultId == vaultId,
                   let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
@@ -373,7 +377,7 @@ actor VaultSyncEngine {
             return
         }
         if fileMode { throw VaultCatalogError.vaultMismatch }
-        if account.minFormatVersion > VaultSyncConstants.clientFormatVersion {
+        if !metadataOnly && account.minFormatVersion > VaultSyncConstants.clientFormatVersion {
             throw VaultCatalogError.clientUpdateRequired(minFormatVersion: account.minFormatVersion)
         }
         // The pointer alone answers "is the catalog at the vault head". The whole
