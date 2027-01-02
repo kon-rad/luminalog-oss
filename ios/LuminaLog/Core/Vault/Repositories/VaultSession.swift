@@ -88,15 +88,23 @@ final class VaultSession {
     func markdownJob(start: Bool) async throws -> VaultJSON {
         guard !disposed, let client = catalog as? URLSessionCatalogClient else { throw VaultCatalogError.vaultMismatch }
         if !start { return try await client.markdownJob() }
-        _ = try await exportAccount()
+        // Staging only reads a pinned cloud revision. Local writes stay queued.
+        // Exports and activation still require a fully reconciled journal.
+        let account = try await copySource()
+        guard !disposed, account.storageKind == "argo_s3" else { throw VaultCatalogError.vaultMismatch }
+        try Task.checkCancellation()
         let raw = try key().symmetricKey.withUnsafeBytes { Data($0) }
         return try await client.markdownJob(key: raw)
     }
 
     func exportAccount() async throws -> VaultAccount {
         guard !disposed, await engine.pendingOperations().isEmpty else { throw VaultError.integrity("Sync pending") }
+        return try await copySource()
+    }
+
+    private func copySource() async throws -> VaultAccount {
         let a = try await catalog.getAccount()
-        guard a.isVault, a.vaultId == vaultId, !a.writesPaused, !a.fileMode, a.documentFormat == nil else {
+        guard !disposed, a.isVault, a.vaultId == vaultId, !a.writesPaused, !a.fileMode, a.documentFormat == nil else {
             throw VaultCatalogError.vaultMismatch
         }
         return a
