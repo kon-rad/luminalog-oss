@@ -15,6 +15,7 @@ struct CallVoiceSelectionView: View {
 
     @State private var enrolling = false
     @State private var removing = false
+    @State private var hosting = PersonalCallVoice.hosted
     @State private var hasProfile = PersonalCallVoice.exists
 
     private var neuralAvailable: Bool {
@@ -47,7 +48,7 @@ struct CallVoiceSelectionView: View {
                     }
                 }
                 ThemedSection(footer: neuralAvailable
-                              ? "Sets the voice for Argo, your journaling companion. Other personas use their predefined voice. Your iPhone recognizes speech. While voices load, Argo may send the greeting and first answer to Venice for speech. Some voices start as Heart or Adam. My Voice and Device voice stay on this iPhone."
+                              ? "Sets the voice for Argo, your journaling companion. Other personas use their predefined voice. Your iPhone recognizes speech. While voices load, Argo may send the greeting and first answer to Venice for speech. Some voices start as Heart or Adam. My Voice runs locally unless you enable server speech for AI Clone."
                               : "This iPhone needs Device voice for spoken replies. Enable it in Settings → Call voice.") {
                     ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { ThemedDivider() }
@@ -55,8 +56,21 @@ struct CallVoiceSelectionView: View {
                     }
                 }
 
+                if !inCall && hasProfile {
+                    ThemedSection(footer: "For AI Clone calls, send your encrypted voice profile and each reply to Argo. Argo decrypts them in memory to speak and does not retain them in the speech service. Your recording and vault keys stay here. If unavailable, retry the same voice locally.") {
+                        ThemedRow {
+                            Toggle("Use Argo server for AI Clone", isOn: Binding(
+                                get: { hosting },
+                                set: { value in
+                                    PersonalCallVoice.setHosted(value)
+                                    hosting = PersonalCallVoice.hosted
+                                }
+                            ))
+                        }
+                    }
+                }
                 if !inCall && (neuralAvailable || hasProfile) {
-                    ThemedSection(footer: "My Voice uses Pocket TTS on this iPhone. Additional voices may require a download.") {
+                    ThemedSection(footer: "My Voice previews use Pocket TTS on this iPhone. Additional voices may require a download.") {
                         if neuralAvailable {
                             ThemedRow {
                                 Button(hasProfile ? "Record My Voice again" : "Create My Voice") {
@@ -143,6 +157,7 @@ struct CallVoiceSelectionView: View {
         }
         .sheet(isPresented: $enrolling) {
             PersonalVoiceEnrollment {
+                hosting = false
                 hasProfile = true
                 Task { await preference.select(.personal) }
             }

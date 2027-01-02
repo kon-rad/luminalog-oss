@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { personalSpeechRouter } from './routes/personalSpeech'
 import { personaVideoRouter } from './routes/personaVideo'
 import express, { NextFunction, Request, Response } from 'express'
 import { config } from './config'
@@ -63,6 +64,7 @@ app.use('/v1/vault/migration/run', vaultMigrationRunRouter)
 app.use('/v1/vault/markdown-job', markdownJobRouter)
 
 app.use('/v1/ai/chat/image', chatImageRouter)
+app.use('/v1/ai/personal-speech', personalSpeechRouter(config.PERSONAL_VOICE_SOCKET))
 app.use(express.json({ limit: '10mb' }))
 
 app.use('/health', healthRouter)

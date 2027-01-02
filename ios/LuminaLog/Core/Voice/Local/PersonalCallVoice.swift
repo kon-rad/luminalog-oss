@@ -4,7 +4,7 @@ import FluidAudio
 import Foundation
 import OSLog
 
-/// Only encrypted conditioning data persists. No voice samples or profile identifiers in requests.
+/// Only encrypted conditioning data persists. Hosted use requires separate consent.
 @MainActor
 enum PersonalCallVoice {
     static weak var services: AppServices?
@@ -44,6 +44,20 @@ enum PersonalCallVoice {
                                       info: Data("argo.pocket.english.v1".utf8), outputByteCount: 32)
     }
 
+    static var hostedConsentKey: String? {
+        owner.map { "personalVoice.server.v1." + identifier($0) }
+    }
+
+    static var hosted: Bool {
+        guard exists, let key = hostedConsentKey else { return false }
+        return UserDefaults.standard.bool(forKey: key)
+    }
+
+    static func setHosted(_ value: Bool) {
+        guard let key = hostedConsentKey else { return }
+        UserDefaults.standard.set(value && exists, forKey: key)
+    }
+
     static func save(_ voice: PocketTtsVoiceData, for id: String) throws {
         let data = voice.audioPrompt.withUnsafeBytes { Data($0) }
         guard voice.promptLength > 0, voice.promptLength <= 125,
@@ -55,6 +69,7 @@ enum PersonalCallVoice {
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
         try folder.setResourceValues(flags)
+        setHosted(false)
         try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -76,6 +91,7 @@ enum PersonalCallVoice {
     static func delete(for id: String) throws {
         let file = url(id)
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        UserDefaults.standard.removeObject(forKey: "personalVoice.server.v1." + identifier(id))
         UserDefaults.standard.removeObject(forKey: "personalVoice.selected." + identifier(id))
     }
 

@@ -386,6 +386,22 @@ final class ProxyAPIClient {
         return request
     }
 
+    func personalSpeech(_ body: PersonalSpeechPacket.Request, owner: String) async throws -> Data {
+        let path = "/v1/ai/personal-speech"
+        guard baseURL.scheme == "https", baseURL.host == "api.luminalog.com",
+              aiConsentGranted?() == true else { throw URLError(.userAuthenticationRequired) }
+        var request = try await makeRequest(path: path, body: body, expectedAccountID: owner,
+                                            tag: requestTag(path: path))
+        try Task.checkCancellation()
+        request.timeoutInterval = body.op == "key" ? 2 : 6
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: request, delegate: AIModelRedirectGuard.shared)
+        try checkAccount(owner)
+        try Task.checkCancellation()
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
     private func postData(path: String, body: some Encodable) async throws -> Data {
         let accountID = Self.retrievalAccount ?? modelSettings?.accountID
         let tag = try requestTag(path: path)

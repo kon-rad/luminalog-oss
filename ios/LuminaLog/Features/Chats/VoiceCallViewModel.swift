@@ -214,7 +214,8 @@ final class VoiceCallViewModel: ObservableObject {
                 )
             }
             self.chat = chat
-            let conversation = VoiceCallConversation(chat: chat, lockedVoice: companion?.resolvedCallVoice)
+            let conversation = VoiceCallConversation(chat: chat, lockedVoice: companion?.resolvedCallVoice,
+                                                     isPersonalClone: companion?.isUserClone == true)
             try Task.checkCancellation()
             guard !hangUpRequested else { return }
             self.conversation = conversation

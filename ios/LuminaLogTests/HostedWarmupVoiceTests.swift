@@ -178,3 +178,27 @@ final class WarmupSpeechToTextTests: XCTestCase {
         func add() { value += 1 }
     }
 }
+
+import CryptoKit
+
+final class PersonalSpeechPacketTests: XCTestCase {
+    func testEncryptedPacketAndAudioValidation() throws {
+        let key = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+        let prompt = Data(repeating: 5, count: 4096)
+        let client = try PersonalSpeechPacket(publicKey: key, owner: "test-owner",
+                                              prompt: prompt, text: "Fictional phrase.")
+        let bytes = try XCTUnwrap(client.request.packet)
+        XCTAssertNil(bytes.range(of: Data("Fictional phrase.".utf8)))
+        XCTAssertNil(bytes.range(of: prompt))
+        XCTAssertThrowsError(try client.open(Data(repeating: 0, count: 508)))
+        XCTAssertThrowsError(try client.open(Data()))
+    }
+
+    func testRejectMissingAccountAndInvalidPromptBeforeSending() {
+        let key = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+        for (id, size) in [("", 4096), ("test", 0), ("test", 4095), ("test", 516096)] {
+            XCTAssertThrowsError(try PersonalSpeechPacket(publicKey: key, owner: id,
+                prompt: Data(repeating: 1, count: size), text: "Fictional phrase."))
+        }
+    }
+}

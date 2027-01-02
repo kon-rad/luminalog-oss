@@ -49,6 +49,11 @@ final class LocalVoiceCallService: VoiceCallService {
     private var activeCallVoice: CallVoiceChoice {
         conversation?.lockedVoice ?? CallVoicePreference.shared.selected
     }
+    private var serverUnavailable = false
+    private var shouldHostClone: Bool {
+        !serverUnavailable && conversation?.isPersonalClone == true &&
+        conversation?.chat.userId == PersonalCallVoice.owner && PersonalCallVoice.hosted
+    }
     private var initialContext: Task<VoiceCallContext?, Error>?
     private var recognitionMonitor: Task<Void, Never>?
     private var voiceWarmup: Task<Void, Never>?
@@ -183,9 +188,10 @@ final class LocalVoiceCallService: VoiceCallService {
                 await self?.runOpeningTurn(generation: callGeneration, audioReady: audioReady)
             }
         }
+        serverUnavailable = false
         let choice = activeCallVoice
         let thermal = ProcessInfo.processInfo.thermalState
-        if choice.isNeural && thermal != .serious && thermal != .critical {
+        if choice.isNeural && !(choice == .personal && shouldHostClone) && thermal != .serious && thermal != .critical {
             CallVoicePreference.shared.beginWarmup(choice)
             let warmStart = Date()
             voiceWarmup = Task { [engineProvider] in
@@ -703,6 +709,34 @@ final class LocalVoiceCallService: VoiceCallService {
     private typealias SpeechClip = (text: String, samples: [Float], voiceID: String?)
 
     private func personalClip(_ sentence: String, generation version: Int) async throws -> SpeechClip {
+        if shouldHostClone, let owner = PersonalCallVoice.owner {
+            do {
+                let key = try await api.personalSpeech(.init(op: "key"), owner: owner)
+                guard isCurrent(version), shouldHostClone, PersonalCallVoice.owner == owner else {
+                    throw CancellationError()
+                }
+                let profile = try PersonalCallVoice.load(for: owner)
+                let packet = try PersonalSpeechPacket(publicKey: key, owner: owner,
+                    prompt: profile.audioPrompt.withUnsafeBytes { Data($0) },
+                    text: VoiceTurnText.sanitizeForSpeech(sentence))
+                let response = try await api.personalSpeech(packet.request, owner: owner)
+                guard isCurrent(version), shouldHostClone, PersonalCallVoice.owner == owner else {
+                    throw CancellationError()
+                }
+                let samples = HostedWarmupVoice.samples(fromPCM16: try packet.open(response))
+                guard VoiceAudioMeter.normalizedLevel(for: samples) > 0 else {
+                    throw PersonalCallVoice.VoiceError.silent
+                }
+                return (sentence, samples, "pocket-tts:hosted-personal")
+            } catch {
+                guard !Task.isCancelled, isCurrent(version), PersonalCallVoice.owner == owner else {
+                    throw CancellationError()
+                }
+                // Do not repeat a failing round trip for every phrase in this call.
+                serverUnavailable = true
+                Self.logger.notice("Server voice unavailable. Trying My Voice locally.")
+            }
+        }
         let thermal = ProcessInfo.processInfo.thermalState
         guard thermal != .serious, thermal != .critical else { throw PersonalCallVoice.VoiceError.cooling }
         guard engines?.neuralVoice != nil else { throw CallVoicePreparationError.unsupportedDevice }
@@ -858,6 +892,8 @@ final class LocalVoiceCallService: VoiceCallService {
                 }
                 if let voice = selected.startupVoice, clip.voiceID == HostedWarmupVoice.voiceID(for: voice) {
                     CallVoicePreference.shared.reportEffective(voice, hosted: true)
+                } else if clip.voiceID == "pocket-tts:hosted-personal" {
+                    CallVoicePreference.shared.reportEffective(.personal, hosted: true)
                 } else if clip.voiceID == "pocket-tts:personal" {
                     CallVoicePreference.shared.reportEffective(.personal)
                 }
