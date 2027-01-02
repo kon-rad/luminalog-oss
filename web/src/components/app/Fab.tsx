@@ -12,14 +12,14 @@ export default function Fab() {
       aria-label="Create entry"
       className="flex items-center justify-center rounded-full transition-transform duration-150 hover:-translate-y-0.5"
       style={{
-        width: 64,
-        height: 64,
-        marginTop: -32,
-        background: 'linear-gradient(135deg, #E8A05A, var(--accentDeep))',
-        boxShadow: '0 0 0 6px var(--bg), 0 6px 20px rgba(206,127,68,0.45), 0 0 30px rgba(206,127,68,0.35)',
+        width: 52,
+        height: 52,
+        marginTop: -15,
+        background: 'var(--accent)',
+        boxShadow: '0 0 0 4px var(--bg), 0 3px 10px #0002',
       }}
     >
-      <Plus size={28} color="#fff" strokeWidth={2.25} />
+      <Plus size={28} color="var(--onAccent)" strokeWidth={2.25} />
     </Link>
   )
 }

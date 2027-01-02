@@ -316,12 +316,12 @@ export default function SoulGalaxy({ points }: SoulGalaxyProps) {
       style={{
         position: 'relative',
         width: '100%',
-        height: 'clamp(340px, 46vw, 420px)',
-        borderRadius: 28,
+        height: 'var(--soul-height, clamp(340px, 46vw, 420px))',
+        borderRadius: 'var(--soul-radius, 28px)',
         overflow: 'hidden',
         background:
           'radial-gradient(120% 110% at 26% 18%, #2E2A5E 0%, #1B1740 32%, #100D28 58%, #07060F 82%, #030308 100%)',
-        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06), 0 20px 60px rgba(8,6,20,0.45)',
+        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06), var(--soul-shadow, 0 20px 60px rgba(8,6,20,0.45))',
       }}
     >
       {isEmpty ? (

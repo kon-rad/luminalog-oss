@@ -133,9 +133,9 @@ function Directory({ uid }: { uid: string }) {
     return () => observer.disconnect()
   }, [people, next, pageBusy, pageError, query, filter, sort])
 
-  return <main className="flex flex-col gap-4 pb-24">
+  return <main className="app-page companion-page">
     <Link href="/chats" className="text-sm text-[var(--accentDeep)]">← Chats</Link>
-    <h1 className="serif text-[26px] font-semibold">Companions</h1>
+    <h1 className="app-title">Companions</h1>
     <p className="text-sm text-[var(--text2)]">Browse original companions and portrayals of public figures. Each conversation starts without your journal, biography or memories.</p>
     {error && <div role="alert">{error} <button className="underline" onClick={() => setRetry(r => r + 1)}>Retry</button></div>}
     <details className="card p-4">
@@ -155,24 +155,24 @@ function Directory({ uid }: { uid: string }) {
         .catch(() => setError('Couldn’t load older conversations.'))}>Load older conversations</button>}
     </details>
     <input type="search" aria-label="Search companions" placeholder="Name, place or interest" value={query}
-      onChange={e => setQuery(e.target.value)} className="card min-h-11 p-3" />
-    <div className="flex flex-wrap gap-2">{['All', 'Fictional', 'Historical', 'Public figures', 'Literary'].map(label =>
+      onChange={e => setQuery(e.target.value)} className="app-search" />
+    <div className="app-filters" role="group" aria-label="Companion category">{['All', 'Fictional', 'Historical', 'Public figures', 'Literary'].map(label =>
       <button className="min-h-11 rounded-full border border-[var(--hairline)] px-4 aria-pressed:bg-[var(--accentSoft)]"
         key={label} aria-pressed={label === filter} onClick={() => setFilter(label)}>{label}</button>)}</div>
-    <div className="flex items-center gap-2">Sort by {['A–Z', 'Most popular'].map(order =>
+    <div className="app-filters items-center text-sm" role="group" aria-label="Sort companions">Sort by {['A–Z', 'Most popular'].map(order =>
       <button key={order} aria-pressed={sort === order} onClick={() => setSort(order)}
         className="min-h-11 rounded-full border border-[var(--hairline)] px-4 aria-pressed:bg-[var(--accentSoft)]">{order}</button>)}</div>
     {!people && !error && !pageError && <p role="status">Loading companions…</p>}
     {people?.length === 0 && <p>No companions found. Try a different place or interest.</p>}
-    {people?.map(p => <details className="card p-4" key={p.id}>
+    {people?.map(p => <details className="card companion-card" key={p.id}>
       <summary className="cursor-pointer">
         {p.thumbnail && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={p.thumbnail}
-          className="mr-3 inline-block h-14 w-14 rounded-lg object-cover" />}
+          className="float-left mr-3 h-14 w-14 rounded-full object-cover" />}
         <span className="serif text-lg font-semibold">{p.name}</span>
         <span className="ml-2 text-xs text-[var(--text2)]">{profileGroup(p.kind)}</span>
         <span className="mt-1 block text-sm text-[var(--text2)]">{p.tagline}</span>
       </summary>
-      <div className="mt-4 flex flex-col gap-3">
+      <div className="mt-4 clear-both flex flex-col gap-3">
         <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto">
           {[...new Set([p.avatarURL, ...p.images])].map((url, index) => {
             const credit = p.credits?.[index]
@@ -195,7 +195,7 @@ function Directory({ uid }: { uid: string }) {
           {p.backstory.map((paragraph, index) => <p className="mt-3" key={index}>{paragraph}</p>)}
         </details>}
         <p className="serif italic">“{p.openingLine}”</p>
-        <p className="text-sm text-[var(--text2)]">Video calls animate the persona&rsquo;s portrait locally in your browser with Argo&rsquo;s open-source Kokoro voice, tracked in your account AI usage.</p>
+        <p className="text-sm text-[var(--text2)]">Standard animation runs on this device. Hosted voice counts toward AI usage. Premium video requires confirmation.</p>
         <div className="flex gap-3">
           {(['text', 'voice'] as const).map(kind => <button key={kind} disabled={busy} onClick={() => void start(p, kind)}
             className="min-h-11 rounded-md bg-[var(--accentSoft)] px-5 font-medium text-[var(--accentDeep)] disabled:opacity-50">

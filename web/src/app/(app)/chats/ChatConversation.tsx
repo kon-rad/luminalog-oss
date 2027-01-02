@@ -620,8 +620,9 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
       </div>
 
       <div
-        className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-4 pt-2"
+        className="fixed inset-x-0 lg:left-[260px] bottom-0 z-40 flex justify-center px-4 pt-2"
         style={{
+          paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))',
           background: 'color-mix(in srgb, var(--bg) 92%, transparent)',
           backdropFilter: 'blur(14px)',
           WebkitBackdropFilter: 'blur(14px)',
@@ -635,7 +636,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
         ) : chatLoaded && !chat ? (
           <p>This conversation could not be opened. Reload to try again.</p>
         ) : (
-          <div className="flex w-full max-w-[560px] items-end gap-2">
+          <div className="flex w-full max-w-[724px] items-end gap-2">
             <textarea
               disabled={!hostedChatReady() || !hasLoaded}
               ref={textareaRef}
@@ -644,7 +645,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
               onKeyDown={handleKeyDown}
               placeholder="What's on your mind?"
               rows={1}
-              className="serif max-h-40 flex-1 resize-none rounded-2xl bg-transparent px-4 py-2.5 text-[15px] leading-relaxed outline-none placeholder:not-italic"
+              className="serif min-w-0 max-h-40 flex-1 resize-none rounded-[var(--r-card)] bg-transparent px-4 py-2.5 text-base leading-relaxed focus-visible:outline-[var(--accent)] placeholder:not-italic"
               style={{ color: 'var(--text)', background: 'var(--surface)', border: '1px solid var(--hairline)' }}
             />
             <button
@@ -653,7 +654,7 @@ export default function ChatConversation({ chatId, store }: { chatId: string; st
               disabled={!canSend}
               aria-label="Send"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ background: 'var(--accent)' }}
+              style={{ background: 'var(--accent)', color:'var(--onAccent)' }}
             >
               <Send size={18} strokeWidth={2} />
             </button>

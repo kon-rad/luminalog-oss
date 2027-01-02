@@ -1,3 +1,4 @@
+import "./journal-ui.css"
 // The authenticated route-group layout (design §11 / module map `(app)/layout.tsx`).
 // Does NOT render <html>/<body> — the root layout owns those. AuthProvider is
 // already mounted at the root; this layer adds theme, session bootstrap, the

@@ -20,7 +20,7 @@ const TYPE_META: Record<JournalType, TypeMeta> = {
   text: {
     label: 'Text',
     Icon: AlignLeft,
-    solid: 'bg-accent dark:bg-accentDk',
+    solid: 'bg-[var(--accentTint)] text-[color:var(--accentDeep)]',
     tint: 'bg-accent/10 dark:bg-accentDk/15',
     text: 'text-accent dark:text-accentDk',
   },
@@ -76,7 +76,7 @@ export default function TypePill({ type, status, className }: TypePillProps) {
     const StatusIcon = status === 'failed' ? TriangleAlert : Loader2
     return (
       <span
-        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold ${meta.tint} ${meta.text} ${className ?? ''}`}
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[.69rem] font-semibold ${meta.tint} ${meta.text} ${className ?? ''}`}
       >
         <StatusIcon size={10} strokeWidth={2.25} className={status === 'processing' ? 'animate-spin' : ''} />
         {status === 'failed' ? 'Failed' : 'Analyzing…'}
@@ -87,9 +87,9 @@ export default function TypePill({ type, status, className }: TypePillProps) {
   const Icon = meta.Icon
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold text-white ${meta.solid} ${className ?? ''}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[.69rem] font-semibold ${type==='text'?'':'text-white'} ${meta.solid} ${className ?? ''}`}
     >
-      {type === 'hand' ? <span aria-hidden="true" className="text-sm leading-none">✍︎</span> : <Icon size={10} strokeWidth={2.25} />}
+      <Icon size={11} strokeWidth={2.25} />
       {meta.label}
     </span>
   )
